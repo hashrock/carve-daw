@@ -5,7 +5,8 @@ The Worker that serves Carve DAW's downloadable sound library out of the
 
 | Path | What |
 | --- | --- |
-| `/v1/library.json` | The list the app reads: each pack's version, sizes, URL and SHA-256 |
+| `/v2/library.json` | The list the app reads: each pack's category, version, sizes, URL and SHA-256 |
+| `/v1/library.json` | The same for apps from before the SFZ Player: only the `voicebank` and `soundfont` packs |
 | `/v1/packs/<id>/<version>/<id>-<version>.zip` | A pack: `README-Carve.txt` and the author's folder, unchanged |
 | `/v1/packs/<id>/<version>/README.txt` | Its credits and the author's terms, UTF-8, readable before downloading |
 
@@ -27,9 +28,16 @@ version is a new path, and `library.json` (cached 5 minutes) points at it.
 `.sf2`) or `sfz` (an `.sfz`, its samples in the folders it names beside it).
 An app from now on drops an entry of a kind it does not know. Apps from
 before `sfz` read every kind but `soundfont` as a voicebank, so they would
-list an SFZ pack as a singer that does not load: when the first SFZ pack is
-published, either accept that for old apps or serve SFZ packs from a list of
-their own (a `v2/library.json` the new app reads). The SFZ packs
+list an SFZ pack as a singer that does not load: they read `v1/library.json`,
+which leaves SFZ packs out, and the app from now on reads `v2/library.json`,
+which lists them all. The pack files themselves stay under `v1/packs/`.
+
+`category` groups the list in the app's window, one button for each category
+the list has: `voice`, `keys`, `guitar`, `bass`, `drums`, `multi` (a General
+MIDI set of everything) or `other`. Every entry in `packs.json` needs one
+(the script refuses a pack without). An app reading an entry without one, or
+with one it does not know, files it by its kind (a voicebank under voice, an
+SF2 under multi, an SFZ under other). The SFZ packs
 planned (Emilyguitar, Fashionbass, Virtuosity Drums, all CC0, as lightened
 copies) are described in [docs/sfz.md](../docs/sfz.md).
 
@@ -47,5 +55,7 @@ beyond system files (an editor's project, a cache) are listed in `omitted`.
 
 To add or update a pack: unpack the author's distribution, add or edit its
 entry in `packs.json` (bump `version` for an update), then upload. The script
-uploads `library.json` last, so the list never names a file that is not there.
+uploads the two `library.json` last, so a list never names a file that is not there.
+After the change to v2, deploy the Worker once (it serves `/v2/` too) and
+upload, or the app finds no list until then and shows the copy it cached.
 The zips are deterministic: the same sources give the same SHA-256.

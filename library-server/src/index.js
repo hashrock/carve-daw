@@ -1,11 +1,12 @@
 // Carve DAW's sound library: the files in the carve-library R2 bucket, read
-// only, under /v1/. See ../README.md for what is in the bucket and
+// only, under /v1/ and /v2/ (v2/library.json lists every pack; v1's, for
+// apps from before the SFZ Player, only the kinds they know). See ../README.md for what is in the bucket and
 // ../../scripts/package-library.py for how it gets there.
 //
 // GET and HEAD only. Range requests are answered, so a client can resume, and
 // an ETag is sent so a repeat fetch of library.json can be a 304.
 
-const ALLOWED_PREFIX = "v1/";
+const ALLOWED_PREFIXES = ["v1/", "v2/"];
 
 export default {
   async fetch(request, env) {
@@ -15,10 +16,12 @@ export default {
     const url = new URL(request.url);
     const key = decodeURIComponent(url.pathname.slice(1));
 
-    if (key === "" || key === "v1" || key === "v1/")
+    if (key === "" || key === "v2" || key === "v2/")
+      return Response.redirect(new URL("/v2/library.json", url).toString(), 302);
+    if (key === "v1" || key === "v1/")
       return Response.redirect(new URL("/v1/library.json", url).toString(), 302);
 
-    if (!key.startsWith(ALLOWED_PREFIX) || key.includes(".."))
+    if (!ALLOWED_PREFIXES.some((prefix) => key.startsWith(prefix)) || key.includes(".."))
       return new Response("Not Found", { status: 404 });
 
     const object = request.method === "HEAD"

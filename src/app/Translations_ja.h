@@ -460,6 +460,11 @@ R"ja(
 "by <name>" = "作者: <name>"
 "Credit" = "クレジット"
 "Terms in short" = "利用規約の要約"
+"All" = "すべて"
+"Keys" = "鍵盤"
+"Guitar" = "ギター"
+"Bass" = "ベース"
+"Multi-instrument" = "総合音源"
 )ja",
 R"ja(
 // LegalNotices.h

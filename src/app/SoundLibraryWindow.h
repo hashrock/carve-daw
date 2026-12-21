@@ -2,6 +2,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -110,7 +112,9 @@ private:
 };
 
 // The sound library: what can be downloaded, what is installed, and each
-// pack's credits and terms. A list on the left; on the right the selected
+// pack's credits and terms. A list on the left, grouped by category, with a
+// button for each category the list has above it (and All) that shows only
+// that one; on the right the selected
 // pack, its buttons, and the author's own terms in full, which are on screen
 // before the Download button is pressed.
 //
@@ -138,6 +142,8 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void rebuild();
+    void rebuildCategoryButtons();
+    void showCategory (std::optional<LibraryCategory>);
     void updateDetail();
     void loadTerms();
     void primaryClicked();
@@ -147,7 +153,12 @@ private:
     SoundLibrary& library;
     std::function<void (SoundLibrary::Kind, const juce::File&)> onUse;
 
-    std::vector<SoundLibrary::Pack> packs;
+    // Every pack the library lists, in category order, and those shown (the
+    // category chosen, or all).
+    std::vector<SoundLibrary::Pack> allPacks, packs;
+    std::optional<LibraryCategory> shownCategory;
+    std::vector<LibraryCategory> listedCategories;
+    std::vector<std::unique_ptr<juce::TextButton>> categoryButtons;   // All, then each listed category
     juce::String selectedId, termsShownFor;
 
     juce::Label listStateLabel;

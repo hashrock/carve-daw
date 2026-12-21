@@ -94,6 +94,7 @@ packs.json の 1 行の例:
 {
   "id": "virtuosity-drums-lite",
   "kind": "sfz",
+  "category": "drums",
   "name": "Virtuosity Drums (Lite)",
   "nameEn": "Virtuosity Drums (Lite)",
   "version": "1.0-1",
@@ -109,9 +110,13 @@ packs.json の 1 行の例:
 }
 ```
 
-古いアプリは `soundfont` 以外の kind をボイスバンクとして読むので、SFZ のパックは歌い手として
-並んでしまう (読み込みは失敗する)。最初の SFZ パックを出すときに、これを許すか、
-SFZ のパックを別の一覧 (`v2/library.json`) に分けるかを決める (library-server/README.md)。
+一覧は `v2/library.json` (全部) と `v1/library.json` (ボイスバンクと SF2 だけ) の 2 つを書く。
+古いアプリは `soundfont` 以外の kind をボイスバンクとして読むので、SFZ のパックが歌い手として
+並ばないよう v1 を読ませ続け、このアプリからは v2 を読む。
+
+パックには `category` (`voice` `keys` `guitar` `bass` `drums` `multi` `other`) を付け、
+Sound Library のウィンドウは一覧の上にカテゴリのボタン (すべて + 一覧にあるカテゴリ) を出して絞り込む。
+3 つの軽量版はそれぞれ `guitar`、`bass`、`drums`。
 
 ## まだないもの
 

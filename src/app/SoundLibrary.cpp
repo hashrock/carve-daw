@@ -327,7 +327,9 @@ juce::URL SoundLibrary::defaultListUrl()
    #ifdef CARVE_LIBRARY_URL
     return juce::URL (CARVE_LIBRARY_URL);
    #else
-    return juce::URL ("https://carve-library.hashrock.workers.dev/v1/library.json");
+    // v2: every pack, SFZ ones too. v1 stays for apps from before the SFZ
+    // Player, which read any kind they do not know as a voicebank.
+    return juce::URL ("https://carve-library.hashrock.workers.dev/v2/library.json");
    #endif
 }
 

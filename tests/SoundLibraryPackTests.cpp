@@ -6,6 +6,7 @@
 
 #include "app/SoundLibraryPack.h"
 
+using carve::app::LibraryCategory;
 using carve::app::LibraryKind;
 using carve::app::LibraryPack;
 namespace library = carve::app::library;
@@ -80,6 +81,30 @@ TEST_CASE ("An SFZ entry is read as one, and a kind this build does not know is 
     // file where a folder is looked for.
     CHECK_FALSE (with ("kind", "kontakt").has_value());
     CHECK_FALSE (without ("kind").has_value());
+}
+
+TEST_CASE ("A pack's category is the one the list names, or else its kind's", "[library]")
+{
+    const auto guitar = with ("category", "guitar");
+    REQUIRE (guitar.has_value());
+    CHECK (guitar->category == LibraryCategory::guitar);
+
+    const auto again = LibraryPack::fromVar (guitar->toVar());
+    REQUIRE (again.has_value());
+    CHECK (again->category == LibraryCategory::guitar);
+
+    // Unnamed, or named by a newer list: by what the pack is, and kept.
+    CHECK (without ("category")->category == LibraryCategory::multi);
+    CHECK (with ("category", "orchestra")->category == LibraryCategory::multi);
+
+    auto o = entry();
+    o->setProperty ("kind", "voicebank");
+    CHECK (LibraryPack::fromVar (juce::var (o.get()))->category == LibraryCategory::voice);
+    o->setProperty ("kind", "sfz");
+    CHECK (LibraryPack::fromVar (juce::var (o.get()))->category == LibraryCategory::other);
+
+    for (const auto category : carve::app::library::allCategories)
+        CHECK (carve::app::library::categoryOf (LibraryKind::sfz, carve::app::library::categoryName (category)) == category);
 }
 
 TEST_CASE ("An entry without a SHA-256 is dropped", "[library]")

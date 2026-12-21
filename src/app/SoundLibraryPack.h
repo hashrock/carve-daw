@@ -19,10 +19,17 @@ namespace carve::app
 
 enum class LibraryKind { voicebank, soundFont, sfz };
 
+// What a pack is for, which the window groups the list by: a singer, an
+// instrument family, or a General MIDI set of everything. The list names it
+// ("category"); an entry without one, or with one this build does not know,
+// falls back to its kind's (categoryOf). In the order the window shows them.
+enum class LibraryCategory { voice, keys, guitar, bass, drums, multi, other };
+
 struct LibraryPack
 {
     juce::String id;
     LibraryKind kind = LibraryKind::voicebank;
+    LibraryCategory category = LibraryCategory::voice;
     juce::String name, nameEn, version, author, homepage, description, licenseSummary, credit;
     juce::String entry;      // the voicebank folder, .sf2 or .sfz, relative to the pack's folder
     juce::URL url, readmeUrl;
@@ -56,6 +63,19 @@ namespace library
 
     // 64 hex digits, either case.
     bool isSha256 (const juce::String& text);
+
+    // Every category, in the order the window shows them.
+    inline constexpr LibraryCategory allCategories[] { LibraryCategory::voice, LibraryCategory::keys,
+                                                       LibraryCategory::guitar, LibraryCategory::bass,
+                                                       LibraryCategory::drums, LibraryCategory::multi,
+                                                       LibraryCategory::other };
+
+    // The category's name in library.json ("guitar").
+    juce::String categoryName (LibraryCategory);
+
+    // A pack's category: the one named, or else its kind's (a voicebank's is
+    // voice, an SF2's multi, an SFZ's other).
+    LibraryCategory categoryOf (LibraryKind, const juce::String& named);
 }
 
 } // namespace carve::app
