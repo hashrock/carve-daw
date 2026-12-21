@@ -561,6 +561,7 @@ namespace
                 sources.soundFont = generator->getSoundFontFile();
                 sources.bank = generator->getSoundFontBank();
                 sources.program = generator->getSoundFontProgram();
+                sources.sfz = generator->getSfzFile();
                 // As LiveSync hands them to setBreakSource: repitched to the
                 // song's opening tempo. (Only a break slicer's patch reads
                 // them.)

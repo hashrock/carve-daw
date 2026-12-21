@@ -1011,6 +1011,7 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.cpp
     src/kernels/breakslicer/BreakSlicer.cpp
+    src/kernels/sfz/SfzKernel.cpp
     src/plugins/DrumSynthKernel.cpp
     src/plugins/GabberKickKernel.cpp
     src/plugins/GabberKickDsp.cpp

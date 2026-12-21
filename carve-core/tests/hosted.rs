@@ -143,6 +143,7 @@ fn host() -> CarveInstrumentHost {
         lend_font: None,
         release: None,
         lend_loop: None,
+        lend_sfz: None,
     }
 }
 

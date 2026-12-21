@@ -296,7 +296,7 @@ private:
 
 // The SFZ player: the file the sync loaded, what it holds, and which of its
 // keyswitched articulations plays now.
-class SfzTarget final : public KernelTarget<kernels::sfz::SfzKernel>
+class SfzTarget final : public KernelTarget<SfzPortKernel>
 {
 public:
     explicit SfzTarget (PluginRef ref) : KernelTarget (std::move (ref)) {}

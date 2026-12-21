@@ -98,6 +98,11 @@ pub struct CarveInstrumentHost {
     /// loop's length), and shared with the slicer's window. None: a native
     /// slicer plays nothing.
     pub lend_loop: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut CarveLentAudio) -> *mut c_void>,
+    /// An SFZ instrument, as the host read it and decoded its samples, laid
+    /// out for the player (`sfz::SourceView`), shared with the player's
+    /// window. Lent as `lend_font` lends a font. None: a native SFZ Player
+    /// plays nothing.
+    pub lend_sfz: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut crate::instruments::sfz::SourceView) -> *mut c_void>,
 }
 
 /// A file's audio as the host lends it (carve_engine.h's CarveLentAudio):
@@ -165,6 +170,17 @@ pub fn lend_font(host: Option<&CarveInstrumentHost>, path: &str) -> Option<(Lent
     let (lend, release) = (host.lend_font?, host.release?);
     let path = CString::new(path).ok()?;
     let mut out = crate::instruments::soundfont::FontView { presets: std::ptr::null(), preset_count: 0, samples: std::ptr::null(), sample_count: 0 };
+    // SAFETY: as lend_audio.
+    let handle = unsafe { lend(host.context, path.as_ptr(), &mut out) };
+    (!handle.is_null()).then(|| (Lent { handle, release }, out))
+}
+
+/// The SFZ instrument at `path`, lent by `host`, as `lend_font`.
+pub fn lend_sfz(host: Option<&CarveInstrumentHost>, path: &str) -> Option<(Lent, crate::instruments::sfz::SourceView)> {
+    let host = host?;
+    let (lend, release) = (host.lend_sfz?, host.release?);
+    let path = CString::new(path).ok()?;
+    let mut out = crate::instruments::sfz::SourceView::EMPTY;
     // SAFETY: as lend_audio.
     let handle = unsafe { lend(host.context, path.as_ptr(), &mut out) };
     (!handle.is_null()).then(|| (Lent { handle, release }, out))
@@ -372,5 +388,6 @@ pub(crate) fn lending_host(
         lend_font,
         release: Some(release),
         lend_loop: None,
+        lend_sfz: None,
     }
 }

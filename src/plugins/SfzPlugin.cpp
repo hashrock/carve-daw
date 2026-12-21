@@ -5,8 +5,18 @@
 
 #include "SamplerPlugin.h"
 
+#include <carve_effects.h>
+
 namespace carve::plugins
 {
+
+// The player and its port read the same bytes (kernels::sfz::RegionView).
+static_assert (sizeof (kernels::sfz::RegionView) == sizeof (CarveFxSfzRegion)
+               && alignof (kernels::sfz::RegionView) == alignof (CarveFxSfzRegion));
+static_assert (offsetof (kernels::sfz::RegionView, offset) == offsetof (CarveFxSfzRegion, offset)
+               && offsetof (kernels::sfz::RegionView, numControllers) == offsetof (CarveFxSfzRegion, num_controllers));
+static_assert (sizeof (kernels::sfz::ControllerView) == sizeof (CarveFxSfzController));
+static_assert (offsetof (kernels::sfz::SourceView, initialSwitch) == offsetof (CarveFxSfz, initial_switch));
 
 namespace
 {

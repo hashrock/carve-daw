@@ -39,6 +39,7 @@ namespace carve::kernels
 //        change (K::PortBridge::changedSounds, carve_fx_set_sounds); for
 //        the SF2 player, its font and preset (changedFont, carve_fx_set_font);
 //        for the break slicer, its loop (changedLoop, carve_fx_set_loop);
+//        for the SFZ Player, its instrument (changedSfz, carve_fx_set_sfz);
 //        for the UTAU singer, the snippets the block's triggers name and the
 //        live-note recording (handSnippets, carve_fx_set_snippets); for the
 //        Kick Designer, its newest kick (changedKick, carve_fx_set_kick)
@@ -165,6 +166,17 @@ public:
                 static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxFont)
                                && alignof (View) == alignof (CarveFxFont));
                 carve_fx_set_font (fx, reinterpret_cast<const CarveFxFont*> (font), bank, program);
+            });
+
+        // The SFZ Player's instrument, when another was published: a view
+        // into the source the bridge holds until it hands the next.
+        if constexpr (requires { Bridge::handsSfz; })
+            bridge.changedSfz ([this] (const auto* sfz)
+            {
+                using View = std::remove_cvref_t<decltype (*sfz)>;
+                static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxSfz)
+                               && alignof (View) == alignof (CarveFxSfz));
+                carve_fx_set_sfz (fx, reinterpret_cast<const CarveFxSfz*> (sfz));
             });
 
         // The break slicer's loop, when another was published: a view into

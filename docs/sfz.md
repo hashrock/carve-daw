@@ -8,15 +8,29 @@ SFZ 音源 (`.sfz` と、それが名前で指すサンプルのフォルダー)
 | 層 | ファイル | 中身 |
 |---|---|---|
 | `kernels` | `src/kernels/sfz/SfzFile.*` | SFZ のテキストを `Instrument` (リージョンの並び、キースイッチ、未対応のオペコード) に読む。ファイルは読まない (`#include` は呼び出し側が渡す関数で読む) |
-| `kernels` | `src/kernels/sfz/SfzKernel.*` | 再生。ボイス 96、線形補間、DAHDSR のアンプ EG、ループ、ラウンドロビン、乱数、キースイッチ、リリーストリガー、チョークグループ、サスティンペダル、ピッチベンド |
+| `kernels` | `src/kernels/sfz/SfzKernel.*` | 再生の C++ 版 (Rust 版の基準)。ボイス 96、線形補間、DAHDSR のアンプ EG、ループ、ラウンドロビン、乱数、キースイッチ、リリーストリガー、チョークグループ、サスティンペダル、ピッチベンド。`Source::index` が音源を平らな `RegionView` / `SourceView` に並べ、再生はそれだけを読む |
+| carve-core | `carve-core/src/instruments/sfz.rs` | 再生の Rust 版。`SfzKernel.cpp` を 1 行ずつ移したもの。同じ `SourceView` のバイト列を読む |
 | `plugins` | `src/plugins/SfzPlugin.*` | `.sfz` を読み、サンプルをデコードして (`readSamplerFile`。同じファイルは 1 度だけ) カーネルの `Shared` に渡す |
 | `model` | `Generator::getSfzFile` / `setSfzFile` | SF2 Player と同じく SOUND ノード 1 つで `.sfz` を持つ。プラグインの状態は持たない |
 | `sync` | `InstrumentTypes.h`、`LiveSync.cpp`、`CoreRender.cpp` | 再生用の Shared を埋め、書き出しでは自前の Shared に読ませる |
 | `app` | `SfzEditor.*`、`GeneratorController.cpp` | Inst タブ (ファイル、奏法の一覧、未対応の表示)、追加メニュー、Sound Library |
 
-carve-core では Rust のポートがないので、C++ のカーネルを `CorePlugin` としてブロックごとに呼ぶ
-(hosted の経路)。SF2 Player や Sampler のように native にするなら、カーネルを `kernels::Ported` に
-してポートを書く (carve-core/docs/README.md)。
+再生は SF2 Player と同じく Rust 版が受け持つ (`SfzPlugin` = `PluginType<kernels::Ported<SfzKernel>>`)。
+
+- **native** (carve-core が曲を鳴らすとき): パッチは `{ "path", "modified" }` だけ。carve-core が
+  ホストに `lend_sfz` で音源を借りる。ホスト側 (CoreRender.cpp の `lendSfz`) は `loadSfz` で読んだもの
+  (ウィンドウの Shared と同じ 1 つ) を `SourceView` にして貸す
+- **hosted** (ウィンドウ、`CARVE_HOSTED_INSTRUMENTS`): `SfzKernel::PortBridge` が Shared の Source を持ち、
+  新しいものが出たら `carve_fx_set_sfz` で `SourceView` を渡す
+- いま効いているキースイッチは、ポートがメーターとして毎ブロック返し (`meters()[0]`)、
+  `SfzKernel::publishMeters` が `Shared::currentSwitch` に書く。エディターはそれを読む
+
+`.sfz` の読み込み (パーサー) は C++ のまま。Rust 版は読まれたものを鳴らすだけ。
+
+C++ 版と Rust 版が同じ音であることは `carve-render --check-rust-ports` (ランダムな音源・ノート・CC・
+差し替えで 1 サンプルずつ比べる) と、`carve-sync-tests "[sfz]"` の native と hosted の書き出しの比較で確かめる。
+`SfzKernel.cpp` は `CARVE_PORTED_KERNEL_SOURCES` に入っていて `-ffp-contract=off` で組む。乱数は
+juce::Random ではなく xorshift32 (両方に同じものを書いた)。
 
 ## 読むオペコード
 

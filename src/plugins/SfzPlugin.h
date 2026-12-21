@@ -3,13 +3,17 @@
 #include <memory>
 
 #include "PluginType.h"
+#include "kernels/plugin/RustPort.h"
 #include "kernels/sfz/SfzKernel.h"
 
 namespace carve::plugins
 {
 
-// The SFZ player: kernels::sfz's, in C++ (no Rust port yet), which carve-core
-// hosts as a CorePlugin per block.
+// The SFZ player: kernels::sfz::SfzKernel's description, played by its Rust
+// port (carve-core/src/instruments/sfz.rs, through kernels::RustPort), handed
+// views into the source the kernel's Shared holds. In a song carve-core
+// plays, it plays natively: its patch names the file and the load is lent
+// (CoreRender.cpp's lendSfz).
 //
 // What it plays is set from outside, like the SF2 player's: the sync hands it
 // the generator's .sfz (Generator::getSfzFile), so nothing but its level is
@@ -19,7 +23,8 @@ namespace carve::plugins
 // player's is: a render that began before the samples were in would open on
 // silence. Each sample is decoded once however many regions, players or
 // instruments name it (readSamplerFile's cache).
-using SfzPlugin = PluginType<kernels::sfz::SfzKernel>;
+using SfzPortKernel = kernels::Ported<kernels::sfz::SfzKernel>;
+using SfzPlugin = PluginType<SfzPortKernel>;
 
 // An .sfz read with its samples. A sample that is missing or unreadable
 // leaves its regions silent and is counted in `missing`.

@@ -36,23 +36,95 @@ const layout::EditorLayout SfzKernel::editorLayout {
 };
 
 //==============================================================================
+RegionView RegionView::of (const Region& r, const sampler::AudioData* audio) noexcept
+{
+    RegionView v;
+    if (audio != nullptr && audio->buffer.getNumSamples() > 0 && audio->buffer.getNumChannels() > 0)
+    {
+        const auto& buffer = audio->buffer;
+        v.left = buffer.getReadPointer (0);
+        v.right = buffer.getReadPointer (buffer.getNumChannels() > 1 ? 1 : 0);
+        v.frames = buffer.getNumSamples();
+        v.sampleRate = audio->sampleRate;
+        v.channels = buffer.getNumChannels();
+    }
+
+    v.loKey = r.loKey;
+    v.hiKey = r.hiKey;
+    v.loVel = r.loVel;
+    v.hiVel = r.hiVel;
+    v.keyCenter = r.keyCenter;
+    v.keyTrack = r.keyTrack;
+    v.transpose = r.transpose;
+    v.tune = r.tune;
+    v.bendUp = r.bendUp;
+    v.bendDown = r.bendDown;
+    v.volume = r.volume;
+    v.amplitude = r.amplitude;
+    v.pan = r.pan;
+    v.ampVelTrack = r.ampVelTrack;
+    v.offset = r.offset;
+    v.end = r.end;
+    v.loopStart = r.loopStart;
+    v.loopEnd = r.loopEnd;
+    v.loopMode = (std::int32_t) r.loopMode;
+    v.trigger = (std::int32_t) r.trigger;
+    v.ampDelay = r.amp.delay;
+    v.ampAttack = r.amp.attack;
+    v.ampHold = r.amp.hold;
+    v.ampDecay = r.amp.decay;
+    v.ampSustain = r.amp.sustain;
+    v.ampRelease = r.amp.release;
+    v.seqLength = r.seqLength;
+    v.seqPosition = r.seqPosition;
+    v.loRand = r.loRand;
+    v.hiRand = r.hiRand;
+    v.swLast = r.swLast;
+    v.swDown = r.swDown;
+    v.swUp = r.swUp;
+    v.swPrevious = r.swPrevious;
+    v.group = r.group;
+    v.offBy = r.offBy;
+    v.offMode = (std::int32_t) r.offMode;
+    return v;
+}
+
 void Source::index()
 {
-    for (auto& keys : attackRegions)
-        keys.clear();
-    for (auto& keys : releaseRegions)
-        keys.clear();
+    regions.clear();
+    controllers.clear();
+    view = {};
 
-    if (instrument == nullptr)
-        return;
-
-    for (size_t i = 0; i < instrument->regions.size(); ++i)
+    if (instrument != nullptr)
     {
-        const auto& r = instrument->regions[i];
-        auto& table = r.trigger == Trigger::release ? releaseRegions : attackRegions;
-        for (int k = r.loKey; k <= r.hiKey; ++k)
-            table[(size_t) k].push_back ((int) i);
+        regions.reserve (instrument->regions.size());
+        for (size_t i = 0; i < instrument->regions.size(); ++i)
+        {
+            const auto& r = instrument->regions[i];
+            auto v = RegionView::of (r, i < audio.size() ? audio[i].get() : nullptr);
+            v.firstController = (std::uint32_t) controllers.size();
+            v.numControllers = (std::uint32_t) r.controllers.size();
+            for (const auto& c : r.controllers)
+                controllers.push_back ({ c.cc, c.lo, c.hi });
+            regions.push_back (v);
+
+            if (r.trigger == Trigger::release)
+                for (int k = r.loKey; k <= r.hiKey; ++k)
+                    view.releaseKeys[k] = 1;
+        }
+
+        for (int k = 0; k < 128; ++k)
+        {
+            view.initialControllers[k] = instrument->initialControllers[(size_t) k];
+            view.switchKeys[k] = instrument->isSwitchKey (k) ? 1 : 0;
+        }
+        view.initialSwitch = instrument->initialSwitch();
     }
+
+    view.regions = regions.data();
+    view.numRegions = regions.size();
+    view.controllers = controllers.data();
+    view.numControllers = controllers.size();
 }
 
 //==============================================================================
@@ -62,20 +134,22 @@ void SfzKernel::prepare (const ProcessSpec& spec)
     scratch.assign ((size_t) juce::jmax (spec.maxBlockSize, 512) * 2, 0.0f);
 
     source = shared.source.get();
+    view = source != nullptr ? &source->view : nullptr;
     for (auto& v : voices)
         v = {};
 
-    held.reset();
+    held.fill (false);
+    numHeld = 0;
     roundRobin.fill (0);
     releaseRobin.fill (0);
     pedal = false;
     bend = 0.0f;
     previousNote = -1;
 
-    if (source != nullptr && source->instrument != nullptr)
+    if (view != nullptr)
     {
-        controllers = source->instrument->initialControllers;
-        currentSwitch = source->instrument->initialSwitch();
+        std::copy (std::begin (view->initialControllers), std::end (view->initialControllers), controllers.begin());
+        currentSwitch = view->initialSwitch;
     }
     else
     {
@@ -98,18 +172,24 @@ void SfzKernel::takeSource() noexcept
         v = {};
 
     source = latest;
-    if (source->instrument != nullptr)
-    {
-        controllers = source->instrument->initialControllers;
-        currentSwitch = source->instrument->initialSwitch();
-    }
+    view = &source->view;
+    std::copy (std::begin (view->initialControllers), std::end (view->initialControllers), controllers.begin());
+    currentSwitch = view->initialSwitch;
     shared.currentSwitch.store (currentSwitch, std::memory_order_relaxed);
 }
 
-//==============================================================================
-bool SfzKernel::meetsConditions (const Region& r, int note, int velocity) const noexcept
+float SfzKernel::nextRandom() noexcept
 {
-    if (! r.covers (note, velocity))
+    randomState ^= randomState << 13;
+    randomState ^= randomState >> 17;
+    randomState ^= randomState << 5;
+    return (float) (randomState >> 8) * (1.0f / 16777216.0f);
+}
+
+//==============================================================================
+bool SfzKernel::meetsConditions (const RegionView& r, int note, int velocity) const noexcept
+{
+    if (note < r.loKey || note > r.hiKey || velocity < r.loVel || velocity > r.hiVel)
         return false;
 
     if (r.swLast >= 0 && r.swLast != currentSwitch)
@@ -121,68 +201,76 @@ bool SfzKernel::meetsConditions (const Region& r, int note, int velocity) const 
     if (r.swPrevious >= 0 && r.swPrevious != previousNote)
         return false;
 
-    for (const auto& c : r.controllers)
+    for (std::uint32_t i = 0; i < r.numControllers; ++i)
+    {
+        const auto& c = view->controllers[r.firstController + i];
         if (controllers[(size_t) c.cc] < c.lo || controllers[(size_t) c.cc] > c.hi)
             return false;
+    }
 
     return true;
 }
 
-void SfzKernel::startRegions (const std::vector<int>& candidates, int note, int velocity, bool releaseTrigger) noexcept
+void SfzKernel::startRegions (int note, int velocity, bool releaseTrigger) noexcept
 {
-    const auto& regions = source->instrument->regions;
-
     // One draw and one round-robin turn per note, shared by every region it
     // starts, so layers stay together.
-    const auto draw = random.nextFloat();
+    const auto draw = nextRandom();
     auto& robin = releaseTrigger ? releaseRobin : roundRobin;
     const auto turn = robin[(size_t) note]++;
-    const bool othersHeld = (held.count() - (held[(size_t) note] ? 1u : 0u)) > 0;
+    const bool othersHeld = numHeld - (held[(size_t) note] ? 1 : 0) > 0;
 
-    for (const auto index : candidates)
+    // Every region, in the file's order: a library has a few thousand at
+    // most, and a key's are a handful of comparisons each.
+    for (size_t i = 0; i < view->numRegions; ++i)
     {
-        const auto& r = regions[(size_t) index];
+        const auto& r = view->regions[i];
 
+        if ((r.trigger == (std::int32_t) Trigger::release) != releaseTrigger)
+            continue;
         if (! meetsConditions (r, note, velocity))
             continue;
         if (draw < r.loRand || draw >= r.hiRand)
             continue;
         if (r.seqLength > 1 && (int) (turn % (std::uint32_t) r.seqLength) != r.seqPosition - 1)
             continue;
-        if (r.trigger == Trigger::first && othersHeld)
+        if (r.trigger == (std::int32_t) Trigger::first && othersHeld)
             continue;
-        if (r.trigger == Trigger::legato && ! othersHeld)
+        if (r.trigger == (std::int32_t) Trigger::legato && ! othersHeld)
             continue;
 
-        startVoice (index, note, velocity, releaseTrigger);
+        startVoice (r, note, velocity, releaseTrigger);
     }
 }
 
 void SfzKernel::noteOn (int note, int velocity) noexcept
 {
-    const auto* instrument = source != nullptr ? source->instrument.get() : nullptr;
-    if (instrument == nullptr)
+    if (view == nullptr)
         return;
 
-    if (instrument->isSwitchKey (note))
+    if (view->switchKeys[note] != 0)
     {
         currentSwitch = note;
         shared.currentSwitch.store (note, std::memory_order_relaxed);
     }
 
+    if (! held[(size_t) note])
+        ++numHeld;
     held[(size_t) note] = true;
     heldVelocity[(size_t) note] = velocity;
 
-    startRegions (source->attackRegions[(size_t) note], note, velocity, false);
+    startRegions (note, velocity, false);
     previousNote = note;
 }
 
 void SfzKernel::noteOff (int note) noexcept
 {
-    if (source == nullptr || source->instrument == nullptr)
+    if (view == nullptr)
         return;
 
     const bool wasHeld = held[(size_t) note];
+    if (wasHeld)
+        --numHeld;
     held[(size_t) note] = false;
 
     for (auto& v : voices)
@@ -194,23 +282,21 @@ void SfzKernel::noteOff (int note) noexcept
                 release (v);
         }
 
-    if (wasHeld && ! source->releaseRegions[(size_t) note].empty())
-        startRegions (source->releaseRegions[(size_t) note], note, heldVelocity[(size_t) note], true);
+    if (wasHeld && view->releaseKeys[note] != 0)
+        startRegions (note, heldVelocity[(size_t) note], true);
 }
 
-void SfzKernel::startVoice (int regionIndex, int note, int velocity, bool releaseTrigger) noexcept
+void SfzKernel::startVoice (const RegionView& r, int note, int velocity, bool releaseTrigger) noexcept
 {
-    const auto& r = source->instrument->regions[(size_t) regionIndex];
-    const auto* audio = source->audio[(size_t) regionIndex].get();
-    if (audio == nullptr || audio->buffer.getNumSamples() == 0)
+    if (r.left == nullptr || r.frames <= 0)
         return;
 
     // A choke group: what this region's group switches off goes first.
     if (r.group != 0)
         for (auto& v : voices)
-            if (v.active() && v.region != nullptr && v.region->offBy == r.group)
+            if (v.active() && v.region->offBy == r.group)
             {
-                if (v.region->offMode == OffMode::normal)
+                if (v.region->offMode == (std::int32_t) OffMode::normal)
                     release (v);
                 else
                     cut (v, cutSeconds);
@@ -237,16 +323,15 @@ void SfzKernel::startVoice (int regionIndex, int note, int velocity, bool releas
         }
     }
 
-    const auto frames = (juce::int64) audio->buffer.getNumSamples();
+    const auto frames = r.frames;
     Voice v;
     v.region = &r;
-    v.audio = audio;
     v.note = releaseTrigger ? -1 : note;
     v.age = nextAge++;
-    v.position = (double) juce::jlimit<juce::int64> (0, frames - 1, r.offset);
-    v.end = r.end >= 0 ? juce::jlimit<juce::int64> (1, frames, r.end + 1) : frames;
+    v.position = (double) std::clamp<std::int64_t> (r.offset, 0, frames - 1);
+    v.end = r.end >= 0 ? std::clamp<std::int64_t> (r.end + 1, 1, frames) : frames;
 
-    const auto mode = r.loopMode;
+    const auto mode = (LoopMode) r.loopMode;
     const bool hasLoop = r.loopEnd > r.loopStart && r.loopStart >= 0 && r.loopEnd < frames;
     v.loops = hasLoop && (mode == LoopMode::loopContinuous || mode == LoopMode::loopSustain);
     v.loopStart = r.loopStart;
@@ -258,7 +343,7 @@ void SfzKernel::startVoice (int regionIndex, int note, int velocity, bool releas
     // Ten octaves either way at most: past that no sample says anything.
     const auto cents = juce::jlimit (-12000.0f, 12000.0f,
                                      (float) (note - r.keyCenter) * r.keyTrack + (float) r.transpose * 100.0f + r.tune);
-    v.baseStep = std::exp2 (cents / 1200.0) * audio->sampleRate / sampleRate;
+    v.baseStep = std::exp2 ((double) cents / 1200.0) * r.sampleRate / sampleRate;
     updatePitch (v);
 
     // Level: the region's, and the velocity's through amp_veltrack (the
@@ -271,7 +356,7 @@ void SfzKernel::startVoice (int regionIndex, int note, int velocity, bool releas
 
     // Pan: a balance for a stereo sample, equal power for a mono one.
     const auto pan = juce::jlimit (-1.0f, 1.0f, r.pan / 100.0f);
-    if (audio->buffer.getNumChannels() > 1)
+    if (r.channels > 1)
     {
         v.gainLeft = gain * juce::jmin (1.0f, 1.0f - pan);
         v.gainRight = gain * juce::jmin (1.0f, 1.0f + pan);
@@ -283,7 +368,7 @@ void SfzKernel::startVoice (int regionIndex, int note, int velocity, bool releas
         v.gainRight = gain * std::sin (angle) * juce::MathConstants<float>::sqrt2;
     }
 
-    v.sustainLevel = juce::jlimit (0.0f, 1.0f, r.amp.sustain / 100.0f);
+    v.sustainLevel = juce::jlimit (0.0f, 1.0f, r.ampSustain / 100.0f);
     enterStage (v, Stage::delay);
     *voice = v;
 }
@@ -291,14 +376,19 @@ void SfzKernel::startVoice (int regionIndex, int note, int velocity, bool releas
 void SfzKernel::updatePitch (Voice& v) const noexcept
 {
     const auto range = bend >= 0.0f ? v.region->bendUp : -v.region->bendDown;
-    v.step = v.baseStep * std::exp2 (bend * range / 1200.0);
+    v.step = v.baseStep * std::exp2 ((double) (bend * range) / 1200.0);
 }
 
 //==============================================================================
+int SfzKernel::samplesFor (float seconds) const noexcept
+{
+    // The parser keeps an envelope's times finite and within a day.
+    return (int) std::clamp<double> (std::round ((double) seconds * sampleRate), 0.0, 2147483647.0);
+}
+
 void SfzKernel::enterStage (Voice& v, Stage stage) noexcept
 {
-    const auto& env = v.region->amp;
-    const auto samples = [this] (float seconds) { return juce::jmax (0, (int) std::lround (seconds * sampleRate)); };
+    const auto& r = *v.region;
 
     for (;;)
     {
@@ -309,14 +399,14 @@ void SfzKernel::enterStage (Voice& v, Stage stage) noexcept
             case Stage::delay:
                 v.level = 0.0f;
                 v.rate = 0.0f;
-                v.stageLeft = samples (env.delay);
+                v.stageLeft = samplesFor (r.ampDelay);
                 if (v.stageLeft > 0)
                     return;
                 stage = Stage::attack;
                 continue;
 
             case Stage::attack:
-                v.stageLeft = samples (env.attack);
+                v.stageLeft = samplesFor (r.ampAttack);
                 if (v.stageLeft > 0)
                 {
                     v.rate = (1.0f - v.level) / (float) v.stageLeft;
@@ -328,14 +418,14 @@ void SfzKernel::enterStage (Voice& v, Stage stage) noexcept
 
             case Stage::hold:
                 v.rate = 0.0f;
-                v.stageLeft = samples (env.hold);
+                v.stageLeft = samplesFor (r.ampHold);
                 if (v.stageLeft > 0)
                     return;
                 stage = Stage::decay;
                 continue;
 
             case Stage::decay:
-                v.stageLeft = samples (env.decay);
+                v.stageLeft = samplesFor (r.ampDecay);
                 if (v.stageLeft > 0)
                 {
                     v.rate = (v.sustainLevel - v.level) / (float) v.stageLeft;
@@ -355,7 +445,7 @@ void SfzKernel::enterStage (Voice& v, Stage stage) noexcept
                 return;
 
             case Stage::release:
-                v.stageLeft = juce::jmax (1, samples (juce::jmax (minReleaseSeconds, env.release)));
+                v.stageLeft = juce::jmax (1, samplesFor (juce::jmax (minReleaseSeconds, r.ampRelease)));
                 v.rate = -v.level / (float) v.stageLeft;
                 return;
 
@@ -377,7 +467,7 @@ void SfzKernel::cut (Voice& v, float seconds) noexcept
         return;
 
     v.stage = Stage::release;
-    v.stageLeft = juce::jmax (1, (int) std::lround (seconds * sampleRate));
+    v.stageLeft = juce::jmax (1, samplesFor (seconds));
     v.rate = -v.level / (float) v.stageLeft;
 }
 
@@ -406,15 +496,18 @@ void SfzKernel::advanceEnvelope (Voice& v) noexcept
 //==============================================================================
 void SfzKernel::handleMidi (const juce::MidiMessage& m) noexcept
 {
+    // Read as the port reads the bytes (carve-core's sfz.rs): a key or
+    // controller number past 127 is taken modulo 128.
     if (m.isNoteOn())
-        noteOn (m.getNoteNumber(), juce::jlimit (1, 127, (int) m.getVelocity()));
+        noteOn (m.getNoteNumber() & 127, juce::jlimit (1, 127, (int) m.getVelocity()));
     else if (m.isNoteOff())
-        noteOff (m.getNoteNumber());
+        noteOff (m.getNoteNumber() & 127);
     else if (m.isAllSoundOff())
     {
         for (auto& v : voices)
             cut (v, cutSeconds);
-        held.reset();
+        held.fill (false);
+        numHeld = 0;
     }
     else if (m.isAllNotesOff())
     {
@@ -431,7 +524,7 @@ void SfzKernel::handleMidi (const juce::MidiMessage& m) noexcept
     }
     else if (m.isController())
     {
-        const auto cc = m.getControllerNumber();
+        const auto cc = m.getControllerNumber() & 127;
         const auto value = m.getControllerValue();
         controllers[(size_t) cc] = value;
 
@@ -452,25 +545,24 @@ void SfzKernel::handleMidi (const juce::MidiMessage& m) noexcept
 
 void SfzKernel::renderVoice (Voice& v, float* left, float* right, int numSamples) noexcept
 {
-    const auto& buffer = v.audio->buffer;
-    const auto* inLeft = buffer.getReadPointer (0);
-    const auto* inRight = buffer.getReadPointer (buffer.getNumChannels() > 1 ? 1 : 0);
+    const auto* inLeft = v.region->left;
+    const auto* inRight = v.region->right;
 
     // Loop while the note holds a loop_sustain region; after its note-off
     // it plays on through the loop's end.
-    const bool looping = v.loops && (v.region->loopMode == LoopMode::loopContinuous || v.stage != Stage::release);
+    const bool looping = v.loops && (v.region->loopMode == (std::int32_t) LoopMode::loopContinuous || v.stage != Stage::release);
 
     for (int i = 0; i < numSamples; ++i)
     {
         if (! v.active())
             return;
 
-        auto index = (juce::int64) v.position;
+        auto index = (std::int64_t) v.position;
 
         if (looping && index >= v.loopEnd)
         {
             v.position -= (double) (v.loopEnd - v.loopStart);
-            index = (juce::int64) v.position;
+            index = (std::int64_t) v.position;
         }
 
         if (index + 1 >= v.end)
@@ -501,7 +593,7 @@ void SfzKernel::render (float* left, float* right, int numSamples) noexcept
 void SfzKernel::process (const ProcessBlock& block) noexcept
 {
     for (int c = 0; c < block.numChannels; ++c)
-        juce::FloatVectorOperations::clear (block.channels[c], block.numSamples);
+        std::fill (block.channels[c], block.channels[c] + block.numSamples, 0.0f);
 
     takeSource();
 
@@ -512,7 +604,8 @@ void SfzKernel::process (const ProcessBlock& block) noexcept
     {
         for (auto& v : voices)
             cut (v, cutSeconds);
-        held.reset();
+        held.fill (false);
+        numHeld = 0;
         pedal = false;
     }
 
@@ -520,35 +613,36 @@ void SfzKernel::process (const ProcessBlock& block) noexcept
     auto* left = scratch.data();
     auto* right = scratch.data() + maxChunk;
 
-    const auto target = juce::Decibels::decibelsToGain (block.parameters.empty() ? 0.0f : block.parameters[level], -60.0f);
+    levelGain = juce::Decibels::decibelsToGain (block.parameters.empty() ? 0.0f : block.parameters[level], -60.0f);
 
+    // Plain loops rather than FloatVectorOperations, whose vector code may
+    // fuse the multiply and add: the port must add the same bits.
     auto renderTo = [&] (int start, int count)
     {
         while (count > 0)
         {
             const auto chunk = juce::jmin (count, maxChunk);
-            juce::FloatVectorOperations::clear (left, chunk);
-            juce::FloatVectorOperations::clear (right, chunk);
+            std::fill (left, left + chunk, 0.0f);
+            std::fill (right, right + chunk, 0.0f);
             render (left, right, chunk);
 
-            juce::FloatVectorOperations::addWithMultiply (block.channels[0] + start, left, levelGain, chunk);
-            if (block.numChannels > 1)
-                juce::FloatVectorOperations::addWithMultiply (block.channels[1] + start, right, levelGain, chunk);
-            else
-                juce::FloatVectorOperations::addWithMultiply (block.channels[0] + start, right, levelGain, chunk);
+            auto* outLeft = block.channels[0] + start;
+            auto* outRight = block.numChannels > 1 ? block.channels[1] + start : outLeft;
+            for (int i = 0; i < chunk; ++i)
+                outLeft[i] += left[i] * levelGain;
+            for (int i = 0; i < chunk; ++i)
+                outRight[i] += right[i] * levelGain;
 
             start += chunk;
             count -= chunk;
         }
     };
 
-    levelGain = target;
-
     // Up to each event, then the event, so a note lands on its own sample.
     int pos = 0;
     for (const auto& m : block.midi)
     {
-        const auto at = juce::jlimit (0, block.numSamples, (int) std::lround (m.getTimeStamp() * sampleRate));
+        const auto at = (int) std::clamp<double> (std::round (m.getTimeStamp() * sampleRate), 0.0, (double) block.numSamples);
         if (at > pos)
         {
             renderTo (pos, at - pos);
