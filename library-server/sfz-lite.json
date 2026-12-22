@@ -1,0 +1,66 @@
+{
+  "comment": "The light SFZ instruments Carve DAW offers for download. scripts/make-lite-sfz.py reads one mapping of each author's distribution (unpacked, unchanged; paths starting with ~ are on the machine that runs it) and writes a thinned copy with 16-bit FLAC samples. See the script's docstring for what each key under lite does. Target: 50-95 MB for all three.",
+  "instruments": [
+    {
+      "id": "emilyguitar",
+      "name": "Emilyguitar",
+      "author": "Karoryfer Lecolds (D. Smolken)",
+      "homepage": "https://github.com/sfzinstruments/karoryfer.emilyguitar",
+      "repository": "https://github.com/sfzinstruments/karoryfer.emilyguitar",
+      "license": "CC0-1.0",
+      "credit": "Emilyguitar by Karoryfer Lecolds, CC0 — https://github.com/sfzinstruments/karoryfer.emilyguitar",
+      "source": "~/sfz/karoryfer.emilyguitar",
+      "sfz": "emily_basic.sfz",
+      "lite": {
+        "velocityLayers": 4,
+        "roundRobins": 3,
+        "keyStep": 3,
+        "trimDb": -60,
+        "maxSeconds": 8
+      }
+    },
+    {
+      "id": "fashionbass",
+      "name": "Fashionbass",
+      "author": "Karoryfer Lecolds (D. Smolken)",
+      "homepage": "https://github.com/sfzinstruments/karoryfer.fashionbass",
+      "repository": "https://github.com/sfzinstruments/karoryfer.fashionbass",
+      "license": "CC0-1.0",
+      "credit": "Fashionbass by Karoryfer Lecolds, CC0 — https://github.com/sfzinstruments/karoryfer.fashionbass",
+      "source": "~/sfz/karoryfer.fashionbass",
+      "sfz": "fashionbass.sfz",
+      "lite": {
+        "velocityLayers": 4,
+        "roundRobins": 2,
+        "keyStep": 3,
+        "trimDb": -60,
+        "maxSeconds": 8
+      }
+    },
+    {
+      "id": "virtuosity-drums",
+      "name": "Virtuosity Drums",
+      "author": "Versilian Studios / Virtuosity Musical Instruments (drums by Austin McMahon)",
+      "homepage": "https://github.com/sfzinstruments/virtuosity_drums",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "license": "CC0-1.0",
+      "credit": "Virtuosity Drums, CC0 — https://github.com/sfzinstruments/virtuosity_drums",
+      "source": "~/sfz/virtuosity_drums",
+      "sfz": "Programs/06-mid-mic.sfz",
+      "lite": {
+        "velocityLayers": 5,
+        "roundRobins": 2,
+        "layersAsRoundRobins": true,
+        "drop": [
+          {"opcode": "amplitude_oncc113"},
+          {"opcode": "locc21"}
+        ],
+        "strip": ["hicc21", "label_cc21", "label_cc113", "set_cc113"],
+        "dropNote": "one stereo mic (mid) only; no snares-off or Epic layers",
+        "trimDb": -60,
+        "maxSeconds": 6,
+        "sampleRate": 44100
+      }
+    }
+  ]
+}
