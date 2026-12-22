@@ -1548,7 +1548,10 @@ target_compile_definitions(carve-render PRIVATE
     CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2"
     # Where the references for the carve-core checks' scenarios are kept
     # (rendered by the engine the app played through before carve-core).
-    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json")
+    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json"
+    # The scenarios that sound a little different off Apple, read there in
+    # place of the shared ones (tests/CoreReferences.cpp, offApple).
+    CARVE_CORE_REFERENCES_OTHER_OS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references-other-os.json")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)

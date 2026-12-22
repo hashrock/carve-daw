@@ -20,6 +20,13 @@
 // against change, not against tracktion. The sample songs have entries from
 // both checks (their exports, and "playback / <song>"), so a change to how
 // they sound is written again by running both.
+//
+// They were rendered on a Mac. A scenario that sounds a little different on
+// Linux and Windows (Back Room's drums: the OS's libm) has an entry of its
+// own in tests/references/core-references-other-os.json, read there in
+// place of the shared one and rewritten there by
+// CARVE_WRITE_CORE_REFERENCES=core. A change to such a scenario's sound is
+// written again on a Mac and on Linux.
 namespace carve::test::references
 {
 

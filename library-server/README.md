@@ -59,3 +59,27 @@ uploads the two `library.json` last, so a list never names a file that is not th
 After the change to v2, deploy the Worker once (it serves `/v2/` too) and
 upload, or the app finds no list until then and shows the copy it cached.
 The zips are deterministic: the same sources give the same SHA-256.
+
+## Light SFZ instruments
+
+Three CC0 SFZ instruments are offered as light copies rather than the authors'
+full distributions, which are 0.2 to 1.4 GB each. `sfz-lite.json` says, for
+each, which mapping to start from and how much to keep;
+`scripts/make-lite-sfz.py` reads it, thins the mapping (velocity layers, round
+robins, sampled pitches, silent tails) and writes one flat `.sfz` beside its
+samples as 16-bit FLAC.
+
+| id | Instrument | Source mapping | Kept | Size |
+| --- | --- | --- | --- | --- |
+| `emilyguitar` | Emilyguitar (Karoryfer) | `emily_basic.sfz` | 4 velocities, 3 round robins, pitches a minor third apart | 14 MB |
+| `fashionbass` | Fashionbass (Karoryfer) | `fashionbass.sfz` | 4 of 5 velocities, 2 of 3 round robins, minor thirds | 21 MB |
+| `virtuosity-drums` | Virtuosity Drums | `Programs/06-mid-mic.sfz` | the stereo mid mic, 5 velocities × 2 hits, no snares-off or Epic layers, 44.1 kHz | 32 MB |
+
+    git clone --depth 1 https://github.com/sfzinstruments/karoryfer.emilyguitar ~/sfz/karoryfer.emilyguitar
+    git clone --depth 1 https://github.com/sfzinstruments/karoryfer.fashionbass ~/sfz/karoryfer.fashionbass
+    git clone --depth 1 https://github.com/sfzinstruments/virtuosity_drums ~/sfz/virtuosity_drums
+    scripts/make-lite-sfz.py                    # into build-sfz-lite/, about 66 MB in all
+    scripts/make-lite-sfz.py --dry-run          # only count what would be kept
+
+The output folders are meant to become packs in `packs.json` (kind `sfz`) once
+the app reads SFZ.
