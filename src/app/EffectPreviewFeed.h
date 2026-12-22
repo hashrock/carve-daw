@@ -47,7 +47,8 @@ public:
         return false;
     }
 
-    // Whether anything draws it: while nothing does, nothing is rendered.
+    // Whether anything draws it that can be seen: while nothing does, nothing
+    // is rendered.
     virtual void setWanted (bool wanted)  { juce::ignoreUnused (wanted); }
 
     // Rendering, or why the last render failed; empty when neither.

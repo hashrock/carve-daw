@@ -85,6 +85,8 @@ public:
     void setSpectrogram (std::unique_ptr<SpectrogramPreview>);
     // Off, it is the curve alone (Foresight's badge).
     void showSpectrogram (bool);
+    // Not while nobody can see it: then the spectrogram is left as it is.
+    void setWorking (bool);
     bool anyDucks() const;
 
     // A band, and how it is held: by its handle on the curve, or on the
@@ -161,6 +163,7 @@ private:
     EqualiserSettings settings;
     std::unique_ptr<SpectrogramPreview> spectrogram;
     bool showsSpectrogram = true;
+    bool working = true;
 
     // As matchTracks last found them, to tell the user's pick from an undo.
     juce::String matchedOverlay;

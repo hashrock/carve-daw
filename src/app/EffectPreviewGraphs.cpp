@@ -128,6 +128,20 @@ DynamicsPreviewGraph::~DynamicsPreviewGraph()
         source->removeChangeListener (this);
 }
 
+void DynamicsPreviewGraph::setWorking (bool now)
+{
+    if (now == isTimerRunning())
+        return;
+
+    if (! now)
+    {
+        stopTimer();
+        return;
+    }
+    startTimerHz (30);
+    recompute();
+}
+
 void DynamicsPreviewGraph::timerCallback()
 {
     recompute();
@@ -1342,16 +1356,36 @@ void PreviewedGraph::setOn (bool now)
     graph->setVisible (now || heightOff > 0);
     if (pictureFollows != nullptr)
         pictureFollows (now);
-    if (source != nullptr)
-        source->setWanted (now);
+    updateWorking();
 
-    // What needs the track turns with the parameters, which say nothing here.
-    if (! now && needsTrack != nullptr)
+    // What needs the track turns with the parameters, and a window comes and
+    // goes: neither says anything here.
+    if (now ? windowSeen != nullptr : needsTrack != nullptr)
         startTimerHz (10);
     else
         stopTimer();
     showControls();
     resized();
+}
+
+void PreviewedGraph::followWindow (std::function<bool()> isSeen)
+{
+    windowSeen = std::move (isSeen);
+    if (isOn() && windowSeen != nullptr)
+        startTimerHz (10);
+}
+
+void PreviewedGraph::updateWorking()
+{
+    const auto now = isOn() && (windowSeen == nullptr || windowSeen());
+    if (working == now)
+        return;
+
+    working = now;
+    if (source != nullptr)
+        source->setWanted (now);
+    if (onWorking != nullptr)
+        onWorking (now);
 }
 
 void PreviewedGraph::showControls()

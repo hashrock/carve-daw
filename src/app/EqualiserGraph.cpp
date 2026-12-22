@@ -82,6 +82,15 @@ void EqualiserGraph::showSpectrogram (bool shouldShow)
     refresh();
 }
 
+void EqualiserGraph::setWorking (bool now)
+{
+    if (now == working)
+        return;
+    working = now;
+    if (working)
+        refresh();
+}
+
 void EqualiserGraph::matchTracks()
 {
     if (settings.feed == nullptr || ! settings.feed->canHaveSidechain())
@@ -108,7 +117,7 @@ void EqualiserGraph::refresh()
 {
     if (isUsable())
         matchTracks();
-    if (shownSpectrogram() != nullptr && settings.values != nullptr)
+    if (working && shownSpectrogram() != nullptr && settings.values != nullptr)
         spectrogram->update (settings.values());
     repaint();
 }
