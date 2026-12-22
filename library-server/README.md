@@ -23,6 +23,9 @@ version is a new path, and `library.json` (cached 5 minutes) points at it.
 | `zetto` | Zetto 2.0 (UTAU) | ZipZap Productions | Redistributed with ZipZap's permission (X, 2026-12-04); credit and the [Terms of Use](https://www.zipzapproductions.com/utau/tou) link required |
 | `passo` | Passo 3.0 (UTAU) | ZipZap Productions | Same |
 | `generaluser-gs` | GeneralUser GS 2.0.3 (SF2) | S. Christian Collins | Free to use and to include in software; host your own copy |
+| `emilyguitar-lite` | Emilyguitar, lightened (SFZ) | Karoryfer Lecolds | CC0 |
+| `fashionbass-lite` | Fashionbass, lightened (SFZ) | Karoryfer Lecolds | CC0 |
+| `virtuosity-drums-lite` | Virtuosity Drums, lightened (SFZ) | Versilian Studios / Virtuosity Musical Instruments | CC0 |
 
 `kind` is `voicebank` (the entry is the voicebank folder), `soundfont` (an
 `.sf2`) or `sfz` (an `.sfz`, its samples in the folders it names beside it).
@@ -38,8 +41,7 @@ MIDI set of everything) or `other`. Every entry in `packs.json` needs one
 (the script refuses a pack without). An app reading an entry without one, or
 with one it does not know, files it by its kind (a voicebank under voice, an
 SF2 under multi, an SFZ under other). The SFZ packs
-planned (Emilyguitar, Fashionbass, Virtuosity Drums, all CC0, as lightened
-copies) are described in [docs/sfz.md](../docs/sfz.md).
+are described below and in [docs/sfz.md](../docs/sfz.md).
 
 Each pack's entry in `packs.json` names where its terms are, and they are
 copied into its README in full.
@@ -81,5 +83,7 @@ samples as 16-bit FLAC.
     scripts/make-lite-sfz.py                    # into build-sfz-lite/, about 66 MB in all
     scripts/make-lite-sfz.py --dry-run          # only count what would be kept
 
-The output folders are meant to become packs in `packs.json` (kind `sfz`) once
-the app reads SFZ.
+Each output folder is a pack in `packs.json` (kind `sfz`, id with `-lite` after
+it): make them before running `package-library.py`, which reads them from
+`build-sfz-lite/`. `modified` in the entry makes the pack's README say it is
+not the author's own distribution.

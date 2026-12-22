@@ -93,10 +93,20 @@ def readme_for(pack, source: Path) -> str:
         "",
         "This copy is redistributed by Carve DAW's sound library",
         "(https://github.com/hashrock/carve-daw) as the author's terms allow.",
-        "The files in the folder beside this one are the author's distribution,",
-        "unmodified. Only system files (.DS_Store, Thumbs.db, desktop.ini) were",
-        "left out.",
     ]
+    # A lightened copy (make-lite-sfz.py) must not pass for the author's own.
+    if pack.get("modified"):
+        lines += [
+            "The files in the folder beside this one are NOT the author's original",
+            "distribution: they are a smaller copy, changed as the README.txt in that",
+            "folder says. The original is at the address above.",
+        ]
+    else:
+        lines += [
+            "The files in the folder beside this one are the author's distribution,",
+            "unmodified. Only system files (.DS_Store, Thumbs.db, desktop.ini) were",
+            "left out.",
+        ]
     # Files the author's tools leave behind (an editor's project or cache),
     # taken out when the source was prepared.
     if pack.get("omitted"):
@@ -185,7 +195,8 @@ def main():
         # kind's default there, not where it was meant to be.
         if pack.get("category") not in CATEGORIES:
             sys.exit(f"{pack['id']}: category must be one of {', '.join(CATEGORIES)}, not {pack.get('category')!r}")
-        source = Path(os.path.expanduser(pack["source"]))
+        # A relative one is in the repository: what make-lite-sfz.py built.
+        source = ROOT / os.path.expanduser(pack["source"])
         files = collect(source, pack.get("include"))
         readme = readme_for(pack, source)
         base = f"v1/packs/{pack['id']}/{pack['version']}"

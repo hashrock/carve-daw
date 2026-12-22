@@ -76,13 +76,13 @@ juce::Random ではなく xorshift32 (両方に同じものを書いた)。
 その `.sfz` が指すとおりにパックのフォルダーに入れる。インストール済みのパックは追加メニューの
 Sound Library と、空の SFZ Player の Recent に並ぶ。
 
-予定しているパック (どれも CC0。軽量版を作って載せる):
+載せているパック (どれも CC0 の軽量版):
 
-| id (案) | 音源 | 軽量版の目標 |
+| id | 音源 | ダウンロード |
 |---|---|---|
-| `emilyguitar-lite` | Emilyguitar | 15〜25 MB |
-| `fashionbass-lite` | Fashionbass | 15〜30 MB |
-| `virtuosity-drums-lite` | Virtuosity Drums | 20〜40 MB |
+| `emilyguitar-lite` | Emilyguitar | 11 MB |
+| `fashionbass-lite` | Fashionbass | 19 MB |
+| `virtuosity-drums-lite` | Virtuosity Drums | 28 MB |
 
 軽量化: ベロシティ 3〜5 段、ラウンドロビン 2〜3、ギターとベースは短 3 度おきに間引いて
 `pitch_keycenter` と `lokey` / `hikey` で埋める、16 bit の FLAC。間引いた後の `.sfz` は書き直す
