@@ -6,6 +6,7 @@
 
 #include "app/SoundLibraryPack.h"
 
+using carve::app::LibraryCategory;
 using carve::app::LibraryKind;
 using carve::app::LibraryPack;
 namespace library = carve::app::library;
@@ -64,6 +65,46 @@ TEST_CASE ("A well-formed entry is read, and written back the same", "[library]"
     CHECK (again->readmeUrl == pack->readmeUrl);
     CHECK (again->sha256 == pack->sha256);
     CHECK (again->entry == pack->entry);
+}
+
+TEST_CASE ("An SFZ entry is read as one, and a kind this build does not know is dropped", "[library]")
+{
+    const auto sfz = with ("kind", "sfz");
+    REQUIRE (sfz.has_value());
+    CHECK (sfz->kind == LibraryKind::sfz);
+
+    const auto again = LibraryPack::fromVar (sfz->toVar());
+    REQUIRE (again.has_value());
+    CHECK (again->kind == LibraryKind::sfz);
+
+    // Not a voicebank by default: an entry of an unknown kind would install a
+    // file where a folder is looked for.
+    CHECK_FALSE (with ("kind", "kontakt").has_value());
+    CHECK_FALSE (without ("kind").has_value());
+}
+
+TEST_CASE ("A pack's category is the one the list names, or else its kind's", "[library]")
+{
+    const auto guitar = with ("category", "guitar");
+    REQUIRE (guitar.has_value());
+    CHECK (guitar->category == LibraryCategory::guitar);
+
+    const auto again = LibraryPack::fromVar (guitar->toVar());
+    REQUIRE (again.has_value());
+    CHECK (again->category == LibraryCategory::guitar);
+
+    // Unnamed, or named by a newer list: by what the pack is, and kept.
+    CHECK (without ("category")->category == LibraryCategory::multi);
+    CHECK (with ("category", "orchestra")->category == LibraryCategory::multi);
+
+    auto o = entry();
+    o->setProperty ("kind", "voicebank");
+    CHECK (LibraryPack::fromVar (juce::var (o.get()))->category == LibraryCategory::voice);
+    o->setProperty ("kind", "sfz");
+    CHECK (LibraryPack::fromVar (juce::var (o.get()))->category == LibraryCategory::other);
+
+    for (const auto category : carve::app::library::allCategories)
+        CHECK (carve::app::library::categoryOf (LibraryKind::sfz, carve::app::library::categoryName (category)) == category);
 }
 
 TEST_CASE ("An entry without a SHA-256 is dropped", "[library]")

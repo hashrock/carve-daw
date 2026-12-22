@@ -33,6 +33,7 @@
 #include "PitchShifterPlugin.h"
 #include "ReferencePlayerKernel.h"
 #include "SamplerPlugin.h"
+#include "SfzPlugin.h"
 #include "SaturationPlugin.h"
 #include "SlatePlugin.h"
 #include "SoundFontPlugin.h"
@@ -409,6 +410,26 @@ namespace
         }
     };
 
+    // The instrument is not in the tree but the generator's (setSfzSource).
+    //
+    // Played natively, its patch names the file (with its time, so a file
+    // rewritten makes a new patch); the .sfz is read and its samples decoded
+    // here and lent (CoreRender.cpp's lendSfz, loadSfz: the one load the
+    // window's Shared holds), laid out as the C++ player reads it.
+    template <>
+    struct CoreTraits<SfzPortKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static void fromState (const juce::ValueTree&, kernels::sfz::SfzKernel::Shared&, bool) {}
+
+        static juce::var nativePatch (const juce::ValueTree&, const InstrumentSources& sources)
+        {
+            const auto& file = sources.sfz;
+            return object ({ { "path", file == juce::File() ? juce::String() : file.getFullPathName() },
+                             { "modified", exactNumber ((double) file.getLastModificationTime().toMilliseconds()) } });
+        }
+    };
+
     // Of its own, it has nothing to play and passes the mix through (A), as
     // an export of the mix must, whatever is soloed.
     template <>
@@ -777,6 +798,7 @@ namespace
             add (std::type_identity<VocalModelKernel>());
             add (std::type_identity<GabberKickPortKernel>());
             add (std::type_identity<SoundFontPortKernel>());
+            add (std::type_identity<SfzPortKernel>());
             add (std::type_identity<ReferencePlayerKernel>());
             add (std::type_identity<MasterAnalyzerKernel>());
             return t;
@@ -932,6 +954,16 @@ bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, i
             source = soundfont::makeSource (nullptr, 0, 0, 44100.0, 1);
         shared.source.publish (std::move (source));
     });
+    return true;
+}
+
+bool setSfzSource (CorePlugin& plugin, const juce::File& file)
+{
+    auto* player = dynamic_cast<KernelCorePlugin<SfzPortKernel>*> (&plugin);
+    if (player == nullptr)
+        return false;
+
+    setSfzSource (player->getShared(), file);
     return true;
 }
 

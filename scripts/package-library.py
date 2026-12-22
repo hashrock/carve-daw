@@ -6,8 +6,13 @@ Reads library-server/packs.json. For each pack it writes, under --out:
   v1/packs/<id>/<version>/<id>-<version>.zip   the pack itself
   v1/packs/<id>/<version>/README.txt           its credits and terms, UTF-8
 
-and then v1/library.json, the list the app reads: every pack's version,
-download size, installed size, URL and SHA-256.
+and then the lists the app reads, each pack's category, version, download
+size, installed size, URL and SHA-256:
+
+  v2/library.json   every pack: what the app reads from the SFZ Player on
+  v1/library.json   the kinds apps from before it know (voicebank, soundfont):
+                    they read any other kind as a voicebank, so an SFZ pack
+                    there would be a singer that never loads
 
 The zip holds README-Carve.txt at its root and the author's distribution,
 unchanged, in one folder beside it. Timestamps and order are fixed, so the
@@ -36,6 +41,11 @@ DEFAULT_BASE_URL = "https://carve-library.hashrock.workers.dev"
 BUCKET = "carve-library"
 SKIP = {".DS_Store", "__MACOSX", "Thumbs.db", "desktop.ini"}
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
+KINDS = ("voicebank", "soundfont", "sfz")
+# What apps from before v2 know (and read every other kind as).
+V1_KINDS = ("voicebank", "soundfont")
+# src/app/SoundLibraryPack.h's LibraryCategory, by name.
+CATEGORIES = ("voice", "keys", "guitar", "bass", "drums", "multi", "other")
 
 
 def decode(data: bytes) -> str:
@@ -167,6 +177,14 @@ def main():
     uploads = []
 
     for pack in spec["packs"]:
+        # The kinds the app knows (src/app/SoundLibraryPack.cpp); it drops an
+        # entry of any other, so a typo would publish a pack nobody sees.
+        if pack["kind"] not in KINDS:
+            sys.exit(f"{pack['id']}: kind must be one of {', '.join(KINDS)}, not {pack['kind']!r}")
+        # The window groups the list by it; an unknown one would land in the
+        # kind's default there, not where it was meant to be.
+        if pack.get("category") not in CATEGORIES:
+            sys.exit(f"{pack['id']}: category must be one of {', '.join(CATEGORIES)}, not {pack.get('category')!r}")
         source = Path(os.path.expanduser(pack["source"]))
         files = collect(source, pack.get("include"))
         readme = readme_for(pack, source)
@@ -183,6 +201,7 @@ def main():
         listed.append({
             "id": pack["id"],
             "kind": pack["kind"],
+            "category": pack["category"],
             "name": pack["name"],
             "nameEn": pack["nameEn"],
             "version": pack["version"],
@@ -203,21 +222,23 @@ def main():
             uploads.append((zip_key, zip_path, "application/zip"))
             uploads.append((readme_key, readme_path, "text/plain; charset=utf-8"))
 
-    manifest = {
-        "schema": 1,
-        "updated": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
-        "packs": listed,
-    }
-    manifest_path = out / "v1" / "library.json"
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {manifest_path}")
+    updated = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    manifests = []
+    for version, packs in (("v2", listed), ("v1", [p for p in listed if p["kind"] in V1_KINDS])):
+        manifest = {"schema": 1, "updated": updated, "packs": packs}
+        path = out / version / "library.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {path}: {len(packs)} packs")
+        manifests.append((f"{version}/library.json", path))
 
     if args.upload:
         immutable = "public, max-age=31536000, immutable"
         for key, path, content_type in uploads:
             put(key, path, content_type, immutable)
-        # Last, so the list never names a file that is not there yet.
-        put("v1/library.json", manifest_path, "application/json; charset=utf-8", "public, max-age=300")
+        # Last, so a list never names a file that is not there yet.
+        for key, path in manifests:
+            put(key, path, "application/json; charset=utf-8", "public, max-age=300")
 
 
 if __name__ == "__main__":

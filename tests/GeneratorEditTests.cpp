@@ -212,7 +212,7 @@ TEST_CASE ("Every generator type is in the type table", "[song][generators]")
                                     Generator::gabberKickType, Generator::acousticDrumsType,
                                     Generator::electricBassType, Generator::pianoType, Generator::bassModelType,
                                     Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
-                                    Generator::drumKitType, Generator::soundFontType, Generator::utauType,
+                                    Generator::drumKitType, Generator::soundFontType, Generator::sfzType, Generator::utauType,
                                     Generator::breakType, Generator::pluginType, Generator::audioType,
                                     Generator::referenceType, Generator::visualSamplerType };
 

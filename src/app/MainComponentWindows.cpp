@@ -160,6 +160,7 @@ void MainComponent::openSoundLibrary (const juce::String& packId)
         {
             if (safe != nullptr)
                 safe->generatorController->addFromLibrary (kind == SoundLibrary::Kind::soundFont ? MediaKind::soundFont
+                                                           : kind == SoundLibrary::Kind::sfz     ? MediaKind::sfz
                                                                                                   : MediaKind::voicebank,
                                                            entry);
         };

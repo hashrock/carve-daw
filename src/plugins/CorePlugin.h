@@ -119,12 +119,14 @@ public:
 // What a generator holds for its instrument outside the instrument's tree,
 // which the sync reads from the song (sync/SongPlugins' samplerSoundsOf,
 // Generator::getSoundFontFile): a sampler's sounds, an SF2 player's file
-// and preset. Empty for anything else.
+// and preset, an SFZ player's file. Empty for anything else.
 struct InstrumentSources
 {
     std::vector<SamplerSoundSpec> sounds;
     juce::File soundFont;
     int bank = 0, program = 0;
+    // An SFZ player's .sfz.
+    juce::File sfz;
     // A break slicer's loop, its cuts (seconds) and, when it is repitched,
     // how many of the song's beats it lasts at the song's opening tempo (as
     // LiveSync hands setBreakSource them; 0 when it is not).

@@ -42,6 +42,7 @@
 #include "plugins/ElectricBassPlugin.h"
 #include "plugins/PianoPlugin.h"
 #include "plugins/SlatePlugin.h"
+#include "plugins/SfzPlugin.h"
 #include "plugins/SoundFontPlugin.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/InstrumentData.h"
@@ -236,6 +237,126 @@ namespace
     // excerpts (some empty, some running past the file's end where the
     // song's seconds round so) on key ranges that overlap and leave gaps,
     // with gains and pans past both ends.
+    // An SFZ instrument made at random, as text the real parser reads, over
+    // a few random samples: key and velocity layers, keyswitches (on keys
+    // the test's notes reach), round robins, random draws, release
+    // triggers, first and legato triggers, choke groups, loops, envelopes,
+    // controller ranges and pitch offsets; some samples missing.
+    std::shared_ptr<const kernels::sfz::Source> randomSfzSource (juce::Random& random, std::uint64_t serial)
+    {
+        using namespace kernels::sfz;
+        auto pick = [&random] (std::initializer_list<const char*> options)
+        {
+            return juce::String (options.begin()[random.nextInt ((int) options.size())]);
+        };
+
+        juce::String text;
+        const auto switches = random.nextBool();
+        if (switches)
+            text << "<global> sw_lokey=30 sw_hikey=34" << (random.nextBool() ? " sw_default=32" : "") << "\n";
+        if (random.nextBool())
+            text << "<control> set_cc1=" << random.nextInt (128) << "\n";
+
+        const auto numSamples = 1 + random.nextInt (4);
+        const auto numRegions = random.nextInt (24);
+        for (int i = 0; i < numRegions; ++i)
+        {
+            text << (random.nextInt (4) == 0 ? "<group> " : "") << "<region> sample=s" << random.nextInt (numSamples + 1) << ".wav";
+            const auto lo = 30 + random.nextInt (70);
+            text << " lokey=" << lo << " hikey=" << juce::jmin (127, lo + random.nextInt (30));
+            if (random.nextBool())
+                text << " pitch_keycenter=" << 30 + random.nextInt (70);
+            if (random.nextInt (3) == 0)
+            {
+                const auto v = 1 + random.nextInt (127);
+                text << " lovel=" << v << " hivel=" << juce::jmin (127, v + random.nextInt (80));
+            }
+            if (switches && random.nextBool())
+                text << " sw_last=" << 30 + random.nextInt (5);
+            if (random.nextInt (5) == 0)
+                text << " sw_down=" << 30 + random.nextInt (70);
+            if (random.nextInt (8) == 0)
+                text << " sw_up=" << 30 + random.nextInt (70);
+            if (random.nextInt (8) == 0)
+                text << " sw_previous=" << 30 + random.nextInt (70);
+            if (random.nextInt (3) == 0)
+            {
+                const auto length = 2 + random.nextInt (3);
+                text << " seq_length=" << length << " seq_position=" << 1 + random.nextInt (length);
+            }
+            if (random.nextInt (4) == 0)
+            {
+                const auto a = random.nextFloat();
+                text << " lorand=" << a << " hirand=" << juce::jmin (1.0f, a + random.nextFloat());
+            }
+            if (random.nextInt (4) == 0)
+                text << " trigger=" << pick ({ "release", "first", "legato", "attack" });
+            if (random.nextInt (4) == 0)
+                text << " group=" << 1 + random.nextInt (3) << " off_by=" << 1 + random.nextInt (3)
+                     << (random.nextBool() ? " off_mode=normal" : "");
+            if (random.nextInt (3) == 0)
+                text << " loop_mode=" << pick ({ "loop_continuous", "loop_sustain", "one_shot", "no_loop" })
+                     << " loop_start=" << random.nextInt (2000) << " loop_end=" << random.nextInt (30000);
+            if (random.nextInt (4) == 0)
+                text << " offset=" << random.nextInt (3000);
+            if (random.nextInt (4) == 0)
+                text << " end=" << random.nextInt (40000);
+            if (random.nextInt (2) == 0)
+                text << " ampeg_attack=" << random.nextFloat() * 0.05f << " ampeg_decay=" << random.nextFloat() * 0.3f
+                     << " ampeg_sustain=" << random.nextFloat() * 100.0f << " ampeg_release=" << random.nextFloat() * 0.4f;
+            if (random.nextInt (4) == 0)
+                text << " ampeg_delay=" << random.nextFloat() * 0.01f << " ampeg_hold=" << random.nextFloat() * 0.05f;
+            if (random.nextInt (3) == 0)
+                text << " locc1=" << random.nextInt (64) << " hicc1=" << 64 + random.nextInt (64);
+            if (random.nextInt (4) == 0)
+                text << " locc64=" << random.nextInt (128);
+            if (random.nextBool())
+                text << " volume=" << -20.0f + 26.0f * random.nextFloat() << " pan=" << -130.0f + 260.0f * random.nextFloat();
+            if (random.nextInt (3) == 0)
+                text << " amp_veltrack=" << -120.0f + 240.0f * random.nextFloat() << " amplitude=" << 120.0f * random.nextFloat();
+            if (random.nextInt (3) == 0)
+                text << " tune=" << random.nextInt (200) - 100 << " transpose=" << random.nextInt (25) - 12
+                     << " pitch_keytrack=" << random.nextInt (200) - 50;
+            if (random.nextInt (4) == 0)
+                text << " bend_up=" << random.nextInt (1200) << " bend_down=" << -random.nextInt (1200);
+            text << "\n";
+        }
+
+        auto instrument = std::make_shared<Instrument> (parse (text));
+
+        std::vector<std::shared_ptr<const kernels::sampler::AudioData>> files;
+        for (int f = 0; f < numSamples; ++f)
+        {
+            if (random.nextInt (6) == 0)
+            {
+                files.push_back (nullptr);
+                continue;
+            }
+            auto audio = std::make_shared<kernels::sampler::AudioData>();
+            const double rates[] { 22050.0, 44100.0, 48000.0, 96000.0 };
+            audio->sampleRate = rates[random.nextInt (4)];
+            const auto length = 1 + random.nextInt (random.nextBool() ? 400 : 40000);
+            audio->buffer.setSize (random.nextBool() ? 2 : 1, length);
+            const auto hz = 50.0 + 2000.0 * random.nextDouble();
+            for (int ch = 0; ch < audio->buffer.getNumChannels(); ++ch)
+                for (int i = 0; i < length; ++i)
+                    audio->buffer.setSample (ch, i, (float) std::sin (i * hz / audio->sampleRate * (ch + 1))
+                                                        * (0.2f + 0.6f * random.nextFloat()));
+            files.push_back (audio);
+        }
+
+        auto source = std::make_shared<Source>();
+        source->serial = serial;
+        source->instrument = instrument;
+        for (const auto& region : instrument->regions)
+        {
+            const auto index = region.sample.fromFirstOccurrenceOf ("s", false, false).getIntValue();
+            source->audio.push_back (index < (int) files.size() ? files[(size_t) index] : nullptr);
+        }
+        source->index();
+        return source;
+    }
+
     std::unique_ptr<kernels::sampler::SoundSet> randomSounds (juce::Random& random)
     {
         using namespace kernels::sampler;
@@ -894,6 +1015,11 @@ namespace
             shared.source.publish (soundFontSource (random, 1));
             juce::ignoreUnused (length, preset);
         }
+        else if constexpr (std::is_same_v<K, kernels::sfz::SfzKernel>)
+        {
+            shared.source.publish (randomSfzSource (random, 1));
+            juce::ignoreUnused (length, preset);
+        }
         else if constexpr (std::is_same_v<K, kernels::breakslicer::BreakSlicer>)
         {
             shared.program.publish (randomLoop (random));
@@ -1092,6 +1218,19 @@ namespace
                     }
                 }
 
+            // Now and then the SFZ player is handed another instrument while
+            // notes play, the same to both, sometimes two before a block.
+            if constexpr (std::is_same_v<K, kernels::sfz::SfzKernel>)
+                if (random.nextInt (30) == 0)
+                    for (int t = 0, times = 1 + random.nextInt (2); t < times; ++t)
+                    {
+                        ++soundFontSerial;
+                        const auto setSeed = random.nextInt();
+                        juce::Random forOriginal (setSeed), forPort (setSeed);
+                        originalShared.source.publish (randomSfzSource (forOriginal, soundFontSerial));
+                        portShared.source.publish (randomSfzSource (forPort, soundFontSerial));
+                    }
+
             // Now and then the break slicer is handed another loop while
             // slices play, the same to both: new cuts or another speed of
             // the same audio (voices keep playing), other audio, or none.
@@ -1156,7 +1295,8 @@ namespace
                 else
                     messages = notesFor (random, n, sampleRate, held,
                                          std::is_same_v<K, plugins::ElectricBassKernel>,
-                                         std::is_same_v<K, plugins::soundfont::SoundFontKernel>);
+                                         std::is_same_v<K, plugins::soundfont::SoundFontKernel>
+                                             || std::is_same_v<K, kernels::sfz::SfzKernel>);
 
                 // Mostly the keys a drum is on (the rest are silent), and
                 // the kick's root note half the time (the rest repitch it).
@@ -2657,6 +2797,7 @@ int runRustPortChecks()
     failed += check<plugins::AcousticDrumsPortKernel>() ? 0 : 1;
     failed += check<plugins::SamplerPortKernel>() ? 0 : 1;
     failed += check<plugins::SoundFontPortKernel>() ? 0 : 1;
+    failed += check<plugins::SfzPortKernel>() ? 0 : 1;
     failed += check<plugins::BreakPortKernel>() ? 0 : 1;
     failed += check<plugins::DrumSynthPortKernel>() ? 0 : 1;
     failed += check<plugins::GabberKickPortKernel>() ? 0 : 1;

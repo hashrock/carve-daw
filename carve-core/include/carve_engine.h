@@ -240,6 +240,10 @@ typedef struct CarveInstrumentHost
     // a mono file; nothing for one longer than a loop can be), shared with
     // the slicer's window. May be NULL.
     void* (*lend_loop) (void* context, const char* path, CarveLentAudio* out);
+    // An SFZ instrument, as the host read the .sfz and decoded its samples,
+    // laid out for the player (`out` as carve_effects.h's CarveFxSfz), shared
+    // with the player's window. Lent as `lend_font` lends a font. May be NULL.
+    void* (*lend_sfz) (void* context, const char* path, struct CarveFxSfz* out);
 } CarveInstrumentHost;
 
 // *audio receives the audio half, for the device callback. `host` makes the

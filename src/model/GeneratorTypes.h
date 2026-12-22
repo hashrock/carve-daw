@@ -50,6 +50,10 @@ struct GeneratorTypeInfo
     // Its SOUND nodes are played by the engine's sampler plugin.
     bool playsSamplerSounds = false;
 
+    // It plays one file or folder, named by its one SOUND node (an SF2, an
+    // SFZ, a voicebank, a break's loop): a second SOUND is a broken song.
+    bool playsOneFile = false;
+
     // Its notes are sung: lyrics on them, and a lyric lane in the roll.
     bool singsLyrics = false;
 

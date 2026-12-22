@@ -89,10 +89,19 @@ namespace
                 kit.typingHomeNote = drumHome;
             }
 
-            add (row (Generator::soundFontType)).readsPitchBend = true;   // the SF2 engine ignores the mod wheel
+            {
+                auto& soundFont = add (row (Generator::soundFontType));
+                soundFont.playsOneFile = true;
+                soundFont.readsPitchBend = true;   // the SF2 engine ignores the mod wheel
+
+                auto& sfz = add (row (Generator::sfzType));
+                sfz.playsOneFile = true;
+                sfz.readsPitchBend = true;   // bend_up / bend_down; the mod wheel only reaches locc1 ranges
+            }
 
             {
                 auto& singer = add (row (Generator::utauType));
+                singer.playsOneFile = true;
                 singer.singsLyrics = true;
                 singer.readsSingDynamics = true;
                 singer.readsSingParams = true;
@@ -100,6 +109,7 @@ namespace
 
             {
                 auto& slicer = add (row (Generator::breakType));
+                slicer.playsOneFile = true;
                 slicer.typingHomeNote = drumHome;
                 slicer.readsPlayModes = true;
                 slicer.readsSliceSettings = true;

@@ -400,6 +400,10 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.h
     src/kernels/sampler/Sampler.cpp
+    src/kernels/sfz/SfzFile.h
+    src/kernels/sfz/SfzFile.cpp
+    src/kernels/sfz/SfzKernel.h
+    src/kernels/sfz/SfzKernel.cpp
     src/kernels/breakslicer/BreakSlicer.h
     src/kernels/breakslicer/BreakSlicer.cpp)
 
@@ -479,6 +483,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/SlatePlugin.h
     src/plugins/SamplerPlugin.h
     src/plugins/SamplerPlugin.cpp
+    src/plugins/SfzPlugin.h
+    src/plugins/SfzPlugin.cpp
     src/plugins/BuiltinEffects.h
     src/plugins/BuiltinEffects.cpp
     src/plugins/CorePlugin.h
@@ -1005,6 +1011,7 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.cpp
     src/kernels/breakslicer/BreakSlicer.cpp
+    src/kernels/sfz/SfzKernel.cpp
     src/plugins/DrumSynthKernel.cpp
     src/plugins/GabberKickKernel.cpp
     src/plugins/GabberKickDsp.cpp
@@ -1274,6 +1281,7 @@ target_sources(carve PRIVATE
     src/app/SlateEditor.h
     src/app/SlateEditor.cpp
     src/app/SoundFontEditor.h
+    src/app/SfzEditor.h
     src/app/UtauEditor.h
     src/app/VocalModelEditor.h
     src/app/RecentMediaList.h
@@ -1361,6 +1369,7 @@ target_sources(carve PRIVATE
     src/app/UtauEditor.cpp
     src/app/WavetableEditor.cpp
     src/app/SoundFontEditor.cpp
+    src/app/SfzEditor.cpp
     src/app/DrumSynthEditor.cpp
     src/app/LayoutPage.h
     src/app/LayoutPage.cpp
@@ -1661,6 +1670,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
         tests/SlateSamplerTests.cpp
+        tests/SfzTests.cpp
         tests/UtilityKernelTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
@@ -1755,6 +1765,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp
         tests/EffectPreviewTests.cpp
+        tests/SfzRenderTests.cpp
         # The EQ's picture on its own, dragged (EqualiserGraphTests.cpp).
         tests/EqualiserGraphTests.cpp tests/BusCompressorWindowTests.cpp
         tests/EqualiserDuckTests.cpp

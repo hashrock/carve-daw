@@ -7,7 +7,17 @@ namespace
 {
     juce::String kindName (LibraryKind kind)
     {
-        return kind == LibraryKind::soundFont ? "soundfont" : "voicebank";
+        return kind == LibraryKind::soundFont ? "soundfont" : kind == LibraryKind::sfz ? "sfz" : "voicebank";
+    }
+
+    // A kind this build does not know is not guessed at: installed as a
+    // voicebank, an .sfz would be a folder that is not one.
+    std::optional<LibraryKind> kindNamed (const juce::String& name)
+    {
+        for (const auto kind : { LibraryKind::voicebank, LibraryKind::soundFont, LibraryKind::sfz })
+            if (name == kindName (kind))
+                return kind;
+        return std::nullopt;
     }
 
     // What comes after "scheme://", up to the path: "localhost:8000",
@@ -71,6 +81,33 @@ namespace library
     {
         return text.length() == 64 && text.containsOnly ("0123456789abcdefABCDEF");
     }
+
+    juce::String categoryName (LibraryCategory category)
+    {
+        switch (category)
+        {
+            case LibraryCategory::voice:   return "voice";
+            case LibraryCategory::keys:    return "keys";
+            case LibraryCategory::guitar:  return "guitar";
+            case LibraryCategory::bass:    return "bass";
+            case LibraryCategory::drums:   return "drums";
+            case LibraryCategory::multi:   return "multi";
+            case LibraryCategory::other:   return "other";
+        }
+        return "other";
+    }
+
+    LibraryCategory categoryOf (LibraryKind kind, const juce::String& named)
+    {
+        for (const auto category : allCategories)
+            if (named == categoryName (category))
+                return category;
+
+        // Unnamed, or named by a newer list: grouped by what the pack is.
+        return kind == LibraryKind::voicebank ? LibraryCategory::voice
+             : kind == LibraryKind::soundFont ? LibraryCategory::multi
+                                              : LibraryCategory::other;
+    }
 }
 
 //==============================================================================
@@ -92,7 +129,11 @@ std::optional<LibraryPack> LibraryPack::fromVar (const juce::var& v)
 
     LibraryPack p;
     p.id = v["id"].toString();
-    p.kind = v["kind"].toString() == "soundfont" ? LibraryKind::soundFont : LibraryKind::voicebank;
+    const auto kind = kindNamed (v["kind"].toString());
+    if (! kind.has_value())
+        return std::nullopt;
+    p.kind = *kind;
+    p.category = library::categoryOf (p.kind, v["category"].toString());
     p.name = v["name"].toString();
     p.nameEn = v["nameEn"].toString();
     p.version = v["version"].toString();
@@ -132,6 +173,7 @@ juce::var LibraryPack::toVar() const
     auto* o = new juce::DynamicObject();
     o->setProperty ("id", id);
     o->setProperty ("kind", kindName (kind));
+    o->setProperty ("category", library::categoryName (category));
     o->setProperty ("name", name);
     o->setProperty ("nameEn", nameEn);
     o->setProperty ("version", version);

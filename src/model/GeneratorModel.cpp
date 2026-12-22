@@ -73,6 +73,17 @@ void Generator::setSoundFontFile (const juce::File& file, juce::UndoManager* um)
     setSingleSound (file, um);
 }
 
+juce::File Generator::getSfzFile() const
+{
+    const auto sounds = getSounds();
+    return sounds.empty() ? juce::File() : sounds.front().getFile();
+}
+
+void Generator::setSfzFile (const juce::File& file, juce::UndoManager* um)
+{
+    setSingleSound (file, um);
+}
+
 juce::File Generator::getVoicebankFolder() const
 {
     const auto sounds = getSounds();

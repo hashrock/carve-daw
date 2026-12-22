@@ -42,7 +42,7 @@ pub mod multiband_limiter;
 
 // Instruments ported the same way (src/instruments).
 use crate::instruments::{
-    acoustic_drums, bass_model, break_slicer, drum_synth, electric_bass, gabber_kick, piano, sampler, slate, soundfont,
+    acoustic_drums, bass_model, break_slicer, drum_synth, electric_bass, gabber_kick, piano, sampler, sfz, slate, soundfont,
     utau, vocal_model, wavetable,
 };
 
@@ -101,6 +101,11 @@ pub trait KernelEffect: Send {
     /// `soundfont::SoundFont::set_font` for how long the views must live).
     /// Must not allocate. A type without a font ignores it.
     fn set_font(&mut self, _font: Option<soundfont::FontView>, _bank: i32, _preset: i32) {}
+
+    /// The SFZ Player's instrument, before the block that plays it; None is
+    /// none (see `sfz::Sfz::set_sfz` for how long the views must live). Must
+    /// not allocate. A type without one ignores it.
+    fn set_sfz(&mut self, _view: Option<sfz::SourceView>) {}
 
     /// The UTAU singer's snippets that the block's triggers name and that
     /// are ready, and its live-note recording if the block has a note-on
@@ -614,6 +619,13 @@ pub const PORTS: &[Port] = &[
         make: || Box::new(gabber_kick::GabberKickPort::default()),
         graphs: &[],
         build: Some(gabber_kick::build_kick),
+    },
+    Port {
+        type_name: "carveSfz",
+        num_params: sfz::NUM_PARAMS,
+        make: || Box::new(sfz::Sfz::default()),
+        graphs: &[],
+        build: Some(sfz::build),
     },
     Port {
         type_name: "carveSoundFont",

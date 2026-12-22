@@ -354,7 +354,7 @@ namespace
 
             // A SoundFont plays one font and a singer sings one voicebank,
             // named by their one SOUND.
-            if ((generator.isSoundFont() || generator.isUtau() || generator.isBreak()) && sounds.size() > 1)
+            if (generator.getTypeInfo().playsOneFile && sounds.size() > 1)
                 report (name + " has " + juce::String ((int) sounds.size()) + " sounds; its type plays one");
 
             // Nothing but a slicer is cut (replaceInstrument takes SLICES

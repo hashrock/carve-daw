@@ -26,6 +26,7 @@
 #include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/SoundFontPlugin.h"
+#include "plugins/SfzPlugin.h"
 #include "plugins/UtauSinger.h"
 #include "SongPlugins.h"
 #include "plugins/VocalModelSinger.h"
@@ -394,6 +395,7 @@ namespace
                         plugins::setSamplerSounds (*instance->core, samplerSoundsOf (*generator));
                         plugins::setSoundFontSource (*instance->core, generator->getSoundFontFile(),
                                                      generator->getSoundFontBank(), generator->getSoundFontProgram());
+                        plugins::setSfzSource (*instance->core, generator->getSfzFile());
                     }
             }
             else
@@ -965,6 +967,18 @@ namespace
         return new Lent (std::move (audio));
     }
 
+    // An SFZ player's instrument, as loadSfz read it for the player's
+    // window (LiveSync's setSfzSource), laid out for the port.
+    void* lendSfz (void*, const char* path, CarveFxSfz* out)
+    {
+        const juce::File file (juce::String::fromUTF8 (path));
+        if (! file.existsAsFile())
+            return nullptr;
+        auto source = plugins::makeSfzSource (plugins::loadSfz (file), 0);
+        std::memcpy (out, &source->view, sizeof (CarveFxSfz));
+        return new Lent (std::move (source));
+    }
+
     void release (void* handle)
     {
         delete static_cast<Lent*> (handle);
@@ -1080,7 +1094,7 @@ struct CoreHost
 
     Host host;
     const CarveInstrumentHost table { &host, create, prepare, render, destroy, latency, renderSidechain, locate, external,
-                                      bind, unbind, setDelay, lendAudio, lendFont, release, lendLoop };
+                                      bind, unbind, setDelay, lendAudio, lendFont, release, lendLoop, lendSfz };
 };
 
 namespace

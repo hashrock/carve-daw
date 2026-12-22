@@ -18,6 +18,8 @@
 #include "AppFiles.h"
 #include "TouchUi.h"
 #include "plugins/PluginHost.h"
+#include "plugins/SfzPlugin.h"
+#include "sync/InstrumentTypes.h"
 
 namespace carve::app
 {
@@ -79,6 +81,7 @@ constexpr GeneratorChoice generatorChoices[]
     { 8,  NEEDS_TRANS ("Voice"),        "UTAU Singer",    NEEDS_TRANS ("voicebank"),             model::Generator::utauType,          "Singer",      true },
     { 3,  "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
     { 7,  "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
+    { 21, "Sampler",      "SFZ Player",     NEEDS_TRANS ("sample library (.sfz)"), model::Generator::sfzType,  "SFZ",         true },
     { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
     { 20, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      false },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
@@ -272,7 +275,8 @@ void GeneratorController::showAddGeneratorMenu (juce::Rectangle<int> screenArea)
         if (soundLibrary != nullptr)
         {
             for (const auto& [kind, mediaKind, header] : { std::tuple (SoundLibrary::Kind::voicebank, MediaKind::voicebank, "UTAU Singer"),
-                                                           std::tuple (SoundLibrary::Kind::soundFont, MediaKind::soundFont, "SF2 Player") })
+                                                           std::tuple (SoundLibrary::Kind::soundFont, MediaKind::soundFont, "SF2 Player"),
+                                                           std::tuple (SoundLibrary::Kind::sfz, MediaKind::sfz, "SFZ Player") })
             {
                 const auto installed = soundLibrary->getInstalledEntries (kind);
 
@@ -546,6 +550,85 @@ void GeneratorController::setSoundFontPresetForSelected (int bank, int program)
 
     undoManager.beginNewTransaction();
     generator->setSoundFontPreset (bank, program, &undoManager);
+}
+
+//==============================================================================
+// SFZ instruments
+
+static constexpr const char* lastSfzDirectoryKey = "lastSfzDirectory";
+
+namespace
+{
+    // Whether the generator plays through the SFZ player: the engine's table
+    // says, so no list of types is kept here.
+    bool playsSfz (const model::Generator& generator)
+    {
+        return juce::String (sync::findInstrumentPluginType (generator.getType())) == plugins::SfzPlugin::xmlTypeName;
+    }
+}
+
+void GeneratorController::launchSfzChooser (std::function<void (const juce::File&)> onChosen)
+{
+    const juce::File remembered (AppSettings::get().getValue (lastSfzDirectoryKey));
+
+    sampleChooser = std::make_unique<juce::FileChooser> (
+        TRANS ("Choose an SFZ file"),
+        remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
+        "*.sfz");
+
+    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                    | juce::FileBrowserComponent::canSelectFiles,
+                                [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
+    {
+        if (const auto sfz = sandbox::claimChosen (chooser.getURLResult()); sfz.existsAsFile())
+        {
+            AppSettings::get().setValue (lastSfzDirectoryKey, sfz.getParentDirectory().getFullPathName());
+            chosen (sfz);
+        }
+    });
+}
+
+void GeneratorController::addSfzGenerator (const juce::File& sfz)
+{
+    auto generator = addGenerator (sfz.getFileNameWithoutExtension(), model::Generator::sfzType, nullptr);
+    generator.setSfzFile (sfz, &undoManager);
+    rememberMedia (MediaKind::sfz, sfz);
+    refresh();
+}
+
+void GeneratorController::assignSfz (model::Generator generator, const juce::File& sfz)
+{
+    if (! playsSfz (generator))
+        return;
+
+    undoManager.beginNewTransaction();
+    const bool wasEmpty = generator.getSounds().empty();
+    generator.setSfzFile (sfz, &undoManager);
+    nameAfterFirstMedia (generator, wasEmpty, sfz.getFileNameWithoutExtension());
+    rememberMedia (MediaKind::sfz, sfz);
+    refresh();
+}
+
+void GeneratorController::chooseSfzForSelected()
+{
+    auto generator = getSelectedGenerator();
+
+    if (! generator || ! playsSfz (*generator))
+        return;
+
+    const auto generatorId = generator->getId();
+
+    launchSfzChooser ([this, generatorId] (const juce::File& sfz)
+    {
+        if (auto target = song.findGenerator (generatorId))
+            assignSfz (*target, sfz);
+    });
+}
+
+void GeneratorController::sfzDroppedOnSelected (const juce::File& sfz)
+{
+    if (auto generator = getSelectedGenerator(); generator && sfz.existsAsFile())
+        assignSfz (*generator, sfz);
 }
 
 //==============================================================================
@@ -1034,6 +1117,7 @@ namespace
         {
             case MediaKind::sample:     return "recentSamples";
             case MediaKind::soundFont:  return "recentSoundFonts";
+            case MediaKind::sfz:        return "recentSfz";
             case MediaKind::voicebank:  return "recentVoicebanks";
             case MediaKind::breakLoop:  return "recentBreaks";
         }
@@ -1076,9 +1160,10 @@ std::vector<RecentMediaList::Item> GeneratorController::getRecentMedia (MediaKin
 
     // Then whatever the sound library has installed and the list does not
     // already show.
-    if (soundLibrary != nullptr && (kind == MediaKind::voicebank || kind == MediaKind::soundFont))
+    if (soundLibrary != nullptr && (kind == MediaKind::voicebank || kind == MediaKind::soundFont || kind == MediaKind::sfz))
     {
         const auto libraryKind = kind == MediaKind::voicebank ? SoundLibrary::Kind::voicebank
+                               : kind == MediaKind::sfz       ? SoundLibrary::Kind::sfz
                                                               : SoundLibrary::Kind::soundFont;
 
         for (const auto& [pack, entry] : soundLibrary->getInstalledEntries (libraryKind))
@@ -1102,6 +1187,8 @@ void GeneratorController::addFromLibrary (MediaKind kind, const juce::File& entr
         addUtauGenerator (entry);
     else if (kind == MediaKind::soundFont && entry.existsAsFile())
         addSoundFontGenerator (entry);
+    else if (kind == MediaKind::sfz && entry.existsAsFile())
+        addSfzGenerator (entry);
 }
 
 void GeneratorController::recentMediaChosen (MediaKind kind, const juce::File& file)
@@ -1115,6 +1202,7 @@ void GeneratorController::recentMediaChosen (MediaKind kind, const juce::File& f
     {
         case MediaKind::sample:     assignSample (*generator, file); break;
         case MediaKind::soundFont:  assignSoundFont (*generator, file); break;
+        case MediaKind::sfz:        assignSfz (*generator, file); break;
         case MediaKind::voicebank:  assignVoicebank (*generator, file); break;
         case MediaKind::breakLoop:  assignBreak (*generator, file); break;
     }

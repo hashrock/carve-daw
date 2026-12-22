@@ -11,6 +11,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -117,6 +118,55 @@ typedef struct CarveFxFont {
 // until a later call hands another font. Audio thread: no allocation. A type
 // without a font ignores it.
 void carve_fx_set_font (CarveFx*, const CarveFxFont* font, int bank, int preset);
+
+// The SFZ Player's instrument (kernels::sfz::SourceView): its regions in the
+// file's order, each with its sample's audio (left null: a sample that could
+// not be read) and its controller conditions as a range of `controllers`;
+// each controller's value before the song moves it; which keys switch
+// articulation rather than play, and which a release trigger answers; and
+// the switch in force before one is pressed. Enums as kernels::sfz's.
+typedef struct CarveFxSfzRegion {
+    const float* left;
+    const float* right;
+    int64_t frames;
+    double sample_rate;
+    int channels;
+    int lo_key, hi_key, lo_vel, hi_vel;
+    int key_center;
+    float key_track;
+    int transpose;
+    float tune, bend_up, bend_down;
+    float volume, amplitude, pan, amp_vel_track;
+    int64_t offset, end, loop_start, loop_end;
+    int loop_mode, trigger;
+    float amp_delay, amp_attack, amp_hold, amp_decay, amp_sustain, amp_release;
+    int seq_length, seq_position;
+    float lo_rand, hi_rand;
+    int sw_last, sw_down, sw_up, sw_previous;
+    int group, off_by, off_mode;
+    unsigned int first_controller, num_controllers;
+} CarveFxSfzRegion;
+
+typedef struct CarveFxSfzController {
+    int cc, lo, hi;
+} CarveFxSfzController;
+
+typedef struct CarveFxSfz {
+    const CarveFxSfzRegion* regions;
+    size_t num_regions;
+    const CarveFxSfzController* controllers;
+    size_t num_controllers;
+    int initial_controllers[128];
+    unsigned char switch_keys[128];
+    unsigned char release_keys[128];
+    int initial_switch;
+} CarveFxSfz;
+
+// The SFZ Player's instrument, before the block that plays it: null is none
+// (silence). Every voice of the last one stops. The port keeps the pointers,
+// which must stay valid until a later call hands another. Audio thread: no
+// allocation. A type without one ignores it.
+void carve_fx_set_sfz (CarveFx*, const CarveFxSfz* sfz);
 
 // An SF2 file read by carve-core's own reader (the web page has no
 // TinySoundFont), for --check-rust-ports to hold against TinySoundFont's:

@@ -57,6 +57,10 @@ public:
     virtual void soundFontDroppedOnSelected (const juce::File& soundFont) = 0;
     virtual void setSoundFontPresetForSelected (int bank, int program) = 0;
 
+    // The SFZ player: its Load button, and an .sfz dropped on it.
+    virtual void chooseSfzForSelected() = 0;
+    virtual void sfzDroppedOnSelected (const juce::File& sfz) = 0;
+
     // The singer: its Load button, a voicebank's zip chosen, a voicebank
     // folder or zip dropped on it, a voice knob let go of, and "Get More
     // Singers...".

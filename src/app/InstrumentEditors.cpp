@@ -9,6 +9,7 @@
 #include "ElectricBassEditor.h"
 #include "GabberKickEditor.h"
 #include "PianoEditor.h"
+#include "SfzEditor.h"
 #include "SlateEditor.h"
 #include "SoundFontEditor.h"
 #include "UtauEditor.h"
@@ -58,6 +59,17 @@ namespace
         editor->onSoundFontDropped = [&host] (const juce::File& file) { host.soundFontDroppedOnSelected (file); };
         editor->onPresetChosen = [&host] (int bank, int program) { host.setSoundFontPresetForSelected (bank, program); };
         editor->onRecentChosen = [&host] (const juce::File& file) { host.recentMediaChosen (MediaKind::soundFont, file); };
+        return editor;
+    }
+
+    std::unique_ptr<InstrumentEditor> createSfzEditor (plugins::PluginRef ref,
+                                                       const model::Generator&, EditorHost& host)
+    {
+        auto editor = std::make_unique<SfzEditor> (std::move (ref));
+        editor->onLoadSfz = [&host] { host.chooseSfzForSelected(); };
+        editor->onSfzDropped = [&host] (const juce::File& file) { host.sfzDroppedOnSelected (file); };
+        editor->onRecentChosen = [&host] (const juce::File& file) { host.recentMediaChosen (MediaKind::sfz, file); };
+        editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
         return editor;
     }
 
@@ -132,6 +144,7 @@ namespace
             plainEditorFor<BassModelEditor, plugins::BassModelTarget>(),
             plainEditorFor<GabberKickEditor, plugins::GabberKickTarget>(),
             editorFor<plugins::SoundFontTarget> (createSoundFontEditor),
+            editorFor<plugins::SfzTarget> (createSfzEditor),
             editorFor<plugins::BreakTarget> (createBreakEditor),
             editorFor<plugins::UtauTarget> (createUtauEditor),
         };

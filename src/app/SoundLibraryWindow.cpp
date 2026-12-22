@@ -52,6 +52,23 @@ namespace
         return s == SoundLibrary::State::installed || s == SoundLibrary::State::updateAvailable;
     }
 
+    juce::String categoryLabel (LibraryCategory category)
+    {
+        switch (category)
+        {
+            case LibraryCategory::voice:   return TRANS ("Voice");
+            case LibraryCategory::keys:    return TRANS ("Keys");
+            case LibraryCategory::guitar:  return TRANS ("Guitar");
+            case LibraryCategory::bass:    return TRANS ("Bass");
+            case LibraryCategory::drums:   return TRANS ("Drums");
+            case LibraryCategory::multi:   return TRANS ("Multi-instrument");
+            case LibraryCategory::other:   return TRANS ("Other");
+        }
+        return TRANS ("Other");
+    }
+
+    constexpr int categoryRowHeight = 24, categoryGap = 4;
+
    #if JUCE_MAC
     const char* revealName = NEEDS_TRANS ("Show in Finder");
    #elif JUCE_WINDOWS
@@ -143,8 +160,61 @@ SoundLibraryComponent::~SoundLibraryComponent()
     list.setModel (nullptr);
 }
 
+void SoundLibraryComponent::rebuildCategoryButtons()
+{
+    for (auto& b : categoryButtons)
+        removeChildComponent (b.get());
+    categoryButtons.clear();
+
+    // One category is no choice: no buttons then.
+    if (listedCategories.size() < 2)
+    {
+        resized();
+        return;
+    }
+
+    auto add = [this] (const juce::String& label, std::optional<LibraryCategory> category)
+    {
+        auto b = std::make_unique<juce::TextButton> (label);
+        style (*b);
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (0x5ca7);
+        b->setToggleState (shownCategory == category, juce::dontSendNotification);
+        b->onClick = [this, category] { showCategory (category); };
+        addAndMakeVisible (*b);
+        categoryButtons.push_back (std::move (b));
+    };
+
+    add (TRANS ("All"), std::nullopt);
+    for (const auto category : listedCategories)
+        add (categoryLabel (category), category);
+
+    resized();
+}
+
+void SoundLibraryComponent::showCategory (std::optional<LibraryCategory> category)
+{
+    if (shownCategory == category)
+        return;
+
+    shownCategory = category;
+    rebuild();
+}
+
 void SoundLibraryComponent::select (const juce::String& id)
 {
+    // A pack of a category not shown: everything, so it is in the list.
+    if (shownCategory.has_value())
+        for (const auto& pack : allPacks)
+            if (pack.id == id && pack.category != *shownCategory)
+            {
+                shownCategory.reset();
+                if (! categoryButtons.empty())
+                    categoryButtons.front()->setToggleState (true, juce::dontSendNotification);
+                rebuild();
+                break;
+            }
+
     for (int i = 0; i < (int) packs.size(); ++i)
         if (packs[(size_t) i].id == id)
             list.selectRow (i);
@@ -159,7 +229,29 @@ void SoundLibraryComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 void SoundLibraryComponent::rebuild()
 {
     carve::perf::Scope perfProbe ("lib.rebuild");
-    packs = library.getPacks();
+    allPacks = library.getPacks();
+    std::stable_sort (allPacks.begin(), allPacks.end(),
+                      [] (const SoundLibrary::Pack& a, const SoundLibrary::Pack& b) { return a.category < b.category; });
+
+    std::vector<LibraryCategory> listed;
+    for (const auto category : library::allCategories)
+        if (std::any_of (allPacks.begin(), allPacks.end(), [category] (const auto& p) { return p.category == category; }))
+            listed.push_back (category);
+    if (listed != listedCategories)
+    {
+        listedCategories = std::move (listed);
+        rebuildCategoryButtons();
+    }
+
+    // A category the list no longer has shows everything again.
+    if (shownCategory.has_value()
+        && std::find (listedCategories.begin(), listedCategories.end(), *shownCategory) == listedCategories.end())
+        shownCategory.reset();
+
+    packs.clear();
+    for (const auto& pack : allPacks)
+        if (! shownCategory.has_value() || pack.category == *shownCategory)
+            packs.push_back (pack);
 
     switch (library.getListState())
     {
@@ -167,7 +259,7 @@ void SoundLibraryComponent::rebuild()
             listStateLabel.setText (TRANS ("Checking the library..."), juce::dontSendNotification);
             break;
         case SoundLibrary::ListState::online:
-            listStateLabel.setText (TRANS ("<n> packs").replace ("<n>", juce::String (packs.size())), juce::dontSendNotification);
+            listStateLabel.setText (TRANS ("<n> packs").replace ("<n>", juce::String (allPacks.size())), juce::dontSendNotification);
             break;
         case SoundLibrary::ListState::offline:
             listStateLabel.setText (TRANS ("Offline: <error>").replace ("<error>", library.getListError()), juce::dontSendNotification);
@@ -208,7 +300,9 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
 
     g.fillAll (selected ? juce::Colour (0xff2c3a4e) : row % 2 == 1 ? juce::Colour (0xff202024) : panel);
 
-    auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont") : TRANS ("Voicebank"))
+    auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont")
+                 : pack.kind == SoundLibrary::Kind::sfz     ? juce::String ("SFZ")
+                                                            : TRANS ("Voicebank"))
                 + "  ·  v" + pack.version + "  ·  " + SoundLibrary::describeSize (pack.size);
 
     juce::Colour lineColour = dimText;
@@ -461,6 +555,26 @@ void SoundLibraryComponent::resized()
     refreshButton.setBounds (top.removeFromRight (textFit::widthFor (refreshButton, 80, 24)).reduced (0, 2));
     listStateLabel.setBounds (top);
     left.removeFromTop (6);
+
+    // The category buttons, at their words' widths, onto a second row when
+    // they do not fit one.
+    if (! categoryButtons.empty())
+    {
+        auto row = left.removeFromTop (categoryRowHeight);
+        for (auto& b : categoryButtons)
+        {
+            const auto width = textFit::widthFor (*b, 0, categoryRowHeight);
+            if (width > row.getWidth() && row.getX() != left.getX())
+            {
+                left.removeFromTop (categoryGap);
+                row = left.removeFromTop (categoryRowHeight);
+            }
+            b->setBounds (row.removeFromLeft (juce::jmin (width, row.getWidth())));
+            row.removeFromLeft (categoryGap);
+        }
+        left.removeFromTop (6);
+    }
+
     list.setBounds (left);
 
     nameLabel.setBounds (area.removeFromTop (30));

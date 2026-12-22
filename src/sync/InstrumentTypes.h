@@ -14,6 +14,7 @@
 #include "plugins/VocalModelPlugin.h"
 #include "plugins/SlatePlugin.h"
 #include "plugins/SamplerPlugin.h"
+#include "plugins/SfzPlugin.h"
 #include "plugins/EffectId.h"
 #include "model/SongModel.h"
 
@@ -90,6 +91,7 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
         { G::samplerType,       plugins::SamplerPlugin::xmlTypeName },
         { G::drumKitType,       plugins::SamplerPlugin::xmlTypeName },
         { G::soundFontType,     plugins::SoundFontPlugin::xmlTypeName },
+        { G::sfzType,           plugins::SfzPlugin::xmlTypeName },
         { G::utauType,          plugins::UtauPlugin::xmlTypeName,          NoteContent::voicebankTriggers },
         { G::breakType,         plugins::BreakPlugin::xmlTypeName,         NoteContent::breakTriggers },
         { G::pluginType,        plugins::hostedTypeName },

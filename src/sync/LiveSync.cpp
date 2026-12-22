@@ -18,6 +18,7 @@
 #include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/SoundFontPlugin.h"
+#include "plugins/SfzPlugin.h"
 
 namespace carve::sync
 {
@@ -269,6 +270,14 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
         else if (type == plugins::SoundFontPlugin::xmlTypeName && sampleRate > 0.0)
         {
             fillSoundFont (key, generator, sampleRate);
+            keys.insert (key);
+        }
+        else if (type == plugins::SfzPlugin::xmlTypeName)
+        {
+            // What it said, for the editor (LoadReport): a file that is not
+            // there, or samples it names that are not.
+            plugins::LoadReport::obtain (key)->error
+                = plugins::setSfzSource (*LiveShared::obtain<kernels::sfz::SfzKernel> (key), generator.getSfzFile());
             keys.insert (key);
         }
         else if (type == plugins::GabberKickPlugin::xmlTypeName && sampleRate > 0.0)

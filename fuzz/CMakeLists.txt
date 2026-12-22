@@ -1,7 +1,7 @@
 # --- Fuzz targets ---
 #
 # The parsers and decoders that read what a user hands the app -- a .carve,
-# a .ust, a MIDI file, a GIF, a UTAU voicebank's text files -- each behind
+# a .ust, a MIDI file, a GIF, a UTAU voicebank's text files, an .sfz -- each behind
 # one LLVMFuzzerTestOneInput in targets/. None of them reaches the engine,
 # so, like carve-tests, they link the JUCE modules they need and the model
 # sources they read, and not carve-core.
@@ -107,7 +107,9 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/voice/Korean.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/LyricText.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/GifDecoder.cpp
-    ${CMAKE_SOURCE_DIR}/src/visual/Flipbook.cpp)
+    ${CMAKE_SOURCE_DIR}/src/visual/Flipbook.cpp
+    ${CMAKE_SOURCE_DIR}/src/kernels/sfz/SfzFile.cpp
+    ${CMAKE_SOURCE_DIR}/src/kernels/sfz/SfzKernel.cpp)
 target_include_directories(carve-fuzz-sources PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(carve-fuzz-sources PUBLIC ${_carve_fuzz_compile_flags})
 target_link_options(carve-fuzz-sources INTERFACE ${_carve_fuzz_link_flags})
@@ -126,7 +128,8 @@ set(CARVE_FUZZ_TARGETS
     midi        # targets/MidiFuzz.cpp       MIDI import into a pattern, and as a song
     gif         # targets/GifFuzz.cpp        animated GIFs and flipbooks
     voicebank   # targets/VoicebankFuzz.cpp  oto.ini, prefix.map, character.txt/.yaml
-    zip)        # targets/ZipFuzz.cpp        a voicebank's zip: its names, its entries, the install
+    zip         # targets/ZipFuzz.cpp        a voicebank's zip: its names, its entries, the install
+    sfz)        # targets/SfzFuzz.cpp        an SFZ instrument's text, then played
 
 add_custom_target(carve-fuzzers)
 add_custom_target(carve-fuzz-replays)
