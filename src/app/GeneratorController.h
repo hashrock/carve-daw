@@ -269,14 +269,20 @@ public:
     void openFlipbook();
 
     // A UST just opened (model/UstSongImport.h): its first singer selected,
-    // and with no voicebank to sing it, the sound library opened to pick one.
-    // The one picked goes to all of its singers that still have none, with
-    // the timing the UST asks for read against it.
-    void ustOpened (const model::ustsong::Result&, const std::vector<voice::ust::ImportedUst>& parts, bool haveVoice);
+    // or, where some have no voicebank to sing them, the first of those, and
+    // the sound library opened to pick one. The one picked goes to all of its
+    // singers that still have none, with the timing the UST asks for read
+    // against it.
+    void ustOpened (const model::ustsong::Result&, const std::vector<voice::ust::ImportedUst>& parts);
 
     // The voicebank used last, or failing that one the library has; none on
     // a first run.
     juce::File getLastVoicebank() const;
+
+    // Where the user's voicebanks are, for finding one by its name
+    // (voice/SingerMatch.h): the ones used lately, the library's, the ones
+    // unpacked from zips, and the folder one was last chosen in.
+    juce::Array<juce::File> getVoicebankPlaces() const;
 
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;

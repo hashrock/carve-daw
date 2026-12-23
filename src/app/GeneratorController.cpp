@@ -747,21 +747,20 @@ void GeneratorController::giveVoiceToTheRest (const model::Generator& given, con
     }
 }
 
-void GeneratorController::ustOpened (const model::ustsong::Result& result, const std::vector<voice::ust::ImportedUst>& parts,
-                                     bool haveVoice)
+void GeneratorController::ustOpened (const model::ustsong::Result& result, const std::vector<voice::ust::ImportedUst>& parts)
 {
     awaitingVoice.clear();
 
     if (result.singers.empty())
         return;
 
-    if (! haveVoice)
-        for (size_t i = 0; i < result.singers.size() && i < parts.size(); ++i)
+    for (size_t i = 0; i < result.singers.size() && i < parts.size(); ++i)
+        if (result.singers[i].getSounds().empty())
             awaitingVoice.push_back ({ result.singers[i].getId(), result.singers[i].getPattern (0).getId(), parts[i] });
 
-    selectGenerator (result.singers.front().getId());
+    selectGenerator (awaitingVoice.empty() ? result.singers.front().getId() : awaitingVoice.front().generatorId);
 
-    if (! haveVoice)
+    if (! awaitingVoice.empty())
         openSoundLibrary();
 }
 
@@ -771,6 +770,26 @@ juce::File GeneratorController::getLastVoicebank() const
         return item.file;
 
     return {};
+}
+
+juce::Array<juce::File> GeneratorController::getVoicebankPlaces() const
+{
+    juce::Array<juce::File> places;
+
+    for (const auto& item : getRecentMedia (MediaKind::voicebank))
+        places.addIfNotAlreadyThere (item.file);
+
+    // All of the library's: the list above stops at so many.
+    if (soundLibrary != nullptr)
+        for (const auto& [pack, entry] : soundLibrary->getInstalledEntries (SoundLibrary::Kind::voicebank))
+            places.addIfNotAlreadyThere (entry);
+
+    places.add (appfiles::unpackedVoicebanks());
+
+    if (const auto chosenIn = AppSettings::get().getValue (lastVoicebankDirectoryKey); juce::File::isAbsolutePath (chosenIn))
+        places.add (juce::File (chosenIn));
+
+    return places;
 }
 
 void GeneratorController::chooseVoicebankForSelected()

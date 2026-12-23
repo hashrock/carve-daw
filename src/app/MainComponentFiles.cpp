@@ -7,6 +7,7 @@
 #include "MessageBoxes.h"
 #include "sync/SongPlugins.h"
 #include "SandboxAccess.h"
+#include "UstVoiceReport.h"
 #include "AppFiles.h"
 #include "FactoryContent.h"
 #include "model/DemoSong.h"
@@ -407,7 +408,7 @@ void MainComponent::openUstFiles (const juce::Array<juce::File>& files)
 
     AppSettings::get().setValue (lastUstDirectoryKey, files.getFirst().getParentDirectory().getFullPathName());
 
-    ustOpening = std::make_unique<UstOpenThread> (files, generatorController->getLastVoicebank(),
+    ustOpening = std::make_unique<UstOpenThread> (files, UstOpenThread::Voicebanks { generatorController->getVoicebankPlaces(), generatorController->getLastVoicebank() },
                                                   [safe = juce::Component::SafePointer (this)] (UstOpenThread::Outcome outcome)
     {
         if (safe != nullptr)
@@ -454,7 +455,7 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
 
     // It is on the playlist, and Pattern mode would play none of it.
     transportBar->setPatternMode (false);
-    generatorController->ustOpened (result, outcome.reading.parts, outcome.voicebank.isDirectory());
+    generatorController->ustOpened (result, outcome.reading.parts);
 
     juce::StringArray left;
 
@@ -469,13 +470,25 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
     if (numWithMode1Pitch > 0)
         left.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (numWithMode1Pitch)));
 
-    if (! left.isEmpty())
-        showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"), left.joinIntoString ("\n"));
-    else if (outcome.reading.backings.size() > 1 && outcome.backing != juce::File())
-        showTransientMessage (TRANS ("Of <n> audio files, <file> is the backing").replace ("<n>", juce::String ((int) outcome.reading.backings.size()))
-                                                                                  .replace ("<file>", outcome.backing.getFileName()));
+    // Which voicebank each part got, and which backing: news only when there
+    // was a choice.
+    const auto& parts = outcome.reading.parts;
+    const bool anySinger = std::any_of (parts.begin(), parts.end(), [] (const auto& part) { return part.singer.isNotEmpty(); });
+    auto news = anySinger ? describeUstVoices (parts, outcome.voices) : juce::StringArray();
+
+    if (outcome.reading.backings.size() > 1 && outcome.backing != juce::File())
+        news.add (TRANS ("Of <n> audio files, <file> is the backing").replace ("<n>", juce::String ((int) outcome.reading.backings.size()))
+                                                                      .replace ("<file>", outcome.backing.getFileName()));
+
+    // More than a line that goes away by itself can say stays until read.
+    const bool isLong = ! left.isEmpty() || news.size() > 1 || (anySinger && parts.size() > 1);
+    news.addArray (left);
+
+    if (isLong)
+        showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"), news.joinIntoString ("\n\n"));
     else
-        showTransientMessage (TRANS ("Imported <file>").replace ("<file>", outcome.files.getFirst().getFileName()));
+        showTransientMessage (! news.isEmpty() ? news[0]
+                                               : TRANS ("Imported <file>").replace ("<file>", outcome.files.getFirst().getFileName()));
 }
 
 void MainComponent::chooseBacking (const juce::String& generatorId)

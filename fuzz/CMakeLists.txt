@@ -103,6 +103,7 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/model/UstSongImport.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Voicebank.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/VoicebankArchive.cpp
+    ${CMAKE_SOURCE_DIR}/src/voice/SingerMatch.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/UtauLayout.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Arpasing.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/EnglishLyric.cpp

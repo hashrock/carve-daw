@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <tuple>
 
 #include "MidiSongImport.h"
+#include "voice/SingerMatch.h"
 #include "voice/Voicebank.h"
 
 namespace carve::model::ustsong
@@ -252,8 +254,47 @@ std::optional<juce::File> unpack (const Backing& backing, const juce::File& fold
     return partial.getFile().moveFileTo (place) ? std::optional (place) : std::nullopt;
 }
 
-Prepared prepare (const Reading& reading, Song scratch, const juce::File& voicebank,
-                  const voice::ust::OtoTiming& otoTiming)
+std::vector<Voice> chooseVoices (const Reading& reading, const std::vector<juce::File>& voicebanks, const juce::File& otherwise)
+{
+    // Each singer looked for, and each voicebank read, once: a song's
+    // harmonies share them.
+    std::map<juce::String, std::optional<juce::File>> found;
+    std::map<juce::String, voice::ust::OtoTiming> timings;
+
+    const auto timingOf = [&timings] (const juce::File& folder)
+    {
+        const auto [at, isNew] = timings.try_emplace (folder.getFullPathName());
+
+        if (isNew)
+            at->second = voice::ust::otoTimingOf (folder);
+
+        return at->second;
+    };
+
+    std::vector<Voice> voices;
+
+    for (const auto& part : reading.parts)
+    {
+        const auto [at, isNew] = found.try_emplace (part.singer);
+
+        if (isNew)
+            at->second = voice::singers::match (part.singer, voicebanks);
+
+        Voice voice;
+
+        if (at->second)
+            voice = { *at->second, timingOf (*at->second), true };
+
+        if (! voice.otoTiming)
+            voice = { otherwise, timingOf (otherwise), false };
+
+        voices.push_back (voice.otoTiming ? voice : Voice());
+    }
+
+    return voices;
+}
+
+Prepared prepare (const Reading& reading, Song scratch, const std::vector<Voice>& voices)
 {
     Prepared prepared { std::move (scratch), {}, reading.tempos, reading.signatures };
     auto& song = prepared.scratch;
@@ -261,22 +302,24 @@ Prepared prepare (const Reading& reading, Song scratch, const juce::File& voiceb
 
     int number = 1;
 
-    for (const auto& part : reading.parts)
+    for (size_t i = 0; i < reading.parts.size(); ++i)
     {
+        const auto& part = reading.parts[i];
+        const auto voice = i < voices.size() ? voices[i] : Voice();
         const auto name = part.name.isNotEmpty() ? part.name : "UTAU Singer " + juce::String (number);
         ++number;
 
         auto singer = song.addGenerator (name, Generator::utauType, nullptr);
 
-        if (voicebank.isDirectory())
-            singer.setVoicebankFolder (voicebank, nullptr);
+        if (voice.folder.isDirectory())
+            singer.setVoicebankFolder (voice.folder, nullptr);
 
         const auto style = singer.getVoiceStyle();
         voice::ust::ApplyOptions options;
         options.voice = { style.vibrato, style.vibratoRate, style.portamento };
         options.songMsPerBeat = 60000.0 / song.getTempoAt (0.0);
         options.beatsPerBar = song.getTimeSigAt (0.0).getBeatsPerBar();
-        options.otoTiming = otoTiming;
+        options.otoTiming = voice.otoTiming;
 
         auto pattern = singer.addPattern (name, options.beatsPerBar, nullptr);
         voice::ust::applyToPattern (part, pattern, options, nullptr);

@@ -259,6 +259,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
                 ust.tempos.front().second = tempo = model::TempoChange::clampBpm (*t);
 
             ust.name = valueOf (keys, "ProjectName").trim();
+            ust.singer = valueOf (keys, "VoiceDir").trim();
             continue;
         }
 

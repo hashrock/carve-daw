@@ -659,8 +659,12 @@ std::optional<ImportedProject> parseProject (const juce::String& text)
 
         // What its maker called it; a name OpenUtau gave it says nothing.
         if ((size_t) number < tracks.size())
+        {
             if (const auto name = tracks[(size_t) number]["track_name"].scalar.trim(); name.isNotEmpty())
                 track.name = name;
+
+            track.singer = tracks[(size_t) number]["singer"].scalar.trim();
+        }
 
         if (track.name == "New Part")
             track.name = {};

@@ -590,7 +590,9 @@ set(CARVE_CORE_SOURCES
     src/voice/Voicebank.h
     src/voice/Voicebank.cpp
     src/voice/VoicebankArchive.h
+    src/voice/SingerMatch.h
     src/voice/VoicebankArchive.cpp
+    src/voice/SingerMatch.cpp
     src/voice/LyricText.h
     src/voice/LyricText.cpp
     src/voice/VoiceSynth.h
@@ -1656,6 +1658,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
+        src/voice/SingerMatch.cpp
         src/voice/LyricText.cpp
         src/model/UstImport.cpp
         src/model/UstxImport.cpp
@@ -1715,6 +1718,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
         tests/UstSongImportTests.cpp
+        tests/SingerMatchTests.cpp
         tests/SingingLineTests.cpp
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp
@@ -1965,6 +1969,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
+        src/voice/SingerMatch.cpp
         src/voice/LyricText.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp

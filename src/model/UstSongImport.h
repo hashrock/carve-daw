@@ -76,6 +76,19 @@ Reading read (const juce::Array<juce::File>& files);
 // however often the same zip is opened. Nothing when it could not be.
 std::optional<juce::File> unpack (const Backing&, const juce::File& folder);
 
+// What a part is sung with. No folder for none at hand.
+struct Voice
+{
+    juce::File folder;
+    voice::ust::OtoTiming otoTiming;
+    bool isSingers = false;            // the voicebank the part names, not one in its place
+};
+
+// On any thread: for each part the one of `voicebanks` that is its singer's
+// (voice::singers::match), or `otherwise` where there is none, or it cannot
+// be read.
+std::vector<Voice> chooseVoices (const Reading&, const std::vector<juce::File>& voicebanks, const juce::File& otherwise);
+
 struct Prepared
 {
     Song scratch;
@@ -85,9 +98,8 @@ struct Prepared
 };
 
 // On any thread, as long as nothing else holds `scratch`: the singers built,
-// with `voicebank` loaded where there is one, and `otoTiming` from it.
-Prepared prepare (const Reading&, Song scratch, const juce::File& voicebank,
-                  const voice::ust::OtoTiming& otoTiming);
+// each with its voice loaded where it has one (`voices`, a part's each).
+Prepared prepare (const Reading&, Song scratch, const std::vector<Voice>& voices);
 
 // Whether a UST belongs in this song rather than in a new one: it holds one
 // audio track with at most one file on it, and nothing else.

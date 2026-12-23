@@ -86,6 +86,11 @@ struct ImportedUst
     double lengthBeats = 0.0;
     juce::String name;                        // ProjectName, or the file's
 
+    // The voicebank it was written for, as the file says it: a path on its
+    // maker's machine (voice/SingerMatch.h). A .ust's VoiceDir, a .ustx
+    // track's singer; empty for none.
+    juce::String singer;
+
     // The tempo, and where it changes (beats, BPM), first at beat 0.
     std::vector<std::pair<double, double>> tempos;
     double getTempo() const  { return tempos.empty() ? 120.0 : tempos.front().second; }

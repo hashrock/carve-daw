@@ -50,7 +50,7 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
     auto song = model::Song::create ("Fuzz");
     juce::UndoManager um;
     um.beginNewTransaction();
-    const auto prepared = model::ustsong::prepare (reading, model::Song::create ("Fuzz"), {}, {});
+    const auto prepared = model::ustsong::prepare (reading, model::Song::create ("Fuzz"), {});
     model::ustsong::commit (prepared, song, {}, "Backing", &um);
 
     CARVE_FUZZ_CHECK (song.getNumGenerators() == (int) project->tracks.size() + 1);

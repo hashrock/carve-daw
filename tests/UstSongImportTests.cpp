@@ -116,7 +116,7 @@ juce::String ustx()
            "wave_parts: []\n";
 }
 
-Prepared prepared (const Reading& reading)  { return prepare (reading, Song::create ("Untitled"), {}, {}); }
+Prepared prepared (const Reading& reading)  { return prepare (reading, Song::create ("Untitled"), {}); }
 
 // Everything a song is made of, but for the ids: two that say the same are
 // the same song to whoever opens them.
