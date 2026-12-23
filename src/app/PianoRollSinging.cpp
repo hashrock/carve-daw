@@ -391,16 +391,6 @@ void PianoRollComponent::updateLyricEditorColour()
     lyricEditor->repaint();
 }
 
-void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& event)
-{
-    const auto e = withModifiers (event, touchModifiers);
-    if (! showsLyrics)
-        return;
-
-    if (auto note = noteAt (e.position))
-        beginLyricEdit (*note);
-}
-
 void PianoRollComponent::beginLyricEdit (const model::Note& note)
 {
     endLyricEdit (true);

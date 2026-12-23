@@ -1069,7 +1069,7 @@ void SampleBrowser::mouseEnter (const juce::MouseEvent&)
                                  { "Backspace", "up a folder" },
                                  { "Cmd+click", "extend selection" },
                                  { "right click", "favorite, reveal" },
-                                 { "Cmd+B", "hide browser" } });
+                                 { "<browser>", "hide browser" } });
 }
 
 void SampleBrowser::mouseExit (const juce::MouseEvent&)

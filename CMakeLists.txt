@@ -1334,10 +1334,14 @@ target_sources(carve PRIVATE
     src/app/PresetManager.h
     src/app/PresetManager.cpp
     src/app/SelectionModifiers.h
+    src/app/Shortcuts.h
+    src/app/Shortcuts.cpp
     src/app/AccentColour.h
     src/app/AccentSettings.h
     src/app/SettingsComponent.h
     src/app/SettingsComponent.cpp
+    src/app/EditingSettings.h
+    src/app/EditingSettings.cpp
     src/app/SettingsWindow.h
     src/app/BrowserPlaces.h
     src/app/SampleBrowser.h
@@ -1798,6 +1802,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
+        tests/ShortcutsTests.cpp
+        src/app/Shortcuts.cpp
         src/app/PianoRollComponent.cpp
         src/app/PianoRollPaint.cpp
         src/app/PianoRollMouse.cpp
@@ -1899,6 +1905,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/DrumPadGrid.cpp
         src/app/ClipPropertiesPanel.cpp
         src/app/TransportBar.cpp
+        src/app/Shortcuts.cpp
+        src/app/EditingSettings.cpp
         src/app/PlaylistComponent.cpp
         src/app/PlaylistDrags.cpp
         src/app/PlaylistPaint.cpp

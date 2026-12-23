@@ -7,7 +7,9 @@
 // showing (--lang): it appears when the choice differs from it. "Same as
 // System" also depends on this Mac's own language.
 
+#include "app/EditingSettings.h"
 #include "app/LanguageSettings.h"
+#include "app/Shortcuts.h"
 #include "playground/Story.h"
 
 using namespace carve;
@@ -45,4 +47,40 @@ CARVE_STORY ("Windows", "SettingsLanguage")
     // The iPad: no restart button, close and reopen instead.
     story.add ("English, no restart", [] { return std::make_unique<SettingsPanel> (Choice::english, false); });
     story.add ("Japanese, no restart", [] { return std::make_unique<SettingsPanel> (Choice::japanese, false); });
+}
+
+// Settings > Editing: the drag keys and the shortcuts, with nothing kept. Each
+// variant starts from the defaults, whatever the one before it left.
+CARVE_STORY ("Windows", "SettingsEditing")
+{
+    using namespace carve::app;
+
+    story.add ("Defaults", []
+    {
+        shortcuts::restoreDefaults();
+        return std::make_unique<EditingSettings>();
+    });
+
+    story.add ("Changed", []
+    {
+        shortcuts::restoreDefaults();
+
+        selection::KeyAssignment keys;
+        keys.give (selection::Job::copy, selection::Key::shift);
+        shortcuts::setKeyAssignment (keys);
+        shortcuts::setEdgeResizesPattern (false);
+        shortcuts::clear (shortcuts::Command::analyzer);
+
+        auto page = std::make_unique<EditingSettings>();
+        page->assignKey (shortcuts::Command::duplicate, { 'b', juce::ModifierKeys::commandModifier, 0 });
+        return page;
+    });
+
+    story.add ("Waiting for a key", []
+    {
+        shortcuts::restoreDefaults();
+        auto page = std::make_unique<EditingSettings>();
+        page->startListening (shortcuts::Command::capture);
+        return page;
+    });
 }

@@ -1,0 +1,251 @@
+// The keys the user can change (src/app/Shortcuts.h) and what they reach: the
+// settings file, the texts that name them, and the piano roll's own keyboard
+// and double click.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "app/PianoRollComponent.h"
+#include "app/Shortcuts.h"
+
+using namespace carve;
+using namespace carve::app;
+using shortcuts::Command;
+using juce::KeyPress;
+
+namespace
+{
+constexpr int cmd = juce::ModifierKeys::commandModifier;
+constexpr int alt = juce::ModifierKeys::altModifier;
+constexpr int shift = juce::ModifierKeys::shiftModifier;
+
+// The keys are the app's, one set for the process, so every test puts them
+// back and lets go of its file.
+struct Defaults
+{
+    Defaults()   { reset(); }
+    ~Defaults()  { reset(); }
+
+    static void reset()
+    {
+        shortcuts::attachTo (nullptr);
+        shortcuts::restoreDefaults();
+    }
+};
+
+struct SettingsFile
+{
+    juce::TemporaryFile temporary { ".settings" };
+    juce::PropertiesFile file { temporary.getFile(), juce::PropertiesFile::Options() };
+};
+
+juce::MouseEvent doubleClickAt (juce::Component& c, juce::Point<float> position, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), position, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+             &c, &c, now, position, now, 2, false };
+}
+} // namespace
+
+TEST_CASE ("The definitions are in the enum's order and no two clash", "[shortcuts]")
+{
+    const Defaults defaults;
+    const auto& all = shortcuts::definitions();
+
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        INFO (all[i].id);
+        CHECK ((size_t) all[i].command == i);
+        CHECK_FALSE (shortcuts::isReserved (all[i].defaultKey));
+
+        // Giving a command the key it has takes it from nobody.
+        CHECK (shortcuts::assign (all[i].command, all[i].defaultKey).lostTheirKey.empty());
+    }
+}
+
+TEST_CASE ("A key is taken from a command heard in the same place, and shared otherwise", "[shortcuts]")
+{
+    const Defaults defaults;
+
+    // The roll's Q becomes the select tool's, which both grids hear.
+    auto result = shortcuts::assign (Command::selectTool, KeyPress ('q'));
+    REQUIRE (result.accepted);
+    CHECK (result.lostTheirKey == std::vector<Command> { Command::quantise });
+    CHECK_FALSE (shortcuts::keyFor (Command::quantise).isValid());
+    CHECK_FALSE (shortcuts::matches (KeyPress ('q'), Command::quantise));
+    CHECK (shortcuts::matches (KeyPress ('Q', juce::ModifierKeys(), 'q'), Command::selectTool));
+
+    // The app's Cmd+B stays the app's: the grids hear it first.
+    result = shortcuts::assign (Command::duplicate, KeyPress ('b', cmd, 0));
+    CHECK (result.lostTheirKey.empty());
+    CHECK (result.alsoUsing == std::vector<Command> { Command::browser });
+    CHECK (shortcuts::matches (KeyPress ('b', cmd, 0), Command::browser));
+
+    // The playlist and the roll never have the keyboard together.
+    result = shortcuts::assign (Command::paintTool, KeyPress ('d'));
+    CHECK (result.lostTheirKey.empty());
+    CHECK (result.alsoUsing.empty());
+}
+
+TEST_CASE ("The keys every program shares cannot be given away", "[shortcuts]")
+{
+    const Defaults defaults;
+
+    for (const auto& key : { KeyPress (KeyPress::spaceKey), KeyPress (KeyPress::deleteKey), KeyPress (KeyPress::leftKey),
+                             KeyPress ('z', cmd, 0), KeyPress ('v', cmd, 0), KeyPress() })
+    {
+        CHECK_FALSE (shortcuts::assign (Command::record, key).accepted);
+        CHECK (shortcuts::keyFor (Command::record) == KeyPress ('r', cmd, 0));
+    }
+}
+
+TEST_CASE ("What was changed comes back from the settings file, and only that is kept", "[shortcuts]")
+{
+    const Defaults defaults;
+    SettingsFile settings;
+    shortcuts::attachTo (&settings.file);
+
+    const std::vector<std::pair<Command, KeyPress>> changes {
+        { Command::record, { KeyPress::F5Key, 0, 0 } }, { Command::exportSong, { 'e', cmd | alt, 0 } },
+        { Command::zoomIn, { ']', 0, 0 } }, { Command::zoomOut, { '.', shift, 0 } }, { Command::reference, { '/', 0, 0 } } };
+
+    for (const auto& [command, key] : changes)
+        REQUIRE (shortcuts::assign (command, key).accepted);
+
+    shortcuts::clear (Command::analyzer);
+
+    selection::KeyAssignment drag;
+    drag.give (selection::Job::copy, selection::Key::shift);
+    shortcuts::setKeyAssignment (drag);
+    shortcuts::setEdgeResizesPattern (false);
+
+    // Another launch.
+    Defaults::reset();
+    REQUIRE (shortcuts::matches (KeyPress ('r', cmd, 0), Command::record));
+    shortcuts::attachTo (&settings.file);
+
+    for (const auto& [command, key] : changes)
+        CHECK (shortcuts::matches (key, command));
+
+    CHECK_FALSE (shortcuts::keyFor (Command::analyzer).isValid());
+    CHECK (shortcuts::matches (KeyPress ('b', cmd, 0), Command::browser));
+    CHECK (selection::assignment() == drag);
+    CHECK_FALSE (shortcuts::edgeResizesPattern());
+
+    shortcuts::restoreDefaults();
+    CHECK (settings.file.getAllProperties().size() == 0);
+}
+
+TEST_CASE ("A settings file edited into nonsense falls back to the defaults", "[shortcuts]")
+{
+    const Defaults defaults;
+    SettingsFile settings;
+    settings.file.setValue ("shortcut.record", "spacebar");
+    settings.file.setValue ("dragKeys", "Cmd Cmd Shift");
+    shortcuts::attachTo (&settings.file);
+
+    CHECK (shortcuts::matches (KeyPress ('r', cmd, 0), Command::record));
+    CHECK (selection::assignment() == selection::KeyAssignment());
+}
+
+TEST_CASE ("Dealing a drag key out swaps the two jobs", "[shortcuts]")
+{
+    const Defaults defaults;
+    using selection::Job;
+    using selection::Key;
+
+    for (auto first : { Key::command, Key::alt, Key::shift })
+        for (auto second : { Key::command, Key::alt, Key::shift })
+        {
+            selection::KeyAssignment a;
+            a.give (Job::copy, first);
+            a.give (Job::ignoreGrid, second);
+            CHECK (a.ignoreGrid == second);
+            CHECK (a.copy != a.ignoreGrid);
+            CHECK (a.copy != a.selectTool);
+            CHECK (a.ignoreGrid != a.selectTool);
+        }
+
+    selection::KeyAssignment a;
+    a.give (Job::copy, Key::alt);
+    shortcuts::setKeyAssignment (a);
+
+    CHECK (selection::isDuplicateModifier (alt));
+    CHECK (selection::isSnapOverrideModifier (cmd));
+    CHECK_FALSE (selection::isSnapOverrideModifier (selection::withoutCommandKey (cmd)));
+
+    // A drag of a selected item with the grid key held must not deselect it.
+    CHECK_FALSE (selection::isExtendModifier (cmd));
+    CHECK (shortcuts::edgeDragResizesPattern (cmd));
+    CHECK_FALSE (shortcuts::edgeDragResizesPattern (alt));
+}
+
+TEST_CASE ("Texts name the keys as they are now", "[shortcuts]")
+{
+    const Defaults defaults;
+    CHECK (shortcuts::fill ("Draw (<drawTool>)") == "Draw (D)");
+    CHECK (shortcuts::fill ("<selectKey>") == "Shift");
+
+    shortcuts::assign (Command::drawTool, KeyPress ('p'));
+    CHECK (shortcuts::fill ("Draw (<drawTool>)") == "Draw (P)");
+
+    bool missing = false;
+    CHECK (shortcuts::fill ("<pitchTool>", &missing) == "-");
+    CHECK (missing);
+
+    // Not ours: left for whoever put it there.
+    CHECK (shortcuts::fill ("Remove cut <n>") == "Remove cut <n>");
+}
+
+TEST_CASE ("The piano roll answers to the changed keys", "[shortcuts]")
+{
+    const Defaults defaults;
+    juce::UndoManager um;
+    auto song = model::Song::create ("Keys");
+    auto generator = song.addGenerator ("S", model::Generator::bassModelType, &um);
+    PianoRollComponent roll (um);
+    roll.setPattern (generator.createPattern (&um, 4.0));
+
+    using Tool = PianoRollComponent::Tool;
+    REQUIRE (roll.keyPressed (KeyPress ('e')));
+    CHECK (roll.getTool() == Tool::select);
+
+    shortcuts::assign (Command::drawTool, KeyPress ('p'));
+    CHECK_FALSE (roll.keyPressed (KeyPress ('d')));
+    CHECK (roll.getTool() == Tool::select);
+    CHECK (roll.keyPressed (KeyPress ('p')));
+    CHECK (roll.getTool() == Tool::draw);
+}
+
+TEST_CASE ("A double click on empty grid adds a note with the select tool, in one undo", "[shortcuts]")
+{
+    const Defaults defaults;
+    juce::UndoManager um;
+    auto song = model::Song::create ("Click");
+    auto generator = song.addGenerator ("S", model::Generator::bassModelType, &um);
+    auto pattern = generator.createPattern (&um, 4.0);
+    PianoRollComponent roll (um);
+    roll.setPattern (pattern);
+
+    const juce::Point<float> spot { roll.beatToX (1.1), 200.0f };
+
+    // With the draw tool the click has already added one.
+    roll.setTool (PianoRollComponent::Tool::draw);
+    roll.mouseDoubleClick (doubleClickAt (roll, spot));
+    CHECK (pattern.getNumNotes() == 0);
+
+    roll.setTool (PianoRollComponent::Tool::select);
+    roll.mouseDoubleClick (doubleClickAt (roll, spot, juce::ModifierKeys::rightButtonModifier));
+    CHECK (pattern.getNumNotes() == 0);
+
+    roll.mouseDoubleClick (doubleClickAt (roll, spot));
+    REQUIRE (pattern.getNumNotes() == 1);
+    CHECK (pattern.getNote (0).getStart() == 1.0);
+    CHECK (roll.getNumSelectedNotes() == 1);
+
+    // On the note itself it is not another one.
+    roll.mouseDoubleClick (doubleClickAt (roll, spot));
+    CHECK (pattern.getNumNotes() == 1);
+
+    um.undo();
+    CHECK (pattern.getNumNotes() == 0);
+}

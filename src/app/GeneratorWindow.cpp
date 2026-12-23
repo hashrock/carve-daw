@@ -33,7 +33,7 @@ PatternPicker::PatternPicker()
     cloneButton.onClick = [this] { if (onClonePattern) onClonePattern(); };
 
     newButton.setTooltip (TRANS ("New pattern"));
-    cloneButton.setTooltip (keynames::forPlatform (TRANS ("Clone this pattern (cmd-D)")));
+    cloneButton.setTooltip (keynames::forPlatform (TRANS ("Clone this pattern (<clonePattern>)")));
     menuButton.setTooltip (TRANS ("Rename, delete, copy, MIDI in/out"));
 
     menuButton.onClick = [this]

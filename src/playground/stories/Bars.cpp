@@ -27,7 +27,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
     // selected (PianoRollContent::updateShortcutHelp): the app's own words,
     // so the Japanese is the app's too.
     const std::vector<ShortcutHelpBar::Entry> roll {
-        { "click", "add note" }, { "Cmd+drag note", "duplicate" }, { "Shift", "select tool" },
+        { "click", "add note" }, { "<copyKey>+drag note", "duplicate" }, { "Shift", "select tool" },
         { "Alt", "ignore snap" }, { "Q", "quantise selection" }, { "Cmd+V", "paste at pointer" },
         { "E", "select tool" }, { "right-drag", "erase" }, { "Cmd+scroll", "zoom" },
     };
@@ -40,7 +40,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
     story.add ("Wide", bar (roll, 1800));
     // The longest the app has: entries cut off at the end rather than crowded.
     story.add ("Long text", bar ({ { "drag", "to pad / sampler / playlist" },
-                                   { "Cmd+drag clip edge", "clip length" },
+                                   { "<copyKey>+drag clip edge", "clip length" },
                                    { "right-drag", "back to the singer's own" },
                                    { "double click", "a playlist clip to edit its pattern" } }, 900));
     story.add ("Japanese", bar ({ { juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("ノートを描く") },

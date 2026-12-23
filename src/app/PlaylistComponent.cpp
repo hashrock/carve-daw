@@ -14,6 +14,8 @@
 //   PlaylistFileDrop.cpp    audio files and pictures dropped onto the grid
 
 #include "PlaylistComponent.h"
+#include "KeyNames.h"
+#include "Shortcuts.h"
 #include "base/PerfProbe.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
@@ -90,12 +92,12 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         addChildComponent (*rackBar);
     }
 
-    paintToolButton.setTooltip (TRANS ("Paint (B): drag to lay the selected pattern into empty bars"));
-    selectToolButton.setTooltip (TRANS ("Select (E): click and drag clips, or rubber-band empty space"));
+    paintToolButton.setTooltip (TRANS ("Paint (<paintTool>): drag to lay the selected pattern into empty bars"));
+    selectToolButton.setTooltip (TRANS ("Select (<selectTool>): click and drag clips, or rubber-band empty space"));
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
     // juce::String.
-    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
-    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
+    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (<zoomOut> key, or cmd-scroll)")));
+    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (<zoomIn> key, or cmd-scroll)")));
     addTrackButton.setTooltip (TRANS ("Add a Generator: a row for an instrument (or for audio, or video)"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
@@ -1084,7 +1086,7 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "click", "add automation point" });
         entries.push_back ({ "right-click", "delete point" });
         entries.push_back ({ "double click", "add point on the line" });
-        entries.push_back ({ "Alt", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
+        entries.push_back ({ "<snapKey>", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
     }
     else
     {
@@ -1105,7 +1107,7 @@ void PlaylistComponent::updateShortcutHelp()
             if (extending)
                 entries.push_back ({ "click clip", "add / remove" });
 
-            entries.push_back ({ "Cmd+drag clip", "duplicate" });
+            entries.push_back ({ "<copyKey>+drag clip", "duplicate" });
         }
         else
         {
@@ -1114,20 +1116,21 @@ void PlaylistComponent::updateShortcutHelp()
             if (extending)
                 entries.push_back ({ "drag clip", "extend selection" });
 
-            entries.push_back ({ "Cmd+drag clip", "duplicate" });
-            entries.push_back ({ "Shift", "select tool" });
+            entries.push_back ({ "<copyKey>+drag clip", "duplicate" });
+            entries.push_back ({ "<selectKey>", "select tool" });
         }
     }
 
     if (! hoverMarkerLane && hoverLaneRow < 0)
     {
-        entries.push_back ({ "drag clip edge", "pattern length" });
-        entries.push_back ({ "Cmd+drag clip edge", "clip length" });
+        const bool pattern = shortcuts::edgeResizesPattern();
+        entries.push_back ({ "drag clip edge", pattern ? "pattern length" : "clip length" });
+        entries.push_back ({ "<copyKey>+drag clip edge", pattern ? "clip length" : "pattern length" });
     }
 
     if (! selectedClips.empty())
     {
-        entries.push_back ({ "Cmd+D", "duplicate" });
+        entries.push_back ({ "<duplicate>", "duplicate" });
         entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut" });
         entries.push_back ({ "right-click", "delete selected" });
         entries.push_back ({ "arrow keys", "move a bar" });
@@ -1135,7 +1138,7 @@ void PlaylistComponent::updateShortcutHelp()
         // Only audio and picture clips leave the grid: patterns stay on bars.
         if (std::any_of (selectedClips.begin(), selectedClips.end(),
                          [] (const juce::ValueTree& clip) { return ! snapsToBars (clip); }))
-            entries.push_back ({ "Alt", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
+            entries.push_back ({ "<snapKey>", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
     }
 
     // Paste is worth listing whenever there is something to paste, selection or
@@ -1145,8 +1148,8 @@ void PlaylistComponent::updateShortcutHelp()
 
     entries.push_back ({ "drop audio", "place on a track" });
 
-    entries.push_back (getEffectiveTool (mods) == Tool::select ? ShortcutHelpBar::Entry { "B", "paint tool" }
-                                                                : ShortcutHelpBar::Entry { "E", "select tool" });
+    entries.push_back (getEffectiveTool (mods) == Tool::select ? ShortcutHelpBar::Entry { "<paintTool>", "paint tool" }
+                                                                : ShortcutHelpBar::Entry { "<selectTool>", "select tool" });
     entries.push_back ({ "double click", "edit pattern" });
     entries.push_back ({ "right-click label", "rename / delete" });
 
@@ -1509,8 +1512,14 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::duplicate))
     {
+        // With nothing to duplicate the key is the app's, if it has a use for
+        // it -- but not to clone a pattern: over the arrangement that would be
+        // a ⌘D that missed, not one that was meant.
+        if (selectedClips.empty())
+            return shortcuts::matches (key, shortcuts::Command::clonePattern);
+
         duplicateSelection();
         return true;
     }
@@ -1550,21 +1559,22 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress ('b'))
+    if (shortcuts::matches (key, shortcuts::Command::paintTool))
     {
         setTool (Tool::paint);
         return true;
     }
 
-    if (key == juce::KeyPress ('e'))
+    if (shortcuts::matches (key, shortcuts::Command::selectTool))
     {
         setTool (Tool::select);
         return true;
     }
 
-    if (key == juce::KeyPress ('-') || key == juce::KeyPress ('='))
+    if (const bool in = shortcuts::matches (key, shortcuts::Command::zoomIn);
+        in || shortcuts::matches (key, shortcuts::Command::zoomOut))
     {
-        zoomBy (key == juce::KeyPress ('=') ? 1.5 : 1.0 / 1.5);
+        zoomBy (in ? 1.5 : 1.0 / 1.5);
         return true;
     }
 

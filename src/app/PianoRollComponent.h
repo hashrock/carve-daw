@@ -606,6 +606,11 @@ private:
     juce::MouseCursor cursorFor (juce::Point<float>, const juce::ModifierKeys&) const;
     void updateCursor (const juce::MouseEvent&);
 
+    // Adds a note where the pointer is, at the last length used, and selects
+    // it: a click with the draw tool, a double click with the select tool. It
+    // is left as draggedNote. The caller opens the transaction.
+    void addNoteAt (juce::Point<float>, const juce::ModifierKeys&);
+
     void eraseAt (juce::Point<float>);
     void eraseAlong (juce::Point<float> from, juce::Point<float> to);
 

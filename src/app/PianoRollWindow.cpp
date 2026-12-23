@@ -1,4 +1,6 @@
 #include "PianoRollWindow.h"
+#include "KeyNames.h"
+#include "Shortcuts.h"
 #include "TimelineView.h"
 #include "AppSettings.h"
 #include "TextFit.h"
@@ -249,7 +251,7 @@ void LyricsPanel::dismiss()
 LyricsBar::LyricsBar()
 {
     field.onClick = [this] { if (onEdit) onEdit(); };
-    field.setTooltip (keynames::forPlatform (TRANS ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
+    field.setTooltip (shortcuts::fill (TRANS ("Lyrics (<lyrics>): type or paste a line of lyrics over the notes -- "
                                                     "the selected ones, or from the selected one on, or all of them")));
     field.setWantsKeyboardFocus (false);
     addAndMakeVisible (field);
@@ -815,7 +817,7 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
 
     pianoRoll.setSnapEnabled (settings->getBoolValue (snapKey, pianoRoll.isSnapEnabled()));
     snapButton.setClickingTogglesState (true);
-    snapButton.setTooltip (TRANS ("Snap to the grid (hold Alt to ignore it)"));
+    snapButton.setTooltip (TRANS ("Snap to the grid (hold <snapKey> to ignore it)"));
     snapButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     setAccentColour (snapButton, juce::TextButton::buttonOnColourId, palette::strongAccent);
     setAccentColour (snapButton, juce::TextButton::textColourOnId, palette::onStrongAccent);
@@ -828,15 +830,15 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         updateShortcutBar();   // the override key only means something while snap is on
     };
 
-    drawToolButton.setTooltip (TRANS ("Draw (D): click empty grid to add a note"));
-    selectToolButton.setTooltip (TRANS ("Select (E): rubber-band notes, then move or delete them"));
-    pitchToolButton.setTooltip (TRANS ("Pitch (P): draw the line the singer sings over the notes; "
+    drawToolButton.setTooltip (TRANS ("Draw (<drawTool>): click empty grid to add a note"));
+    selectToolButton.setTooltip (TRANS ("Select (<selectTool>): rubber-band notes, then move or delete them"));
+    pitchToolButton.setTooltip (TRANS ("Pitch (<pitchTool>): draw the line the singer sings over the notes; "
                                        "right-drag puts it back to the singer's own"));
-    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
-    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
+    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (<zoomOut> key, or cmd-scroll)")));
+    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (<zoomIn> key, or cmd-scroll)")));
     rowsShorterButton.setTooltip (TRANS ("Shorter rows"));
     rowsTallerButton.setTooltip (TRANS ("Taller rows"));
-    quantiseButton.setTooltip (TRANS ("Quantise (Q): pull the selected notes' starts onto the grid, or the whole pattern's when nothing is selected, with swing"));
+    quantiseButton.setTooltip (TRANS ("Quantise (<quantise>): pull the selected notes' starts onto the grid, or the whole pattern's when nothing is selected, with swing"));
 
     quantiseButton.setWantsKeyboardFocus (false);
     quantiseButton.onClick = [this] { showQuantisePanel(); };
@@ -1763,8 +1765,8 @@ void PianoRollContent::updateShortcutBar()
         entries.push_back ({ "drag", "draw the sung pitch" });
         entries.push_back ({ "right-drag", "back to the singer's own" });
 
-        entries.push_back ({ "Shift", "select tool" });
-        entries.push_back ({ "D / E", "draw / select tool" });
+        entries.push_back ({ "<selectKey>", "select tool" });
+        entries.push_back ({ "<drawTool> / <selectTool>", "draw / select tool" });
         entries.push_back ({ "Cmd+scroll", "zoom" });
         shortcutBar.setEntries (std::move (entries));
         return;
@@ -1781,7 +1783,7 @@ void PianoRollContent::updateShortcutBar()
         if (extending)
             entries.push_back ({ "click note", "add / remove" });
 
-        entries.push_back ({ "Cmd+drag note", "duplicate" });
+        entries.push_back ({ "<copyKey>+drag note", "duplicate" });
     }
     else
     {
@@ -1790,8 +1792,8 @@ void PianoRollContent::updateShortcutBar()
         if (extending)
             entries.push_back ({ "drag note", "extend selection" });
 
-        entries.push_back ({ "Cmd+drag note", "duplicate" });
-        entries.push_back ({ "Shift", "select tool" });
+        entries.push_back ({ "<copyKey>+drag note", "duplicate" });
+        entries.push_back ({ "<selectKey>", "select tool" });
     }
 
     const bool hasSelection = pianoRoll.getNumSelectedNotes() > 0;
@@ -1811,7 +1813,7 @@ void PianoRollContent::updateShortcutBar()
     // Only while the toolbar has snap on: with it off there is nothing for
     // the key to override, and listing it would suggest otherwise.
     if (pianoRoll.isSnapEnabled())
-        entries.push_back ({ "Alt", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
+        entries.push_back ({ "<snapKey>", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
 
     if (! lanes::isPerNote (velocityLane.getKind()))
         entries.push_back ({ "right-drag lane", "erase" });
@@ -1822,9 +1824,9 @@ void PianoRollContent::updateShortcutBar()
         entries.push_back ({ "arrow keys", "transpose / nudge" });
     }
 
-    entries.push_back ({ "Q", hasSelection ? "quantise selection" : "quantise pattern" });
+    entries.push_back ({ "<quantise>", hasSelection ? "quantise selection" : "quantise pattern" });
 
-    entries.push_back ({ selectTool ? "D" : "E", selectTool ? "draw tool" : "select tool" });
+    entries.push_back ({ selectTool ? "<drawTool>" : "<selectTool>", selectTool ? "draw tool" : "select tool" });
 
     entries.push_back ({ "right-drag", "erase" });
 

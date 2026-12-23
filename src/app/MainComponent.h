@@ -262,8 +262,8 @@ private:
     {
         // Undo and save go without saying: they are where every app has them.
         return { { "Space", "play/stop" },
-                 { "Cmd+E", "export" },
-                 { "Cmd+B", "browser" } };
+                 { "<exportSong>", "export" },
+                 { "<browser>", "browser" } };
     }
     bool handleGlobalKey (const juce::KeyPress&);
 

@@ -3,6 +3,7 @@
 // a gesture and the shortcuts.
 
 #include "PianoRollComponent.h"
+#include "Shortcuts.h"
 #include "base/PerfProbe.h"
 
 #include <cmath>
@@ -279,10 +280,21 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
-    const auto minLength = minLengthBeats (e.mods);
+    addNoteAt (e.position, e.mods);
+
+    dragMode = DragMode::move;
+    grabOffsetBeats = xToBeat (e.position.x) - draggedNote->getStart();
+    dragStartPosition = e.position;
+    beginSelectionDrag();
+    updateCursor (e);
+}
+
+void PianoRollComponent::addNoteAt (juce::Point<float> position, const juce::ModifierKeys& mods)
+{
+    const auto minLength = minLengthBeats (mods);
     const auto maxStart = juce::jmax (0.0, pattern->getLengthBeats() - minLength);
-    const auto start = juce::jlimit (0.0, maxStart, snapDown (xToBeat (e.position.x), e.mods));
-    const auto pitch = juce::jlimit (lowestPitch, highestPitch, yToPitch (e.position.y));
+    const auto start = juce::jlimit (0.0, maxStart, snapDown (xToBeat (position.x), mods));
+    const auto pitch = juce::jlimit (lowestPitch, highestPitch, yToPitch (position.y));
     const auto length = juce::jmax (minLength,
                                     juce::jmin (lastNoteLength, pattern->getLengthBeats() - start));
 
@@ -303,11 +315,36 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     // only it and Backspace takes it away again.
     setSelection ({ draggedNote->state });
     selectionIsJustDrawn = true;
+}
 
-    dragMode = DragMode::move;
-    grabOffsetBeats = xToBeat (e.position.x) - start;
-    dragStartPosition = e.position;
-    beginSelectionDrag();
+void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& event)
+{
+    const auto e = withModifiers (event, touchModifiers);
+
+    // Only a clean double click: this arrives after its second release, and
+    // that press may have gone on to draw a rubber band.
+    if (! pattern || e.mods.isPopupMenu() || e.mouseWasDraggedSinceMouseDown()
+         || e.position.x < (float) getKeyboardWidth())
+        return;
+
+    if (auto note = noteAt (e.position))
+    {
+        if (showsLyrics)
+            beginLyricEdit (*note);
+
+        return;
+    }
+
+    // With the select tool up a click on empty grid means nothing but "let
+    // go", so a double click is free to add the one note that was missing
+    // without a trip to the draw tool. The tool itself, not one held down over
+    // the draw tool, where a click already adds.
+    if (tool != Tool::select || isEraseGesture (e.mods))
+        return;
+
+    undoManager.beginNewTransaction();
+    addNoteAt (e.position, e.mods);
+    draggedNote.reset();
     updateCursor (e);
 }
 
@@ -543,19 +580,19 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress ('d'))
+    if (shortcuts::matches (key, shortcuts::Command::drawTool))
     {
         setTool (Tool::draw);
         return true;
     }
 
-    if (key == juce::KeyPress ('e'))
+    if (shortcuts::matches (key, shortcuts::Command::selectTool))
     {
         setTool (Tool::select);
         return true;
     }
 
-    if (key == juce::KeyPress ('p') && singsPitch())
+    if (shortcuts::matches (key, shortcuts::Command::pitchTool) && singsPitch())
     {
         setTool (Tool::pitch);
         return true;
@@ -582,7 +619,7 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
     // Cmd+D duplicates what is selected, as it does in the playlist. With
     // nothing selected it is not ours: it bubbles up to MainComponent, which
     // clones the pattern the roll is showing, as it always did.
-    if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0) && ! selectedNotes.empty())
+    if (shortcuts::matches (key, shortcuts::Command::duplicate) && ! selectedNotes.empty())
     {
         duplicateSelection();
         return true;
@@ -597,7 +634,7 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress ('l', juce::ModifierKeys::commandModifier, 0) && showsLyrics)
+    if (shortcuts::matches (key, shortcuts::Command::lyrics) && showsLyrics)
     {
         if (onLyricsRequested)
             onLyricsRequested();
@@ -605,7 +642,7 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress ('q'))
+    if (shortcuts::matches (key, shortcuts::Command::quantise))
     {
         // Repeats whatever the panel was last left on, so that the panel is
         // opened once to dial a feel in and then stays shut.
@@ -613,9 +650,10 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress ('-') || key == juce::KeyPress ('='))
+    if (const bool in = shortcuts::matches (key, shortcuts::Command::zoomIn);
+        in || shortcuts::matches (key, shortcuts::Command::zoomOut))
     {
-        zoomBy (key == juce::KeyPress ('=') ? 1.5 : 1.0 / 1.5);
+        zoomBy (in ? 1.5 : 1.0 / 1.5);
         return true;
     }
 

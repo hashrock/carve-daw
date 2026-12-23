@@ -100,7 +100,18 @@ GUI の変更を確かめるときは、アプリを起動して画面を操作�
 Playground は CI (`test.yml`) と `./run.sh --check-full` でビルドだけ確かめている。
 コンポーネントの API を変えたら、手元でも `cmake --build build --target carve-playground` を通しておくと早い。
 
-### 動いているアプリで UI の数値を詰める (`LIVE()`)
+### ショートカットを足す
+
+ユーザーが変えられるキーは `src/app/Shortcuts.h` の `Command` と、`Shortcuts.cpp` の表 (`definitions()`) に
+1 行足す。設定画面の行、保存、重なりの判定はこの表から作られる。
+
+- キーを受けるところは `key == juce::KeyPress (...)` ではなく `shortcuts::matches (key, Command::...)` と書く
+- 文言にキーを書くときは `TRANS ("Draw (<drawTool>)")` のように id を `<>` で囲む。`IconButton` の
+  ツールチップと `ShortcutHelpBar` は表示のたびに今のキーへ置き換える。ほかは `shortcuts::fill` を通す
+- ドラッグ中の修飾キーは `SelectionModifiers.h` の関数で聞く (`mods.isCommandDown()` を直接見ない)。
+  文言では `<copyKey>` / `<snapKey>` / `<selectKey>`
+
+## 動いているアプリで UI の数値を詰める (`LIVE()`)
 
 余白・角の丸み・色などの定数を `LIVE()` で包むと、起動中のアプリ (または Playground のウィンドウ) が
 ソースの保存を拾って、再ビルドなしで描き直す。エージェントが `LIVE (12)` を `LIVE (16)` に書き換えて

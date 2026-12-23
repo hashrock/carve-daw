@@ -5,6 +5,7 @@
 // reads one gesture at a time; drawing them stays in PlaylistPaint.cpp.
 
 #include "PlaylistComponent.h"
+#include "Shortcuts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -844,8 +845,8 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
             // drag already does. ⌘ is left to resize the placement on its own
             // (cutting the pattern short or repeating it) -- ⌘ on a clip is a
             // duplicate drag, but nothing duplicates from a grip, so the key
-            // is free here.
-            if (placement->isPattern() && ! selection::isDuplicateModifier (e.mods))
+            // is free here. The settings can have it the other way round.
+            if (placement->isPattern() && shortcuts::edgeDragResizesPattern (e.mods))
             {
                 const model::PlaylistClip clip (placement->state);
 

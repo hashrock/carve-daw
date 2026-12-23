@@ -18,9 +18,9 @@
 #include "SampleSongMenu.h"
 #include "Relaunch.h"
 #include "SandboxAccess.h"
+#include "Shortcuts.h"
 #include "TouchUi.h"
 #include "UpdateChecker.h"
-#include "KeyNames.h"
 #include "model/SampleSongs.h"
 
 namespace carve::app
@@ -60,6 +60,7 @@ public:
         // Before anything reads a setting -- the language, next -- and taking
         // over what tracktion's settings file held the first time.
         settings = std::make_unique<carve::app::AppSettings>();
+        shortcuts::attachTo (&settings->getFile());
 
         // Before any window exists, as the look and feel is: menus and
         // dialogs read the table as they are made (see Localisation.h).
@@ -168,6 +169,7 @@ public:
         mainWindow.reset();
         devices.reset();      // after everything playing on them
         pluginHost.reset();   // after every hosted plugin
+        shortcuts::attachTo (nullptr);
         settings.reset();     // last: everything above may write a setting as it goes
 
         if (isTouchUi)
@@ -324,10 +326,15 @@ private:
     // beside the items are handled by the component's keyPressed, so the
     // menu only names them. Undo and Redo live here as well as on the bar
     // because macOS users look for them in Edit.
-    class Menu : public juce::MenuBarModel
+    class Menu : public juce::MenuBarModel,
+                 private shortcuts::Listener
     {
     public:
-        explicit Menu (Application& app) : owner (app) {}
+        explicit Menu (Application& app) : owner (app)  { shortcuts::addListener (this); }
+        ~Menu() override                                { shortcuts::removeListener (this); }
+
+        // The Mac's menu bar keeps the items it was last given.
+        void shortcutsChanged() override  { menuItemsChanged(); }
 
         juce::StringArray getMenuBarNames() override  { return { TRANS ("File"), TRANS ("Edit"), TRANS ("View"), TRANS ("Help") }; }
 
@@ -341,7 +348,13 @@ private:
             {
                 juce::PopupMenu::Item item (name);
                 item.itemID = id (action);
-                item.shortcutKeyDescription = keynames::forPlatform (shortcut);
+
+                bool hasNoKey = false;
+                item.shortcutKeyDescription = shortcuts::fill (shortcut, &hasNoKey);
+
+                if (hasNoKey)
+                    item.shortcutKeyDescription = {};
+
                 item.isTicked = ticked;
                 m.addItem (std::move (item));
             };
@@ -378,7 +391,7 @@ private:
                 add (Action::save, TRANS ("Save"), "Cmd+S");
                 add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");
                 m.addSeparator();
-                add (Action::exportWav, TRANS ("Export..."), "Cmd+E");
+                add (Action::exportWav, TRANS ("Export..."), "<exportSong>");
                 add (Action::exportBundle, TRANS ("Export Song with Media..."));
                 m.addSeparator();
                 add (Action::importMidi, TRANS ("Import MIDI as Song..."));
@@ -392,15 +405,15 @@ private:
                 // Ticked while on: the letters it takes over stop being
                 // shortcuts, and a menu is where to see why.
                 const auto main = owner.getMainComponent();
-                add (Action::toggleTypingKeyboard, TRANS ("Play from the Computer Keyboard"), "Cmd+K",
+                add (Action::toggleTypingKeyboard, TRANS ("Play from the Computer Keyboard"), "<typingKeyboard>",
                      main != nullptr && main->isTypingKeyboardOn());
                 m.addSeparator();
-                add (Action::resetSound, TRANS ("Reset Sound"), "Cmd+.");
+                add (Action::resetSound, TRANS ("Reset Sound"), "<resetSound>");
             }
             else if (index == 2)
             {
                 const auto main = owner.getMainComponent();
-                add (Action::toggleBrowser, TRANS ("Sample Browser"), "Cmd+B", main != nullptr && main->isBrowserShown());
+                add (Action::toggleBrowser, TRANS ("Sample Browser"), "<browser>", main != nullptr && main->isBrowserShown());
                 add (Action::openMixer, TRANS ("Mixer"));
                 add (Action::openPatternEditor, TRANS ("Piano Roll"));
                 m.addSeparator();
