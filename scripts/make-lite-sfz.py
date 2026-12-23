@@ -29,7 +29,39 @@ What thinning keeps, per instrument (all optional):
                    3 = minor thirds.
   drop             regions to leave out: a list of {"opcode": name} (the region
                    has it) or {"opcode": name, "value": v} (it has it with v).
-  strip            opcodes to remove everywhere, <control> included.
+  strip            opcodes to remove everywhere, <control> included. A name may
+                   hold * (lfo*): what the player here does not read, and so
+                   would only be listed as ignored.
+  fix              {"107": 0}: controllers held at one value. Regions that do not
+                   sound at it are left out, and the conditions on it (loccN,
+                   hiccN) with its label come off the rest. What it moved is
+                   written as the value it moved it to. With this key, curves and
+                   labels nothing kept uses any more are left out too.
+  rebase           true: every opcode a controller still moves is written as the
+                   value it has with the controller where the instrument starts
+                   it, and the controller as the way from there. A player that
+                   reads no modulation (Carve DAW 1.2.0) then plays the
+                   instrument as it starts, not at the modulation's zero.
+  articulations    more mappings to play from one instrument, by keyswitch:
+                   [{"label": .., "key": .., "sfz": ..}, ..]; the first is the
+                   default and has no "sfz", being the instrument's own.
+  silence          true: sample=*silence, which mutes a group (a closed hi-hat the
+                   open one) in players that know it, as a short silent file.
+  loops            true: the loop a WAV keeps in itself is written into the mapping
+                   (the FLAC would lose it), and looped samples are never cut.
+  bakeFilter       true: a fixed two-pole high-pass on a region (fil_type=hpf_2p)
+                   applied to its samples.
+  crossfade        true: a crossfade over the whole of a controller
+                   (xfin_hiccN=127, xfout_loccN=0) written as the same
+                   equal-power amplitude_onccN, which the player here reads.
+  defaultPath      in place of the mapping's default_path (one that names a
+                   variable only the author's player sets).
+  bakeVolume       true: each region's volume put into its sample instead, as far
+                   as the sample has room for it: for samples recorded so low
+                   that 16 bits, or trimDb, would take part of them.
+  copy             {"their/file": "NAME.txt"}: more of the author's papers to keep
+                   beside the LICENSE.
+  volume           dB added to every region.
   maxSeconds       cut samples longer than this, with a fade.
   trimDb           cut each sample's tail after its last sample louder than
                    this (dBFS), with a fade. Regions with loops are not trimmed.
@@ -46,6 +78,7 @@ Needs ffmpeg and ffprobe on PATH. Python only, no packages.
 import argparse
 import array
 import concurrent.futures
+import fnmatch
 import json
 import os
 import re
@@ -127,7 +160,7 @@ class Instrument:
         self.regions = []     # list of OrderedDict, every level merged in
 
 
-def parse(path: Path) -> Instrument:
+def parse(path: Path, default_path=None) -> Instrument:
     text = preprocess(path, path.parent, {}, frozenset())
     inst = Instrument()
     levels = {"global": OrderedDict(), "master": OrderedDict(), "group": OrderedDict()}
@@ -165,7 +198,8 @@ def parse(path: Path) -> Instrument:
         current[name] = value
     if kind == "region":
         inst.regions.append(current)
-    default_path = inst.control.get("default_path", "")
+    if default_path is None:
+        default_path = inst.control.get("default_path", "")
     for region in inst.regions:
         sample = region.get("sample", "")
         if sample and not sample.startswith("*"):
@@ -344,13 +378,228 @@ def matches(region, rule):
     return "value" not in rule or region[rule["opcode"]] == str(rule["value"])
 
 
+def fix_controllers(inst: Instrument, fixed):
+    """Every region as it is with these controllers at these values, without
+    the ones silent there."""
+    kept = []
+    for region in inst.regions:
+        if any(not num(region, f"locc{cc}", 0) <= value <= num(region, f"hicc{cc}", 127)
+               for cc, value in fixed.items()):
+            continue
+        kept.append(OrderedDict((k, v) for k, v in region.items()
+                                if not any(k in (f"locc{cc}", f"hicc{cc}") for cc in fixed)))
+    inst.regions = kept
+    for cc, value in fixed.items():
+        inst.control.pop(f"label_cc{cc}", None)
+        inst.control.pop(f"set_hdcc{cc}", None)
+        inst.control[f"set_cc{cc}"] = str(value)
+    for region in inst.regions:
+        for m in modulations(region):
+            if m.cc in fixed:
+                add_to_base(region, m, m.depth * curve_points(inst, m.curve)(fixed[m.cc]))
+                m.remove(region)
+
+
+# What a region's opcode is where it says nothing. The amplitude is multiplied
+# by its controllers, every other is added to.
+BASE = {"tune": 0, "pitch": 0, "volume": 0, "gain": 0, "amplitude": 100, "pan": 0, "width": 100, "offset": 0, "delay": 0,
+        "ampeg_delay": 0, "ampeg_attack": 0, "ampeg_hold": 0, "ampeg_decay": 0, "ampeg_sustain": 100, "ampeg_release": 0}
+MODULATION = re.compile(r"(" + "|".join(BASE) + r")_?(?:on)?cc(\d+)$")
+
+
+class Modulation:
+    def __init__(self, region, name, target, cc):
+        self.name, self.target, self.cc = name, target, cc
+        self.depth = num(region, name, 0)
+        self.curve_name = next((k for k in (f"{target}_curvecc{cc}", f"{target}_curve_cc{cc}") if k in region), None)
+        self.curve = region.get(self.curve_name, "0")
+
+    def remove(self, region):
+        for k in (self.name, self.curve_name, f"{self.target}_smoothcc{self.cc}"):
+            region.pop(k, None)
+
+
+def modulations(region):
+    return [Modulation(region, k, m.group(1), m.group(2)) for k in list(region) if (m := MODULATION.match(k))]
+
+
+def points_of(inst, index):
+    """A curve as {controller value: output}, the lines between left out."""
+    for curve in inst.curves:
+        if curve.get("curve_index") == index:
+            points = {int(k[1:]): float(v) for k, v in curve.items() if re.fullmatch(r"v\d+", k)}
+            return {0: 0.0, 127: 1.0} | points
+    built_in = {"0": {0: 0.0, 127: 1.0}, "1": {0: -1.0, 127: 1.0}, "2": {0: 1.0, 127: 0.0}, "3": {0: 1.0, 127: -1.0}}
+    if index not in built_in:
+        sys.exit(f"curve {index}: not one made of lines")
+    return built_in[index]
+
+
+def curve_points(inst, index):
+    if index == CURVE_POWER_IN:
+        return lambda value: (value / 127) ** 0.5
+    if index == CURVE_POWER_OUT:
+        return lambda value: (1 - value / 127) ** 0.5
+    points = points_of(inst, index)
+
+    def at(value):
+        xs = sorted(points)
+        for a, b in zip(xs, xs[1:]):
+            if a <= value <= b:
+                return points[a] + (points[b] - points[a]) * (value - a) / (b - a)
+        return points[xs[-1]]
+    return at
+
+
+def add_to_base(region, m, amount):
+    base = num(region, m.target, BASE[m.target])
+    value = base * amount / 100 if m.target == "amplitude" else base + amount
+    if m.target == "offset":
+        value = round(value)
+    region[m.target] = f"{value:.6g}"
+
+
+def rebase(inst: Instrument):
+    shifted = {}
+    for region in inst.regions:
+        for m in modulations(region):
+            start = float(inst.control.get(f"set_cc{m.cc}", 0))
+            at_start = curve_points(inst, m.curve)(start)
+            if abs(at_start * m.depth) < 1e-9:
+                continue  # nothing there to begin with (or, for the amplitude, silence)
+            add_to_base(region, m, m.depth * at_start)
+            if m.target == "amplitude":
+                region[m.name] = f"{100 / at_start:.6g}"
+                continue
+            if (m.curve, start) not in shifted:
+                index = str(max([20] + [int(c["curve_index"]) for c in inst.curves]) + 1)
+                points = dict(points_of(inst, m.curve))
+                points[round(start)] = at_start
+                inst.curves.append(OrderedDict([("curve_index", index)] + [
+                    (f"v{x:03d}", f"{y - at_start:.6g}") for x, y in sorted(points.items())]))
+                shifted[(m.curve, start)] = index
+            region.pop(m.curve_name, None)
+            region[f"{m.target}_curvecc{m.cc}"] = shifted[(m.curve, start)]
+
+
+def add_articulations(inst: Instrument, folder: Path, spec):
+    entries = spec["articulations"]
+    keys = [int(e["key"]) for e in entries]
+    parts = [inst] + [parse(folder / e["sfz"], spec.get("defaultPath")) for e in entries[1:]]
+    regions = []
+    for entry, part in zip(entries, parts):
+        for r in part.regions:
+            r.update(sw_lokey=str(min(keys)), sw_hikey=str(max(keys)), sw_default=str(keys[0]),
+                     sw_last=str(entry["key"]), sw_label=entry["label"])
+            regions.append(r)
+        for k, v in part.control.items():
+            if inst.control.setdefault(k, v) != v and k != "default_path":
+                sys.exit(f"{entry['sfz']}: {k}={v}, but {inst.control[k]} in the other mapping")
+        if part is not inst and part.curves != inst.curves:
+            sys.exit(f"{entry['sfz']}: other curves than the instrument's own mapping")
+    inst.regions = regions
+
+
+def wav_loop(path: Path):
+    """The first loop of a WAV's smpl chunk, (first frame, last frame)."""
+    data = path.read_bytes()
+    at = 12
+    while data[:4] == b"RIFF" and at + 8 <= len(data):
+        name, size = data[at:at + 4], int.from_bytes(data[at + 4:at + 8], "little")
+        if name == b"smpl" and int.from_bytes(data[at + 36:at + 40], "little") > 0:
+            return tuple(int.from_bytes(data[at + o:at + o + 4], "little") for o in (52, 56))
+        at += 8 + size + size % 2
+    return None
+
+
+def write_loops_out(inst: Instrument):
+    """A loop that only the sample file knows of, which the FLAC would lose.
+    One frame early, both ends: the same loop, but not up to the sample's very
+    last frame, where Carve DAW 1.2.0 ends the note before it turns back."""
+    loops = {}
+    for r in inst.regions:
+        if r.get("loop_mode") not in ("loop_continuous", "loop_sustain") or "loop_start" in r or r["sample"].startswith("*"):
+            continue
+        s = r["sample"]
+        if s not in loops:
+            loops[s] = wav_loop(Path(s))
+        if loops[s] is None:
+            sys.exit(f"{s}: looped, but it says nowhere where")
+        start, end = loops[s]
+        early = 1 if start > 0 else 0
+        r["loop_start"], r["loop_end"] = str(start - early), str(end - early)
+
+
+def bake_filters(inst: Instrument):
+    """{sample: cutoff} of the high-passes taken off the regions."""
+    cutoffs = {}
+    for r in inst.regions:
+        kind, cutoff = r.pop("fil_type", None), r.pop("cutoff", None)
+        if kind not in (None, "hpf_2p"):
+            sys.exit(f"fil_type={kind}: only hpf_2p is baked")
+        cutoff = float(cutoff) if kind else None
+        if not r["sample"].startswith("*") and cutoffs.setdefault(r["sample"], cutoff) != cutoff:
+            sys.exit(f"{r['sample']}: played through more than one filter")
+    return {s: c for s, c in cutoffs.items() if c}
+
+
+# The player's built-in curves (SFZ 2): the square root of the way up, and of
+# the way down.
+CURVE_POWER_IN, CURVE_POWER_OUT = "5", "6"
+
+
+def crossfades_to_curves(regions):
+    for region in regions:
+        for k in list(region):
+            m = re.fullmatch(r"xf(in_hi|out_lo)cc(\d+)", k)
+            if not m:
+                continue
+            fades_in = m.group(1) == "in_hi"
+            if num(region, k, -1) != (127 if fades_in else 0):
+                sys.exit(f"{k}={region[k]}: only a crossfade over a whole controller is read")
+            del region[k]
+            region[f"amplitude_oncc{m.group(2)}"] = "100"
+            region[f"amplitude_curvecc{m.group(2)}"] = CURVE_POWER_IN if fades_in else CURVE_POWER_OUT
+
+
+def drop_unused(inst: Instrument):
+    """Leaves out the curves, labels and starting values of controllers that no
+    region has a use for."""
+    names = {k for r in inst.regions for k in r}
+    used = {m.group(1) for k in names if (m := re.search(r"cc(\d+)$", k))}
+    for k in list(inst.control):
+        m = re.fullmatch(r"(?:label_|set_hd|set_)cc(\d+)", k)
+        if m and m.group(1) not in used:
+            del inst.control[k]
+    curves = {v for r in inst.regions for k, v in r.items() if "_curvecc" in k}
+    inst.curves = [c for c in inst.curves if c.get("curve_index") in curves]
+    for k in [k for k in inst.control if k.startswith("set_cc") and float(inst.control[k]) == 0]:
+        del inst.control[k]
+
+
 def thin(inst: Instrument, spec):
-    strip = set(spec.get("strip", []))
+    names = {k for r in inst.regions for k in r} | set(inst.control) | set(BASE)
+    strip = {k for k in names if any(fnmatch.fnmatchcase(k, p) for p in spec.get("strip", []))}
+    # Which regions are layers and round robins of one another, before anything
+    # that tells two microphones apart (an offset, a condition) is taken off.
+    kin = {}
+    if spec.get("fix"):
+        for r in inst.regions:
+            r["_kin"] = str(kin.setdefault(group_key(r, KEY), len(kin)))
+        fix_controllers(inst, spec["fix"])
     for name in list(inst.control):
         if name in strip:
             del inst.control[name]
     regions = [r for r in inst.regions if not any(matches(r, rule) for rule in spec.get("drop", []))]
     regions = [OrderedDict((k, v) for k, v in r.items() if k not in strip) for r in regions]
+    if spec.get("crossfade"):
+        crossfades_to_curves(regions)
+    if spec.get("rebase"):
+        inst.regions = regions
+        rebase(inst)
+    if spec.get("volume"):
+        for r in regions:
+            r["volume"] = f"{num(r, 'volume', 0) + spec['volume']:g}"
     if spec.get("keyStep"):
         regions = thin_keys(regions, spec["keyStep"])
     groups = OrderedDict()
@@ -359,6 +608,10 @@ def thin(inst: Instrument, spec):
     inst.regions = []
     for members in groups.values():
         inst.regions += thin_group(members, spec)
+    for r in inst.regions:
+        r.pop("_kin", None)
+    if spec.get("fix"):
+        drop_unused(inst)
     return inst
 
 
@@ -377,7 +630,10 @@ def sample_name(source: Path, root: Path) -> str:
     return "samples/" + source.relative_to(root).with_suffix(".flac").as_posix()
 
 
-def write_sfz(inst: Instrument, path: Path, root: Path, title: str):
+SILENCE = "samples/silence.flac"
+
+
+def write_sfz(inst: Instrument, path: Path, root: Path, title: str, silent=False):
     lines = [f"// {title}", "// Made by scripts/make-lite-sfz.py in Carve DAW. See README.txt.", ""]
     control = OrderedDict((k, v) for k, v in inst.control.items() if k != "default_path")
     if control:
@@ -404,6 +660,8 @@ def write_sfz(inst: Instrument, path: Path, root: Path, title: str):
                     continue
                 if k == "sample" and not v.startswith("*"):
                     v = sample_name(Path(v), root)
+                elif k == "sample" and silent:
+                    v = SILENCE
                 lines.append(f"{k}={v}")
         lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -434,11 +692,43 @@ def last_loud_frame(samples, channels, threshold):
     return 0
 
 
-def convert(source: Path, dest: Path, spec, trim: bool):
+def write_silence(dest: Path):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", "44100", "-ac", "1", "-i", "-",
+                    "-c:a", "flac", str(dest)], input=bytes(2 * 441), check=True)
+
+
+def headroom(path: Path):
+    """How far below full scale the sample's peak is, in dB."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+                         check=True, capture_output=True, text=True).stderr
+    return -float(re.search(r"max_volume: (-?[\d.]+) dB", log).group(1))
+
+
+def bake_volumes(inst: Instrument, jobs):
+    """{sample: dB} of the volumes taken off the regions."""
+    volumes = {}
+    for r in inst.regions:
+        if volumes.setdefault(r["sample"], num(r, "volume", 0)) != num(r, "volume", 0):
+            sys.exit(f"{r['sample']}: played at more than one volume")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        rooms = dict(zip(volumes, pool.map(lambda s: headroom(Path(s)), volumes)))
+    # Whole tenths, and one of them short of full scale.
+    gains = {s: min(v, int(rooms[s] * 10 - 1) / 10) for s, v in volumes.items()}
+    for r in inst.regions:
+        rest = num(r, "volume", 0) - gains[r["sample"]]
+        r.pop("volume", None)
+        if abs(rest) > 0.01:
+            r["volume"] = f"{rest:g}"
+    return gains
+
+
+def convert(source: Path, dest: Path, spec, trim: bool, high_pass=None, gain=0):
     channels, rate = probe(source)
     rate = spec.get("sampleRate", rate)
     decode = ["ffmpeg", "-v", "error", "-i", str(source),
-              "-af", f"aresample={rate}:osf=s16:dither_method=triangular",
+              "-af", (f"highpass=f={high_pass:g}:p=2," if high_pass else "") + (f"volume={gain}dB," if gain else "")
+              + f"aresample={rate}:osf=s16:dither_method=triangular",
               "-f", "s16le", "-acodec", "pcm_s16le", "-"]
     raw = subprocess.run(decode, check=True, capture_output=True).stdout
     samples = array.array("h")
@@ -451,7 +741,7 @@ def convert(source: Path, dest: Path, spec, trim: bool):
     if trim and "trimDb" in spec:
         threshold = int(32767 * 10 ** (spec["trimDb"] / 20))
         end = min(frames, last_loud_frame(samples, channels, threshold) + fade)
-    if spec.get("maxSeconds"):
+    if spec.get("maxSeconds") and (trim or not spec.get("loops")):
         end = min(end, int(rate * spec["maxSeconds"]))
     end = max(end, 1)
     if end < frames:
@@ -474,7 +764,18 @@ def convert(source: Path, dest: Path, spec, trim: bool):
 def build(item, root: Path, out: Path, jobs: int, dry_run: bool):
     spec = item["lite"]
     source_sfz = root / item["sfz"]
-    inst = thin(parse(source_sfz), spec)
+    inst = parse(source_sfz, spec.get("defaultPath"))
+    if spec.get("articulations"):
+        add_articulations(inst, source_sfz.parent, spec)
+    inst = thin(inst, spec)
+    silent = bool(spec.get("silence")) and any(r["sample"] == "*silence" for r in inst.regions)
+    for r in inst.regions:
+        if silent and r["sample"] == "*silence":
+            r["loop_mode"] = "one_shot"
+    if spec.get("loops"):
+        write_loops_out(inst)
+    gains = bake_volumes(inst, jobs) if spec.get("bakeVolume") and not dry_run else {}
+    high_passes = bake_filters(inst) if spec.get("bakeFilter") else {}
     samples = OrderedDict()
     for r in inst.regions:
         if r.get("sample", "").startswith("*"):
@@ -497,7 +798,7 @@ def build(item, root: Path, out: Path, jobs: int, dry_run: bool):
     rate = spec.get("sampleRate")
 
     def one(s):
-        return s, convert(Path(s), dest / sample_name(Path(s), at), spec, samples[s])
+        return s, convert(Path(s), dest / sample_name(Path(s), at), spec, samples[s], high_passes.get(s), gains.get(s, 0))
 
     lengths = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -514,10 +815,14 @@ def build(item, root: Path, out: Path, jobs: int, dry_run: bool):
                 r[k] = str(int(num(r, k, 0) * rate / probe(Path(s))[1]))
         if "end" in r:
             r["end"] = str(min(int(num(r, "end", 0)), lengths[s] - 1))
-    write_sfz(inst, dest / f"{item['id']}.sfz", at, f"{item['name']} (light)")
+    write_sfz(inst, dest / f"{item['id']}.sfz", at, f"{item['name']} (light)", silent)
+    if silent:
+        write_silence(dest / SILENCE)
     write_readme(item, dest)
     if (root / "LICENSE").is_file():
         shutil.copyfile(root / "LICENSE", dest / "LICENSE.txt")
+    for theirs, ours in spec.get("copy", {}).items():
+        shutil.copyfile(root / theirs, dest / ours)
     total = sum(p.stat().st_size for p in dest.rglob("*") if p.is_file())
     print(f"{item['id']}: {total / 1e6:.1f} MB written to {dest}")
     return total
@@ -544,6 +849,8 @@ def write_readme(item, dest: Path):
         lines.append(f"- sampled pitches at least {spec['keyStep']} semitones apart")
     if spec.get("drop") or spec.get("strip"):
         lines.append("- " + spec.get("dropNote", "some articulations left out"))
+    if spec.get("volume"):
+        lines.append(f"- {spec['volume']:+g} dB")
     if spec.get("trimDb") is not None:
         lines.append(f"- silent tails (below {spec['trimDb']} dBFS) cut")
     if spec.get("maxSeconds"):

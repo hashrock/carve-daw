@@ -107,8 +107,14 @@ Sound Library と、空の SFZ Player の Recent に並ぶ。
 | `emilyguitar-lite` | Emilyguitar | 11 MB |
 | `fashionbass-lite` | Fashionbass | 19 MB |
 | `virtuosity-drums-lite` | Virtuosity Drums | 28 MB |
+| `osiris-piano-lite` | Osiris Piano (とても静かなグランドピアノ) | 24 MB |
+| `vsco-upright-piano-lite` | VSCO 2 CE Upright Piano | 32 MB |
+| `shinyguitar-lite` | Shinyguitar (アーチトップ) | 36 MB |
+| `meatbass-lite` | Meatbass (ウッドベース。ピチカートとアルコ) | 23 MB |
+| `gogodze-phu-vol-ii-lite` | Gogodze Phu Vol II (響きを殺したドラム。シンバルなし) | 14 MB |
+| `big-rusty-drums-lite` | Big Rusty Drums (スティック) | 56 MB |
 
-軽量化: ベロシティ 3〜5 段、ラウンドロビン 2〜3、ギターとベースは短 3 度おきに間引いて
+軽量化 (音源ごとの中身は `library-server/README.md`): ベロシティ 2〜5 段、ラウンドロビン 1〜4、ギターとベースは短 3 度おきに間引いて
 `pitch_keycenter` と `lokey` / `hikey` で埋める、16 bit の FLAC。間引いた後の `.sfz` は書き直す
 (Carve の読み込みは FLAC をそのまま読む)。
 
@@ -140,7 +146,7 @@ packs.json の 1 行の例:
 
 パックには `category` (`voice` `keys` `guitar` `bass` `drums` `multi` `other`) を付け、
 Sound Library のウィンドウは一覧の上にカテゴリのボタン (すべて + 一覧にあるカテゴリ) を出して絞り込む。
-3 つの軽量版はそれぞれ `guitar`、`bass`、`drums`。
+軽量版の SFZ は `keys`、`guitar`、`bass`、`drums` のどれか。
 
 ## まだないもの
 

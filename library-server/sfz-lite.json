@@ -1,5 +1,5 @@
 {
-  "comment": "The light SFZ instruments Carve DAW offers for download. scripts/make-lite-sfz.py reads one mapping of each author's distribution (unpacked, unchanged; paths starting with ~ are on the machine that runs it) and writes a thinned copy with 16-bit FLAC samples. See the script's docstring for what each key under lite does. Target: 50-95 MB for all three.",
+  "comment": "The light SFZ instruments Carve DAW offers for download. scripts/make-lite-sfz.py reads one mapping of each author's distribution (unpacked, unchanged; paths starting with ~ are on the machine that runs it) and writes a thinned copy with 16-bit FLAC samples. See the script's docstring for what each key under lite does. Target: 15-80 MB each.",
   "instruments": [
     {
       "id": "emilyguitar",
@@ -60,6 +60,144 @@
         "trimDb": -60,
         "maxSeconds": 6,
         "sampleRate": 44100
+      }
+    },
+    {
+      "id": "osiris-piano",
+      "name": "Osiris Piano",
+      "author": "Versilian Studios / Karoryfer Lecolds",
+      "homepage": "https://github.com/sfzinstruments/Osiris_Piano",
+      "repository": "https://github.com/sfzinstruments/Osiris_Piano",
+      "license": "CC0-1.0",
+      "credit": "Osiris Piano by Versilian Studios and Karoryfer Lecolds, CC0 — https://github.com/sfzinstruments/Osiris_Piano",
+      "source": "~/sfz/Osiris_Piano",
+      "sfz": "Programs/01-natural.sfz",
+      "lite": {
+        "fix": {"64": 0, "67": 0, "70": 0, "73": 127, "93": 0, "94": 0, "100": 0, "101": 127, "102": 0},
+        "strip": ["sustain_cc", "ampeg_dynamic", "ampeg_release_shape", "ampeg_release*cc64", "offset*"],
+        "dropNote": "one stereo mic (B, at the edge of the piano) and the noise-reduced, pedal-up samples only; no Horus, Set, Shu or Ptah controls",
+        "trimDb": -72,
+        "maxSeconds": 14
+      }
+    },
+    {
+      "id": "vsco-upright-piano",
+      "name": "VSCO 2 CE Upright Piano",
+      "author": "Versilian Studios (recorded by Simon Dalzell / Ivy Audio)",
+      "homepage": "https://github.com/sgossner/VSCO-2-CE",
+      "repository": "https://github.com/sgossner/VSCO-2-CE",
+      "license": "CC0-1.0",
+      "credit": "VSCO 2: Community Edition Upright Piano by Versilian Studios / Sam Gossner, recorded by Simon Dalzell of Ivy Audio, CC0 — https://versilian-studios.com/vsco-community/. The authors ask that the samples themselves not be sold.",
+      "source": "~/sfz/VSCO-2-CE",
+      "sfz": "UprightPiano.sfz",
+      "lite": {
+        "strip": ["ampeg_dynamic", "group_label"],
+        "trimDb": -66,
+        "maxSeconds": 16,
+        "bakeVolume": true,
+        "copy": {"Readme.txt": "VSCO-Readme.txt", "Keys/Upright Piano/Info.txt": "UprightPiano-Info.txt"}
+      }
+    },
+    {
+      "id": "shinyguitar",
+      "name": "Shinyguitar",
+      "author": "Karoryfer Lecolds (D. Smolken)",
+      "homepage": "https://github.com/sfzinstruments/karoryfer.shinyguitar",
+      "repository": "https://github.com/sfzinstruments/karoryfer.shinyguitar",
+      "license": "CC0-1.0",
+      "credit": "Shinyguitar by Karoryfer Lecolds, CC0 — https://github.com/sfzinstruments/karoryfer.shinyguitar",
+      "source": "~/sfz/karoryfer.shinyguitar",
+      "sfz": "Programs/main.sfz",
+      "lite": {
+        "defaultPath": "../Samples/",
+        "fix": {"106": 0, "107": 0},
+        "crossfade": true,
+        "rebase": true,
+        "strip": ["lfo*", "fil_type", "cutoff*", "resonance", "offset*"],
+        "dropNote": "one voice, no release noises; no vibrato, tone or tame controls",
+        "velocityLayers": 4,
+        "roundRobins": 3,
+        "keyStep": 3,
+        "trimDb": -60,
+        "maxSeconds": 8
+      }
+    },
+    {
+      "id": "meatbass",
+      "name": "Meatbass",
+      "author": "Karoryfer Lecolds (D. Smolken)",
+      "homepage": "https://github.com/sfzinstruments/karoryfer.meatbass",
+      "repository": "https://github.com/sfzinstruments/karoryfer.meatbass",
+      "license": "CC0-1.0",
+      "credit": "Meatbass by Karoryfer Lecolds (recorded by Ludwik Zamenhof), CC0 — https://github.com/sfzinstruments/karoryfer.meatbass",
+      "source": "~/sfz/karoryfer.meatbass",
+      "sfz": "Programs/04_pizz.sfz",
+      "lite": {
+        "fix": {"107": 0},
+        "rebase": true,
+        "loops": true,
+        "articulations": [
+          {
+            "label": "Pizzicato",
+            "key": 10
+          },
+          {
+            "label": "Arco",
+            "key": 11,
+            "sfz": "02_arco_3vel.sfz"
+          }
+        ],
+        "strip": ["lfo*", "eg06_*", "eq1_*", "offset*"],
+        "dropNote": "pizzicato and looped arco from one mapping, switched by keys 10 and 11; one voice, no vibrato, portamento or tame controls",
+        "velocityLayers": 4,
+        "roundRobins": 4,
+        "trimDb": -60,
+        "maxSeconds": 8
+      }
+    },
+    {
+      "id": "gogodze-phu-vol-ii",
+      "name": "Gogodze Phu Vol II",
+      "author": "Karoryfer Lecolds (D. Smolken)",
+      "homepage": "https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii",
+      "repository": "https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii",
+      "license": "CC0-1.0",
+      "credit": "Gogodze Phu Vol II by Karoryfer Lecolds, CC0 — https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii",
+      "source": "~/sfz/karoryfer.gogodze-phu-vol-ii",
+      "sfz": "Programs/Kit.sfz",
+      "lite": {
+        "fix": {"105": 80, "110": 63},
+        "rebase": true,
+        "silence": true,
+        "bakeFilter": true,
+        "strip": ["delay*", "offset*", "polyphony"],
+        "dropNote": "the five mics of the author's starting mix; no window or retro mic, no Mic mix or Fi control",
+        "velocityLayers": 4,
+        "roundRobins": 3,
+        "trimDb": -60,
+        "maxSeconds": 5
+      }
+    },
+    {
+      "id": "big-rusty-drums",
+      "name": "Big Rusty Drums",
+      "author": "Karoryfer Lecolds (D. Smolken)",
+      "homepage": "https://github.com/sfzinstruments/karoryfer.big-rusty-drums",
+      "repository": "https://github.com/sfzinstruments/karoryfer.big-rusty-drums",
+      "license": "CC0-1.0",
+      "credit": "Big Rusty Drums by Karoryfer Lecolds, CC0 — https://github.com/sfzinstruments/karoryfer.big-rusty-drums",
+      "source": "~/sfz/karoryfer.big-rusty-drums",
+      "sfz": "Programs/02-basic.sfz",
+      "lite": {
+        "fix": {"71": 0, "72": 0, "77": 0, "85": 0},
+        "rebase": true,
+        "silence": true,
+        "strip": ["eq1_*", "polyphony", "bend_*"],
+        "dropNote": "the author's basic kit (sticks): no brushes, mallets, china, sizzle or stack; no kick overhead or dirt, snare epic or low cut",
+        "velocityLayers": 5,
+        "roundRobins": 3,
+        "trimDb": -60,
+        "maxSeconds": 6
       }
     }
   ]
