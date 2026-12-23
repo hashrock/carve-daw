@@ -46,7 +46,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | ビルドのジョブ数は必ず書く | `scripts/check-build-jobs.py` (`--check`、CI) |
 | `#include` の書き忘れ (PCH で隠れる) | `scripts/check-no-pch.py` (`--check`。変えたソースだけ)。全部は CI の `no-pch.yml` |
 | switch・return-type・uninitialized・shadow | コンパイラ (自前のターゲットではエラー) |
-| 基底クラス・囲むクラスのメンバーと同じ名前のローカル変数・引数 (GCC と MSVC だけが shadow にする) | `scripts/check-shadow.py` (`--check`。変えたソースだけ。libclang で GCC と MSVC の規則を合わせたもの)。全部は CI の Linux / Windows のビルド |
+| 基底クラス・囲むクラスのメンバーと同じ名前のローカル変数・引数 (GCC と MSVC だけが shadow にする) | `scripts/check-shadow.py` (`--check`。変えたソースだけで、`git add` 前の新しいファイルも入る。libclang で GCC と MSVC の規則を合わせたもの)。全部は CI の Linux / Windows のビルド |
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
 | 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |

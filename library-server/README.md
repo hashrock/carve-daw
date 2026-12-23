@@ -81,7 +81,7 @@ samples as 16-bit FLAC.
 | --- | --- | --- | --- | --- |
 | `emilyguitar` | Emilyguitar (Karoryfer) | `emily_basic.sfz` | 4 velocities, 3 round robins, pitches a minor third apart | 14 MB |
 | `fashionbass` | Fashionbass (Karoryfer) | `fashionbass.sfz` | 4 of 5 velocities, 2 of 3 round robins, minor thirds | 21 MB |
-| `virtuosity-drums` | Virtuosity Drums | `Programs/06-mid-mic.sfz` | the stereo mid mic, 5 velocities × 2 hits, no snares-off or Epic layers, 44.1 kHz | 32 MB |
+| `virtuosity-drums` | Virtuosity Drums | `Programs/06-mid-mic.sfz` | the stereo mid mic, 5 velocities × 2 hits, no snares-off or Epic layers, 44.1 kHz | 35 MB |
 | `osiris-piano` | Osiris Piano | `Programs/01-natural.sfz` | mic B, pedal up, noise reduced; both velocities | 29 MB |
 | `vsco-upright-piano` | VSCO 2 CE Upright Piano | `UprightPiano.sfz` (`SFZ` branch) | every region; its volumes put into the samples | 35 MB |
 | `shinyguitar` | Shinyguitar | `Programs/main.sfz` | pickup and mic with their Blend, one voice, 4 velocities × 3, minor thirds | 42 MB |

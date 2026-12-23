@@ -578,11 +578,8 @@ impl Sfz {
     fn start_voice(&mut self, view: &SourceView, index: usize, note: i32, velocity: i32, release_trigger: bool) {
         let regions = view.regions();
         let r = &regions[index];
-        if r.left.is_null() || r.frames <= 0 {
-            return;
-        }
-
-        // A choke group: what this region's group switches off goes first.
+        // A choke group: what this region's group switches off goes first,
+        // whether or not the region has a sound of its own (*silence has none).
         if r.group != 0 {
             for i in 0..MAX_VOICES {
                 let v = self.voices[i];
@@ -594,6 +591,10 @@ impl Sfz {
                     }
                 }
             }
+        }
+
+        if r.left.is_null() || r.frames <= 0 {
+            return;
         }
 
         // A free voice, or the one furthest gone: releasing before playing,
@@ -991,14 +992,18 @@ impl Sfz {
                 v.position -= (v.loop_end - v.loop_start) as f64;
                 index = v.position as i64;
             }
-            if index + 1 >= v.end {
+            // The loop's last frame leads to its first, not to the one after
+            // it in the file, where there may be none.
+            let at_seam = looping && index + 1 == v.loop_end && index < v.end;
+            if !at_seam && index + 1 >= v.end {
                 v.stage = Stage::Done;
                 return;
             }
             let at = index as usize;
+            let next = if at_seam { v.loop_start as usize } else { at + 1 };
             let frac = (v.position - index as f64) as f32;
-            let mut l = in_left[at] + frac * (in_left[at + 1] - in_left[at]);
-            let mut rr = in_right[at] + frac * (in_right[at + 1] - in_right[at]);
+            let mut l = in_left[at] + frac * (in_left[next] - in_left[at]);
+            let mut rr = in_right[at] + frac * (in_right[next] - in_right[at]);
             if v.width != 1.0 {
                 let (middle, side) = ((l + rr) * 0.5, (l - rr) * 0.5 * v.width);
                 l = middle + side;
@@ -1297,6 +1302,36 @@ mod tests {
         assert!(near(level(&params, &[]), 0.0));
         params[FIRST_CONTROLLER + 105] = UNSET;
         assert!(near(level(&params, &[]), 0.25));
+    }
+
+    #[test]
+    fn a_loop_to_the_last_frame_goes_on_and_a_silent_region_chokes_it() {
+        let sample = vec![0.5f32; 100];
+        let mut open = region(&sample);
+        open.lo_key = 46;
+        open.hi_key = 46;
+        open.key_center = 46;
+        open.off_by = 2;
+        open.loop_mode = LOOP_CONTINUOUS;
+        open.loop_start = 20;
+        open.loop_end = 99;
+        // As the host hands *silence: a region with no audio.
+        let mut silence = region(&sample);
+        silence.left = std::ptr::null();
+        silence.right = std::ptr::null();
+        silence.frames = 0;
+        silence.lo_key = 42;
+        silence.hi_key = 42;
+        silence.group = 2;
+        let regions = [open, silence];
+
+        let mut s = Sfz::default();
+        s.prepare(48000.0, 512);
+        s.set_sfz(Some(view_of(&regions)));
+        let a = play(&mut s, &[MidiMessage::short(0.0, [0x90, 46, 127])], 512);
+        assert!((a[511] - 0.5).abs() < 1.0e-4, "{}", a[511]);
+        play(&mut s, &[MidiMessage::short(0.0, [0x90, 42, 127])], 512);
+        assert_eq!(play(&mut s, &[], 512)[511], 0.0);
     }
 
     #[test]

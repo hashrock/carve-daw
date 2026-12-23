@@ -234,7 +234,7 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
             unsupported = instrument.unsupported;
 
             for (const auto& r : instrument.regions)
-                if (! instrument.isSwitchKey (r.loKey) || r.loKey != r.hiKey)
+                if (! r.isSilence() && (! instrument.isSwitchKey (r.loKey) || r.loKey != r.hiKey))
                     playedRanges.emplace_back (r.loKey, r.hiKey);
         }
 

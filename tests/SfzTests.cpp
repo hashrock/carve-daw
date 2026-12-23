@@ -37,7 +37,7 @@ namespace
         auto instrument = std::make_shared<Instrument> (parse (text));
         auto source = std::make_shared<Source>();
         for (const auto& r : instrument->regions)
-            source->audio.push_back (constant (0.1f * (float) (r.sample[0] - 'a' + 1)));
+            source->audio.push_back (r.isSilence() ? nullptr : constant (0.1f * (float) (r.sample[0] - 'a' + 1)));
         source->instrument = std::move (instrument);
         source->serial = 1;
         source->index();
@@ -272,6 +272,27 @@ TEST_CASE ("The SFZ player chokes a group, and lets a one-shot ring past its not
     CHECK_THAT (player.play(), WithinAbs (0.2, 1e-4));
 }
 
+TEST_CASE ("SFZ's *silence sounds nothing but still chokes its group", "[sfz]")
+{
+    // A closed hi-hat as Virtuosity Drums writes it: its own sample in a
+    // group of its own, and a silence in the one the open hat is stopped by.
+    const juce::String text ("<control> default_path=samples/\n"
+                             "<region> sample=a.wav key=46 group=1 off_by=2 loop_mode=one_shot\n"
+                             "<region> sample=b.wav key=42 group=3 loop_mode=one_shot\n"
+                             "<region> sample=*silence key=42 group=2 loop_mode=one_shot\n"
+                             "<region> sample=*sine key=43");
+    const auto instrument = parse (text);
+    REQUIRE (instrument.regions.size() == 3);
+    CHECK (instrument.regions[2].isSilence());
+    CHECK (instrument.samplePaths() == juce::StringArray { "samples/a.wav", "samples/b.wav" });   // no file to look for
+    CHECK (instrument.unsupported == juce::StringArray { "sample=*sine" });
+
+    Player player (text.replace ("default_path=samples/", {}));
+    CHECK_THAT (player.play ({ on (46) }), WithinAbs (0.1, 1e-4));
+    player.play ({ on (42) });
+    CHECK_THAT (player.play(), WithinAbs (0.2, 1e-4));
+}
+
 TEST_CASE ("The SFZ player sustains under the pedal", "[sfz]")
 {
     Player player ("<region> sample=a.wav key=60 ampeg_release=0");
@@ -318,6 +339,69 @@ TEST_CASE ("The SFZ player loops a looped region for as long as the note is held
     }
 
     CHECK_THAT (left.back(), WithinAbs (0.5, 1e-4));
+}
+
+TEST_CASE ("The SFZ player loops to the file's last frame, joining it to the loop's start", "[sfz]")
+{
+    // A ramp, so where the player reads from can be read off the output: the
+    // loop is the file's last 80 frames, played at a pitch between frames.
+    constexpr int frames = 100, loopStart = 20;
+    auto audio = std::make_shared<kernels::sampler::AudioData>();
+    audio->sampleRate = rate;
+    audio->buffer.setSize (2, frames);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < frames; ++i)
+            audio->buffer.setSample (c, i, (float) i / (float) frames);
+
+    const auto last = [&] (const juce::String& mode, bool letGo)
+    {
+        auto source = std::make_shared<Source>();
+        source->instrument = std::make_shared<Instrument> (
+            parse ("<region> sample=a.wav key=60 tune=-700 ampeg_release=5 loop_start=20 loop_end=99 loop_mode=" + mode));
+        source->audio.push_back (audio);
+        source->serial = 1;
+        source->index();
+
+        kernels::Instance<SfzKernel> instance;
+        instance.getShared().source.publish (source);
+        instance.prepare ({ rate, blockSize });
+
+        std::vector<float> heard, left (blockSize), right (blockSize), parameters { 0.0f };
+        float* channels[] { left.data(), right.data() };
+        auto press = on (60), lift = off (60);
+        for (int block = 0; block < 8; ++block)
+        {
+            const juce::MidiMessage* pointers[] { block == 0 ? &press : &lift };
+            kernels::ProcessBlock b;
+            b.channels = channels;
+            b.numChannels = 2;
+            b.numSamples = blockSize;
+            b.midi = block == 0 || (block == 4 && letGo) ? kernels::MidiView (pointers, 1) : kernels::MidiView();
+            b.parameters = parameters;
+            instance.process (b);
+            heard.insert (heard.end(), left.begin(), left.end());
+        }
+        return heard;
+    };
+
+    const auto held = last ("loop_continuous", false);
+    const auto step = std::exp2 (-700.0 / 1200.0);
+    double worst = 0.0;
+    for (size_t i = 0; i < held.size(); ++i)
+    {
+        auto at = (double) i * step;
+        if (at >= frames)
+            at = loopStart + std::fmod (at - loopStart, frames - loopStart);
+        const auto index = (int) at;
+        const auto from = (double) index / frames, to = (double) (index + 1 == frames ? loopStart : index + 1) / frames;
+        worst = std::max (worst, std::abs ((double) held[i] - (from + (at - index) * (to - from))));
+    }
+    CHECK (worst < 1.0e-3);
+
+    // A loop_sustain region leaves the loop when its note ends, and the file
+    // is over soon after; a loop_continuous one goes on through its release.
+    CHECK (last ("loop_sustain", true).back() == 0.0f);
+    CHECK (last ("loop_continuous", true).back() > 0.1f);
 }
 
 TEST_CASE ("SFZ values are held to the format's ranges", "[sfz]")

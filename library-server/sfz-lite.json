@@ -51,6 +51,8 @@
         "velocityLayers": 5,
         "roundRobins": 2,
         "layersAsRoundRobins": true,
+        "loops": true,
+        "silence": true,
         "drop": [
           {"opcode": "amplitude_oncc113"},
           {"opcode": "locc21"}

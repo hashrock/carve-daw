@@ -246,7 +246,8 @@ namespace
     // a few random samples: key and velocity layers, keyswitches (on keys
     // the test's notes reach), round robins, random draws, release
     // triggers, first and legato triggers, choke groups, loops, envelopes,
-    // controller ranges and pitch offsets; some samples missing.
+    // controller ranges and pitch offsets; some samples missing, some
+    // regions silences, some loops to the sample's last frame.
     std::shared_ptr<const kernels::sfz::Source> randomSfzSource (juce::Random& random, std::uint64_t serial)
     {
         using namespace kernels::sfz;
@@ -267,7 +268,8 @@ namespace
         const auto numRegions = random.nextInt (24);
         for (int i = 0; i < numRegions; ++i)
         {
-            text << (random.nextInt (4) == 0 ? "<group> " : "") << "<region> sample=s" << random.nextInt (numSamples + 1) << ".wav";
+            text << (random.nextInt (4) == 0 ? "<group> " : "") << "<region> sample="
+                 << (random.nextInt (8) == 0 ? juce::String ("*silence") : "s" + juce::String (random.nextInt (numSamples + 1)) + ".wav");
             const auto lo = 30 + random.nextInt (70);
             text << " lokey=" << lo << " hikey=" << juce::jmin (127, lo + random.nextInt (30));
             if (random.nextBool())
@@ -373,10 +375,17 @@ namespace
         auto source = std::make_shared<Source>();
         source->serial = serial;
         source->instrument = instrument;
-        for (const auto& region : instrument->regions)
+        for (auto& region : instrument->regions)
         {
             const auto index = region.sample.fromFirstOccurrenceOf ("s", false, false).getIntValue();
-            source->audio.push_back (index < (int) files.size() ? files[(size_t) index] : nullptr);
+            source->audio.push_back (! region.isSilence() && index < (int) files.size() ? files[(size_t) index] : nullptr);
+
+            if (const auto& audio = source->audio.back(); audio != nullptr && region.loopEnd >= 0 && random.nextBool())
+            {
+                region.loopEnd = audio->buffer.getNumSamples() - 1;
+                region.loopStart = juce::jmin (region.loopStart, juce::jmax ((juce::int64) 0, region.loopEnd - 40));
+                region.end = random.nextBool() ? -1 : region.loopEnd;
+            }
         }
         source->index();
         return source;
