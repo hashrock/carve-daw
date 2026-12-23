@@ -14,6 +14,7 @@
 
 #include "ClipCache.h"
 #include "CoreSong.h"
+#include "TempoMap.h"
 #include "plugins/EffectPreview.h"
 #include "model/SongModel.h"
 
@@ -343,8 +344,10 @@ public:
     void setPosition (double seconds);
     // Where playback is, as the device last rendered it (or as just set).
     double getPosition();
-    // Loops start..end (seconds) while `looping`, else plays on through.
-    void setLoop (bool looping, double start, double end);
+    // Loops start..end (in beats) while `looping`, else plays on through.
+    // Beats, not seconds: seconds are only right for one tempo, and this can
+    // be called before or after the song it is meant for is loaded.
+    void setLoop (bool looping, double startBeat, double endBeat);
     // Samples the device's sound lags the song by: the effects' latency, as
     // carve-core lines the tracks up for it (an export drops as many).
     int getLatencySamples() const;
@@ -403,8 +406,14 @@ private:
     // Each generator's MIDI clips from the last load, for the next to reuse.
     ClipCache clipCache;
     bool playing = false;
+    // The loop as it was asked for, and as carve-core last had it, in
+    // seconds at the tempo of the song it plays (loadedTempo). That may not
+    // be `song`'s, which is the document itself and may have been edited.
+    void sendLoop();
     bool looping = false;
-    double loopStart = 0.0, loopEnd = 0.0;
+    double loopStartBeat = 0.0, loopEndBeat = 0.0;
+    std::unique_ptr<TempoMap> loadedTempo;   // none before a song is loaded
+    std::optional<std::pair<double, double>> sentLoop;
     std::optional<double> movedTo;   // a position set that the device has not rendered from yet
     double renderedBeforeMove = 0.0;
     std::vector<std::pair<juce::String, int>> guideNotes;   // sounding: generator, key

@@ -17,7 +17,7 @@ public:
     virtual void stop() = 0;
     virtual double getPosition() = 0;
     virtual void setPosition (double seconds) = 0;
-    virtual void setLoop (bool looping, double start, double end) = 0;
+    virtual void setLoop (bool looping, double startBeat, double endBeat) = 0;
 };
 
 // The transport the app drives -- play, stop, the playhead, the loop -- over
@@ -76,7 +76,8 @@ public:
             engine->setLoop (looping, loopRange.getStart(), loopRange.getEnd());
     }
 
-    // In seconds.
+    // In beats: the engine turns them into seconds, at the tempo of the song
+    // it has, which a tempo just edited or a song just opened is not yet.
     juce::Range<double> getLoopRange() const  { return loopRange; }
 
     void setLoopRange (juce::Range<double> range)

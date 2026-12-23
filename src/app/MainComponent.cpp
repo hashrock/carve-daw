@@ -38,11 +38,11 @@ namespace
         double getPosition() override                { return playback.getPosition(); }
         void setPosition (double seconds) override   { playback.setPosition (seconds); }
 
-        void setLoop (bool looping, double start, double end) override
+        void setLoop (bool looping, double startBeat, double endBeat) override
         {
             // The range is set before it is known (an empty one at first):
             // carve-core refuses a loop shorter than a sample.
-            playback.setLoop (looping && end > start, start, end);
+            playback.setLoop (looping && endBeat > startBeat, startBeat, endBeat);
         }
 
         double getPlayheadSeconds() override  { return playback.isPlaying() ? playback.getPosition() : -1.0; }

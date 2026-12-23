@@ -777,9 +777,7 @@ void TransportBar::syncLoopRange (bool wrapPlayhead)
     if (transport.isLooping() != shouldLoop)
         transport.setLooping (shouldLoop);
 
-    const auto beats = wantedLoopRange();
-    const sync::TempoMap tempo (song);
-    const juce::Range<double> wanted { tempo.secondsAt (beats.getStart()), tempo.secondsAt (beats.getEnd()) };
+    const auto wanted = wantedLoopRange();
     const auto current = transport.getLoopRange();
 
     if (std::abs (current.getStart() - wanted.getStart()) < 1.0e-6
@@ -790,8 +788,13 @@ void TransportBar::syncLoopRange (bool wrapPlayhead)
 
     // A loop that just moved can leave the playhead past its end; wrap it
     // back the way the loop would have, rather than letting it run on.
-    if (wrapPlayhead && shouldLoop && transport.isPlaying() && transport.getPosition() >= wanted.getEnd())
-        transport.setPosition (wanted.getStart());
+    if (! wrapPlayhead || ! shouldLoop || ! transport.isPlaying())
+        return;
+
+    const sync::TempoMap tempo (song);
+
+    if (transport.getPosition() >= tempo.secondsAt (wanted.getEnd()))
+        transport.setPosition (tempo.secondsAt (wanted.getStart()));
 }
 
 void TransportBar::followLoopRange()

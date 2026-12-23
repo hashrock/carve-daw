@@ -1765,6 +1765,10 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     carve_engine_load_times (engine, nullptr, &times.prepare, &times.replace);
     loadTimes = times;
     skipped = left;
+    // After the song, so in its seconds. (The player has already moved the
+    // loop it had to the new tempo, for the blocks in between.)
+    loadedTempo = std::make_unique<TempoMap> (songToPlay);
+    sendLoop();
     host->host.resetHosted = false;
     if (! host->host.hostedToReset.empty())
     {
@@ -1878,14 +1882,29 @@ int CorePlayback::getLatencySamples() const
     return engine != nullptr ? (int) carve_engine_latency (engine) : 0;
 }
 
-void CorePlayback::setLoop (bool shouldLoop, double start, double end)
+void CorePlayback::setLoop (bool shouldLoop, double startBeat, double endBeat)
 {
-    if (shouldLoop == looping && juce::exactlyEqual (start, loopStart) && juce::exactlyEqual (end, loopEnd))
-        return;
     looping = shouldLoop;
-    loopStart = start;
-    loopEnd = end;
-    carve_engine_set_loop (engine, shouldLoop ? 1 : 0, start, end);
+    loopStartBeat = startBeat;
+    loopEndBeat = endBeat;
+    sendLoop();
+}
+
+void CorePlayback::sendLoop()
+{
+    // The song to come will send it.
+    if (engine == nullptr || loadedTempo == nullptr)
+        return;
+
+    std::optional<std::pair<double, double>> wanted;
+    if (looping)
+        wanted.emplace (loadedTempo->secondsAt (loopStartBeat), loadedTempo->secondsAt (loopEndBeat));
+
+    if (wanted == sentLoop)
+        return;
+    sentLoop = wanted;
+    const auto [start, end] = wanted.value_or (std::pair (0.0, 0.0));
+    carve_engine_set_loop (engine, wanted ? 1 : 0, start, end);
 }
 
 void CorePlayback::audioDeviceAboutToStart (juce::AudioIODevice* device)
@@ -1913,10 +1932,11 @@ void CorePlayback::handleAsyncUpdate()
         DBG ("carve-core playback: " << error);
         return;
     }
+    // A new engine: it has no song and no loop until this gives it both.
+    loadedTempo.reset();
+    sentLoop.reset();
     if (song)
         load (*song, error, listening);
-    const bool wasLooping = std::exchange (looping, false);
-    setLoop (wasLooping, loopStart, loopEnd);
     setPosition (at);
     if (wasPlaying)
         play();

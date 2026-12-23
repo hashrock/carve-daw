@@ -1826,6 +1826,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/PianoRollSinging.cpp
         # A track's strip beside the playlist, and the meters and clicks on
         # the playlist's row names (TrackPanelTests.cpp).
+        # Where a loop turns round, over the real transport bar.
+        tests/LoopTempoTests.cpp
+        src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
         tests/TwoFingerTests.cpp
         tests/TrackPanelTests.cpp
