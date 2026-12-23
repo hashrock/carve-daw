@@ -190,7 +190,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Generators/LayoutPage | Drum Synth / Drum Synth, turned / Header controls and bands（配置表 `kernels/plugin/EditorLayout.h` から `app::LayoutPage` が作るパネル。値はストーリーが持つ。[carve-core/docs/web.md](../carve-core/docs/web.md)） |
 | Generators/WavetableEditor | Default / Busy（Wavetable シンセのエディタ全体。エンジンの代わりにカーネルの `devhost::StandaloneWavetable` を渡す。[kernels.md](kernels.md)） |
 | Flipbook/FlipbookColourPicker | Palette colour |
-| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Panel on the right / Large window |
+| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Layer and frame duplicated / Panel on the right / Large window |
 | Flipbook/FlipbookSizePicker | Pen's size / Thickest |
 | Instruments/CompressorPanel | Working / Off / Limiting / Narrow（プラグイン型をストーリーのダミーで渡す） |
 | Instruments/DrumPadGrid | Empty kit / Filled / Used by pattern / Pads playing（フェイクのノートモニタ） / Bank B / Long sample names / Narrow / Wide |
@@ -345,5 +345,5 @@ Playlist とピアノロールのグリッドは曲 / パターンの終わり�
 - ストーリーがアプリ側のレイアウト定数に依存している箇所がある（Flipbook のトーン行の
   位置、Playlist の Clip selected でクリックするクリップの位置、TransportBar の
   PlayModeSwitch の位置）。レイアウトが変わったらストーリー側も直す。
-- Linux / Windows でも同じ CMake でビルドできる作りだが、確認したのは macOS のみ。
+- Linux (GCC) と macOS でビルドを確認した。Windows でも同じ CMake でビルドできる作りだが、未確認。
   Linux の `--snapshot` は X ディスプレイ（または Xvfb）が要る。
