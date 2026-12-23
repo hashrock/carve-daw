@@ -1313,6 +1313,7 @@ target_sources(carve PRIVATE
     src/app/PanelTooltipWindow.h
     src/app/ChosenFile.h
     src/app/RowMeters.h
+    src/app/VolumeFaderPopup.h
     src/app/TrackPanel.h
     src/app/TrackPanel.cpp
     src/app/ChannelStrip.h

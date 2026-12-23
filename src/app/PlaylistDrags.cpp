@@ -601,9 +601,16 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     if (twoFingerScroll.mouseDown (e, getViewport(), [this, &e] { cancelGesture (e); }))
         return;
 
+    // The volume's fader is up: a press on its knob goes on with it, and one
+    // anywhere else puts it away.
+    const bool goesOnWithVolume = volumePopup != nullptr && ! e.mods.isPopupMenu() && isVolumePopupFor (volumeKnobAt (e.position));
+
+    if (! goesOnWithVolume)
+        closeVolumePopup();
+
     // Its own transaction even where the press goes on to change nothing, so
     // that taking the gesture back can never reach the one before it.
-    if (isTouchUi)
+    if (isTouchUi && ! goesOnWithVolume)
         undoManager.beginNewTransaction();
 
     selectionAtPress = selectedClips;
@@ -703,7 +710,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     // plain row space, so they get first claim on the press.
     if (const int pressRow = rowAt (e.position.y);
         pressRow >= 0 && pressRow < song.getNumGenerators()
-            && disclosureBounds (pressRow).contains (e.position))
+            && disclosureTarget (pressRow).contains (e.position))
     {
         toggleRowExpanded (pressRow);
         return;
@@ -1150,9 +1157,22 @@ void PlaylistComponent::cancelGesture (const juce::MouseEvent& e)
 {
     // Whatever the first finger painted, moved or erased goes back, and the
     // drag is wound up as if the finger had lifted without meaning anything.
+    const bool wasVolume = dragAs<VolumeDrag>() != nullptr;
+
+    if (wasVolume)
+        takeBackVolumeDrag();
+    else
+        undoManager.undoCurrentTransactionOnly();
+
     drag = {};
     pressedBackingRow = -1;
-    undoManager.undoCurrentTransactionOnly();
+
+    if (wasVolume)
+    {
+        getProperties().remove (noLongPressProperty);
+        closeVolumePopup();
+    }
+
     selectedClips = std::exchange (selectionAtPress, {});
     pruneSelection();
     selectionChanged();
@@ -1245,6 +1265,10 @@ bool PlaylistComponent::cancelDrag()
         // own was opened to take it back from.
         selectedClips = band->baseSelection;
         selectionChanged();
+    }
+    else if (dragAs<VolumeDrag>() != nullptr)
+    {
+        takeBackVolumeDrag();
     }
     else if (dragAs<RowDrag>() == nullptr)
     {

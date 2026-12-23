@@ -89,10 +89,20 @@ void PlaylistComponent::toggleRowSwitch (int row, RowSwitch kind)
     repaint();
 }
 
+// The height of the row and as wide, up against the meter.
+juce::Rectangle<float> PlaylistComponent::volumeKnobTouchTarget (int row) const
+{
+    return { labelBandRight() - (float) (RowMeters::width + touchTarget::minimum), rowY (row), (float) touchTarget::minimum, (float) rowHeight };
+}
+
 juce::Rectangle<float> PlaylistComponent::volumeKnobBounds (int row) const
 {
     if (row < 0 || row >= song.getNumGenerators() || ! song.getGenerator (row).makesSound())
         return {};
+
+    // In the middle of its own square (see volumeKnobAt).
+    if (isTouchUi)
+        return juce::Rectangle<float> (26.0f, 26.0f).withCentre (volumeKnobTouchTarget (row).getCentre());
 
     // Between the switches (a reference's Match, and the recording light, end
     // at 68) and the disclosure.
@@ -110,10 +120,7 @@ int PlaylistComponent::volumeKnobAt (juce::Point<float> p) const
     if (knob.isEmpty() || rowSwitchAt (row, p) != RowSwitch::none)
         return -1;
 
-    // A finger gets from the switches to the disclosure, and the cell from
-    // under the first half of the name to its bottom.
-    const auto target = isTouchUi ? juce::Rectangle<float> (labelBandLeft() + 52.0f, rowY (row) + 18.0f, 48.0f, (float) rowHeight - 18.0f)
-                                  : knob.expanded (3.0f, 2.0f);
+    const auto target = isTouchUi ? volumeKnobTouchTarget (row) : knob.expanded (3.0f, 2.0f);
     return target.contains (p) ? row : -1;
 }
 
@@ -125,10 +132,88 @@ bool PlaylistComponent::beginVolumeDrag (const juce::MouseEvent& e)
         return false;
 
     const auto generator = song.getGenerator (row);
-    undoManager.beginNewTransaction();
-    drag = VolumeDrag { generator.getId(), dbToFaderPosition (generator.getVolumeDb()), e.position.y, false };
+    VolumeDrag held { generator.getId(), dbToFaderPosition (generator.getVolumeDb()), e.position.y, false, {} };
+
+    if (isVolumePopupFor (row))
+        held.dbToGoBackTo = generator.getVolumeDb();
+    else
+        undoManager.beginNewTransaction();
+
+    drag = held;
+
+    if (usesVolumePopup)
+    {
+        // Held still it is a fader being looked at; the row's menu is a hold
+        // on its name.
+        optOutOfLongPress (*this);
+        showVolumePopup (generator, row);
+    }
+
     repaint();
     return true;
+}
+
+bool PlaylistComponent::isVolumePopupFor (int row) const
+{
+    return volumePopup != nullptr && row >= 0 && row < song.getNumGenerators()
+               && song.getGenerator (row).getId() == volumePopup->getGeneratorId();
+}
+
+void PlaylistComponent::showVolumePopup (const model::Generator& generator, int row)
+{
+    if (isVolumePopupFor (row))
+        return;
+
+    auto* window = getTopLevelComponent();
+    volumePopup = std::make_unique<VolumeFaderPopup> (generator.getId());
+    volumePopup->setVolumeDb (generator.getVolumeDb());
+    volumePopup->setLevelDb (rowMeters.getLevelDb (generator.getId()));
+
+    volumePopup->onChange = [this] (float db)
+    {
+        if (auto track = song.findGenerator (volumePopup->getGeneratorId()))
+            track->setVolumeDb (db, &undoManager);
+    };
+    volumePopup->letsThrough = [this] (juce::Point<int> onScreen)
+    {
+        const auto at = getLocalPoint (nullptr, onScreen).toFloat();
+        const auto* viewport = getViewport();
+        return (viewport == nullptr || viewport->getScreenBounds().contains (onScreen)) && volumeKnobAt (at) >= 0;
+    };
+    volumePopup->onDismiss = [this] (bool secondFinger)
+    {
+        // Two fingers that landed far apart in time: a scroll after all.
+        if (secondFinger && dragAs<VolumeDrag>() != nullptr)
+        {
+            takeBackVolumeDrag();
+            drag = {};
+            getProperties().remove (noLongPressProperty);
+        }
+
+        closeVolumePopup();
+    };
+
+    const juce::Rectangle<int> cell ((int) labelBandLeft(), (int) rowY (row), labelWidth, rowHeight);
+    volumePopup->showIn (*window, window->getLocalArea (this, cell));
+}
+
+void PlaylistComponent::closeVolumePopup()
+{
+    if (std::exchange (volumePopup, nullptr) == nullptr)
+        return;
+
+    undoManager.beginNewTransaction();
+    repaint();
+}
+
+void PlaylistComponent::takeBackVolumeDrag()
+{
+    const auto held = *dragAs<VolumeDrag>();
+
+    if (! held.dbToGoBackTo)
+        undoManager.undoCurrentTransactionOnly();
+    else if (auto generator = song.findGenerator (held.generatorId))
+        generator->setVolumeDb (*held.dbToGoBackTo, &undoManager);
 }
 
 void PlaylistComponent::dragVolumeTo (VolumeDrag& held, const juce::MouseEvent& e)
@@ -171,7 +256,7 @@ void PlaylistComponent::endVolumeDrag (const juce::MouseEvent& e)
     getProperties().remove (noLongPressProperty);
 
     // A tap that took hold of the knob from beside it was aimed at the row.
-    if (! held.moved && ! volumeKnobBounds (clipRowAt (e.position.y)).contains (e.position))
+    if (! usesVolumePopup && ! held.moved && ! volumeKnobBounds (clipRowAt (e.position.y)).contains (e.position))
     {
         if (! rackMode)
             clearSelection();
@@ -183,8 +268,21 @@ void PlaylistComponent::endVolumeDrag (const juce::MouseEvent& e)
     repaint();
 }
 
+juce::Rectangle<float> PlaylistComponent::disclosureTarget (int row) const
+{
+    // For a finger, all there is between the switches and the volume knob.
+    if (isTouchUi)
+        return { labelBandLeft() + 70.0f, rowY (row) + 20.0f, volumeKnobTouchTarget (row).getX() - labelBandLeft() - 70.0f, (float) rowHeight - 20.0f };
+
+    return disclosureBounds (row);
+}
+
 juce::Rectangle<float> PlaylistComponent::disclosureBounds (int row) const
 {
+    // The volume knob has the right end there, and the name the top.
+    if (isTouchUi)
+        return { labelBandLeft() + 76.0f, rowY (row) + (float) rowHeight - 17.5f, 14.0f, 14.0f };
+
     // The right end of the row's label cell, where the pattern chevron sits on
     // a clip: the same corner meaning "there is more here" in both places.
     return { labelBandRight() - 20.0f, rowY (row) + (float) rowHeight * 0.5f - 7.0f,

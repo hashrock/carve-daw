@@ -147,6 +147,7 @@ void PlaylistComponent::setSong (model::Song newSong)
     song.state.addListener (this);
 
     drag = {};
+    volumePopup.reset();   // with no undo step to end: the history is another song's
     lengthGesture.reset();
     fileDropTarget.reset();
 
@@ -223,6 +224,8 @@ void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juc
 
     if (switching)
     {
+        closeVolumePopup();   // the rows move
+
         if (shouldShowRack)
             songPixelsPerBeat = pixelsPerBeat;
         else
@@ -279,6 +282,15 @@ void PlaylistComponent::refresh()
     selectionChanged();   // an undo or a reload can have taken clips out from under us
     updateSize();
     repaint();
+
+    // The fader follows an undo, or the mixer; and goes with its track.
+    if (volumePopup != nullptr)
+    {
+        if (const auto generator = song.findGenerator (volumePopup->getGeneratorId()))
+            volumePopup->setVolumeDb (generator->getVolumeDb());
+        else
+            volumePopup.reset();
+    }
 }
 
 double PlaylistComponent::getContentLengthBeats() const
@@ -1255,7 +1267,7 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     if (const int overRow = rowAt (position.y);
         overRow >= 0 && overRow < song.getNumGenerators()
             && ! headerBounds().contains (position)
-            && disclosureBounds (overRow).contains (position))
+            && disclosureTarget (overRow).contains (position))
         return juce::MouseCursor::PointingHandCursor;   // toggles the lane
 
     if (volumeKnobAt (position) >= 0)
@@ -1448,7 +1460,9 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
 
     if (const int row = volumeKnobAt (e.position); row >= 0)
     {
-        undoManager.beginNewTransaction();
+        if (! isVolumePopupFor (row))
+            undoManager.beginNewTransaction();
+
         // Where the mixer's fader goes back to.
         song.getGenerator (row).setVolumeDb (model::Generator::defaultVolumeDb, &undoManager);
         return;
@@ -1566,8 +1580,24 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
     }
 }
 
+void PlaylistComponent::updateMeters (const PeakSource& source)
+{
+    rowMeters.update (source);
+
+    if (volumePopup != nullptr)
+        volumePopup->setLevelDb (rowMeters.getLevelDb (volumePopup->getGeneratorId()));
+}
+
 bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
 {
+    // Esc puts the volume's fader away, and takes back a drag on the knob.
+    if (volumePopup != nullptr && key == juce::KeyPress::escapeKey)
+    {
+        cancelDrag();
+        closeVolumePopup();
+        return true;
+    }
+
     // The rack has no clips to copy, delete or paint, and its ⌘D is the
     // host's: clone the pattern being worked on.
     if (rackMode)

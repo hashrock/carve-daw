@@ -162,7 +162,8 @@ private:
 
     void timerCallback() override
     {
-        if (target == nullptr || ! target->isShowing())
+        // Or the press has turned out to be a hold of something.
+        if (target == nullptr || ! target->isShowing() || ! wantsLongPress (target))
         {
             cancel();
             return;

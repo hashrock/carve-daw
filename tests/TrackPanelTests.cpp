@@ -12,6 +12,7 @@
 #include "app/PlaylistComponent.h"
 #include "app/PlaylistEmptyHint.h"
 #include "app/TrackPanel.h"
+#include "app/VolumeFaderPopup.h"
 
 using namespace carve;
 using app::PlaylistComponent;
@@ -77,6 +78,7 @@ struct Playlist
         }
 
         playlist.setSong (song);
+        playlist.setUsesVolumePopup (false);   // the tests of it say so
         playlist.setTool (PlaylistComponent::Tool::select);
         playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistItem>& items) { selected = (int) items.size(); };
         playlist.onSelectGenerator = [this] (const juce::String& id) { chosen = id; playlist.setSelection (id, {}); };
@@ -223,7 +225,7 @@ TEST_CASE ("The track panel's meter asks as the panel, and drops the peak from b
 TEST_CASE ("A click on a row's name chooses the track and lets go of the clips", "[track-panel]")
 {
     Playlist p (3);
-    const auto onFirstClip = juce::Point<float> (140.0f, (float) p.firstRow + 22.0f);
+    const auto onFirstClip = juce::Point<float> ((float) PlaylistComponent::labelWidth + 20.0f, (float) p.firstRow + 22.0f);
     const auto onSecondName = juce::Point<float> (60.0f, (float) p.firstRow + 44.0f + 12.0f);
     const auto onSecondMute = juce::Point<float> (16.0f, (float) p.firstRow + 44.0f + 33.0f);
 
@@ -283,7 +285,7 @@ TEST_CASE ("The playlist paints a part of itself as it paints the whole", "[trac
     p.song.getGenerator (2).setMuted (true, nullptr);
     p.playlist.setSelection (p.song.getGenerator (1).getId(), {});
     p.playlist.updateMeters (at (0.4f));
-    clickOn (p.playlist, { 140.0f, (float) p.firstRow + 22.0f });
+    clickOn (p.playlist, { (float) PlaylistComponent::labelWidth + 20.0f, (float) p.firstRow + 22.0f });
     const auto bounds = p.playlist.getLocalBounds();
 
     juce::Image whole (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true, juce::SoftwareImageType());
@@ -329,7 +331,7 @@ TEST_CASE ("A row's offset opens on its first clip", "[track-panel]")
     };
 
     // The second row's first is at bar 2, whatever was selected before.
-    clickOn (p.playlist, { 140.0f, (float) p.firstRow + 22.0f });
+    clickOn (p.playlist, { (float) PlaylistComponent::labelWidth + 20.0f, (float) p.firstRow + 22.0f });
     REQUIRE (p.playlist.selectFirstClipOf (p.song.getGenerator (1).getId()));
     CHECK (p.selected == 1);
     panel.editOffset();
@@ -411,7 +413,11 @@ struct KnobDrag
     juce::Point<float> pressed;
 };
 
-juce::Point<float> knobOf (int row)  { return { 82.0f, (float) (Playlist::firstRow + row * 44) + 33.0f }; }
+juce::Point<float> knobOf (int row)
+{
+    const auto top = (float) (Playlist::firstRow + row * 44);
+    return app::isTouchUi ? juce::Point<float> ((float) PlaylistComponent::labelWidth - 28.0f, top + 22.0f) : juce::Point<float> (82.0f, top + 33.0f);
+}
 } // namespace
 
 TEST_CASE ("A row's volume knob is the track's fader", "[track-panel][row-volume]")
@@ -532,4 +538,190 @@ TEST_CASE ("The volume knob works in Pattern mode too", "[row-volume]")
     CHECK (track.getVolumeDb() == before);
     drag.letGo (knob.y - 12.0f);
     CHECK (! p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+}
+
+namespace
+{
+// The fader brought up by a tap on a row's knob.
+app::VolumeFaderPopup& tapForFader (Playlist& p, int row)
+{
+    p.playlist.setUsesVolumePopup (true);
+    KnobDrag tap (p.playlist, knobOf (row));
+    tap.letGo (knobOf (row).y);
+    REQUIRE (p.playlist.getVolumePopup() != nullptr);
+    return *p.playlist.getVolumePopup();
+}
+} // namespace
+
+TEST_CASE ("A tap on the volume knob brings up a fader, and a touch outside puts it away", "[row-volume][volume-popup]")
+{
+    Playlist p (3);
+    auto track = p.song.getGenerator (1);
+    const auto before = track.getVolumeDb();
+    auto& popup = tapForFader (p, 1);
+    CHECK (track.getVolumeDb() == before);
+    CHECK (p.chosen.isEmpty());
+    CHECK (std::abs (popup.getFader().getValue() - app::dbToFaderPosition (before)) < 1.0e-6);
+
+    // Its own fader moves the track; the track moved elsewhere moves it.
+    popup.getFader().setValue (app::dbToFaderPosition (-12.0f), juce::sendNotificationSync);
+    CHECK (std::abs (track.getVolumeDb() + 12.0f) < 1.0e-3f);
+    track.setVolumeDb (-3.0f, nullptr);
+    CHECK (std::abs (popup.getFader().getValue() - app::dbToFaderPosition (-3.0f)) < 1.0e-6);
+
+    // On the panel round the fader nothing goes away; beside it, it does, and
+    // no clip is chosen or painted by the same touch.
+    const auto box = popup.getBoxBounds();
+    CHECK (popup.getComponentAt (box.getCentre()) != &popup);
+    const auto outside = box.getTopRight().translated (40, 40);
+    REQUIRE (popup.getComponentAt (outside) == &popup);
+    const auto clips = p.song.getPlaylist().getItems().size();
+    {
+        // The press alone: it is gone before the release.
+        const auto now = juce::Time::getCurrentTime();
+        popup.mouseDown ({ juce::Desktop::getInstance().getMainMouseSource(), outside.toFloat(), juce::ModifierKeys::leftButtonModifier,
+                           0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &popup, &popup, now, outside.toFloat(), now, 1, false });
+    }
+    CHECK (p.playlist.getVolumePopup() == nullptr);
+    CHECK (p.song.getPlaylist().getItems().size() == clips);
+    CHECK (p.selected == 0);
+
+    // It lets a touch on a knob through: on another's, the fader is that one's.
+    auto& first = tapForFader (p, 0);
+    const auto other = first.getLocalPoint (&p.playlist, knobOf (2)).toInt();
+    CHECK (! first.hitTest (other.x, other.y));
+    CHECK (tapForFader (p, 2).getGeneratorId() == p.song.getGenerator (2).getId());
+
+    // Its track gone, so is it.
+    p.song.removeGenerator (p.song.getGenerator (2), nullptr);
+    CHECK (p.playlist.getVolumePopup() == nullptr);
+}
+
+TEST_CASE ("All that is done while the fader is up is one undo", "[row-volume][volume-popup]")
+{
+    Playlist p (2);
+    p.playlist.setUsesVolumePopup (true);
+    auto track = p.song.getGenerator (0);
+    const auto before = track.getVolumeDb();
+    const auto knob = knobOf (0);
+
+    // An edit from before, which the undo must stop short of.
+    p.undo.beginNewTransaction();
+    track.setPan (0.5f, &p.undo);
+
+    // The finger that brought it up goes on to move it...
+    KnobDrag press (p.playlist, knob);
+    REQUIRE (p.playlist.getVolumePopup() != nullptr);
+    CHECK (! app::wantsLongPress (&p.playlist));   // held still, it is no right click
+    press.to (knob.y + 5.0f);
+    press.to (knob.y + 30.0f);
+    press.letGo (knob.y + 30.0f);
+    CHECK (app::wantsLongPress (&p.playlist));
+    const auto dragged = track.getVolumeDb();
+    CHECK (dragged < before);
+
+    // ...then the fader itself does, and the knob again, and a double tap.
+    auto& fader = p.playlist.getVolumePopup()->getFader();
+    fader.setValue (app::dbToFaderPosition (-20.0f), juce::sendNotificationSync);
+    KnobDrag again (p.playlist, knob);
+    again.to (knob.y - 5.0f);
+    again.to (knob.y - 20.0f);
+    CHECK (track.getVolumeDb() > -20.0f);
+    again.letGo (knob.y - 20.0f);
+    p.playlist.mouseDoubleClick (again.event (knob, {}, false));
+    CHECK (track.getVolumeDb() == model::Generator::defaultVolumeDb);
+    CHECK (std::abs (fader.getDoubleClickReturnValue() - app::dbToFaderPosition (model::Generator::defaultVolumeDb)) < 1.0e-6);
+    fader.setValue (app::dbToFaderPosition (-9.0f), juce::sendNotificationSync);
+
+    CHECK (p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (p.playlist.getVolumePopup() == nullptr);
+
+    // What comes after is a step of its own.
+    track.setPan (-0.5f, &p.undo);
+    p.undo.undo();
+    CHECK (track.getPan() == 0.5f);
+    CHECK (std::abs (track.getVolumeDb() + 9.0f) < 1.0e-3f);
+    p.undo.undo();
+    CHECK (track.getVolumeDb() == before);
+    CHECK (track.getPan() == 0.5f);
+
+    // Up and away with nothing moved is no step.
+    p.undo.clearUndoHistory();
+    tapForFader (p, 0);
+    p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+    CHECK (! p.undo.canUndo());
+}
+
+TEST_CASE ("A second finger takes back what the first did to the volume", "[row-volume][volume-popup]")
+{
+    Playlist p (2);
+    p.playlist.setUsesVolumePopup (true);
+    auto track = p.song.getGenerator (0);
+    const auto before = track.getVolumeDb();
+    const auto knob = knobOf (0);
+
+    KnobDrag press (p.playlist, knob);
+    press.to (knob.y - 5.0f);
+    press.to (knob.y - 30.0f);
+    p.playlist.getVolumePopup()->onDismiss (true);
+    CHECK (track.getVolumeDb() == before);
+    CHECK (p.playlist.getVolumePopup() == nullptr);
+    press.to (knob.y - 60.0f);
+    CHECK (track.getVolumeDb() == before);
+    press.letGo (knob.y - 60.0f);
+    CHECK (! p.undo.canUndo());
+
+    // With the fader up already, only that press is taken back.
+    tapForFader (p, 0).getFader().setValue (app::dbToFaderPosition (-15.0f), juce::sendNotificationSync);
+    KnobDrag again (p.playlist, knob);
+    again.to (knob.y - 5.0f);
+    again.to (knob.y - 30.0f);
+    p.playlist.getVolumePopup()->onDismiss (true);
+    CHECK (std::abs (track.getVolumeDb() + 15.0f) < 1.0e-3f);
+}
+
+TEST_CASE ("The volume's fader stays inside the window, clear of the knob", "[row-volume][volume-popup]")
+{
+    using app::VolumeFaderPopup;
+    const juce::Rectangle<int> window (0, 0, 1180, 820);
+
+    for (int y : { 0, 60, 300, 700, 800 })
+    {
+        const juce::Rectangle<int> cell (0, y, PlaylistComponent::labelWidth, 44);
+        const auto box = VolumeFaderPopup::placeBox (window, cell);
+        INFO ("row at " << y);
+        CHECK (window.contains (box));
+        CHECK (box.getX() > cell.getRight());
+        CHECK (box.getHeight() >= 160);
+    }
+
+    // A name at the right edge: turned back inside.
+    CHECK (window.contains (VolumeFaderPopup::placeBox (window, { 1100, 300, 80, 44 })));
+
+    // Pattern mode has it too, over rows that sit higher.
+    Playlist p (2);
+    p.playlist.setRack (true, {}, 4.0);
+    p.playlist.setUsesVolumePopup (true);
+    const auto knob = knobOf (1).translated (0.0f, -20.0f);
+    KnobDrag tap (p.playlist, knob);
+    tap.letGo (knob.y);
+    REQUIRE (p.playlist.getVolumePopup() != nullptr);
+    CHECK (p.playlist.getVolumePopup()->getGeneratorId() == p.song.getGenerator (1).getId());
+    p.playlist.setRack (false, {}, 4.0);
+    CHECK (p.playlist.getVolumePopup() == nullptr);
+}
+
+TEST_CASE ("A mouse on the volume knob brings up no fader", "[row-volume][volume-popup]")
+{
+    if (app::isTouchUi)
+        return;
+
+    juce::UndoManager undo;
+    auto song = model::Song::create ("Test");
+    song.addGenerator ("Track", model::Generator::synthType, nullptr);
+    PlaylistComponent playlist { undo };
+    playlist.setSong (song);
+    KnobDrag tap (playlist, knobOf (0));
+    tap.letGo (knobOf (0).y);
+    CHECK (playlist.getVolumePopup() == nullptr);
 }

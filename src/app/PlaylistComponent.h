@@ -18,6 +18,7 @@
 #include "NudgeTransactions.h"
 #include "SelectionModifiers.h"
 #include "RowMeters.h"
+#include "VolumeFaderPopup.h"
 #include "ShortcutHelpBar.h"
 #include "model/SongModel.h"
 
@@ -188,7 +189,17 @@ public:
     void setPlayheadBeats (double beats);
 
     // Once a display tick: the meters beside the rows' names.
-    void updateMeters (const PeakSource& source)  { rowMeters.update (source); }
+    void updateMeters (const PeakSource& source);
+
+    // Whether a press on a row's volume knob brings up a fader to move it by
+    // (VolumeFaderPopup): on a touch screen, where the finger hides the knob.
+    // A setting rather than only isTouchUi, so a test can have it anywhere.
+    void setUsesVolumePopup (bool shouldUse)      { usesVolumePopup = shouldUse; }
+    VolumeFaderPopup* getVolumePopup() const      { return volumePopup.get(); }
+
+    // The column of the rows' names. Wider for a finger: the volume knob has
+    // a square of its own beside the meter, and the name keeps its length.
+    static constexpr int labelWidth = forTouch (120, 152);
 
     // While MIDI is recorded, a red dot on the row it goes to: the selected
     // one, if it plays patterns.
@@ -282,7 +293,6 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
-    static constexpr int labelWidth = 120;
     static constexpr int rowHeight = 44;
 
     // The band under the last row, which holds the "+ Generator" button.
@@ -463,6 +473,10 @@ private:
         float travel = 0.0f;
         float lastY = 0.0f;
         bool moved = false;
+
+        // Taken hold of again with its fader already up: the same undo step
+        // goes on, so taking this press back is by value, not by undoing.
+        std::optional<float> dbToGoBackTo;
     };
 
     using Drag = std::variant<std::monostate, PaintDrag, EraseDrag, FlipbookDrag, MoveDrag, TrimDrag,
@@ -874,6 +888,7 @@ private:
     void toggleRowExpanded (int row);
 
     juce::Rectangle<float> disclosureBounds (int row) const;
+    juce::Rectangle<float> disclosureTarget (int row) const;   // what takes the press
 
     // The switches under a row's name: mute and solo, the mixer's own (the
     // two are the same values), or on a reference track solo -- which plays
@@ -888,11 +903,21 @@ private:
     // than what is drawn, and for a finger most of the space there is: the
     // cell itself stays as it is.
     juce::Rectangle<float> volumeKnobBounds (int row) const;
+    juce::Rectangle<float> volumeKnobTouchTarget (int row) const;
     int volumeKnobAt (juce::Point<float>) const;   // the row, or -1
     bool beginVolumeDrag (const juce::MouseEvent&);
     void dragVolumeTo (VolumeDrag&, const juce::MouseEvent&);
     void endVolumeDrag (const juce::MouseEvent&);
+    void takeBackVolumeDrag();
     void paintVolumeKnob (juce::Graphics&, int row, const model::Generator&);
+
+    // The fader over the window. Everything done from when it comes up to
+    // when it goes is one undo step.
+    void showVolumePopup (const model::Generator&, int row);
+    void closeVolumePopup();
+    bool isVolumePopupFor (int row) const;
+    bool usesVolumePopup = isTouchUi;
+    std::unique_ptr<VolumeFaderPopup> volumePopup;
     void paintVolumeReadout (juce::Graphics&);
     juce::Rectangle<float> automationLaneBounds (int row) const;   // empty when collapsed
     juce::Rectangle<float> automationCurveBounds (int row) const;  // the part right of the labels

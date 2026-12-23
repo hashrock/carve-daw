@@ -357,8 +357,9 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         g.fillRect (left, y + 1.0f, (float) labelWidth - 2.0f, (float) rowHeight - 1.0f);
         g.setColour (isSelectedRow ? juce::Colours::white : juce::Colour (0xffb8b8c0));
         g.setFont (uiFont (rowLabelTextHeight));
-        // Trimmed on the right so a long name never runs under the disclosure.
-        g.drawText (generator.getName(), (int) left + 8, (int) y + 3, labelWidth - 30, rowHeight - 20,
+        // Trimmed on the right so a long name never runs under what is there.
+        const auto rightEnd = isTouchUi ? RowMeters::width + touchTarget::minimum + 2 : 22;   // the knob's, or the disclosure's
+        g.drawText (generator.getName(), (int) left + 8, (int) y + 3, labelWidth - 8 - rightEnd, rowHeight - 20,
                     juce::Justification::centredLeft);
 
         for (const auto& [kind, box] : rowSwitches (row))
@@ -474,7 +475,7 @@ void PlaylistComponent::paintVolumeKnob (juce::Graphics& g, int row, const model
     const auto centre = bounds.getCentre();
     const auto radius = bounds.getWidth() * 0.5f - 1.5f;
     const auto* held = dragAs<VolumeDrag>();
-    const bool isHeld = held != nullptr && held->generatorId == generator.getId();
+    const bool isHeld = (held != nullptr && held->generatorId == generator.getId()) || isVolumePopupFor (row);
 
     const auto arc = [&] (float to, juce::Colour colour)
     {
@@ -497,7 +498,7 @@ void PlaylistComponent::paintVolumeReadout (juce::Graphics& g)
 {
     const auto* held = dragAs<VolumeDrag>();
 
-    if (held == nullptr)
+    if (held == nullptr || volumePopup != nullptr)   // which says it larger
         return;
 
     for (int row = 0; row < song.getNumGenerators(); ++row)

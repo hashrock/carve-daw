@@ -22,10 +22,10 @@ namespace
     };
 
     // Where the harness's song puts things, from the playlist's private layout
-    // constants (a 120-pixel label column, 14 pixels a beat, 44-pixel rows
+    // constants (the label column, 14 pixels a beat, 44-pixel rows
     // under the tool strip, the marker lane and the ruler). Change with
     // PlaylistComponent.h if it moves them.
-    float beatX (double beat)  { return 120.0f + (float) beat * 14.0f; }
+    float beatX (double beat)  { return (float) PlaylistComponent::labelWidth + (float) beat * 14.0f; }
     float rowTop (int row)     { return (float) (app::toolStrip::height + 20 + 20) + (float) row * 44.0f; }
     float rowMid (int row)     { return rowTop (row) + 22.0f; }
     float laneY (int row, float down)  { return rowTop (row) + 44.0f + down; }   // in an expanded row's lane
@@ -90,6 +90,7 @@ namespace
         bool visualRow = false;      // a visual sampler's row under the others, for the flipbook range
         bool emptyBacking = false;   // a singer with a clip and an audio track with none
         Gesture gesture;             // played in once the playlist is laid out
+        bool volumePopup = app::isTouchUi;   // a knob pressed brings up its fader
         double playhead = -1.0;
         int scrollX = 0;             // the viewport scrolled this far right, as a song is after zooming in
         int width = 1100, height = 420;
@@ -187,6 +188,7 @@ namespace
             }
 
             playlist.setSong (song);
+            playlist.setUsesVolumePopup (options.volumePopup);
 
             if (options.generators > 0)
             {
@@ -250,7 +252,7 @@ namespace
                 // lane, ruler, half a row; the label column, two beats in).
                 // Change with PlaylistComponent.h if it moves them.
                 const auto y = app::toolStrip::height + 20 + 20 + 44 / 2;
-                const auto x = 120 + (int) (2.0 * 14.0);
+                const auto x = PlaylistComponent::labelWidth + (int) (2.0 * 14.0);
                 carve::playground::clickAt (playlist, { x, y });
             }
 
@@ -264,7 +266,7 @@ namespace
             {
                 clicked = true;
                 const auto y = app::toolStrip::height + 20 + 20 + (app::isTouchUi ? 8 : 44 / 2);
-                const auto x = 120 + (app::isTouchUi ? 4 * 14 - 3 - 7 : 2 * 14);
+                const auto x = PlaylistComponent::labelWidth + (app::isTouchUi ? 4 * 14 - 3 - 7 : 2 * 14);
                 carve::playground::clickAt (playlist, { x, y });
             }
 
@@ -273,7 +275,7 @@ namespace
             if (options.tapRow && ! clicked && options.generators > 1)
             {
                 clicked = true;
-                carve::playground::clickAt (playlist, { 120 + 300, app::toolStrip::height + 20 + 44 + 44 / 2 });
+                carve::playground::clickAt (playlist, { PlaylistComponent::labelWidth + 300, app::toolStrip::height + 20 + 44 + 44 / 2 });
             }
 
             // The first row's name pressed and carried down: held over the gap
@@ -311,8 +313,8 @@ namespace
             {
                 clicked = true;
                 const auto y = (float) (app::toolStrip::height + 40 + 44 + 22);
-                const auto from = juce::Point<float> (120.0f + 12.0f * 14.0f - 3.0f, y);
-                const auto to = juce::Point<float> (120.0f + 8.0f * 14.0f, y);
+                const auto from = juce::Point<float> ((float) PlaylistComponent::labelWidth + 12.0f * 14.0f - 3.0f, y);
+                const auto to = juce::Point<float> ((float) PlaylistComponent::labelWidth + 8.0f * 14.0f, y);
                 const auto now = juce::Time::getCurrentTime();
                 auto source = juce::Desktop::getInstance().getMainMouseSource();
                 const auto button = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
@@ -335,7 +337,7 @@ namespace
             if (options.expandFirstRow && ! expanded && options.generators > 0)
             {
                 expanded = true;
-                carve::playground::clickAt (playlist, { 120 - 13, (int) rowMid (0) });
+                carve::playground::clickAt (playlist, { app::isTouchUi ? 83 : PlaylistComponent::labelWidth - 13, (int) rowMid (0) + (app::isTouchUi ? 11 : 0) });
             }
 
             if (! options.gesture.empty() && ! played)
@@ -349,7 +351,7 @@ namespace
             if (options.hoverClip && ! hovered && options.generators > 1)
             {
                 hovered = true;
-                const auto at = juce::Point<float> (120.0f + 6.0f * 14.0f, app::toolStrip::height + 40 + 44 + 22);
+                const auto at = juce::Point<float> ((float) PlaylistComponent::labelWidth + 6.0f * 14.0f, app::toolStrip::height + 40 + 44 + 22);
                 const auto now = juce::Time::getCurrentTime();
                 const juce::MouseEvent move (juce::Desktop::getInstance().getMainMouseSource(), at, {},
                                              juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -424,12 +426,23 @@ CARVE_STORY ("Song", "Playlist")
 
     // The volume knob under a name: at rest at several levels, and held.
     story.add ("Volumes", playlist ({ .levels = true, .visualRow = true }));
-    const juce::Point<float> volumeKnob { 82.0f, rowMid (1) + 11.0f };
+    const auto knobIn = [] (int row)
+    {
+        return app::isTouchUi ? juce::Point<float> ((float) PlaylistComponent::labelWidth - 28.0f, rowMid (row))
+                              : juce::Point<float> (82.0f, rowMid (row) + 11.0f);
+    };
+    const auto volumeKnob = knobIn (1);
     const auto turnUp = dragGesture (volumeKnob, { volumeKnob.translated (0.0f, -8.0f), volumeKnob.translated (0.0f, -20.0f) }, leftButton, false);
     story.add ("Volume held", playlist ({ .gesture = turnUp }));
     story.add ("Volume held, iPad size", playlist ({ .generators = 12, .japanese = true, .levels = true, .meters = true, .recording = true, .gesture = turnUp, .width = 1180, .height = 640 }));
     const auto rackKnob = volumeKnob.translated (0.0f, -20.0f);   // no tempo lane there
     story.add ("Volume held, Pattern mode", playlist ({ .rack = true, .gesture = dragGesture (rackKnob, { rackKnob.translated (0.0f, -20.0f) }, leftButton, false) }));
+    // The fader a finger brings up: left up after a tap, held, and on the
+    // rows at the top and the bottom of the window.
+    const auto tapKnob = [&] (int row) { return Gesture { { Step::down, knobIn (row), leftButton }, { Step::up, knobIn (row), {} } }; };
+    story.add ("Volume fader", playlist ({ .meters = true, .gesture = tapKnob (3), .volumePopup = true, .height = 480 }));
+    story.add ("Volume fader, first row", playlist ({ .generators = 12, .japanese = true, .levels = true, .meters = true, .recording = true, .gesture = tapKnob (0), .volumePopup = true, .width = 1180, .height = 640 }));
+    story.add ("Volume fader, iPad size", playlist ({ .generators = 12, .longNames = true, .muteSolo = true, .meters = true, .expandFirstRow = true, .gesture = tapKnob (7), .volumePopup = true, .width = 1180, .height = 640 }));
     story.add ("Volume held, Esc", playlist ({ .gesture = turnUp + escape }));
 
     story.add ("Row dragged by its name", playlist ({ .dragRow = 1 }));

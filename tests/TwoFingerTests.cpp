@@ -267,9 +267,10 @@ TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-fing
         };
 
         twoFingersFrom ({ 600.0f, firstRow + 22.0f });   // empty grid: paints a clip
-        twoFingersFrom ({ 135.0f, firstRow + 22.0f });   // the clip: moves it
+        twoFingersFrom ({ (float) app::PlaylistComponent::labelWidth + 15.0f, firstRow + 22.0f });   // the clip: moves it
         twoFingersFrom ({ 17.0f, firstRow + 33.0f });    // the row's mute
-        twoFingersFrom ({ 82.0f, firstRow + 33.0f });    // its volume
+        twoFingersFrom (app::isTouchUi ? juce::Point<float> { (float) app::PlaylistComponent::labelWidth - 28.0f, firstRow + 22.0f }
+                                       : juce::Point<float> { 82.0f, firstRow + 33.0f });    // its volume
 
         // And one finger on its own paints.
         fingers.down (0, { 600.0f, firstRow + 22.0f });
