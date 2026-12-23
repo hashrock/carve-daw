@@ -303,6 +303,23 @@ public:
     void selectAllNotes();
     void deselectAll()  { clearSelection(); }
 
+    // What the menu's Transpose moves: the selection, or every note with none
+    // selected. No notes where up and down is no pitch, on a drum's rows (the
+    // arrow keys leave those alone too), or while a drag has hold of them.
+    struct TransposeTarget
+    {
+        int numNotes = 0;
+        bool isSelection = false;
+        int lowestPitch = 0, highestPitch = 0;
+        juce::ValueTree inPattern {};
+    };
+
+    TransposeTarget getTransposeTarget() const;
+
+    // Moves all of them, as one step of undo and by their pitch alone, or,
+    // where one would leave the keyboard, none: false then.
+    bool transpose (int semitones);
+
     //==============================================================================
     // The selection handled as a whole, from the iPad's note bar (see
     // NoteActionBar in PianoRollWindow.h): a finger has no right button, and
@@ -652,6 +669,9 @@ private:
 
     // Scrolls the selection's rows into view, if they are not.
     void revealSelection();
+    void reveal (juce::Rectangle<float> bounds);
+    juce::Rectangle<float> boundsOf (const std::vector<juce::ValueTree>& notes) const;
+    std::vector<juce::ValueTree> notesToTranspose() const;
 
     noteclipboard::Limits clipboardLimits() const
     {

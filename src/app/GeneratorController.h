@@ -129,8 +129,9 @@ public:
     bool capturePattern (const std::vector<model::capture::PlayedNote>& played);
 
     // The picker's menu button: rename, delete, copy to another generator,
-    // MIDI in and out. screenArea is where to hang the menu.
-    void showPatternMenu (juce::Rectangle<int> screenArea) override;
+    // the roll's own items, MIDI in and out. screenArea is where to hang the menu.
+    void showPatternMenu (juce::Rectangle<int> screenArea,
+                          const std::function<void (juce::PopupMenu&)>& addRollItems) override;
 
     // The add-generator menu (synth / sampler / drum kit / plugin / audio),
     // hung off screenArea -- the playlist's "+ Generator" button.

@@ -21,6 +21,7 @@
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
 #include "SingBar.h"
+#include "TransposeMenu.h"
 
 namespace carve::app
 {
@@ -391,6 +392,10 @@ public:
 
     void scrollToContentIfReady();
 
+    // The roll's part of the "..." menu (TransposeMenu.h).
+    void addTransposeMenu (juce::PopupMenu& menu)  { transposeMenu.addTo (menu); }
+    TransposeMenu& getTransposeMenu()              { return transposeMenu; }
+
     // The roll owns the tool keys, Backspace and the zoom keys, so it starts
     // with the keyboard rather than making the user click the grid first.
     // Only works once the window is on screen.
@@ -540,9 +545,9 @@ private:
     // the pointer and this is not shown.
     IconButton pasteButton { "", Icon::paste };
 
-    // A line over the top of the roll, for a moment after a copy or a paste
-    // with nothing to paste, saying how the paste goes -- since the touch
-    // build has no shortcut bar to say it.
+    // A line over the top of the roll, for a moment: why Transpose moved
+    // nothing, and in the touch build, which has no shortcut bar to say it,
+    // how the paste goes after a copy or with nothing to paste.
     struct Hint : juce::Component
     {
         Hint()  { setInterceptsMouseClicks (false, false); }
@@ -550,12 +555,12 @@ private:
         juce::String text;
     };
 
-    Hint pasteHint;
-    int pasteHintToken = 0;   // which showing a timed hide is for
+    Hint hint;
+    int hintToken = 0;   // which showing a timed hide is for
 
-    void showPasteHint (const juce::String& text);
-    void hidePasteHint();
-    void layOutPasteHint();
+    void showHint (const juce::String& text);
+    void hideHint();
+    void layOutHint();
     IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
@@ -563,6 +568,7 @@ private:
     LyricsBar lyricsBar;
     RollViewport viewport;
     PianoRollComponent pianoRoll;
+    TransposeMenu transposeMenu { pianoRoll, [this] (const juce::String& text) { showHint (text); } };
     PianoRollRuler ruler { pianoRoll };
     PianoRollVelocityLane velocityLane { pianoRoll };
     PhonemeBand phonemeBand { pianoRoll };

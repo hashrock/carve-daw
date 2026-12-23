@@ -545,8 +545,12 @@ std::optional<double> PianoRollComponent::getPlayheadPasteBeat() const
 
 void PianoRollComponent::revealSelection()
 {
+    reveal (getSelectionBounds());
+}
+
+void PianoRollComponent::reveal (juce::Rectangle<float> bounds)
+{
     auto* viewport = getViewport();
-    const auto bounds = getSelectionBounds();
 
     if (viewport == nullptr || bounds.isEmpty())
         return;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -34,7 +35,9 @@ public:
     virtual void selectPattern (const juce::String& patternId) = 0;
     virtual void createPattern() = 0;
     virtual void clonePattern() = 0;
-    virtual void showPatternMenu (juce::Rectangle<int> screenArea) = 0;
+    // `addRollItems` puts in what the roll beside the picker can do.
+    virtual void showPatternMenu (juce::Rectangle<int> screenArea,
+                                  const std::function<void (juce::PopupMenu&)>& addRollItems) = 0;
 
     // A drum kit's pads: a click (a chooser on an empty pad, a menu hung off
     // screenArea on a filled one), files dropped from startPad on, and the

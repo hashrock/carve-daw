@@ -145,6 +145,8 @@ namespace
             return nullptr;
         }
 
+        PianoRollContent& getContent()  { return content; }
+
     private:
         void addNotes()
         {
@@ -206,6 +208,111 @@ namespace
     {
         return [o] { return std::make_unique<RollWindowHarness> (o); };
     }
+}
+
+// The Transpose submenu of the roll's "..." menu, its box, and what it says of
+// notes that do not fit. A menu is a window of its own: this one is put in
+// the picture instead. The items round it are the pattern menu's, for the
+// company it is in (GeneratorController::showPatternMenu has the real ones).
+namespace
+{
+    enum class TransposePicture { menu, submenu, box, tooHigh };
+
+    class TransposeHarness : public juce::Component
+    {
+    public:
+        TransposeHarness (TransposePicture picture, bool selected, bool longMenu)
+            : roll ({ .clipboard = selected ? RollWindowOptions::Clipboard::selected : RollWindowOptions::Clipboard::none })
+        {
+            addAndMakeVisible (roll);
+            setSize (roll.getWidth(), roll.getHeight());
+
+            auto& transpose = roll.getContent().getTransposeMenu();
+
+            if (picture == TransposePicture::tooHigh)
+            {
+                transpose.transpose (60);
+                return;
+            }
+
+            if (picture == TransposePicture::box)
+            {
+                box = TransposeMenu::createWindow ({ .numNotes = 4, .isSelection = true, .lowestPitch = 60, .highestPitch = 72 });
+                addAndMakeVisible (*box);
+                box->setCentrePosition (getLocalBounds().getCentre());
+                return;
+            }
+
+            juce::PopupMenu menu;
+            menu.addSectionHeader ("Verse");
+            menu.addItem (4, TRANS ("Rename..."));
+
+            if (longMenu)
+            {
+                juce::PopupMenu others;
+                for (int i = 0; i < 6; ++i)
+                    others.addItem (100 + i, "Generator " + juce::String (i + 2));
+                menu.addSubMenu (TRANS ("Copy to generator"), others);
+            }
+
+            transpose.addTo (menu);
+            menu.addSeparator();
+            menu.addItem (2, TRANS ("Export as MIDI..."));
+            menu.addItem (3, TRANS ("Import MIDI..."));
+            menu.addSeparator();
+            menu.addItem (5, TRANS ("Delete"), false);
+
+            if (picture == TransposePicture::submenu)
+                for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+                    if (it.getItem().subMenu != nullptr)
+                    {
+                        const auto inner = *it.getItem().subMenu;
+                        menu = inner;
+                        break;
+                    }
+
+            showMenuForThisPlatform (menu, juce::PopupMenu::Options().withParentComponent (this)
+                                               .withTargetScreenArea (localAreaToGlobal (juce::Rectangle<int> (240, 4, 30, 30))),
+                                     [] (int) {});
+
+            // A picture of it, since JUCE takes a menu down again at once
+            // while the app is not the one in front.
+            if (auto* shown = juce::Component::getCurrentlyModalComponent())
+            {
+                menuBounds = shown->getBounds();
+                menuImage = shown->createComponentSnapshot (shown->getLocalBounds(), true, 2.0f);
+            }
+
+            juce::PopupMenu::dismissAllActiveMenus();
+        }
+
+        void paintOverChildren (juce::Graphics& g) override
+        {
+            if (menuImage.isValid())
+                g.drawImage (menuImage, menuBounds.toFloat());
+        }
+
+    private:
+        juce::Rectangle<int> menuBounds;
+        juce::Image menuImage;
+        RollWindowHarness roll;
+        std::unique_ptr<juce::AlertWindow> box;
+    };
+
+    carve::playground::Factory transposePicture (TransposePicture picture, bool selected = false, bool longMenu = false)
+    {
+        return [=] { return std::make_unique<TransposeHarness> (picture, selected, longMenu); };
+    }
+}
+
+CARVE_STORY ("Song", "PianoRollTranspose")
+{
+    story.add ("Menu, all notes", transposePicture (TransposePicture::menu));
+    story.add ("Menu, notes selected", transposePicture (TransposePicture::menu, true));
+    story.add ("Menu, many generators", transposePicture (TransposePicture::menu, false, true));
+    story.add ("Submenu", transposePicture (TransposePicture::submenu));
+    story.add ("Number", transposePicture (TransposePicture::box));
+    story.add ("Too high", transposePicture (TransposePicture::tooHigh));
 }
 
 CARVE_STORY ("Song", "PianoRollWindow")

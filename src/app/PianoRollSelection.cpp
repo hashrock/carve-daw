@@ -286,11 +286,76 @@ void PianoRollComponent::deleteSelection()
     clearSelection();
 }
 
+std::vector<juce::ValueTree> PianoRollComponent::notesToTranspose() const
+{
+    if (! pattern || showsDrumRows() || dragMode != DragMode::none)
+        return {};
+
+    if (! selectedNotes.empty())
+        return selectedNotes;
+
+    std::vector<juce::ValueTree> all;
+
+    for (const auto& note : pattern->getNotes())
+        all.push_back (note.state);
+
+    return all;
+}
+
+PianoRollComponent::TransposeTarget PianoRollComponent::getTransposeTarget() const
+{
+    const auto notes = notesToTranspose();
+
+    if (notes.empty())
+        return {};
+
+    TransposeTarget target { (int) notes.size(), ! selectedNotes.empty(), highestPitch, lowestPitch, pattern->state };
+
+    for (const auto& state : notes)
+    {
+        const auto pitch = model::Note (state).getPitch();
+        target.lowestPitch = std::min (target.lowestPitch, pitch);
+        target.highestPitch = std::max (target.highestPitch, pitch);
+    }
+
+    return target;
+}
+
+bool PianoRollComponent::transpose (int semitones)
+{
+    const auto target = getTransposeTarget();
+
+    if (target.numNotes == 0 || target.lowestPitch + semitones < lowestPitch || target.highestPitch + semitones > highestPitch)
+        return false;
+
+    if (semitones == 0)
+        return true;
+
+    // A copy: every write comes back through patternChanged(), which rewrites
+    // the selection.
+    const auto notes = notesToTranspose();
+    undoManager.beginNewTransaction();
+
+    for (const auto& state : notes)
+    {
+        model::Note note (state);
+        note.setPitch (note.getPitch() + semitones, &undoManager);
+    }
+
+    reveal (boundsOf (notes));
+    return true;
+}
+
 juce::Rectangle<float> PianoRollComponent::getSelectionBounds() const
+{
+    return boundsOf (selectedNotes);
+}
+
+juce::Rectangle<float> PianoRollComponent::boundsOf (const std::vector<juce::ValueTree>& notes) const
 {
     juce::Rectangle<float> bounds;
 
-    for (const auto& state : selectedNotes)
+    for (const auto& state : notes)
     {
         const auto b = noteBounds (model::Note (state));
         bounds = bounds.isEmpty() ? b : bounds.getUnion (b);

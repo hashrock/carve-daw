@@ -34,7 +34,7 @@ PatternPicker::PatternPicker()
 
     newButton.setTooltip (TRANS ("New pattern"));
     cloneButton.setTooltip (keynames::forPlatform (TRANS ("Clone this pattern (<clonePattern>)")));
-    menuButton.setTooltip (TRANS ("Rename, delete, copy, MIDI in/out"));
+    menuButton.setTooltip (TRANS ("Rename, delete, copy, transpose, MIDI in/out"));
 
     menuButton.onClick = [this]
     {
@@ -638,7 +638,10 @@ GeneratorWindow::GeneratorWindow (juce::UndoManager& um, EditorHost& host,
     patternPicker.onPatternPicked = [&host] (const juce::String& patternId) { host.selectPattern (patternId); };
     patternPicker.onNewPattern = [&host] { host.createPattern(); };
     patternPicker.onClonePattern = [&host] { host.clonePattern(); };
-    patternPicker.onPatternMenu = [&host] (juce::Rectangle<int> screenArea) { host.showPatternMenu (screenArea); };
+    patternPicker.onPatternMenu = [this, &host] (juce::Rectangle<int> screenArea)
+    {
+        host.showPatternMenu (screenArea, [this] (juce::PopupMenu& menu) { rollContent.addTransposeMenu (menu); });
+    };
 
     splitPreferred = appSettings.getBoolValue (generatorSplitSettingKey, false);
     appSettings.addChangeListener (this);

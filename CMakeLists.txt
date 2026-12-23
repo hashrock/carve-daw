@@ -1330,6 +1330,7 @@ target_sources(carve PRIVATE
     src/app/PianoRollPaint.cpp
     src/app/PianoRollMouse.cpp
     src/app/PianoRollSelection.cpp
+    src/app/TransposeMenu.cpp
     src/app/PianoRollNoteSettings.cpp
     src/app/PianoRollSinging.cpp
     src/app/PianoRollDrawing.h
@@ -1825,6 +1826,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/PianoRollPaint.cpp
         src/app/PianoRollMouse.cpp
         src/app/PianoRollSelection.cpp
+        src/app/TransposeMenu.cpp
         src/app/PianoRollNoteSettings.cpp
         src/app/PianoRollSinging.cpp
         # A track's strip beside the playlist, and the meters and clicks on
@@ -1835,6 +1837,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
         tests/TwoFingerTests.cpp
+        tests/TransposeTests.cpp
         tests/TouchTraceReplay.cpp
         tests/TrackPanelTests.cpp
         src/app/ClipPropertiesPanel.cpp
@@ -1938,6 +1941,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/PianoRollPaint.cpp
         src/app/PianoRollMouse.cpp
         src/app/PianoRollSelection.cpp
+        src/app/TransposeMenu.cpp
         src/app/PianoRollNoteSettings.cpp
         src/app/PianoRollSinging.cpp
         src/app/PianoRollRuler.cpp

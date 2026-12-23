@@ -1055,7 +1055,7 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         noteBar = std::make_unique<NoteActionBar> (pianoRoll);
         noteBar->onCopied = [this]
         {
-            showPasteHint (TRANS ("Copied. The paste button pastes at the playhead"));
+            showHint (TRANS ("Copied. The paste button pastes at the playhead"));
         };
         addChildComponent (*noteBar);
 
@@ -1070,14 +1070,14 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         pasteButton.onClick = [this]
         {
             if (! pianoRoll.pasteAtPlayhead())
-                showPasteHint (TRANS ("No copied notes"));
+                showHint (TRANS ("No copied notes"));
             else
-                hidePasteHint();
+                hideHint();
         };
         addAndMakeVisible (pasteButton);
-
-        addChildComponent (pasteHint);
     }
+
+    addChildComponent (hint);
 
     updateToolStrip();
     refreshFromPattern();
@@ -1377,7 +1377,7 @@ void PianoRollContent::resized()
     scrollToContentIfReady();
     updateNoteBar();
     layOutZoomCorner();
-    layOutPasteHint();
+    layOutHint();
 }
 
 void PianoRollContent::Hint::paint (juce::Graphics& g)
@@ -1392,38 +1392,38 @@ void PianoRollContent::Hint::paint (juce::Graphics& g)
     g.drawFittedText (text, getLocalBounds().reduced (12, 2), juce::Justification::centred, 2);
 }
 
-void PianoRollContent::showPasteHint (const juce::String& text)
+void PianoRollContent::showHint (const juce::String& text)
 {
-    pasteHint.text = text;
-    pasteHint.repaint();
-    layOutPasteHint();
-    pasteHint.setVisible (true);
-    pasteHint.toFront (false);
+    hint.text = text;
+    hint.repaint();
+    layOutHint();
+    hint.setVisible (true);
+    hint.toFront (false);
 
-    const auto token = ++pasteHintToken;
+    const auto token = ++hintToken;
 
     juce::Timer::callAfterDelay (4000, [safe = juce::Component::SafePointer<PianoRollContent> (this), token]
     {
         // Not a later hint's showing.
-        if (safe != nullptr && safe->pasteHintToken == token)
-            safe->hidePasteHint();
+        if (safe != nullptr && safe->hintToken == token)
+            safe->hideHint();
     });
 }
 
-void PianoRollContent::hidePasteHint()
+void PianoRollContent::hideHint()
 {
-    ++pasteHintToken;
-    pasteHint.setVisible (false);
+    ++hintToken;
+    hint.setVisible (false);
 }
 
-void PianoRollContent::layOutPasteHint()
+void PianoRollContent::layOutHint()
 {
     // Across the top of the grid, clear of the keyboard down its left edge,
     // where a finger looking for the place to tap is not.
     const auto view = viewport.getBounds().reduced (8);
     const auto keyboard = juce::jmin (view.getWidth() / 3, 60);
     const auto width = juce::jmin (view.getWidth() - keyboard, 520);
-    pasteHint.setBounds (view.getX() + keyboard + (view.getWidth() - keyboard - width) / 2, view.getY(),
+    hint.setBounds (view.getX() + keyboard + (view.getWidth() - keyboard - width) / 2, view.getY(),
                          juce::jmax (0, width), touchTarget::button);
 }
 

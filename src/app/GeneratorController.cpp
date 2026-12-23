@@ -2335,7 +2335,8 @@ bool GeneratorController::capturePattern (const std::vector<model::capture::Play
 //==============================================================================
 // The pattern menu: rename, delete, copy to another generator, MIDI in and out
 
-void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
+void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea,
+                                           const std::function<void (juce::PopupMenu&)>& addRollItems)
 {
     auto generator = getSelectedGenerator();
 
@@ -2373,6 +2374,9 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
 
     if (copyToMenu.getNumItems() > 0)
         menu.addSubMenu (TRANS ("Copy to generator"), copyToMenu);
+
+    if (addRollItems)
+        addRollItems (menu);   // they act by themselves
 
     menu.addSeparator();
     menu.addItem (2, TRANS ("Export as MIDI..."));
