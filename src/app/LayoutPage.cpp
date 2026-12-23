@@ -179,11 +179,11 @@ public:
     {
         auto area = getLocalBounds().toFloat();
         const bool bright = down || lit;
-        g.setColour (bright ? juce::Colour (0xffe0a24f)
+        g.setColour (bright ? palette::accent()
                             : highlighted ? juce::Colour (0xff4a4a54) : juce::Colour (0xff3a3a42));
         g.fillRoundedRectangle (area, 4.0f);
 
-        const auto textColour = bright ? juce::Colour (0xff232327) : juce::Colour (0xffe8e8ec);
+        const auto textColour = bright ? palette::inkOn (palette::accent(), juce::Colour (0xff232327)) : juce::Colour (0xffe8e8ec);
         auto bounds = getLocalBounds();
         g.setColour (textColour);
         g.setFont (uiFont (fonts::small, juce::Font::bold));
@@ -299,9 +299,9 @@ public:
         fill.lineTo (area.getBottomLeft());
         fill.closeSubPath();
 
-        g.setColour (juce::Colour (0x22e0a24f));
+        g.setColour (palette::accent().withAlpha ((juce::uint8) 0x22));
         g.fillPath (fill);
-        g.setColour (juce::Colour (0xffe0a24f));
+        g.setColour (palette::accent());
         g.strokePath (curve, juce::PathStrokeType (1.6f));
     }
 
@@ -338,7 +338,7 @@ private:
                 curve.lineTo (point);
         }
 
-        g.setColour (juce::Colour (0xffe0a24f));
+        g.setColour (palette::accent());
         g.strokePath (curve, juce::PathStrokeType (1.6f));
     }
 

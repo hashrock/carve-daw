@@ -2,6 +2,7 @@
 // slicer's play-mode glyphs, the touch bar's action pads, and the plot with
 // handles the recorded instruments' editors draw with.
 
+#include "app/AccentColour.h"
 #include "app/ActionBar.h"
 #include "app/CarveLogo.h"
 #include "app/InstrumentGraphs.h"
@@ -53,7 +54,7 @@ CARVE_STORY ("Parts", "CarveLogo")
     {
         auto gallery = std::make_unique<Gallery>();
         gallery->add (std::make_unique<LogoView> (juce::Colour (0xffe6e6ea), 64), "menu");
-        gallery->add (std::make_unique<LogoView> (juce::Colour (0xffe0a24f), 64), "accent");
+        gallery->add (std::make_unique<LogoView> (palette::accent(), 64), "accent");
         gallery->add (std::make_unique<LogoView> (juce::Colours::black, 64, juce::Colours::white), "on white");
         return gallery;
     });
@@ -66,8 +67,8 @@ namespace
     {
         auto b = std::make_unique<playmode::GlyphButton> (name, std::move (draw));
         b->setToggleState (on, juce::dontSendNotification);
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));   // as PlayModeBar styles it
-        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);   // as PlayModeBar styles it
+        setAccentColour (*b, juce::TextButton::textColourOnId, palette::onStrongAccent);
         b->setEnabled (enabled);
         b->setSize (40, 28);
         return b;
@@ -165,9 +166,9 @@ namespace
                 p.lineTo (h.position);
 
             p.lineTo (plot.getBottomRight());
-            g.setColour (juce::Colour (graphs::colours::accent).withAlpha (0.25f));
+            g.setColour (palette::accent().withAlpha (0.25f));
             g.fillPath (p);
-            g.setColour (juce::Colour (graphs::colours::accent));
+            g.setColour (palette::accent());
             g.strokePath (p, juce::PathStrokeType (1.5f));
         }
 
@@ -177,7 +178,7 @@ namespace
             const auto at = [plot] (float x, float y) { return juce::Point<float> (plot.getX() + plot.getWidth() * x,
                                                                                   plot.getBottom() - plot.getHeight() * y); };
             return {
-                { at (0.1f, attack), juce::Colour (graphs::colours::accent), "Attack", graphs::signedValue (attack * 12 - 6, 1, " dB"), hollow },
+                { at (0.1f, attack), palette::accent(), "Attack", graphs::signedValue (attack * 12 - 6, 1, " dB"), hollow },
                 { at (0.4f, body), juce::Colour (graphs::colours::teal), "Body", graphs::signedValue (body * 12 - 6, 1, " dB"), hollow },
                 { at (0.8f, noise), juce::Colour (graphs::colours::rose), "Noise", graphs::signedValue (noise * 12 - 6, 1, " dB"), false },
             };

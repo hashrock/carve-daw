@@ -6,6 +6,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include "AccentSettings.h"
 #include "AudioDevices.h"
 #include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
@@ -15,8 +16,8 @@
 namespace carve::app
 {
 
-// The app's settings: the language it speaks, how the Generator window lays
-// itself out, where the sound comes out, and which MIDI keyboards it listens
+// The app's settings: the language it speaks, its accent colour, how the
+// Generator window lays itself out, where the sound comes out, and which MIDI keyboards it listens
 // to.
 //
 // The language is kept in the app's settings file (AppSettings.h) and read at the next
@@ -44,9 +45,10 @@ public:
     // Below the device lists: the sections at the top, each with the gap and
     // line under it. Updates only in a build that checks for them.
     static constexpr int sectionsHeight = LanguageSettings::preferredHeight + 21
+                                        + AccentSettings::preferredHeight + 21
                                         + GeneratorWindowSettings::preferredHeight + 21
                                         + (updates::available ? UpdateSettings::preferredHeight + 21 : 0);
-    static constexpr int preferredHeight = 460 + sectionsHeight;
+    static constexpr int preferredHeight = 400 + sectionsHeight;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -61,6 +63,7 @@ private:
     AudioDevices& devices;
 
     LanguageSettings language;
+    AccentSettings accentSettings;
     GeneratorWindowSettings generatorWindow;
     UpdateSettings updateSettings;
     juce::Label audioLabel, midiLabel, midiHintLabel;

@@ -496,7 +496,7 @@ CARVE_STORY ("Song", "TransportBar")
     story.add ("Off the Mac (File word)", transport ({ .fileWord = true }));
     story.add ("Off the Mac, iPad portrait", transport ({ .fileWord = true, .width = 768 }));
     story.add ("Mastering on, keyboard on", transport ({ .meter = true, .mastering = true, .keyboardOn = true }));
-    story.add ("Mastering on, narrow", transport ({ .mastering = true, .fileWord = true, .width = 900 }));
+    story.add ("Mastering on, narrow", transport ({ .fileWord = true, .mastering = true, .width = 900 }));
 }
 
 //==============================================================================
@@ -817,7 +817,7 @@ CARVE_STORY ("Instruments", "DrumPadGrid")
     story.add ("Filled", pads ({}));
     story.add ("Used by pattern", pads ({ .usedByPattern = true, .selected = 5 }));
     story.add ("Pads playing", pads ({ .lit = { 0, 2, 9 } }));
-    story.add ("Bank B", pads ({ .bank = 1, .selected = 18 }));
+    story.add ("Bank B", pads ({ .selected = 18, .bank = 1 }));
     story.add ("Long sample names", pads ({ .longNames = true }));
     story.add ("Narrow", pads ({ .width = 220 }));
     story.add ("Wide", pads ({ .width = 640 }));

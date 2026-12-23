@@ -129,7 +129,7 @@ protected:
             if (in <= lowDb) curve.startNewSubPath (p); else curve.lineTo (p);
         }
 
-        g.setColour (juce::Colour (graphs::colours::accent).withAlpha (d->isCompressorOn() ? 1.0f : 0.4f));
+        g.setColour (palette::accent().withAlpha (d->isCompressorOn() ? 1.0f : 0.4f));
         g.strokePath (curve, juce::PathStrokeType (2.0f));
 
         // Where the kit is right now, on the curve.
@@ -148,7 +148,7 @@ protected:
             return {};
 
         const auto s = d->getCompressorSettings();
-        return { { toScreen (s.thresholdDb, s.thresholdDb), juce::Colour (graphs::colours::accent), "Threshold",
+        return { { toScreen (s.thresholdDb, s.thresholdDb), palette::accent(), "Threshold",
                    d->compThreshold->getCurrentValueAsStringWithLabel() },
                  { toScreen (0.0f, fx::BusCompressor::outputDb (0.0f, s.thresholdDb, s.ratio)), juce::Colour (graphs::colours::rose),
                    "Ratio", d->compRatio->getCurrentValueAsStringWithLabel() } };
@@ -378,12 +378,12 @@ private:
 
             if (d->isCompressorOn())
             {
-                g.setColour (juce::Colour (graphs::colours::accent).withAlpha (0.55f));
+                g.setColour (palette::accent().withAlpha (0.55f));
                 g.fillPath (reduction);
             }
 
             const auto ty = yForLevel (d->compThreshold->getCurrentValue());
-            g.setColour (juce::Colour (graphs::colours::accent).withAlpha (d->isCompressorOn() ? 0.9f : 0.35f));
+            g.setColour (palette::accent().withAlpha (d->isCompressorOn() ? 0.9f : 0.35f));
             g.drawHorizontalLine ((int) ty, plot.getX(), plot.getRight());
 
             g.setColour (juce::Colour (graphs::colours::dimText));
@@ -399,7 +399,7 @@ private:
                 return {};
 
             const auto plot = getPlotArea();
-            return { { { plot.getRight() - 14.0f, yForLevel (d->compThreshold->getCurrentValue()) }, juce::Colour (graphs::colours::accent),
+            return { { { plot.getRight() - 14.0f, yForLevel (d->compThreshold->getCurrentValue()) }, palette::accent(),
                        "Threshold", d->compThreshold->getCurrentValueAsStringWithLabel() } };
         }
 

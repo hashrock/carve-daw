@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "AccentColour.h"
 #include "Haptics.h"
 
 namespace carve::app
@@ -126,7 +127,7 @@ private:
             juce::Path arc;
             arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
                                0.0f, juce::MathConstants<float>::twoPi * progress, true);
-            g.setColour (juce::Colour (0xffe0a24f));
+            g.setColour (palette::accent());
             g.strokePath (arc, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 

@@ -371,7 +371,7 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Empty song", playlist ({ .generators = 0 }));
     story.add ("Generators, no clips", playlist ({ .clips = false }));
     story.add ("Arrangement", playlist ({ .playhead = 10.0 }));
-    story.add ("Clip selected", playlist ({ .selectTool = true, .selectClip = true }));
+    story.add ("Clip selected", playlist ({ .selectClip = true, .selectTool = true }));
     story.add ("Mute and solo", playlist ({ .muteSolo = true }));
     story.add ("Row dragged by its name", playlist ({ .dragRow = 1 }));
     story.add ("Row dropped", playlist ({ .dragRow = 2 }));

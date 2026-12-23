@@ -189,7 +189,7 @@ void WavetableEditor::WaveView::paint (juce::Graphics& g)
 
     auto label = getLocalBounds().removeFromTop (labelHeight).reduced (6, 0);
     g.setFont (uiFont (fonts::normal, juce::Font::bold));
-    g.setColour (juce::Colour (0xffe0a24f));
+    g.setColour (palette::accent());
     const juce::String title = osc == 0 ? "OSC A" : "OSC B";
     g.drawText (title, label, juce::Justification::centredLeft);
 
@@ -237,7 +237,7 @@ void WavetableEditor::WaveView::paint (juce::Graphics& g)
     drawAt (position, juce::Colour (0xff6fc3ef), 2.0f);
 
     if (live >= 0.0f && std::abs (live - position) > 0.002f)
-        drawAt (live, juce::Colour (0xffe0a24f), 1.5f);
+        drawAt (live, palette::accent(), 1.5f);
 }
 
 void WavetableEditor::WaveView::mouseDown (const juce::MouseEvent& e)

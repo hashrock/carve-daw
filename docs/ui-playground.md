@@ -39,6 +39,7 @@ $PG --story SingBar --lang ja --scale 1 --snapshot s.png
 | `--chrome` | スナップショットにリスト・バー込みの Playground 全体（1280x800）を写す |
 | `--scale <n>` | スナップショットの倍率（既定 2 = Retina 相当） |
 | `--lang en\|ja` | `TRANS()` の言語。既定は英語（誰のマシンで撮っても同じ絵になるように）。`CARVE_LANG` も見る。`--snapshot-all` では `en,ja` のように複数指定でき、各バリエーションを言語ごとに `Name.en.png` / `Name.ja.png` として書く |
+| `--accent rrggbb` | 設定 > アクセントカラーで選んだ色として使う（既定はアプリのオレンジ）。直書きのオレンジが残っていないか、暗い色や無彩色でも読めるかを見るのに使う |
 
 スナップショットは成功したものを 1 行ずつ `Group/Name<TAB>WxH<TAB>絶対パス` で出す。
 ストーリー・バリエーションが見つからない、書き込めないときは終了コード 1。
@@ -190,7 +191,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Generators/LayoutPage | Drum Synth / Drum Synth, turned / Header controls and bands（配置表 `kernels/plugin/EditorLayout.h` から `app::LayoutPage` が作るパネル。値はストーリーが持つ。[carve-core/docs/web.md](../carve-core/docs/web.md)） |
 | Generators/WavetableEditor | Default / Busy（Wavetable シンセのエディタ全体。エンジンの代わりにカーネルの `devhost::StandaloneWavetable` を渡す。[kernels.md](kernels.md)） |
 | Flipbook/FlipbookColourPicker | Palette colour |
-| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Panel on the right / Large window |
+| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Layer and frame duplicated / Panel on the right / Large window |
 | Flipbook/FlipbookSizePicker | Pen's size / Thickest |
 | Instruments/CompressorPanel | Working / Off / Limiting / Narrow（プラグイン型をストーリーのダミーで渡す） |
 | Instruments/DrumPadGrid | Empty kit / Filled / Used by pattern / Pads playing（フェイクのノートモニタ） / Bank B / Long sample names / Narrow / Wide |
@@ -215,7 +216,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
 | Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
-| Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下の Generator ウィンドウの欄。`GeneratorWindowSettings`） |
+| Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下のアクセントカラー・Generator ウィンドウの欄。`AccentSettings`、`GeneratorWindowSettings`。色を選ぶと Playground 全体の色が変わる） |
 | Windows/SoundLibrary | Two installed / Nothing installed / Selected (installed) / Offline / Empty list（一時フォルダに library.json と pack.json を置く。ネットワークには出ない） |
 
 「日本語 UI」は `--lang ja`（ウィンドウでは右上）で全ストーリーに効くので、バリエーションに
@@ -244,7 +245,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `LegalNotices.h`（`AboutContent`, `NoticesContent`） | 載せた。ウィンドウではなく中身を表示する |
 | `BounceProgressWindow.h` | 載せた（`Content` を public に） |
 | `LanguageSettings.h` | 載せた（Windows/SettingsLanguage。設定画面の背景と幅で包んでいる） |
-| `GeneratorWindowSettings.h` | 載せた（Windows/SettingsGeneratorWindow） |
+| `GeneratorWindowSettings.h`、`AccentSettings.h` | 載せた（Windows/SettingsGeneratorWindow） |
 | `InstrumentGraphs.h`（`HandleGraph`） | 載せた。ストーリーで封筒形の派生を作っている |
 | `PlayModeGlyphs.h`（`GlyphButton`, `drawGlyph`） | 載せた |
 | `LongPress.h`, `TouchUi.h`, `RecentMediaList.h`, `TimelineView.h`, `NoteLanes.h`, `TimeSigSupport.h` | 表示部品ではない（ヘルパ・定数・モデルの読み書き）。NoteLanes はベロシティレーンと SingBar、TimeSigSupport はロールとクリップパネルの中で使われていて、そこで見える |
@@ -345,5 +346,5 @@ Playlist とピアノロールのグリッドは曲 / パターンの終わり�
 - ストーリーがアプリ側のレイアウト定数に依存している箇所がある（Flipbook のトーン行の
   位置、Playlist の Clip selected でクリックするクリップの位置、TransportBar の
   PlayModeSwitch の位置）。レイアウトが変わったらストーリー側も直す。
-- Linux / Windows でも同じ CMake でビルドできる作りだが、確認したのは macOS のみ。
+- Linux (GCC) と macOS でビルドを確認した。Windows でも同じ CMake でビルドできる作りだが、未確認。
   Linux の `--snapshot` は X ディスプレイ（または Xvfb）が要る。

@@ -7,8 +7,8 @@
 namespace carve::app
 {
 
-SoundButton::SoundButton (const juce::String& componentName, juce::String whenEmpty, const juce::String& tooltip)
-    : juce::Button (componentName), placeholder (std::move (whenEmpty))
+SoundButton::SoundButton (const juce::String& nameOfButton, juce::String whenEmpty, const juce::String& tooltip)
+    : juce::Button (nameOfButton), placeholder (std::move (whenEmpty))
 {
     setTooltip (tooltip);
     setWantsKeyboardFocus (false);

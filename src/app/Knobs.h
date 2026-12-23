@@ -131,7 +131,7 @@ public:
                               && tickAngle >= litFrom - halfStep && tickAngle <= litTo + halfStep;
             const bool isZero = std::abs (tickAngle - zeroAngle) < 0.001f;
 
-            g.setColour (juce::Colour (lit ? accentColour : (isZero && bipolar ? 0xff6a6a72 : 0xff45454c))
+            g.setColour ((lit ? palette::accent() : juce::Colour (isZero && bipolar ? 0xff6a6a72 : 0xff45454c))
                              .withMultipliedAlpha (alpha));
             g.drawLine (juce::Line<float> (centre.getPointOnCircumference (tickInner, tickAngle),
                                            centre.getPointOnCircumference (tickOuter, tickAngle)),
@@ -173,7 +173,6 @@ public:
     }
 
 private:
-    static constexpr juce::uint32 accentColour = 0xffe0a24f;   // the app's orange
     bool bipolar = false;
 
     // Sideways distance that halves the knob's speed, then thirds it, ...
@@ -236,7 +235,7 @@ public:
         const auto area = getLocalBounds().toFloat().reduced (1.0f);
         g.setColour (juce::Colour (0xf0101014));
         g.fillRoundedRectangle (area, 6.0f);
-        g.setColour (juce::Colour (0xffe0a24f));
+        g.setColour (palette::accent());
         g.drawRoundedRectangle (area, 6.0f, 1.5f);
         g.setColour (juce::Colours::white);
         g.setFont (uiFont (fonts::normal, juce::Font::bold));
@@ -888,7 +887,7 @@ public:
 
         if (title.isNotEmpty())
         {
-            g.setColour (juce::Colour (0xffe0a24f));
+            g.setColour (palette::accent());
             g.setFont (getTitleFont());
             g.drawText (title, getLocalBounds().removeFromTop (headerHeight).reduced (padding + 2, 0),
                         juce::Justification::centredLeft);

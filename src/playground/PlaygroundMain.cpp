@@ -16,10 +16,12 @@
 //   --lang en|ja  the language of TRANS() strings (default en); en,ja with
 //                 --snapshot-all writes each variant in both, as Name.en.png
 //                 and Name.ja.png
+//   --accent rrggbb  the accent colour picked in Settings (default the app's orange)
 
 #include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "app/AccentColour.h"
 #include "app/AppSettings.h"
 #include "app/Fonts.h"
 #include "app/LiveTweaksWatcher.h"
@@ -359,6 +361,7 @@ public:
         language = languages[0];
         setLanguage (language);
         currentLanguage = language;
+        app::setAccent (app::accentFromSetting (option ("--accent")));
         juce::Desktop::getInstance().setDefaultLookAndFeel (&lookAndFeel);
 
         if (args.contains ("--list"))

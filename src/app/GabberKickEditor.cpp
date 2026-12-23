@@ -59,7 +59,7 @@ void GabberKickEditor::paint (juce::Graphics& g)
                 stagesLabelArea.withTrimmedLeft (104), juce::Justification::centredLeft);
 
     // Ties the selected tab to the panel it opens.
-    g.setColour (juce::Colour (startColour));
+    g.setColour (palette::accent());
     g.fillRect (stageArea.withHeight (2));
 }
 
@@ -435,7 +435,7 @@ void GabberKickEditor::StagePanel::buildEq()
             });
         };
 
-        return std::vector<Graph::Curve> { { response (s.startFreq, s.startGain), juce::Colour (startColour) },
+        return std::vector<Graph::Curve> { { response (s.startFreq, s.startGain), palette::accent() },
                                            { response (s.endFreq, s.endGain), juce::Colour (endColour) } };
     };
     eq.getHandles = [this]
@@ -448,7 +448,7 @@ void GabberKickEditor::StagePanel::buildEq()
 
         return std::vector<Graph::Handle>
         {
-            { toPlotX (s.startFreq), 0.5 - s.startGain / 48.0, juce::Colour (startColour), label (s.startFreq, s.startGain) },
+            { toPlotX (s.startFreq), 0.5 - s.startGain / 48.0, palette::accent(), label (s.startFreq, s.startGain) },
             { toPlotX (s.endFreq), 0.5 - s.endGain / 48.0, juce::Colour (endColour), label (s.endFreq, s.endGain) }
         };
     };
@@ -481,7 +481,7 @@ void GabberKickEditor::StagePanel::buildShaper()
         return std::vector<Graph::Curve>
         {
             { [points] (double x) { return (1.0 - gabber::evaluateCurve (points, 2.0 * x - 1.0)) / 2.0; },
-              juce::Colour (startColour) }
+              palette::accent() }
         };
     };
     curve.getHandles = [this]
@@ -489,7 +489,7 @@ void GabberKickEditor::StagePanel::buildShaper()
         std::vector<Graph::Handle> handles;
 
         for (const auto& point : read().points)
-            handles.push_back ({ (point.x + 1.0) / 2.0, (1.0 - point.y) / 2.0, juce::Colour (startColour), {} });
+            handles.push_back ({ (point.x + 1.0) / 2.0, (1.0 - point.y) / 2.0, palette::accent(), {} });
 
         return handles;
     };
@@ -550,10 +550,10 @@ void GabberKickEditor::StageTabs::paint (juce::Graphics& g)
         shape.addRoundedRectangle ((float) area.getX(), (float) area.getY(), (float) area.getWidth(),
                                    (float) area.getHeight(), 4.0f, 4.0f, true, true, false, false);
 
-        g.setColour (selected ? juce::Colour (startColour).withAlpha (on ? 1.0f : 0.55f)
+        g.setColour (selected ? palette::accent().withAlpha (on ? 1.0f : 0.55f)
                               : juce::Colour (tab == hover ? 0xff555562 : 0xff414149));
         g.fillPath (shape);
-        g.setColour (selected ? juce::Colour (0xff232327)
+        g.setColour (selected ? palette::inkOn (palette::accent(), juce::Colour (0xff232327))
                               : juce::Colour (0xfff0f0f4).withAlpha (on ? 1.0f : 0.45f));
         g.drawText (text, area, juce::Justification::centred);
     };
@@ -569,7 +569,7 @@ void GabberKickEditor::StageTabs::paint (juce::Graphics& g)
 
     // The "+" is the way to a second stage, so it reads as a button.
     const auto plusArea = getTabArea (count, tabWidth).withWidth (plusWidth).reduced (0, 2).translated (0, 2);
-    g.setColour (juce::Colour (startColour).withAlpha (hover == plus ? 1.0f : 0.75f));
+    g.setColour (palette::accent().withAlpha (hover == plus ? 1.0f : 0.75f));
     g.drawRoundedRectangle (plusArea.toFloat().reduced (0.5f), 4.0f, 1.0f);
     g.setFont (uiFont (fonts::small + 4.0f, juce::Font::bold));
     g.drawText ("+", plusArea, juce::Justification::centred);
@@ -669,7 +669,7 @@ void GabberKickEditor::Waveform::paint (juce::Graphics& g)
     const auto scale = (float) getHeight() * 0.48f;
     const auto size = kick->samples.size();
 
-    g.setColour (juce::Colour (startColour));
+    g.setColour (palette::accent());
 
     for (int x = 0; x < getWidth(); ++x)
     {
@@ -718,13 +718,13 @@ void GabberKickEditor::buildSource()
         return std::vector<Graph::Curve>
         {
             { [p] (double x) { return 1.0 - (p.base + p.sweep * std::exp (-x * 0.12 / p.pitchDecay)) / 800.0; },
-              juce::Colour (startColour) }
+              palette::accent() }
         };
     };
     pitchGraph->getHandles = [this]
     {
         const auto p = readPatch();
-        const juce::Colour c (startColour);
+        const auto c = palette::accent();
 
         return std::vector<Graph::Handle>
         {
@@ -763,13 +763,13 @@ void GabberKickEditor::buildSource()
                                         : 1.0 - std::sin (juce::jmin (1.0, t / juce::jmax (0.00001, p.attack)) * juce::MathConstants<double>::halfPi)
                                                   * std::exp (-5.0 * t / p.duration);
               },
-              juce::Colour (startColour) }
+              palette::accent() }
         };
     };
     ampGraph->getHandles = [this]
     {
         const auto p = readPatch();
-        const juce::Colour c (startColour);
+        const auto c = palette::accent();
 
         return std::vector<Graph::Handle>
         {

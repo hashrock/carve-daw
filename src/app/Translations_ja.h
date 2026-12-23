@@ -546,6 +546,9 @@ R"ja(
 "Layers" = "レイヤー"
 "Layer" = "レイヤー"
 "Paper" = "紙"
+"Thinner ([)" = "細く ([)"
+"Thicker (])" = "太く (])"
+"Add Layer" = "レイヤーを追加"
 "Duplicate Layer" = "レイヤーを複製"
 "Delete Layer" = "レイヤーを削除"
 "Original Colour" = "最初の色に戻す"
@@ -959,6 +962,19 @@ R"ja(
 "MIDI input" = "MIDI 入力"
 "What a keyboard plays goes to the selected generator, and to the record button." = "鍵盤で弾いた音は、選択中の Generator と録音ボタンに送られます。"
 "No MIDI inputs found" = "MIDI 入力が見つかりません"
+
+// AccentSettings.h
+"Accent colour" = "アクセントカラー"
+"Custom colour" = "カスタムカラー"
+"Custom..." = "カスタム..."
+"Orange" = "オレンジ"
+"Yellow" = "黄"
+"Green" = "緑"
+"Teal" = "青緑"
+"Blue" = "青"
+"Violet" = "紫"
+"Pink" = "ピンク"
+"Grey" = "グレー"
 
 // GeneratorWindowSettings.h / GeneratorSplit.h
 "Generator window" = "Generator ウィンドウ"

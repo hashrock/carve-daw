@@ -221,7 +221,6 @@ private:
     static constexpr CapColours masterCap { 0xff9a5a56, 0xff2a1514, 0xff6e3632, 0xff421f1d, 0xff3a1b1a, 0xff5a2c29 };
     static constexpr int panCapWidth = 12;
     static constexpr float scaleLabelWidth = 20.0f;   // room for "-48" at the smallest font
-    static constexpr juce::uint32 accentColour = 0xffe0a24f;   // the app's orange, as on the knobs
 
     // The proportion of the travel the range's zero sits at: the middle of a
     // bipolar range, otherwise the bottom (or left) end.
@@ -399,7 +398,7 @@ private:
 
         if (std::abs (sliderPos - zeroY) > 0.5f)
         {
-            g.setColour (juce::Colour (accentColour).withMultipliedAlpha (0.85f * alpha));
+            g.setColour (palette::accent().withMultipliedAlpha (0.85f * alpha));
             g.fillRect (juce::Rectangle<float> (cx - 1.0f, juce::jmin (zeroY, sliderPos),
                                                 2.0f, std::abs (sliderPos - zeroY)));
         }
@@ -431,7 +430,7 @@ private:
 
         if (std::abs (sliderPos - zeroX) > 0.5f)
         {
-            g.setColour (juce::Colour (accentColour).withMultipliedAlpha (0.85f * alpha));
+            g.setColour (palette::accent().withMultipliedAlpha (0.85f * alpha));
             g.fillRect (juce::Rectangle<float> (juce::jmin (zeroX, sliderPos), cy - 1.0f,
                                                 std::abs (sliderPos - zeroX), 2.0f));
         }

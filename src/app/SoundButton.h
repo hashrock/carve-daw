@@ -25,7 +25,7 @@ public:
     };
 
     // `whenEmpty` is shown, dimmed, while there is no sound.
-    SoundButton (const juce::String& componentName, juce::String whenEmpty, const juce::String& tooltip);
+    SoundButton (const juce::String& nameOfButton, juce::String whenEmpty, const juce::String& tooltip);
 
     void setSoundName (const juce::String& name);
 

@@ -112,9 +112,9 @@ public:
             const auto badge = row.removeFromLeft (badgeSize).withSizeKeepingCentre (badgeSize, badgeSize).toFloat();
             row.removeFromLeft (badgeGap);
 
-            g.setColour (juce::Colour (palette::accent).withAlpha (0.85f));
+            g.setColour (palette::accent().withAlpha (0.85f));
             g.fillEllipse (badge);
-            g.setColour (juce::Colour (palette::onAccent));
+            g.setColour (palette::onAccent());
             g.setFont (uiFont (fonts::small, juce::Font::bold));
             g.drawText (juce::String (i + 1), badge, juce::Justification::centred);
 

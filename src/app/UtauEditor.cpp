@@ -388,7 +388,7 @@ void UtauEditor::PitchPreview::paint (juce::Graphics& g)
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
 
     auto area = getLocalBounds().reduced (8, 0);
-    g.setColour (juce::Colour (0xffe0a24f));
+    g.setColour (palette::accent());
     g.setFont (juce::Font (uiFont (EditorRow::rowFontHeight, juce::Font::bold)));
     g.drawText ("Pitch", area.removeFromTop (24), juce::Justification::centredLeft);
     area.removeFromBottom (8);
@@ -465,7 +465,7 @@ void UtauEditor::PitchPreview::paint (juce::Graphics& g)
         started = true;
     }
 
-    g.setColour (juce::Colour (0xffe0a24f));
+    g.setColour (palette::accent());
     g.strokePath (line, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
 }
 

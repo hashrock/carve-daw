@@ -92,16 +92,16 @@ namespace
     }
 
     // A tone, in the brush rows' second row as FlipbookEditor::brushRowCell
-    // lays it out: the 200px panel less its 10px margins, under the 36px
-    // tool row, an 8px gap, the size's row (taller on a touch screen) and a
-    // 6px gap. Follow it if that moves.
+    // lays it out: the 184px column beside the 48px rail, less its 10px
+    // margins, under the size's row (taller on a touch screen) and a 6px
+    // gap. Follow it if that moves.
     void chooseTone (FlipbookEditor& editor, Flipbook::Tone tone)
     {
-        constexpr int panelWidth = 200, margin = 10, toolRow = 36, gap = 8, rowHeight = 24, rowGap = 6;
-        constexpr int sizeRow = carve::app::isTouchUi ? 36 : rowHeight;
-        const auto cellWidth = (panelWidth - 2 * margin) / Flipbook::numTones;
-        const auto y = margin + toolRow + gap + sizeRow + rowGap + rowHeight / 2;
-        carve::playground::clickAt (editor, { margin + (int) tone * cellWidth + cellWidth / 2, y });
+        constexpr int railWidth = 48, columnWidth = 184, margin = 10, rowHeight = 24, rowGap = 6;
+        constexpr int sizeRow = carve::app::isTouchUi ? 40 : 28;
+        const auto cellWidth = (columnWidth - 2 * margin) / Flipbook::numTones;
+        const auto y = margin + sizeRow + rowGap + rowHeight / 2;
+        carve::playground::clickAt (editor, { railWidth + margin + (int) tone * cellWidth + cellWidth / 2, y });
     }
 
     // The brush `steps` sizes thicker (or thinner), as ] and [ do.
@@ -156,22 +156,22 @@ namespace
     }
 
     // A canvas pixel's place in a 1000 x 640 editor at its fitted zoom: the
-    // view is what the 200px panel and 76px bar leave, less 16 all round,
-    // and the 640 x 360 canvas fills its width (x 1.2), centred down it.
+    // view is what the 232px panel and 76px bar leave, less 16 all round,
+    // and the 640 x 360 canvas fills its width (x 1.15), centred down it.
     // Follow FlipbookEditor::resized and placeCanvas if they move.
     juce::Point<int> onCanvas (int x, int y)
     {
-        return { 216 + juce::roundToInt ((float) x * 1.2f), 66 + juce::roundToInt ((float) y * 1.2f) };
+        return { 248 + juce::roundToInt ((float) x * 1.15f), 75 + juce::roundToInt ((float) y * 1.15f) };
     }
 
     // A layer's row, of two, in a 1000 x 640 editor: the layer list starts
-    // 270 down the panel (tools, brush, palette above it), its header 30
+    // 222 down the column (brush and palette above it), its header 32
     // tall, then rows of 40, the top layer first. Follow
     // FlipbookEditor::resized and layerRowBounds if they move.
     void chooseLayer (juce::Component& editor, int layer)
     {
         constexpr int numLayers = 2;
-        carve::playground::clickAt (editor, { 150, 270 + 30 + (numLayers - 1 - layer) * 40 + 20 });
+        carve::playground::clickAt (editor, { 190, 222 + 32 + (numLayers - 1 - layer) * 40 + 20 });
     }
 
     // The centre of frame `index` in the strip of a 1000 x 640 editor, as
@@ -327,6 +327,15 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
+    // The buttons over the layers and beside the frames: the current one of
+    // each twice over, and undo with something to take back.
+    story.add ("Layer and frame duplicated", []
+    {
+        auto editor = editorFor (bouncingBall (3));
+        pressTool (*editor, Icon::duplicate);
+        return editor;
+    });
+
     story.add ("Panel on the right", []
     {
         auto editor = editorFor (bouncingBall (6));
@@ -348,12 +357,12 @@ CARVE_STORY ("Flipbook", "FlipbookSizePicker")
 {
     story.add ("Pen's size", []
     {
-        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::thinBrush, juce::Colour (0xffe0a24f));
+        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::thinBrush);
     });
 
     story.add ("Thickest", []
     {
-        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::brushSizes.back(), juce::Colour (0xffe0a24f));
+        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::brushSizes.back());
     });
 }
 

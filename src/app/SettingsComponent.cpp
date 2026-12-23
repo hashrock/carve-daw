@@ -35,6 +35,20 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
                     settings.saveIfNeeded();
                 },
                 std::move (onRestart)),
+      accentSettings (palette::accent(),
+                      [] (juce::Colour colour)
+                      {
+                          setAccent (colour);
+
+                          // Not saved here: the picker calls this all the way
+                          // through a drag, and the file saves itself soon after.
+                          auto& settings = AppSettings::get();
+
+                          if (const auto value = accentSettingValue (colour); value.isNotEmpty())
+                              settings.setValue (accentSettingKey, value);
+                          else
+                              settings.removeValue (accentSettingKey);
+                      }),
       generatorWindow (AppSettings::get().getBoolValue (generatorSplitSettingKey, false),
                        [] (bool split)
                        {
@@ -80,7 +94,7 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
     midiViewport.setScrollBarsShown (true, false);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &language, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
+             &language, &accentSettings, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
         addAndMakeVisible (c);
 
     if constexpr (updates::available)
@@ -171,6 +185,7 @@ void SettingsComponent::paint (juce::Graphics& g)
 
     // And the one under the language, where resized() leaves room for it.
     g.drawHorizontalLine (language.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
+    g.drawHorizontalLine (accentSettings.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
     g.drawHorizontalLine (generatorWindow.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 
     if (updateSettings.isVisible())
@@ -182,6 +197,8 @@ void SettingsComponent::resized()
     auto area = getLocalBounds().reduced (14, 12);
 
     language.setBounds (area.removeFromTop (LanguageSettings::preferredHeight));
+    area.removeFromTop (21);
+    accentSettings.setBounds (area.removeFromTop (AccentSettings::preferredHeight));
     area.removeFromTop (21);
     generatorWindow.setBounds (area.removeFromTop (GeneratorWindowSettings::preferredHeight));
     area.removeFromTop (21);

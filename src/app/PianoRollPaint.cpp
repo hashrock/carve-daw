@@ -45,8 +45,13 @@ namespace
                                      (float) (velocity - model::Note::quietestVelocity)
                                          / (float) (model::Note::loudestVelocity - model::Note::quietestVelocity));
 
-        return noteColour.withSaturation (juce::jmap (v, 0.20f, noteColour.getSaturation()))
-                         .withBrightness (juce::jmap (v, 0.60f, noteColour.getBrightness()));
+        // A quiet note is never more vivid or brighter than a loud one, which
+        // the floors would make it for a grey or a dark accent.
+        const auto loud = noteColour();
+        const auto saturation = loud.getSaturation(), brightness = loud.getBrightness();
+
+        return loud.withSaturation (juce::jmap (v, juce::jmin (0.20f, saturation), saturation))
+                   .withBrightness (juce::jmap (v, juce::jmin (0.60f, brightness), brightness));
     }
 } // namespace
 
@@ -188,7 +193,8 @@ void PianoRollComponent::paint (juce::Graphics& g)
                 if (silent)
                     g.setColour (juce::Colour (0xffff8a7a).withAlpha (lyric.isNotEmpty() ? 1.0f : 0.6f));
                 else
-                    g.setColour (juce::Colours::black.withAlpha (lyric.isNotEmpty() ? 0.85f : 0.35f));
+                    g.setColour (palette::inkOn (noteColourFor (note.getVelocity()), juce::Colours::black)
+                                     .withAlpha (lyric.isNotEmpty() ? 0.85f : 0.35f));
                 g.drawText (lyric.isNotEmpty() ? lyric : voice::lyrics::getDefaultLyric (lyricReading),
                             r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);
             }
@@ -202,9 +208,9 @@ void PianoRollComponent::paint (juce::Graphics& g)
 
     if (dragMode == DragMode::rubberBand && ! rubberBand.isEmpty())
     {
-        g.setColour (noteColour.withAlpha (0.15f));
+        g.setColour (noteColour().withAlpha (0.15f));
         g.fillRect (rubberBand);
-        g.setColour (noteColour.withAlpha (0.8f));
+        g.setColour (noteColour().withAlpha (0.8f));
         g.drawRect (rubberBand, 1.0f);
     }
 

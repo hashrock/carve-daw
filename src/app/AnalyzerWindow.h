@@ -44,7 +44,7 @@ public:
 
 private:
     static constexpr juce::uint32 background = 0xff232327, panel = 0xff2a2a31, plot = 0xff1d1d22, grid = 0xff34343d,
-                                  text = 0xfff0f0f4, dim = 0xffb8b8c0, faint = 0xff6c6c78, accent = 0xffe0a24f,
+                                  text = 0xfff0f0f4, dim = 0xffb8b8c0, faint = 0xff6c6c78,
                                   good = 0xff6cc47a, warn = 0xffe0a24f, bad = 0xffe0604f, cool = 0xff6aa8e0, teal = 0xff5fc4b8;
     static constexpr int titleHeight = 24;
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;

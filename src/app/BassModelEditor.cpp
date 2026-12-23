@@ -57,7 +57,7 @@ void BassModelEditor::Neck::paint (juce::Graphics& g)
         }
     }
 
-    g.setColour (juce::Colour (0x2ee0a24f));
+    g.setColour (palette::accent().withAlpha ((juce::uint8) 0x2e));
 
     for (double p : pickupPositions)
         g.fillRect (xAt (p) - 8.0f, top() - 8.0f, 16.0f, bottom() - top() + 16.0f);
@@ -87,7 +87,7 @@ void BassModelEditor::Neck::paint (juce::Graphics& g)
         if (s.held >= 0 && s.fret > 0)
         {
             const float x = (xAt (stopped) + xAt (stopped * std::pow (2.0, 1.0 / 12.0))) / 2.0f;
-            g.setColour (juce::Colour (0xffe0a24f));
+            g.setColour (palette::accent());
             g.fillEllipse (x - 6.0f, y0 - 6.0f, 12.0f, 12.0f);
         }
 

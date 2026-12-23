@@ -1329,6 +1329,8 @@ target_sources(carve PRIVATE
     src/app/PresetManager.h
     src/app/PresetManager.cpp
     src/app/SelectionModifiers.h
+    src/app/AccentColour.h
+    src/app/AccentSettings.h
     src/app/SettingsComponent.h
     src/app/SettingsComponent.cpp
     src/app/SettingsWindow.h
@@ -1776,6 +1778,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # What Foresight does not work out while nobody looks.
         tests/ForesightIdleTests.cpp
         src/app/EffectPreviewSource.cpp
+        tests/AccentColourTests.cpp
         tests/MultibandTests.cpp
         tests/PressHoldTests.cpp
         src/app/EqualiserGraph.cpp

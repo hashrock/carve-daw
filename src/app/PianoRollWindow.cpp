@@ -582,8 +582,8 @@ void PlayModeBar::styleSemitoneStepper (juce::Slider& slider, int range)
 
 void PlayModeBar::styleSegment (juce::Button& button, size_t index, size_t count)
 {
-    button.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-    button.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    setAccentColour (button, juce::TextButton::buttonOnColourId, palette::strongAccent);
+    setAccentColour (button, juce::TextButton::textColourOnId, palette::onStrongAccent);
     button.setConnectedEdges ((index > 0 ? juce::Button::ConnectedOnLeft : 0)
                               | (index + 1 < count ? juce::Button::ConnectedOnRight : 0));
 }
@@ -616,8 +616,8 @@ TechniqueBar::TechniqueBar()
         b.setTooltip (TRANS (tips[i]));
         b.setClickingTogglesState (false);
         b.setWantsKeyboardFocus (false);
-        b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe0a24f));
-        b.setColour (juce::TextButton::textColourOnId, juce::Colour (0xff232327));
+        setAccentColour (b, juce::TextButton::buttonOnColourId, palette::accent);
+        setAccentColour (b, juce::TextButton::textColourOnId, palette::onAccent);
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
                              | (i + 1 < techniques.size() ? juce::Button::ConnectedOnRight : 0));
         const auto technique = techniques[i];
@@ -817,8 +817,8 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     snapButton.setClickingTogglesState (true);
     snapButton.setTooltip (TRANS ("Snap to the grid (hold Alt to ignore it)"));
     snapButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    snapButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-    snapButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    setAccentColour (snapButton, juce::TextButton::buttonOnColourId, palette::strongAccent);
+    setAccentColour (snapButton, juce::TextButton::textColourOnId, palette::onStrongAccent);
     snapButton.setWantsKeyboardFocus (false);
     snapButton.setToggleState (pianoRoll.isSnapEnabled(), juce::dontSendNotification);
     snapButton.onClick = [this]
@@ -847,8 +847,8 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     for (auto* b : { &drawToolButton, &selectToolButton, &pitchToolButton, &zoomOutButton, &zoomInButton,
                      &rowsShorterButton, &rowsTallerButton })
     {
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);
+        setAccentColour (*b, juce::TextButton::textColourOnId, palette::onStrongAccent);
         // Buttons never take focus themselves: the roll owns the tool keys
         // and Backspace, and clicking one must not steal the keyboard.
         b->setWantsKeyboardFocus (false);
@@ -1383,7 +1383,7 @@ void PianoRollContent::Hint::paint (juce::Graphics& g)
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (juce::Colour (0xf0222226));
     g.fillRoundedRectangle (area, 8.0f);
-    g.setColour (juce::Colour (0xffe08a3c));
+    g.setColour (palette::strongAccent());
     g.drawRoundedRectangle (area, 8.0f, 1.0f);
     g.setColour (juce::Colour (0xffe8e8ee));
     g.setFont (uiFont (fonts::normal));

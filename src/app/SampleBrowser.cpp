@@ -16,7 +16,6 @@ namespace
     const juce::Colour lineColour    (0xff3a3a40);
     const juce::Colour textColour    (0xffd8d8de);
     const juce::Colour dimColour     (0xff8a8a94);
-    const juce::Colour accentColour  (0xffe08a3c);
     const juce::Colour selectColour  (0xff35608a);
 
     // Below this a press is a click, not the start of a drag: the same
@@ -241,7 +240,7 @@ void BrowserList::paint (juce::Graphics& g)
 
             // Folders carry the accent so they read as places to go; files stay
             // quiet, since a folder of one-shots is a wall of them.
-            g.setColour (entry.isFolder ? accentColour.withAlpha (0.85f) : dimColour);
+            g.setColour (entry.isFolder ? palette::strongAccent().withAlpha (0.85f) : dimColour);
             g.fillPath (icons::make (entry.isFolder ? Icon::folder : Icon::audioFile, iconArea));
         }
 
@@ -457,7 +456,7 @@ SampleBrowser::SampleBrowser (juce::AudioDeviceManager& devices)
     // because a sample browser you cannot hear is a file list.
     previewButton.setFlat (true);
     previewButton.setClickingTogglesState (true);
-    previewButton.setColour (juce::TextButton::textColourOnId, accentColour);
+    setAccentColour (previewButton, juce::TextButton::textColourOnId, palette::strongAccent);
     previewButton.setColour (juce::TextButton::textColourOffId, dimColour);
     previewButton.setTooltip (TRANS ("Preview files on click"));
     previewButton.onClick = [this]
@@ -487,7 +486,7 @@ SampleBrowser::SampleBrowser (juce::AudioDeviceManager& devices)
     // The star is the current folder's favourite state, and the way to
     // change it: lit while the folder is in the list above.
     starButton.setFlat (true);
-    starButton.setColour (juce::TextButton::textColourOnId, accentColour);
+    setAccentColour (starButton, juce::TextButton::textColourOnId, palette::strongAccent);
     starButton.setColour (juce::TextButton::textColourOffId, dimColour);
     starButton.setTooltip (TRANS ("Favourite this folder"));
     starButton.onClick = [this]
@@ -1044,7 +1043,7 @@ void SampleBrowser::paint (juce::Graphics& g)
     // A folder held over the browser is about to become a favourite.
     if (folderDragOver)
     {
-        g.setColour (accentColour);
+        g.setColour (palette::strongAccent());
         g.drawRect (favouritesViewport.getBounds().expanded (0, 1), 2);
     }
 }
