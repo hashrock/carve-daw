@@ -75,7 +75,7 @@ def transport_state(plain):
 
 
 def transport_app_state(plain):
-    kept = {name: plain[name] for name in ["lastAction", "tempo", "uiLoop", "playing", "pos"]}
+    kept = {name: plain[name] for name in ["lastAction", "tempo", "loadedTempo", "uiLoop", "playing", "pos"]}
     kept["playerTempo"] = plain["arr"]["tempo"]
     kept["lastSent"] = plain["sent"][-1] if plain["sent"] else None
     return kept

@@ -206,28 +206,28 @@ void MidiInputController::handleEvents (const std::vector<Event>& pending)
     if (pending.empty())
         return;
 
-    const auto playhead = currentPlayheadSeconds();
+    const auto playhead = currentPlayheadBeat();
     const auto nowMs = juce::Time::getMillisecondCounterHiRes();
 
     for (const auto& event : pending)
         handleEvent (event, nowMs, playhead);
 }
 
-double MidiInputController::currentPlayheadSeconds()
+std::optional<double> MidiInputController::currentPlayheadBeat()
 {
     // The engine playing the song; none: nothing plays.
-    return otherEngine != nullptr ? otherEngine->getPlayheadSeconds() : -1.0;
+    return otherEngine != nullptr ? otherEngine->getPlayheadBeat() : std::nullopt;
 }
 
-void MidiInputController::handleEvent (const Event& event, double nowMs, double playheadSeconds)
+void MidiInputController::handleEvent (const Event& event, double nowMs, std::optional<double> playheadBeat)
 {
-    const bool rolling = playheadSeconds >= 0.0;
+    const bool rolling = playheadBeat.has_value();
 
     // Back to where it was played: the playhead as it is now, less however
     // long the event waited to be looked at.
-    const auto seconds = playheadSeconds - (nowMs - event.wallClockMs) * 0.001;
     const sync::TempoMap tempo (song);
-    const auto beat = rolling ? tempo.beatAt (juce::jmax (0.0, seconds)) : lastPlayheadBeat;
+    const auto late = (nowMs - event.wallClockMs) * 0.001;
+    const auto beat = rolling ? tempo.beatAt (juce::jmax (0.0, tempo.secondsAt (*playheadBeat) - late)) : lastPlayheadBeat;
 
     if (rolling)
         lastPlayheadBeat = beat;
@@ -323,9 +323,9 @@ void MidiInputController::timerCallback()
     if (! recording)
         return;
 
-    if (const auto seconds = currentPlayheadSeconds(); seconds >= 0.0)
+    if (const auto beat = currentPlayheadBeat())
     {
-        lastPlayheadBeat = sync::TempoMap (song).beatAt (seconds);
+        lastPlayheadBeat = *beat;
         return;
     }
 

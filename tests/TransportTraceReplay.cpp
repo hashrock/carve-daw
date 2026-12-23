@@ -4,11 +4,9 @@
 // device played block by block. carve-core's own replay of the spec
 // (carve-core/src/player/trace_tests.rs) is handed seconds; here they are
 // made, from beats, at the tempo of one song or another: the half of the
-// path a loop went wrong in (1cc2c9fb).
+// path a loop went wrong in (1cc2c9fb), and a seek.
 //
-// A beat of the spec's at its tempo 1 is a quarter of a second. A seek goes
-// out in the seconds the spec says: it has CorePlayback's song make them,
-// where the app has its own do it (SEEK_IN_SECONDS in the spec, not fixed).
+// A beat of the spec's at its tempo 1 is a quarter of a second.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -60,7 +58,11 @@ struct Replay
         REQUIRE (playback->load (songAt (tempo), error));
     }
 
-    void seek (const juce::var& state)  { transport.setPosition (secondsPerBeat * itfInt (state["lastSent"]["arg"])); }
+    // The spec has what was sent, in seconds of the song loaded last.
+    void seek (const juce::var& state)
+    {
+        transport.setPositionBeat ((double) itfInt (state["lastSent"]["arg"]) / itfInt (state["loadedTempo"]));
+    }
 
     void loop (const juce::var& state)
     {
@@ -82,7 +84,7 @@ struct Replay
             rig.process (audio);
             // The views ask all the time. It is how CorePlayback learns that
             // a position set has been taken: from the first that differs.
-            transport.getPosition();
+            transport.getPositionBeat();
         }
     }
 
@@ -118,12 +120,12 @@ void replay (const juce::Array<juce::var>& states)
         {
             r.transport.stop();
             r.playback->startOver();
-            r.transport.setPosition (0.0);
+            r.transport.setPositionBeat (0.0);
         }
         else if (action == "render1" || action == "render2")
         {
             r.render (action == "render1" ? 1 : 2, playerTempo);
-            const auto beat = std::min (songEnd, r.transport.getPosition() / (secondsPerBeat * playerTempo));
+            const auto beat = std::min (songEnd, r.transport.getPositionBeat());
             CHECK (r.transport.isPlaying() == (bool) state["playing"]);
             // Within a sample; a loop on the wrong beats is out by a beat.
             CHECK (std::abs (beat - itfInt (state["pos"])) < 1.0e-3);

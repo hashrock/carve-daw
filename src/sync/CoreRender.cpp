@@ -1767,8 +1767,11 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     skipped = left;
     // After the song, so in its seconds. (The player has already moved the
     // loop it had to the new tempo, for the blocks in between.)
+    const bool wasEmpty = loadedTempo == nullptr;
     loadedTempo = std::make_unique<TempoMap> (songToPlay);
     sendLoop();
+    if (wasEmpty && movedTo)
+        setPositionBeat (*movedTo);
     host->host.resetHosted = false;
     if (! host->host.hostedToReset.empty())
     {
@@ -1819,11 +1822,24 @@ void CorePlayback::stop()
     carve_engine_set_playing (engine, 0);
 }
 
-void CorePlayback::setPosition (double seconds)
+void CorePlayback::setPositionBeat (double beat)
 {
+    movedTo = std::max (0.0, beat);
     renderedBeforeMove = carve_engine_position (engine);
-    movedTo = std::max (0.0, seconds);
-    carve_engine_seek (engine, *movedTo);
+
+    // The song to come will send it.
+    if (engine == nullptr || loadedTempo == nullptr)
+        return;
+
+    carve_engine_seek (engine, loadedTempo->secondsAt (*movedTo));
+}
+
+double CorePlayback::getPositionBeat()
+{
+    const auto seconds = getPosition();
+    if (movedTo)
+        return *movedTo;
+    return loadedTempo != nullptr ? loadedTempo->beatAt (seconds) : 0.0;
 }
 
 double CorePlayback::getPosition()
@@ -1833,7 +1849,7 @@ double CorePlayback::getPosition()
     // Until the device has rendered since a position was set, the one set:
     // a bar stepped twice in a row steps from where the first put it.
     if (movedTo && juce::exactlyEqual (rendered, renderedBeforeMove))
-        return *movedTo;
+        return loadedTempo != nullptr ? loadedTempo->secondsAt (*movedTo) : 0.0;
     movedTo.reset();
     return rendered;
 }
@@ -1921,9 +1937,9 @@ void CorePlayback::handleAsyncUpdate()
     if (juce::exactlyEqual (newRate, rate) || newRate <= 0.0)
         return;
 
-    // The song's place in seconds survives the new rate; its instruments are
-    // made again for it.
-    const auto at = getPosition();
+    // The song's place survives the new rate; its instruments are made again
+    // for it.
+    const auto at = getPositionBeat();
     const bool wasPlaying = playing;
     close();
     juce::String error;
@@ -1935,9 +1951,9 @@ void CorePlayback::handleAsyncUpdate()
     // A new engine: it has no song and no loop until this gives it both.
     loadedTempo.reset();
     sentLoop.reset();
+    movedTo = at;
     if (song)
         load (*song, error, listening);
-    setPosition (at);
     if (wasPlaying)
         play();
 }

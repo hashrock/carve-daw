@@ -28,7 +28,7 @@ using namespace carve;
 // instrument of ours does). The engine the controller plays keys through.
 struct Ears : app::MidiInputController::OtherEngine
 {
-    double getPlayheadSeconds() override  { return -1.0; }
+    std::optional<double> getPlayheadBeat() override  { return std::nullopt; }
 
     void playLive (const juce::String& generatorId, int pitch, int velocity) override
     {

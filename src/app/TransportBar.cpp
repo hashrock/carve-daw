@@ -1,7 +1,6 @@
 #include "TransportBar.h"
 #include "AppSettings.h"
 #include "FaderTaper.h"
-#include "sync/TempoMap.h"
 #include "base/PerfProbe.h"
 #include "model/SampleSongs.h"
 #include "SampleSongMenu.h"
@@ -423,7 +422,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     stopButton.onClick = [this]
     {
         transport.stop();
-        transport.setPosition (0.0);
+        transport.setPositionBeat (0.0);
     };
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
@@ -729,14 +728,12 @@ double TransportBar::getSongLengthBeats() const
 //==============================================================================
 int TransportBar::getCurrentBar() const
 {
-    const auto beats = sync::TempoMap (song).beatAt (transport.getPosition());
-    return song.toBarsAndBeats (std::max (0.0, beats)).bar + 1;
+    return song.toBarsAndBeats (std::max (0.0, transport.getPositionBeat())).bar + 1;
 }
 
 void TransportBar::seekToBar (int bar)
 {
-    const auto beat = song.beatOfBar (std::max (0, bar - 1));
-    transport.setPosition (sync::TempoMap (song).secondsAt (beat));
+    transport.setPositionBeat (song.beatOfBar (std::max (0, bar - 1)));
 }
 
 void TransportBar::stepBar (int direction)
@@ -791,10 +788,8 @@ void TransportBar::syncLoopRange (bool wrapPlayhead)
     if (! wrapPlayhead || ! shouldLoop || ! transport.isPlaying())
         return;
 
-    const sync::TempoMap tempo (song);
-
-    if (transport.getPosition() >= tempo.secondsAt (wanted.getEnd()))
-        transport.setPosition (tempo.secondsAt (wanted.getStart()));
+    if (transport.getPositionBeat() >= wanted.getEnd())
+        transport.setPositionBeat (wanted.getStart());
 }
 
 void TransportBar::followLoopRange()
@@ -850,7 +845,7 @@ void TransportBar::togglePlay()
     // Pattern mode loops the patterns alone, from beat zero, and always
     // loops -- a one-shot of a bar is not what the mode is for.
     if (isPatternMode())
-        transport.setPosition (0.0);
+        transport.setPositionBeat (0.0);
 
     syncLoopRange (false);
     transport.play();

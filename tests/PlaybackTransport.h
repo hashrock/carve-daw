@@ -14,8 +14,8 @@ struct PlaybackTransport final : app::OtherTransport
     bool isPlaying() const override              { return playback.isPlaying(); }
     void play() override                         { playback.play(); }
     void stop() override                         { playback.stop(); }
-    double getPosition() override                { return playback.getPosition(); }
-    void setPosition (double seconds) override   { playback.setPosition (seconds); }
+    double getPositionBeat() override            { return playback.getPositionBeat(); }
+    void setPositionBeat (double beat) override  { playback.setPositionBeat (beat); }
     void setLoop (bool looping, double start, double end) override  { playback.setLoop (looping && end > start, start, end); }
     sync::CorePlayback& playback;
 };

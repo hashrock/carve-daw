@@ -242,7 +242,7 @@ namespace
             // goes back in, and a play before that is lost.
             juce::Timer::callAfterDelay (500, [this, play]
             {
-                transport.setPosition (0.0);
+                transport.setPositionBeat (0.0);
                 play();
                 timed->peak = 0.0f;
                 started = juce::Time::getMillisecondCounterHiRes();

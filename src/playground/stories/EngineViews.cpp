@@ -16,7 +16,6 @@
 #include "playground/StandInParameter.h"
 #include "playground/Story.h"
 #include "playground/StoryData.h"
-#include "sync/TempoMap.h"
 
 using namespace carve;
 using namespace carve::app;
@@ -386,8 +385,8 @@ namespace
             bool isPlaying() const override              { return playing; }
             void play() override                         { playing = true; }
             void stop() override                         { playing = false; }
-            double getPosition() override                { return position; }
-            void setPosition (double seconds) override   { position = seconds; }
+            double getPositionBeat() override            { return position; }
+            void setPositionBeat (double beat) override  { position = beat; }
             void setLoop (bool, double, double) override {}
 
             bool playing = false;
@@ -407,7 +406,7 @@ namespace
             }
 
             // The engine the bar drives: one that stands still where it is put.
-            engine.position = sync::TempoMap (song).secondsAt (o.positionBeats);
+            engine.position = o.positionBeats;
             engine.playing = o.playing;
 
             bar = std::make_unique<TransportBar> (song, undo);

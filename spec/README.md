@@ -238,7 +238,7 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 | モデル | コード |
 |---|---|
 | `setLoopTo`、`loadAgainst` の後半、`uiSent`、`loadedTempo` | `CorePlayback::setLoop`・`sendLoop`・`load`、`sentLoop`、`loadedTempo`（src/sync/CoreRender.cpp） |
-| `seekTo` | `Transport::setPosition`。ただし今のアプリは `transportSeekInSeconds` の方（下の「直していないもの」） |
+| `seekTo` | `Transport::setPositionBeat`、`CorePlayback::setPositionBeat` |
 | `sendOne`、`waitIn`、`flushed` | `Controller::send`、`wait`、`flush`（carve-core/src/player.rs） |
 | `applyCmd` | `Player::apply_commands`（Play、Stop、Seek、SetLoop、Live、Replace） |
 | `releases`、`releaseAll` | `push_releases`、`Arrangement::release_all` |
@@ -261,7 +261,7 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 | `transportNoHalt` | | ✓ | | | ed8cdf2 より前: 停止・シークでシンガーを止めない |
 | `transportCoalesceReplace` | | ✓ | ✓ | ✓ | このモデルで見つけたバグの修正より前: backlog で待っている曲を次の曲で置き換える |
 | `transportLoopInSeconds` | | ✓ | ✓ | | 1cc2c9fb より前: アプリが、自分の持つ曲のテンポでループを秒にする |
-| `transportSeekInSeconds` | | ✓ | ✓ | | **今のアプリ**: 位置は、アプリの持つ曲のテンポで秒にする |
+| `transportSeekInSeconds` | | ✓ | ✓ | | 拍で渡すようにする前: アプリが、自分の持つ曲のテンポで位置を秒にする |
 | `transportApp` | | ✓ | ✓ | | `transportFixed` と同じで、キューが 64（C++ へのリプレイ用） |
 
 ## 性質
@@ -309,7 +309,7 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 - `transportFixed` は、位置・ループ・テンポだけを動かす `timeStep` でも `holds` を満たす（CI は 30 ステップ × 3 万本を、`step` とは別に回す）。
 - `transportLoopInSeconds` は `loopKeptOnceLoaded` を破る。最短の道筋（`loopBeforeSongTest`）: 遅い曲を開いている所へ速い曲を開き、曲の差し替えより先にループが届く。4 拍のループが 2 拍で戻る。曲が先なら何も起きない（`songBeforeLoopTest`）。
 - **C++ へのリプレイで新しいバグを 1 つ見つけて直した**。再生中にテンポを変えると、聞こえている位置（`Status::audible`。再生ヘッドと、停止したときの位置）がずれた。`Player` の `marks` は「何サンプル出したとき、どこにいたか」を覚えるが、テンポが変わったあとも、変わる前に出したサンプルを新しいテンポで数えていた。今は `Replace` でテンポが変わったら、聞こえている所と鳴らしている所から数え直す。モデルの `pos` は正しく、コードの方が違っていた。
-- 直していないもの: `transportSeekInSeconds` は `seekLands` を破る（`seekBeforeSongTest`）。テンポを変えてから曲が読み込まれるまでの間にシークすると、違う拍に着く。普段はメッセージループの 1 回分だが、書き出し中は読み込みを止めているので、その間ずっと起きる。
+- `transportSeekInSeconds` は `seekLands` を破る（`seekBeforeSongTest`）。テンポを変えてから曲が読み込まれるまでの間にシークすると、違う拍に着く。普段はメッセージループの 1 回分だが、書き出し中は読み込みを止めているので、その間ずっと起きていた。位置もループと同じく拍で `CorePlayback` に渡し、読み込んだ曲のテンポで秒にするようにした（tests/LoopTempoTests.cpp の `A seek lands on its beat, ...`）。
 
 ## Rust へのリプレイ
 
@@ -328,7 +328,7 @@ cd carve-core && cargo test --release trace_tests
 
 ## C++ へのリプレイ
 
-`tests/traces/transport-app/` に `transportApp` のトレースを置いてある。`timeStep` のランダムなもの 24 本（40 ステップ）と、シナリオ 2 本。`carve-sync-tests "[quint]"`（tests/TransportTraceReplay.cpp）が、アプリの `Transport` と `CorePlayback` に同じ操作をし、音を出さないデバイスで carve-core を 1 ブロックずつ鳴らして、再生中かと位置をモデルと比べる。Rust のリプレイは秒を受け取る側、こちらは拍を秒にする側を見る。シークはモデルの秒をそのまま渡す（アプリのシークは直していないため）。`TransportBar` のタイマーは通らない（tests/LoopTempoTests.cpp が見る）。
+`tests/traces/transport-app/` に `transportApp` のトレースを置いてある。`timeStep` のランダムなもの 24 本（40 ステップ）と、シナリオ 2 本。`carve-sync-tests "[quint]"`（tests/TransportTraceReplay.cpp）が、アプリの `Transport` と `CorePlayback` に同じ操作をし、音を出さないデバイスで carve-core を 1 ブロックずつ鳴らして、再生中かと位置をモデルと比べる。Rust のリプレイは秒を受け取る側、こちらは拍を秒にする側を見る。`TransportBar` のタイマーは通らない（tests/LoopTempoTests.cpp が見る）。
 
 確かめたこと: `CoreRender` を 1cc2c9fb の前に戻し、秒でループを渡すと、`loopBeforeSongTest` を含めて落ち、`songBeforeLoopTest` は通る。
 

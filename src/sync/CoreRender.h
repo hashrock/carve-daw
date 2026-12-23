@@ -340,9 +340,13 @@ public:
     // silence from it meanwhile.
     void setSuspended (bool shouldBeSuspended);
     bool isSuspended() const  { return suspended; }
-    // Seconds into the song. Moving releases what sounds.
-    void setPosition (double seconds);
+    // Moves playback to `beat` of the song, releasing what sounds. In beats
+    // for the reason setLoop is.
+    void setPositionBeat (double beat);
     // Where playback is, as the device last rendered it (or as just set).
+    double getPositionBeat();
+    // The same in seconds into the song loaded last, which is not yet the
+    // one being edited when its tempo has just changed.
     double getPosition();
     // Loops start..end (in beats) while `looping`, else plays on through.
     // Beats, not seconds: seconds are only right for one tempo, and this can
@@ -414,7 +418,7 @@ private:
     double loopStartBeat = 0.0, loopEndBeat = 0.0;
     std::unique_ptr<TempoMap> loadedTempo;   // none before a song is loaded
     std::optional<std::pair<double, double>> sentLoop;
-    std::optional<double> movedTo;   // a position set that the device has not rendered from yet
+    std::optional<double> movedTo;   // a position set (a beat) that the device has not rendered from yet
     double renderedBeforeMove = 0.0;
     std::vector<std::pair<juce::String, int>> guideNotes;   // sounding: generator, key
     // Per id, per reader: the peaks carve-core gave since that reader last

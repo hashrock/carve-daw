@@ -15,7 +15,6 @@
 #include "SampleSongMenu.h"
 #include "sync/ModelInstances.h"
 #include "sync/SongPlugins.h"
-#include "sync/TempoMap.h"
 #include "model/SongBundle.h"
 #include "plugins/LiveShared.h"
 #include "sync/CoreRender.h"
@@ -35,8 +34,8 @@ namespace
         bool isPlaying() const override              { return playback.isPlaying(); }
         void play() override                         { playback.play(); }
         void stop() override                         { playback.stop(); }
-        double getPosition() override                { return playback.getPosition(); }
-        void setPosition (double seconds) override   { playback.setPosition (seconds); }
+        double getPositionBeat() override            { return playback.getPositionBeat(); }
+        void setPositionBeat (double beat) override  { playback.setPositionBeat (beat); }
 
         void setLoop (bool looping, double startBeat, double endBeat) override
         {
@@ -45,7 +44,10 @@ namespace
             playback.setLoop (looping && endBeat > startBeat, startBeat, endBeat);
         }
 
-        double getPlayheadSeconds() override  { return playback.isPlaying() ? playback.getPosition() : -1.0; }
+        std::optional<double> getPlayheadBeat() override
+        {
+            return playback.isPlaying() ? std::optional (playback.getPositionBeat()) : std::nullopt;
+        }
 
         void playLive (const juce::String& generatorId, int pitch, int velocity) override
         {
@@ -236,7 +238,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         generatorController->showAddGeneratorMenu (screenArea);
     };
 
-    generatorController->getPlayheadBeat = [this] { return song.beatsFromSeconds (getPlayheadSeconds()); };
+    generatorController->getPlayheadBeat = [this] { return transportBar->getTransport().getPositionBeat(); };
 
     playlist.onGeneratorMenu = [this] (const juce::String& generatorId, juce::Rectangle<int> screenArea)
     {
@@ -447,7 +449,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
     // The transport outlives the song: without this the
     // new song opens wherever the last one was stopped, often past its end.
-    transportBar->getTransport().setPosition (0.0);
+    transportBar->getTransport().setPositionBeat (0.0);
 
     // Its result would land in the song that replaces this one.
     if (bouncer != nullptr)
@@ -1114,7 +1116,7 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
 
 void MainComponent::seekToSongBeat (double beat)
 {
-    transportBar->getTransport().setPosition (sync::TempoMap (song).secondsAt (std::max (0.0, beat)));
+    transportBar->getTransport().setPositionBeat (std::max (0.0, beat));
 }
 
 void MainComponent::seekToPatternBeat (double patternBeat)
@@ -1175,8 +1177,7 @@ std::optional<double> MainComponent::patternBeatOfPlayhead (double songBeat) con
 void MainComponent::timerCallback()
 {
     carve::perf::Scope perfProbe ("main.timer");
-    const auto position = transportBar->getTransport().getPosition();
-    const auto songBeat = sync::TempoMap (song).beatAt (position);
+    const auto songBeat = transportBar->getTransport().getPositionBeat();
 
     playlist.setPlayheadBeats (songBeat);
     playlist.updateMeters (peakSource);

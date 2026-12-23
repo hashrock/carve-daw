@@ -515,7 +515,7 @@ namespace
             {
                 const sync::TempoMap tempo (s);
                 p.setLoop (true, tempo.beatAt (1.0), tempo.beatAt (2.0));
-                p.setPosition (1.0);
+                p.setPositionBeat (sync::TempoMap (s).beatAt (1.0));
             }
             else if (b > 1)
             {
@@ -762,7 +762,7 @@ namespace
                     if (b != at || ! scenario.stops)
                         return;
                     if (scenario.seekTo >= 0.0)
-                        p.setPosition (scenario.seekTo * beat);
+                        p.setPositionBeat (scenario.seekTo);
                     else
                         p.stop();
                 }, true, false, true);
@@ -1058,8 +1058,8 @@ namespace
                     case 50:  key (idOf (G::electricBassType), 45, 0); break;
                     case 60:  p.stop(); break;
                     case 66:  p.play(); break;
-                    case 80:  p.setPosition (2.1); break;
-                    case 100: p.setLoop (true, sync::TempoMap (s).beatAt (1.6), sync::TempoMap (s).beatAt (2.9)); p.setPosition (1.6); break;
+                    case 80:  p.setPositionBeat (sync::TempoMap (s).beatAt (2.1)); break;
+                    case 100: p.setLoop (true, sync::TempoMap (s).beatAt (1.6), sync::TempoMap (s).beatAt (2.9)); p.setPositionBeat (sync::TempoMap (s).beatAt (1.6)); break;
                     case 170: key (idOf (G::acousticDrumsType), 38, 127); key (idOf (G::pianoType), 72, 80); break;
                     case 172: key (idOf (G::acousticDrumsType), 38, 0); break;
                     case 220: key (idOf (G::pianoType), 72, 0); break;

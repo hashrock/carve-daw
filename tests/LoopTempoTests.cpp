@@ -80,7 +80,7 @@ struct App
     std::pair<double, double> turn (double from)
     {
         const sync::TempoMap tempo (song);
-        playback->setPosition (tempo.secondsAt (from));
+        playback->setPositionBeat (from);
         playback->play();
         process();
         auto last = playback->getPosition();
@@ -199,4 +199,52 @@ TEST_CASE ("A tempo edited keeps the loop on its beats", "[loop-tempo]")
             a.checkTurns (4.0, 16.0);
         }
     }
+}
+
+TEST_CASE ("A seek lands on its beat, whatever song the engine has yet", "[loop-tempo]")
+{
+    App a;
+    auto& transport = a.bar.getTransport();
+    a.open (songAt (120.0, 0.0, 0.0), false);
+
+    const auto isAt = [&] (double beat)
+    {
+        INFO ("asked for beat " << beat << ", is on " << transport.getPositionBeat());
+        CHECK (std::abs (transport.getPositionBeat() - beat) < 1.0e-3);
+        CHECK (std::abs (a.playback->getPosition() - sync::TempoMap (a.song).secondsAt (beat)) < 1.0e-3);
+    };
+
+    // Between a tempo edited and its reload, stopped and playing.
+    a.song.setTempo (60.0, nullptr);
+    transport.setPositionBeat (8.0);
+    CHECK (transport.getPositionBeat() == 8.0);
+    a.load();
+    isAt (8.0);
+
+    transport.play();
+    a.song.setTempo (141.0, nullptr);
+    transport.setPositionBeat (12.0);
+    a.load();
+    CHECK (std::abs (transport.getPositionBeat() - 12.0) <= 1.01 * a.beatsPerBlock());
+    transport.stop();
+    a.process();
+
+    // And while an export has the playback off the device: the reload waits
+    // for its end, however long the tempo and the playhead are played with.
+    a.playback->setSuspended (true);
+    a.song.setTempo (90.0, nullptr);
+    transport.setPositionBeat (4.0);
+    CHECK (transport.getPositionBeat() == 4.0);
+    a.song.addTempoChange (8.0, 180.0, nullptr);
+    transport.setPositionBeat (16.0);
+    CHECK (transport.getPositionBeat() == 16.0);
+    a.playback->setSuspended (false);
+    a.load();
+    isAt (16.0);
+
+    // Playing on from there.
+    transport.play();
+    a.process();
+    CHECK (transport.getPositionBeat() > 16.0);
+    CHECK (transport.getPositionBeat() < 16.1);
 }

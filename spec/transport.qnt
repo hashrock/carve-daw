@@ -92,9 +92,8 @@
 //                     not have yet (a song just opened, a tempo just edited).
 //                     Now CorePlayback does (sendLoop), at the tempo of the
 //                     song it loaded last, and again after each load
-//   SEEK_IN_SECONDS   the same for the position. NOT FIXED in the app: its
-//                     Transport::setPosition still takes the seconds of the
-//                     song the app has. transportFixed is what it should do
+//   SEEK_IN_SECONDS   the same for the position, until it too went to
+//                     CorePlayback in beats (setPositionBeat)
 //
 // See spec/README.md for how to run it.
 //
@@ -499,7 +498,7 @@ module transport {
     song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = false, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
   }
 
-  // Transport::setPosition, to a beat of the song the UI has.
+  // Transport::setPositionBeat, to a beat of the song the UI has.
   action seekTo(at: int): bool = all {
     ui([cmd("seek").with("arg", at * (if (SEEK_IN_SECONDS) tempo else loadedTempo)).with("beat", at)], "seek"),
     unchangedUi,

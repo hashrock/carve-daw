@@ -6,7 +6,9 @@ namespace carve::app
 {
 
 // The engine playing the song: carve-core's playback (MainComponent sets it
-// up). Seconds into the song.
+// up). Beats into the song, everywhere: seconds are only right for one tempo,
+// and the song the engine has is not the app's until it is loaded again after
+// an edit (which waits for an export to end).
 class OtherTransport
 {
 public:
@@ -15,8 +17,8 @@ public:
     virtual bool isPlaying() const = 0;
     virtual void play() = 0;
     virtual void stop() = 0;
-    virtual double getPosition() = 0;
-    virtual void setPosition (double seconds) = 0;
+    virtual double getPositionBeat() = 0;
+    virtual void setPositionBeat (double beat) = 0;
     virtual void setLoop (bool looping, double startBeat, double endBeat) = 0;
 };
 
@@ -54,17 +56,16 @@ public:
             engine->stop();
     }
 
-    // Seconds into the song.
-    double getPosition() const
+    double getPositionBeat() const
     {
-        return engine != nullptr ? engine->getPosition() : position;
+        return engine != nullptr ? engine->getPositionBeat() : position;
     }
 
-    void setPosition (double seconds)
+    void setPositionBeat (double beat)
     {
-        position = seconds;
+        position = beat;
         if (engine != nullptr)
-            engine->setPosition (seconds);
+            engine->setPositionBeat (beat);
     }
 
     bool isLooping() const  { return looping; }
@@ -76,8 +77,7 @@ public:
             engine->setLoop (looping, loopRange.getStart(), loopRange.getEnd());
     }
 
-    // In beats: the engine turns them into seconds, at the tempo of the song
-    // it has, which a tempo just edited or a song just opened is not yet.
+    // In beats too.
     juce::Range<double> getLoopRange() const  { return loopRange; }
 
     void setLoopRange (juce::Range<double> range)

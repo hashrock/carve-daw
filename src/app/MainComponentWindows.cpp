@@ -8,6 +8,7 @@
 #include "base/PerfProbe.h"
 #include "KeyNames.h"
 #include "sync/CoreRender.h"
+#include "sync/TempoMap.h"
 
 namespace carve::app
 {
@@ -234,7 +235,7 @@ void MainComponent::openVideo()
 
 double MainComponent::getPlayheadSeconds() const
 {
-    return transportBar->getTransport().getPosition();
+    return sync::TempoMap (song).secondsAt (transportBar->getTransport().getPositionBeat());
 }
 
 const visual::VisualScene& MainComponent::getVisualScene()
@@ -274,13 +275,15 @@ void MainComponent::wireEffectWindows()
     // beat): the app's transport, which carve-core plays from.
     effectWindows.setPlayheadSource ([safe = juce::Component::SafePointer (this)]
     {
-        return safe != nullptr && safe->transportBar != nullptr ? safe->transportBar->getTransport().getPosition() : 0.0;
+        return safe != nullptr && safe->transportBar != nullptr ? safe->getPlayheadSeconds() : 0.0;
     });
     effectWindows.setLoopSource ([safe = juce::Component::SafePointer (this)]
     {
         if (safe == nullptr || safe->transportBar == nullptr || ! safe->transportBar->getTransport().isLooping())
             return juce::Range<double>();
-        return safe->transportBar->getTransport().getLoopRange();
+        const auto beats = safe->transportBar->getTransport().getLoopRange();
+        const sync::TempoMap tempo (safe->song);
+        return juce::Range<double> (tempo.secondsAt (beats.getStart()), tempo.secondsAt (beats.getEnd()));
     });
     // The one playback is playing (coreSongChanged loads it), so the preview
     // and what is heard never disagree about Pattern mode.

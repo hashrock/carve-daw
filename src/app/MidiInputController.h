@@ -84,8 +84,8 @@ public:
     {
     public:
         virtual ~OtherEngine() = default;
-        // Seconds into the song while it plays, negative while it is stopped.
-        virtual double getPlayheadSeconds() = 0;
+        // Beats into the song while it plays; none while it is stopped.
+        virtual std::optional<double> getPlayheadBeat() = 0;
         // A key into `generatorId`'s instrument: struck at `velocity`
         // (1..127), released at 0.
         virtual void playLive (const juce::String& generatorId, int pitch, int velocity) = 0;
@@ -129,7 +129,7 @@ private:
     // Seconds into the song where the playhead is now, negative when it is
     // not rolling. Straight off the playhead rather than off the
     // transport's copy of it, which is only refreshed for the UI.
-    double currentPlayheadSeconds();
+    std::optional<double> currentPlayheadBeat();
     // One key press or release, as it arrived, and from which keyboard: the
     // typing keyboard's state or a device's.
     struct Event
@@ -189,7 +189,7 @@ private:
 
     void push (Event);
     void handleEvents (const std::vector<Event>&);
-    void handleEvent (const Event&, double nowMs, double playheadSeconds);
+    void handleEvent (const Event&, double nowMs, std::optional<double> playheadBeat);
     void release (std::vector<Held>::iterator, double endBeat, double captureEndBeat);
     void releaseHeldFrom (const std::vector<const juce::MidiKeyboardState*>&);
 
