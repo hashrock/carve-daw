@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "ManualAudioDevice.h"
+#include "PlaybackTransport.h"
 #include "app/TransportBar.h"
 #include "sync/CoreRender.h"
 #include "sync/RenderFile.h"
@@ -20,19 +21,6 @@ namespace
 {
 constexpr double rate = 44100.0;
 constexpr int block = 512;
-
-// What MainComponent's CoreTransport is to the bar.
-struct Engine final : app::OtherTransport
-{
-    explicit Engine (sync::CorePlayback& p) : playback (p) {}
-    bool isPlaying() const override              { return playback.isPlaying(); }
-    void play() override                         { playback.play(); }
-    void stop() override                         { playback.stop(); }
-    double getPosition() override                { return playback.getPosition(); }
-    void setPosition (double seconds) override   { playback.setPosition (seconds); }
-    void setLoop (bool looping, double start, double end) override  { playback.setLoop (looping && end > start, start, end); }
-    sync::CorePlayback& playback;
-};
 
 model::Song songAt (double bpm, double loopStart, double loopEnd)
 {
@@ -126,7 +114,7 @@ struct App
     test::ManualAudioDevices rig { rate, block };
     juce::String error;
     std::unique_ptr<sync::CorePlayback> playback = sync::CorePlayback::start (rig.getDeviceManager(), error);
-    Engine engine { *playback };
+    test::PlaybackTransport engine { *playback };
     juce::UndoManager undo;
     model::Song song = model::Song::create ("Untitled");   // at 120, as the app starts
     app::TransportBar bar { song, undo };

@@ -225,12 +225,20 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 - オーディオスレッド（`Player::process`）: `apply_commands`、前のブロックの終わりでループが折り返したときに残した離鍵（`flush_pending`）、ブロックの中の曲のイベント（ブロックの途中・終わりでのループの折り返し、開始とジャンプのあとに鳴っている音符を鳴らし直す `strike_held`）、楽器が送られたものを鳴らす
 - 鳴っているもの: 楽器ごとに、クリップの鍵、ライブの鍵、シンガー（UTAU、Modelled Voice）が歌っている音符。シンガーの音符はトリガーの SysEx で始まり、鍵ではないので、離鍵では止まらない。自分の長さが尽きるか、停止・シークの `Event::Halt` で止まる
 
-時間は単位で数える（ブロックは 1 単位か 2 単位）。音符 [s, e) は s で鳴り、e で離す。プレイヤーのレイテンシは 0（停止した位置がそのまま聞こえている位置）。
+時間は単位で数える（1 単位が 1 拍。ブロックは 1 単位か 2 単位）。音符 [s, e) は s で鳴り、e で離す。プレイヤーのレイテンシは 0（停止した位置がそのまま聞こえている位置）。
+
+### 拍と秒
+
+曲ごとにテンポがある（`TEMPOS`: 1 拍が 1 秒か 2 秒）。シークとループは秒でプレイヤーに渡る。プレイヤーは位置とループを、いま持っている曲のサンプルで覚え、`Replace` でテンポが変わると同じ拍に移す。モデルではこれを拍で持つ: `Seek` と `SetLoop` は、適用したときにプレイヤーが持っている曲のテンポで拍に戻し、`Replace` では動かさない。だから、別の曲のテンポで秒にした時刻は、違う拍に落ちてそのまま残る。
+
+曲の終わりだけが単独で渡ることはない。範囲のない曲では、曲の終わりがループの終わりとして渡る。
 
 ## コードとの対応
 
 | モデル | コード |
 |---|---|
+| `setLoopTo`、`loadAgainst` の後半、`uiSent`、`loadedTempo` | `CorePlayback::setLoop`・`sendLoop`・`load`、`sentLoop`、`loadedTempo`（src/sync/CoreRender.cpp） |
+| `seekTo` | `Transport::setPosition`。ただし今のアプリは `transportSeekInSeconds` の方（下の「直していないもの」） |
 | `sendOne`、`waitIn`、`flushed` | `Controller::send`、`wait`、`flush`（carve-core/src/player.rs） |
 | `applyCmd` | `Player::apply_commands`（Play、Stop、Seek、SetLoop、Live、Replace） |
 | `releases`、`releaseAll` | `push_releases`、`Arrangement::release_all` |
@@ -243,7 +251,7 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 
 ## モジュール
 
-4 つの定数で、ここで直した 4 つのバグそれぞれの前のコードを選ぶ。
+定数で、バグそれぞれの前のコードを選ぶ。下の 2 行と `transportApp` のほかは、`LOOP_IN_SECONDS` と `SEEK_IN_SECONDS` は偽、キューは 2 つ。
 
 | モジュール | DROP_WHEN_FULL | START_OVER | HALT | COALESCE_REPLACE | |
 |---|---|---|---|---|---|
@@ -252,6 +260,9 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 | `transportNoStartOver` | | | ✓ | | 89137b1 より前: 文書を開いても前の曲の楽器を引き継ぐ |
 | `transportNoHalt` | | ✓ | | | ed8cdf2 より前: 停止・シークでシンガーを止めない |
 | `transportCoalesceReplace` | | ✓ | ✓ | ✓ | このモデルで見つけたバグの修正より前: backlog で待っている曲を次の曲で置き換える |
+| `transportLoopInSeconds` | | ✓ | ✓ | | 1cc2c9fb より前: アプリが、自分の持つ曲のテンポでループを秒にする |
+| `transportSeekInSeconds` | | ✓ | ✓ | | **今のアプリ**: 位置は、アプリの持つ曲のテンポで秒にする |
+| `transportApp` | | ✓ | ✓ | | `transportFixed` と同じで、キューが 64（C++ へのリプレイ用） |
 
 ## 性質
 
@@ -271,15 +282,18 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 | 名前 | 内容 |
 |---|---|
 | `liveHeld` | ライブの鍵が鳴っているのは、その曲の文書で押さえている鍵か、離鍵が届かなかった鍵だけ |
-| `transportAgrees` | プレイヤーの再生・停止とループが、UI の言っているとおり |
+| `transportAgrees` | プレイヤーの再生・停止が、UI の言っているとおり |
+| `loopOnBeats` | ループが、UI の頼んだ拍にある。ループ・テンポ・曲のどれが先に届いても |
+| `loopKeptOnceLoaded` | 同じことを、曲を読み込み終えたあとだけで見る（ここで違えば、ずっと違うまま）。`holds` には入れず、`transportLoopInSeconds` の反例に使う |
 
 いつでも見るもの:
 
 | 名前 | 内容 |
 |---|---|
+| `seekLands` | シークは、頼まれた拍に着く |
 | `orderKept` | コマンドはなくならず、追い越さない。適用したもの、続いてキューと backlog で待っているものを並べると、送ったものから「後に同じ種類が来たシークとループの設定」を抜いたものになる |
 
-`holds` は 9 つすべて。止まらない音は `releasable`・`noStrayNote`・`stopSilences`・`singersHalted` のどれかを破る。歌の音符は長さが尽きれば止まるので、止まらないのは停止・シークを越えて歌い続けるときだけ。
+`holds` は `loopKeptOnceLoaded` のほかすべて。止まらない音は `releasable`・`noStrayNote`・`stopSilences`・`singersHalted` のどれかを破る。歌の音符は長さが尽きれば止まるので、止まらないのは停止・シークを越えて歌い続けるときだけ。
 
 ## 結果（2026-12-15）
 
@@ -290,11 +304,18 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
   - `transportNoHalt`: シンガーが歌っているところで停止すると、歌が止まらない（`stopSingerTest`、`singersHalted`、`stopSilences`）。
 - **新しいバグを 1 つ見つけて直した**（`transportCoalesceReplace`、`takeoverMatches`）。`Controller::wait` は、backlog で待っている曲を次の曲で置き換えていた（「最新の曲だけが意味を持つ」）。ところが `Session::load` は次の曲を前の曲（待っている方）に対して準備する。引き継ぐトラックの index も、作らずに引き継ぐ楽器も、前の曲のもの。置き換えると、次の曲はプレイヤーが鳴らしている、さらに前の曲から引き継ぐ。トラックの並びが違えば別のトラックの楽器を、前の曲で種類を変えたトラックなら古い種類の楽器を、前の曲で足したトラックなら何も見つけられない（無音、`Status::missing`）。間に送ったライブの鍵の index も、前の曲のもの。最短の道筋（`twoEditsTest`）: キューが一杯のあいだに、トラック 0 を synth から singer に変えて読み込み、さらに音符を足して読み込む。トラック 0 は singer の曲で synth の楽器を鳴らす。起きるのは、オーディオスレッドが止まっていて（デバイスの切り替え、スリープ）キューが 64 個一杯のあいだに、2 回以上読み込んだとき。直し方: 曲は置き換えず、順に待たせる（シークとループの設定は今までどおり、後ろの同じ種類で置き換える）。`carve-core/tests/queue_full.rs` の `an_edit_waiting_behind_another_takes_over_from_the_song_before_it` が、修正前は `missing_instruments() == 1` で落ちる。backlog は読み込み 1 回につき曲 1 つ分伸びる。その曲は、引き継ぐトラックの楽器を持たないので小さい。
 
+### 秒と拍（2026-12-24）
+
+- `transportFixed` は、位置・ループ・テンポだけを動かす `timeStep` でも `holds` を満たす（CI は 30 ステップ × 3 万本を、`step` とは別に回す）。
+- `transportLoopInSeconds` は `loopKeptOnceLoaded` を破る。最短の道筋（`loopBeforeSongTest`）: 遅い曲を開いている所へ速い曲を開き、曲の差し替えより先にループが届く。4 拍のループが 2 拍で戻る。曲が先なら何も起きない（`songBeforeLoopTest`）。
+- **C++ へのリプレイで新しいバグを 1 つ見つけて直した**。再生中にテンポを変えると、聞こえている位置（`Status::audible`。再生ヘッドと、停止したときの位置）がずれた。`Player` の `marks` は「何サンプル出したとき、どこにいたか」を覚えるが、テンポが変わったあとも、変わる前に出したサンプルを新しいテンポで数えていた。今は `Replace` でテンポが変わったら、聞こえている所と鳴らしている所から数え直す。モデルの `pos` は正しく、コードの方が違っていた。
+- 直していないもの: `transportSeekInSeconds` は `seekLands` を破る（`seekBeforeSongTest`）。テンポを変えてから曲が読み込まれるまでの間にシークすると、違う拍に着く。普段はメッセージループの 1 回分だが、書き出し中は読み込みを止めているので、その間ずっと起きる。
+
 ## Rust へのリプレイ
 
-`tests/traces/transport/` に `transportFixed` のトレース（ITF）を置いてある。ランダムなもの 24 本（40 ステップ）と、名前つきのシナリオ 8 本。`cargo test --release`（carve-core/src/player/trace_tests.rs の `transport_traces_replay_step_for_step_on_the_player`）が、各トレースのコマンドを本物の `Session`・`Controller`（キューの大きさはモデルと同じ 2）に送り、本物の `Player` でブロックを鳴らし、各ステップのあとでモデルの状態と比べる: backlog とキューの長さ、再生中か、位置、`Status::missing`、トラックごとに、最後のブロックで送られたイベント、`active`、残している離鍵、どの楽器を鳴らしているか（どのトラックのために、どの種類で、どの文書で作ったか）。
+`tests/traces/transport/` に `transportFixed` のトレース（ITF）を置いてある。ランダムなもの 24 本（40 ステップ）と、名前つきのシナリオ 12 本。`cargo test --release`（carve-core/src/player/trace_tests.rs の `transport_traces_replay_step_for_step_on_the_player`）が、各トレースのコマンドを本物の `Session`・`Controller`（キューの大きさはモデルと同じ 2）に送り、本物の `Player` でブロックを鳴らし、各ステップのあとでモデルの状態と比べる: backlog とキューの長さ、再生中か、位置、聞こえている位置、ループ、`Status::missing`、トラックごとに、最後のブロックで送られたイベント、`active`、残している離鍵、どの楽器を鳴らしているか（どのトラックのために、どの種類で、どの文書で作ったか）。
 
-1 単位は 256 サンプル（8192 Hz、960 bpm で半拍）。synth は testTone、singer は wavetable（種類が違うので、種類を変えると楽器を作り直す）。synth の音符はアプリと同じく MIDI のバイト列で、singer の音符はトリガーの代わりの SysEx で送る。楽器の中（何が鳴っているか）は比べず、送られたイベントを比べる。モデルの楽器はイベントから決まる。
+1 単位は、モデルのテンポ 1 で 128 サンプル（8192 Hz、960 bpm で 1/4 拍）、テンポ 2 で 256 サンプル（480 bpm）。synth は testTone、singer は wavetable（種類が違うので、種類を変えると楽器を作り直す）。synth の音符はアプリと同じく MIDI のバイト列で、singer の音符はトリガーの代わりの SysEx で送る。楽器の中（何が鳴っているか）は比べず、送られたイベントを比べる。モデルの楽器はイベントから決まる。
 
 仕様を変えたら作り直してコミットする。同じ仕様と seed からは同じファイルができる。
 
@@ -303,11 +324,23 @@ python3 scripts/quint-traces.py --spec transport
 cd carve-core && cargo test --release trace_tests
 ```
 
-確かめたこと: プレイヤーの次の改変は、どれもリプレイが落とす。停止で Halt を送らない、差し替えで残らない音符を離さない、差し替えで折り返しの残した離鍵を見ない、差し替えがそのブロックの古いイベントを引き継がない、ブロックの終わりの折り返しで離鍵を残さない、シークでライブの鍵を止める、待っている曲を置き換える。
+確かめたこと: プレイヤーの次の改変は、どれもリプレイが落とす。停止で Halt を送らない、差し替えで残らない音符を離さない、差し替えで折り返しの残した離鍵を見ない、差し替えがそのブロックの古いイベントを引き継がない、ブロックの終わりの折り返しで離鍵を残さない、シークでライブの鍵を止める、待っている曲を置き換える、差し替えでループを新しいテンポに移さない。
+
+## C++ へのリプレイ
+
+`tests/traces/transport-app/` に `transportApp` のトレースを置いてある。`timeStep` のランダムなもの 24 本（40 ステップ）と、シナリオ 2 本。`carve-sync-tests "[quint]"`（tests/TransportTraceReplay.cpp）が、アプリの `Transport` と `CorePlayback` に同じ操作をし、音を出さないデバイスで carve-core を 1 ブロックずつ鳴らして、再生中かと位置をモデルと比べる。Rust のリプレイは秒を受け取る側、こちらは拍を秒にする側を見る。シークはモデルの秒をそのまま渡す（アプリのシークは直していないため）。`TransportBar` のタイマーは通らない（tests/LoopTempoTests.cpp が見る）。
+
+確かめたこと: `CoreRender` を 1cc2c9fb の前に戻し、秒でループを渡すと、`loopBeforeSongTest` を含めて落ち、`songBeforeLoopTest` は通る。
+
+```sh
+python3 scripts/quint-traces.py --spec transport-app
+./run.sh --sync-test "[quint]"
+```
 
 ## モデルにないもの
 
-- レイテンシ（停止は聞こえている位置で止まる。`Status::audible`）と、差し替えでテンポが変わるときの位置の写し替え
+- レイテンシ（停止は聞こえている位置で止まる。`Status::audible`）
+- 曲の途中のテンポ変更（モデルのテンポは曲に 1 つ。tests/LoopTempoTests.cpp が見る）
 - コントローラー・ピッチベンドの送り直し（`resend_controllers`）、MIDI のチャンネル（アプリの音符は 1 チャンネル）
 - 同じ鍵で重なる音符（アプリの MIDI は、重なられた方の離鍵を落とす。モデルでは重ならない）
 - `block_events` の上限（`push_event` は上限を超えたら捨てる）、ゴミのキューとリーク

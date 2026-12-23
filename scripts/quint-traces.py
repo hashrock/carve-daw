@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the Quint traces the tests replay against the real code.
 
-  python3 scripts/quint-traces.py [--spec document|transport|all] [--traces N] [--steps N] [--seed 7]
+  python3 scripts/quint-traces.py [--spec document|transport|transport-app|all] [--traces N] [--steps N] [--seed 7]
 
 Runs a spec's main module through `quint run` (which has to be on the PATH:
 npm i -g @informalsystems/quint), checking `holds` on every state, and
@@ -19,6 +19,12 @@ writes each trace to tests/traces/<spec>/NN.itf.json:
              trace's commands sent to a real Session and Player, and every
              block compared with the spec (what each track was sent, its
              held keys, which instrument it plays).
+  transport-app  the same spec's `transportApp` (a queue that does not fill)
+             stepped by `timeStep` (the position, the loop and the tempo),
+             24 traces of 40 steps and its scenarios. Replayed by
+             tests/TransportTraceReplay.cpp in carve-sync-tests through the
+             app's own Transport and CorePlayback, over carve-core: what
+             turns beats into seconds, and at which song's tempo.
 
 The traces are committed, so the tests need no Quint. Run this again after
 a change to the spec and commit what it writes; with the same seed and the
@@ -54,10 +60,11 @@ def document_state(plain):
 
 
 def transport_state(plain):
-    kept = {name: plain[name] for name in ["lastAction", "song", "doc", "down", "uiLoop", "playing", "pos", "missing"]}
+    kept = {name: plain[name] for name in ["lastAction", "song", "tempo", "doc", "down", "uiLoop", "uiSent",
+                                          "playing", "pos", "region", "missing"]}
     # Of the player's tracks, what the code has too: not the notes (the
     # song has them), not what the instruments sound (the events say).
-    kept["arr"] = {"doc": plain["arr"]["doc"], "tracks": [
+    kept["arr"] = {"doc": plain["arr"]["doc"], "tempo": plain["arr"]["tempo"], "tracks": [
         {"id": t["id"], "kind": t["kind"], "active": t["active"], "flush": t["flush"], "heard": t["heard"],
          "inst": {key: t["inst"][key] for key in ["ok", "kind", "doc", "id"]}}
         for t in plain["arr"]["tracks"]]}
@@ -67,11 +74,20 @@ def transport_state(plain):
     return kept
 
 
+def transport_app_state(plain):
+    kept = {name: plain[name] for name in ["lastAction", "tempo", "uiLoop", "playing", "pos"]}
+    kept["playerTempo"] = plain["arr"]["tempo"]
+    kept["lastSent"] = plain["sent"][-1] if plain["sent"] else None
+    return kept
+
+
 SPECS = {
     "document": {"main": "current", "traces": 16, "steps": 24, "state": document_state},
     # Its named scenarios (`run ...Test`) too: random traces seldom land an
     # edit on a sounding note, or on a loop's owed releases.
     "transport": {"main": "transportFixed", "traces": 24, "steps": 40, "state": transport_state, "tests": True},
+    "transport-app": {"spec": "transport", "main": "transportApp", "step": "timeStep", "traces": 24, "steps": 40,
+                      "state": transport_app_state, "tests": True},
 }
 
 
@@ -79,12 +95,12 @@ def generate(quint, name, traces, steps, seed):
     spec = SPECS[name]
     traces = traces or spec["traces"]
     steps = steps or spec["steps"]
-    source = ROOT / "spec" / f"{name}.qnt"
+    source = ROOT / "spec" / f"{spec.get('spec', name)}.qnt"
     out_dir = ROOT / "tests" / "traces" / name
 
     with tempfile.TemporaryDirectory() as scratch:
         pattern = str(pathlib.Path(scratch) / "t_{seq}.itf.json")
-        subprocess.run([quint, "run", str(source), f"--main={spec['main']}", "--invariant=holds",
+        subprocess.run([quint, "run", str(source), f"--main={spec['main']}", f"--step={spec.get('step', 'step')}", "--invariant=holds",
                         f"--max-steps={steps}", f"--max-samples={traces}",
                         f"--n-traces={traces}", f"--seed={seed}", f"--out-itf={pattern}"],
                        check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
@@ -118,7 +134,7 @@ def generate(quint, name, traces, steps, seed):
                 kept.update(spec["state"](plain))
                 states.append(kept)
 
-            out = {"#meta": {"format": "ITF", "source": f"spec/{name}.qnt", "main": spec["main"],
+            out = {"#meta": {"format": "ITF", "source": f"spec/{source.name}", "main": spec["main"],
                              "seed": seed, "trace": index},
                    "vars": [key for key in states[0] if key != "#meta"],
                    "states": states}

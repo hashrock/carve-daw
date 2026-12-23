@@ -56,11 +56,25 @@
 //   CorePlayback  play/stop/setPosition/startOver/playLive
 //               (src/sync/CoreRender.cpp) send the commands above
 //
-// Time is in units (a block is 1 or 2 of them). A note [s, e) is struck at
+// A time goes to the player in seconds, and each song has its own tempo
+// (TEMPOS, in seconds a beat: 1 or 2). What the player keeps, its position
+// and its loop, it keeps in samples of the song it has, and moves to the
+// same beats when a Replace brings another tempo. The model keeps them in
+// beats, which comes to the same: a Seek or a SetLoop is turned into beats
+// at the tempo of the song the player has as it is applied, and a Replace
+// leaves them alone. A time that went out in the seconds of another song
+// than the one it lands in is on the wrong beat from then on. (Where the
+// song ends is never sent by itself: it is the end of the loop, when the
+// song has no range of its own.)
+//
+// Time is in units, one a beat (a block is 1 or 2 of them, whatever the
+// tempo: how long a block lasts makes no difference here). A note [s, e) is struck at
 // unit s and released at unit e. Positions past the song's end (END) play
 // nothing more. The player has no latency here, so a stop stops where it is.
 //
-// Four constants select the old code each of the bugs fixed here lived in:
+// Constants select the old code each of the bugs lived in (QCAP is the
+// queue's size: small so that it fills, or as good as endless for the traces
+// replayed through the app's own CorePlayback, transportApp):
 //
 //   DROP_WHEN_FULL    before fdf5d78: a command the full queue refused was
 //                     dropped (a stop, a key's release)
@@ -73,6 +87,14 @@
 //                     replaced by the next one, which was prepared against
 //                     it, not against what the player had; its tracks took
 //                     over the wrong instruments, or none
+//   LOOP_IN_SECONDS   before 1cc2c9fb: the app turned the loop into seconds
+//                     at the tempo of the song it had, which the player may
+//                     not have yet (a song just opened, a tempo just edited).
+//                     Now CorePlayback does (sendLoop), at the tempo of the
+//                     song it loaded last, and again after each load
+//   SEEK_IN_SECONDS   the same for the position. NOT FIXED in the app: its
+//                     Transport::setPosition still takes the seconds of the
+//                     song the app has. transportFixed is what it should do
 //
 // See spec/README.md for how to run it.
 //
@@ -81,17 +103,25 @@
 // quint-ci: test --main=transportNoStartOver --max-samples=100
 // quint-ci: test --main=transportNoHalt --max-samples=100
 // quint-ci: test --main=transportCoalesceReplace --max-samples=100
+// quint-ci: test --main=transportLoopInSeconds --max-samples=100
+// quint-ci: test --main=transportSeekInSeconds --max-samples=100
 // quint-ci: run --main=transportFixed --invariant=holds --max-steps=30 --max-samples=30000
+// quint-ci: run --main=transportFixed --step=timeStep --invariant=holds --max-steps=30 --max-samples=30000
 // quint-ci: violates --main=transportDropWhenFull --invariant=transportAgrees --max-steps=12 --max-samples=4000
 // quint-ci: violates --main=transportNoStartOver --invariant=liveHeld --max-steps=12 --max-samples=4000
 // quint-ci: violates --main=transportNoHalt --invariant=singersHalted --max-steps=12 --max-samples=4000
 // quint-ci: violates --main=transportCoalesceReplace --invariant=takeoverMatches --max-steps=16 --max-samples=4000
+// quint-ci: violates --main=transportLoopInSeconds --step=timeStep --invariant=loopKeptOnceLoaded --max-steps=12 --max-samples=4000
+// quint-ci: violates --main=transportSeekInSeconds --step=timeStep --invariant=seekLands --max-steps=12 --max-samples=4000
 
 module transport {
   const DROP_WHEN_FULL: bool
   const START_OVER: bool
   const HALT: bool
   const COALESCE_REPLACE: bool
+  const LOOP_IN_SECONDS: bool
+  const SEEK_IN_SECONDS: bool
+  const QCAP: int                       // COMMAND_CAPACITY
 
   pure val IDS = Set(0, 1)              // track ids, the same in every document
   pure val KEYS = Set(0, 1)
@@ -99,7 +129,7 @@ module transport {
   pure val KINDS = Set("synth", "singer")
   pure val SONG = 4                     // the song's notes lie in 0 .. SONG
   pure val END = SONG + 1               // past the song: nothing more plays
-  pure val QCAP = 2                     // COMMAND_CAPACITY
+  pure val TEMPOS = Set(1, 2)           // seconds a beat
   pure val NOLOOP = (-1, -1)
   pure val LOOPS = Set((0, 2), (1, 4), NOLOOP)
 
@@ -138,27 +168,32 @@ module transport {
     active: int -> int, flush: bool, ev: List[Ev],
     heard: List[Ev],                    // a ghost: what it was sent in the last block
   }
-  type Arr = { doc: int, tracks: List[TrackSt] }
+  type Arr = { doc: int, tempo: int, tracks: List[TrackSt] }
 
-  type Cmd = { serial: int, kind: str, arg: int, region: (int, int), arr: Arr, track: int, k: int, on: bool }
+  // `arg` (a seek) and `region` are in seconds. `beat`: a ghost, the beat a
+  // seek was for.
+  type Cmd = { serial: int, kind: str, arg: int, beat: int, region: (int, int), arr: Arr, track: int, k: int, on: bool }
   type Sent = { serial: int, kind: str, arg: int }
 
   pure val NONE: Inst = { ok: false, kind: "", doc: -1, id: -1, clip: Set(), live: Set(), sung: Set() }
-  pure val EMPTY: Arr = { doc: -1, tracks: [] }
+  pure val EMPTY: Arr = { doc: -1, tempo: 1, tracks: [] }
   pure val ZERO: int -> int = KEYS.mapBy(k => 0)
 
   // The UI
   var song: List[Track]
+  var tempo: int                        // the song's, in seconds a beat
   var doc: int
   var dirty: bool                       // edited since the last load
   var uiPlaying: bool
-  var uiLoop: (int, int)
+  var uiLoop: (int, int)                // in beats
+  var uiSent: (int, int)                // the loop last sent, in seconds (CorePlayback::sentLoop)
   var down: Set[(int, int, int)]        // keys held: (document, track id, key)
   var lost: Set[(int, int, int)]        // keys whose release never came
 
   // Session
   var layout: List[Key]
   var hasLayout: bool
+  var loadedTempo: int                  // CorePlayback's: of the song loaded last
 
   // Controller
   var queue: List[Cmd]
@@ -170,11 +205,12 @@ module transport {
   var arr: Arr
   var playing: bool
   var pos: int
-  var region: (int, int)                // the loop, or NOLOOP
+  var region: (int, int)                // the loop, in beats, or NOLOOP
   var jumped: bool
   var jumps: int                        // a ghost: stops and seeks applied
   var applied: List[int]                // a ghost: the commands applied, in order
   var missing: int                      // Status::missing
+  var strayed: bool                     // a ghost: a seek landed on another beat than it was for
 
   var lastAction: str
 
@@ -197,15 +233,15 @@ module transport {
   pure def keysOf(s: List[Track]): List[Key] = mapList(s, t => { id: t.id, kind: t.kind })
 
   pure def cmd(kind: str): Cmd =
-    { serial: 0, kind: kind, arg: 0, region: NOLOOP, arr: EMPTY, track: 0, k: 0, on: false }
+    { serial: 0, kind: kind, arg: 0, beat: 0, region: NOLOOP, arr: EMPTY, track: 0, k: 0, on: false }
 
   //--------------------------------------------------------------------------
   // Session::load: Arrangement::prepare_against the layout (none after a
   // start over). A track the layout has, of the same kind, takes over;
   // anything else makes its instrument now.
 
-  pure def prepare(s: List[Track], d: int, against: List[Key], has: bool): Arr =
-    { doc: d, tracks: mapList(s, t => {
+  pure def prepare(s: List[Track], bt: int, d: int, against: List[Key], has: bool): Arr =
+    { doc: d, tempo: bt, tracks: mapList(s, t => {
         val from = if (has) indexWhere(against, x => x.id == t.id) else -1
         val take = from >= 0 and against[from].kind == t.kind
         {
@@ -215,6 +251,14 @@ module transport {
           active: ZERO, flush: false, ev: [], heard: [],
         }
       }) }
+
+  //--------------------------------------------------------------------------
+  // Beats and seconds, `bt` seconds a beat. A time in another song's seconds
+  // can fall between two beats; it is taken down to the one before, which is
+  // as wrong (only the old code gets there).
+
+  pure def toSeconds(l: (int, int), bt: int): (int, int) = if (l == NOLOOP) l else (l._1 * bt, l._2 * bt)
+  pure def toBeats(l: (int, int), bt: int): (int, int) = if (l == NOLOOP) l else (l._1 / bt, l._2 / bt)
 
   //--------------------------------------------------------------------------
   // The Controller
@@ -243,11 +287,11 @@ module transport {
 
   action unchangedPlayer = all {
     arr' = arr, playing' = playing, pos' = pos, region' = region, jumped' = jumped,
-    jumps' = jumps, applied' = applied, missing' = missing,
+    jumps' = jumps, applied' = applied, missing' = missing, strayed' = strayed,
   }
 
   action unchangedUi = all {
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop,
+    song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent,
     down' = down, lost' = lost,
   }
 
@@ -309,7 +353,7 @@ module transport {
 
   type P = {
     arr: Arr, playing: bool, pos: int, region: (int, int), jumped: bool,
-    jumps: int, applied: List[int], missing: int,
+    jumps: int, applied: List[int], missing: int, strayed: bool,
   }
 
   def applyCmd(p: P, c: Cmd, n: int): P =
@@ -319,15 +363,15 @@ module transport {
     else if (c.kind == "stop")
       q.with("playing", false).with("arr", halted(releaseAll(q.arr, 0, n))).with("jumps", q.jumps + 1)
     else if (c.kind == "seek")
-      q.with("pos", c.arg).with("jumped", true).with("arr", halted(releaseAll(q.arr, 0, n))).with("jumps", q.jumps + 1)
+      q.with("pos", c.arg / q.arr.tempo).with("strayed", q.strayed or c.arg != c.beat * q.arr.tempo).with("jumped", true).with("arr", halted(releaseAll(q.arr, 0, n))).with("jumps", q.jumps + 1)
     else if (c.kind == "loop")
-      q.with("region", c.region)
+      q.with("region", toBeats(c.region, q.arr.tempo))
     else if (c.kind == "live")
       if (c.track < q.arr.tracks.length())
         q.with("arr", q.arr.with("tracks", q.arr.tracks.replaceAt(c.track,
           q.arr.tracks[c.track].pushEv(ev(if (c.on) "on" else "off", c.k, true, 0, 0)))))
       else q
-    else // replace
+    else // replace: the position and the loop stay on their beats
       val cleared = c.arr.with("tracks", mapList(c.arr.tracks, t => t.with("ev", [])))
       val r = takeOver(cleared, q.arr, q.pos)
       q.with("arr", r._1).with("missing", q.missing + r._2)
@@ -389,7 +433,7 @@ module transport {
   action render(n: int): bool = {
     val p0: P = {
       arr: arr, playing: playing, pos: pos, region: region, jumped: jumped,
-      jumps: jumps, applied: applied, missing: missing,
+      jumps: jumps, applied: applied, missing: missing, strayed: strayed,
     }
     val p1 = queue.foldl(p0, (p, c) => applyCmd(p, c, n))
     val owed = mapList(p1.arr.tracks, t => if (t.flush) releases(t.with("flush", false), 0) else t)
@@ -405,10 +449,11 @@ module transport {
       jumps' = p1.jumps,
       applied' = p1.applied,
       missing' = p1.missing,
+      strayed' = p1.strayed,
       queue' = [],
       backlog' = backlog, serial' = serial, sent' = sent,
       unchangedUi,
-      layout' = layout, hasLayout' = hasLayout,
+      layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo,
       lastAction' = if (n == 1) "render1" else "render2",
     }
   }
@@ -429,49 +474,71 @@ module transport {
     nondet c = NOTES.oneOf()
     val s = songOf(k0, k1, a, b, c, false)
     all {
-      song' = s, doc' = 0, dirty' = false, uiPlaying' = false, uiLoop' = NOLOOP,
+      song' = s, tempo' = 2, doc' = 0, dirty' = false, uiPlaying' = false, uiLoop' = NOLOOP, uiSent' = NOLOOP,
       down' = Set(), lost' = Set(),
-      layout' = keysOf(s), hasLayout' = true,
+      layout' = keysOf(s), hasLayout' = true, loadedTempo' = 2,
       queue' = [], backlog' = [], serial' = 0, sent' = [],
-      arr' = prepare(s, 0, [], false),
+      arr' = prepare(s, 2, 0, [], false),
       playing' = false, pos' = 0, region' = NOLOOP, jumped' = false,
-      jumps' = 0, applied' = [], missing' = 0,
+      jumps' = 0, applied' = [], missing' = 0, strayed' = false,
       lastAction' = "init",
     }
   }
 
   action ui(cs: List[Cmd], name: str): bool = all {
-    send(cs), unchangedPlayer, layout' = layout, hasLayout' = hasLayout, lastAction' = name,
+    send(cs), unchangedPlayer, layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo, lastAction' = name,
   }
 
   action play = all {
     ui([cmd("play")], "play"),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = true, uiLoop' = uiLoop, down' = down, lost' = lost,
+    song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = true, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
   }
 
   action stop = all {
     ui([cmd("stop")], "stop"),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = false, uiLoop' = uiLoop, down' = down, lost' = lost,
+    song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = false, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
   }
 
-  action seek = nondet at = 0.to(SONG - 1).oneOf() all {
-    ui([cmd("seek").with("arg", at)], "seek"),
+  // Transport::setPosition, to a beat of the song the UI has.
+  action seekTo(at: int): bool = all {
+    ui([cmd("seek").with("arg", at * (if (SEEK_IN_SECONDS) tempo else loadedTempo)).with("beat", at)], "seek"),
     unchangedUi,
   }
 
-  // CorePlayback::setLoop sends only a change.
-  action setLoop = nondet l = LOOPS.oneOf() all {
-    l != uiLoop,
-    ui([cmd("loop").with("region", l)], "loop"),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = l, down' = down, lost' = lost,
+  action seek = nondet at = 0.to(SONG - 1).oneOf() seekTo(at)
+
+  // The bar's timer finding a loop to hand over (TransportBar::syncLoopRange),
+  // or the loop's fields: CorePlayback::setLoop, which sends only a change of
+  // what it sent, in seconds. In the old code the app made the seconds, so a
+  // tempo edited was a change too.
+  action setLoopTo(l: (int, int)): bool = {
+    val secs = toSeconds(l, if (LOOP_IN_SECONDS) tempo else loadedTempo)
+    all {
+      l != uiLoop or secs != uiSent,
+      ui(if (secs != uiSent) [cmd("loop").with("region", secs)] else [], "loop"),
+      song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying,
+      uiLoop' = l, uiSent' = secs, down' = down, lost' = lost,
+    }
   }
 
+  action setLoop = nondet l = LOOPS.oneOf() setLoopTo(l)
+
   action edited(s: List[Track], name: str): bool = all {
-    song' = s, dirty' = true,
-    doc' = doc, uiPlaying' = uiPlaying, uiLoop' = uiLoop, down' = down, lost' = lost,
-    unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout,
+    song' = s, tempo' = tempo, dirty' = true,
+    doc' = doc, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
+    unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo,
     lastAction' = name,
   }
+
+  action setTempo(bt: int): bool = all {
+    bt != tempo,
+    song' = song, tempo' = bt, dirty' = true,
+    doc' = doc, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
+    unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo,
+    lastAction' = "setTempo",
+  }
+
+  action editTempo = nondet bt = TEMPOS.oneOf() setTempo(bt)
 
   action edit = {
     nondet i = 0.to(1).oneOf()
@@ -493,13 +560,24 @@ module transport {
     }
   }
 
-  // MainComponent::reloadCorePlayback -> Session::load.
+  // CorePlayback::load: Session::load, then the loop again if the song's
+  // tempo makes other seconds of it (sendLoop).
+  action loadAgainst(against: List[Key], has: bool): bool = {
+    val secs = if (LOOP_IN_SECONDS) uiSent else toSeconds(uiLoop, tempo)
+    all {
+      send([cmd("replace").with("arr", prepare(song, tempo, doc, against, has))]
+             .concat(if (secs != uiSent) [cmd("loop").with("region", secs)] else [])),
+      layout' = keysOf(song), hasLayout' = true, loadedTempo' = tempo,
+      song' = song, tempo' = tempo, doc' = doc, dirty' = false, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = secs,
+      unchangedPlayer,
+    }
+  }
+
+  // MainComponent::reloadCorePlayback.
   action load = all {
     dirty,
-    send([cmd("replace").with("arr", prepare(song, doc, layout, hasLayout))]),
-    layout' = keysOf(song), hasLayout' = true,
-    song' = song, doc' = doc, dirty' = false, uiPlaying' = uiPlaying, uiLoop' = uiLoop, down' = down, lost' = lost,
-    unchangedPlayer,
+    loadAgainst(layout, hasLayout),
+    down' = down, lost' = lost,
     lastAction' = "load",
   }
 
@@ -513,13 +591,14 @@ module transport {
     nondet b = NOTES.oneOf()
     nondet c = NOTES.oneOf()
     nondet swap = Set(false, true).oneOf()
+    nondet bt = TEMPOS.oneOf()
     all {
       send([cmd("stop"), cmd("seek").with("arg", 0)]),
       unchangedPlayer,
       layout' = if (START_OVER) [] else layout,
-      hasLayout' = if (START_OVER) false else hasLayout,
-      song' = songOf(k0, k1, a, b, c, swap), doc' = doc + 1, dirty' = true,
-      uiPlaying' = false, uiLoop' = uiLoop, down' = down, lost' = lost,
+      hasLayout' = if (START_OVER) false else hasLayout, loadedTempo' = loadedTempo,
+      song' = songOf(k0, k1, a, b, c, swap), tempo' = bt, doc' = doc + 1, dirty' = true,
+      uiPlaying' = false, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
       lastAction' = "openDocument",
     }
   }
@@ -528,10 +607,8 @@ module transport {
   // concerned, then the song loaded again taking over nothing. Whatever was
   // stuck is made good by this, so nothing is lost any more (liveHeld).
   action resetSound = all {
-    send([cmd("replace").with("arr", prepare(song, doc, [], false))]),
-    layout' = keysOf(song), hasLayout' = true,
-    song' = song, doc' = doc, dirty' = false, uiPlaying' = uiPlaying, uiLoop' = uiLoop, down' = Set(), lost' = Set(),
-    unchangedPlayer,
+    loadAgainst([], false),
+    down' = Set(), lost' = Set(),
     lastAction' = "resetSound",
   }
 
@@ -550,7 +627,7 @@ module transport {
       not(down.contains((doc, id, k))),
       ui(liveTo(id, k, true), "keyDown"),
       down' = down.union(Set((doc, id, k))),
-      song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, lost' = lost,
+      song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent, lost' = lost,
     }
   }
 
@@ -564,7 +641,7 @@ module transport {
       ui(liveTo(held._2, held._3, false), "keyUp"),
       down' = down.exclude(Set(held)),
       lost' = if (sendsLive(held._2)) lost else lost.union(Set(held)),
-      song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop,
+      song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent,
     }
   }
 
@@ -576,8 +653,8 @@ module transport {
       down.size() > 0,
       down' = down.exclude(Set(held)),
       lost' = lost.union(Set(held)),
-      song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop,
-      unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout,
+      song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent,
+      unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo,
       lastAction' = "loseKey",
     }
   }
@@ -588,7 +665,7 @@ module transport {
     all {
       backlog.length() > 0,
       queue' = f._1, backlog' = f._2, serial' = serial, sent' = sent,
-      unchangedUi, unchangedPlayer, layout' = layout, hasLayout' = hasLayout,
+      unchangedUi, unchangedPlayer, layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo,
       lastAction' = "collect",
     }
   }
@@ -596,9 +673,16 @@ module transport {
   // Weighted towards playing and editing while it plays, where the
   // take-overs are; a document opened stops it all.
   action step = any {
-    play, play, stop, seek, setLoop, edit, edit, load, load, openDocument, resetSound,
+    play, play, stop, seek, setLoop, edit, edit, editTempo, load, load, openDocument, resetSound,
     keyDown, keyUp, loseKey, collect,
     render(1), render(2), render(1), render(2), render(1), render(2),
+  }
+
+  // Only what moves the position, the loop and the tempo: where the seconds
+  // of one song meet another.
+  action timeStep = any {
+    play, stop, seek, setLoop, setLoop, editTempo, load, load, openDocument, collect,
+    render(1), render(2), render(1), render(2),
   }
 
   //--------------------------------------------------------------------------
@@ -647,10 +731,19 @@ module transport {
   val oneDocument: bool =
     rendered implies arr.tracks.foldl(true, (ok, t) => ok and t.inst.doc == arr.doc)
 
-  // Once the commands are through, the player plays (and loops) as the UI
-  // says.
-  val transportAgrees: bool =
-    settled implies (playing == uiPlaying and region == uiLoop)
+  // Once the commands are through, the player plays as the UI says.
+  val transportAgrees: bool = settled implies playing == uiPlaying
+
+  // Once the commands are through, the loop is on the beats the UI asked
+  // for, whichever came first of the loop, the tempo and the song.
+  val loopOnBeats: bool = settled implies region == uiLoop
+
+  // The same, but only once the player has the song as it is now: a loop
+  // wrong here stays wrong.
+  val loopKeptOnceLoaded: bool = (settled and not(dirty)) implies region == uiLoop
+
+  // A seek lands on the beat it was for.
+  val seekLands: bool = not(strayed)
 
   // No command is lost and none overtakes another: what was applied, then
   // what waits, is what was sent, less only seeks and loop changes a later
@@ -666,7 +759,7 @@ module transport {
 
   val holds: bool = and {
     stopSilences, singersHalted, releasable, noStrayNote, liveHeld,
-    takeoverMatches, oneDocument, transportAgrees, orderKept,
+    takeoverMatches, oneDocument, transportAgrees, loopOnBeats, seekLands, orderKept,
   }
 
   //--------------------------------------------------------------------------
@@ -679,50 +772,50 @@ module transport {
   action scenarioInit = {
     val s = [{ id: 0, kind: "synth", notes: Set(SYNTH_NOTE) }, { id: 1, kind: "singer", notes: Set(SUNG_NOTE) }]
     all {
-      song' = s, doc' = 0, dirty' = false, uiPlaying' = false, uiLoop' = NOLOOP,
+      song' = s, tempo' = 2, doc' = 0, dirty' = false, uiPlaying' = false, uiLoop' = NOLOOP, uiSent' = NOLOOP,
       down' = Set(), lost' = Set(),
-      layout' = keysOf(s), hasLayout' = true,
+      layout' = keysOf(s), hasLayout' = true, loadedTempo' = 2,
       queue' = [], backlog' = [], serial' = 0, sent' = [],
-      arr' = prepare(s, 0, [], false),
+      arr' = prepare(s, 2, 0, [], false),
       playing' = false, pos' = 0, region' = NOLOOP, jumped' = false,
-      jumps' = 0, applied' = [], missing' = 0,
+      jumps' = 0, applied' = [], missing' = 0, strayed' = false,
       lastAction' = "init",
     }
   }
 
-  action seekTo(at: int): bool = all { ui([cmd("seek").with("arg", at)], "seek"), unchangedUi }
-
   action keyDownOn(id: int, k: int): bool = all {
     ui(liveTo(id, k, true), "keyDown"),
     down' = down.union(Set((doc, id, k))),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, lost' = lost,
+    song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent, lost' = lost,
   }
 
   action keyUpOn(id: int, k: int): bool = all {
     ui(liveTo(id, k, false), "keyUp"),
     down' = down.exclude(Set((doc, id, k))),
     lost' = if (sendsLive(id)) lost else lost.union(Set((doc, id, k))),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop,
+    song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent,
   }
 
   action loseKeyOn(d: int, id: int, k: int): bool = all {
     down' = down.exclude(Set((d, id, k))),
     lost' = lost.union(Set((d, id, k))),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop,
-    unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout,
+    song' = song, tempo' = tempo, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = uiLoop, uiSent' = uiSent,
+    unchangedController, unchangedPlayer, layout' = layout, hasLayout' = hasLayout, loadedTempo' = loadedTempo,
     lastAction' = "loseKey",
   }
 
-  // The same document opened again.
-  action reopen = all {
+  // The same document opened again, at tempo `bt`.
+  action reopenAt(bt: int): bool = all {
     send([cmd("stop"), cmd("seek").with("arg", 0)]),
     unchangedPlayer,
     layout' = if (START_OVER) [] else layout,
-    hasLayout' = if (START_OVER) false else hasLayout,
-    song' = song, doc' = doc + 1, dirty' = true,
-    uiPlaying' = false, uiLoop' = uiLoop, down' = down, lost' = lost,
+    hasLayout' = if (START_OVER) false else hasLayout, loadedTempo' = loadedTempo,
+    song' = song, tempo' = bt, doc' = doc + 1, dirty' = true,
+    uiPlaying' = false, uiLoop' = uiLoop, uiSent' = uiSent, down' = down, lost' = lost,
     lastAction' = "openDocument",
   }
+
+  action reopen = reopenAt(tempo)
 
   action changeKindOf(i: int, kind: str): bool = edited(song.replaceAt(i, song[i].with("kind", kind)), "changeKind")
   action addNoteTo(i: int, x: Note): bool = edited(song.replaceAt(i, song[i].with("notes", song[i].notes.union(Set(x)))), "addNote")
@@ -765,10 +858,6 @@ module transport {
       .then(stop).then(render(1))
 
   action removeNoteFrom(i: int, x: Note): bool = edited(song.replaceAt(i, song[i].with("notes", song[i].notes.exclude(Set(x)))), "removeNote")
-  action setLoopTo(l: (int, int)): bool = all {
-    ui([cmd("loop").with("region", l)], "loop"),
-    song' = song, doc' = doc, dirty' = dirty, uiPlaying' = uiPlaying, uiLoop' = l, down' = down, lost' = lost,
-  }
 
   // Edits while a note sounds: one that keeps it (it plays on), one that
   // removes it (released as the new version takes over).
@@ -795,10 +884,40 @@ module transport {
       .then(changeKindOf(0, "singer")).then(load)
       .then(addNoteTo(0, { k: 1, s: 1, e: 2 })).then(load)
       .then(collect).then(render(1)).then(collect).then(render(1))
+
+  // 1cc2c9fb: a faster song opened, and the bar's timer hands over its loop
+  // before the song itself is loaded. Three beats into a loop of four.
+  run loopBeforeSongScenario =
+    scenarioInit
+      .then(reopenAt(1)).then(render(1))
+      .then(setLoopTo((0, 4))).then(render(1))
+      .then(load).then(render(1)).then(render(1))
+      .then(play).then(render(2)).then(render(1))
+
+  // The same with the song first.
+  run songBeforeLoopScenario =
+    scenarioInit
+      .then(reopenAt(1)).then(render(1))
+      .then(load).then(render(1))
+      .then(setLoopTo((0, 4))).then(render(1))
+      .then(play).then(render(2)).then(render(1))
+
+  // A loop already there, and the tempo edited while it plays.
+  run tempoUnderLoopScenario =
+    scenarioInit
+      .then(setLoopTo((0, 4))).then(play).then(render(1))
+      .then(setTempo(1)).then(load).then(render(1)).then(render(1))
+
+  // The tempo edited, and the playhead moved before the song is loaded.
+  run seekBeforeSongScenario =
+    scenarioInit
+      .then(setTempo(1)).then(seekTo(2)).then(render(1))
+      .then(load).then(render(1))
 }
 
 module transportFixed {
-  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = false).*
+  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = false, QCAP = 2).*
 
   run droppedReleaseTest = droppedReleaseScenario.then(collect).then(render(1)).expect(arr.tracks[0].inst.live == Set() and holds)
   run droppedStopTest = droppedStopScenario.then(collect).then(render(1)).expect(not(playing) and holds)
@@ -812,10 +931,25 @@ module transportFixed {
     arr.tracks[0].active.get(0) == 0 and arr.tracks[0].inst.clip == Set() and holds)
   run wrapThenLoadTest = wrapThenLoadScenario.expect(
     arr.tracks[0].heard.select(e => e.kind == "off").length() == 1 and arr.tracks[0].inst.clip == Set() and holds)
+  run loopBeforeSongTest = loopBeforeSongScenario.expect(region == (0, 4) and pos == 3 and holds)
+  run songBeforeLoopTest = songBeforeLoopScenario.expect(region == (0, 4) and pos == 3 and holds)
+  run tempoUnderLoopTest = tempoUnderLoopScenario.expect(region == (0, 4) and pos == 3 and holds)
+  run seekBeforeSongTest = seekBeforeSongScenario.expect(pos == 2 and holds)
+}
+
+// What the app's own CorePlayback is replayed against (tests/
+// TransportTraceReplay.cpp): its queue does not fill in a trace.
+module transportApp {
+  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = false, QCAP = 64).*
+
+  run loopBeforeSongTest = loopBeforeSongScenario.expect(region == (0, 4) and pos == 3 and holds)
+  run songBeforeLoopTest = songBeforeLoopScenario.expect(region == (0, 4) and pos == 3 and holds)
 }
 
 module transportDropWhenFull {
-  import transport(DROP_WHEN_FULL = true, START_OVER = true, HALT = true, COALESCE_REPLACE = false).*
+  import transport(DROP_WHEN_FULL = true, START_OVER = true, HALT = true, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = false, QCAP = 2).*
 
   // The release was dropped: the key sounds on, held by no one.
   run droppedReleaseTest = droppedReleaseScenario.expect(arr.tracks[0].inst.live == Set(1) and not(liveHeld))
@@ -823,22 +957,45 @@ module transportDropWhenFull {
 }
 
 module transportNoStartOver {
-  import transport(DROP_WHEN_FULL = false, START_OVER = false, HALT = true, COALESCE_REPLACE = false).*
+  import transport(DROP_WHEN_FULL = false, START_OVER = false, HALT = true, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = false, QCAP = 2).*
 
   // The new document's track 0 took over the old one's instrument, key and all.
   run reopenedTest = reopenedScenario.expect(arr.tracks[0].inst.live == Set(1) and not(liveHeld) and not(oneDocument))
 }
 
 module transportNoHalt {
-  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = false, COALESCE_REPLACE = false).*
+  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = false, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = false, QCAP = 2).*
 
   run stopSingerTest = stopSingerScenario.expect(arr.tracks[1].inst.sung.size() == 1 and not(singersHalted) and not(stopSilences))
 }
 
 module transportCoalesceReplace {
-  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = true).*
+  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = true,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = false, QCAP = 2).*
 
   // The second edit took the first's place and took over from the song
   // before both: track 0, now a singer, plays on with the synth.
   run twoEditsTest = twoEditsScenario.expect(arr.tracks[0].inst.kind == "synth" and not(takeoverMatches))
+}
+
+module transportLoopInSeconds {
+  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = true, SEEK_IN_SECONDS = false, QCAP = 2).*
+
+  // The loop's four seconds were two beats of the song the player still had,
+  // and two beats they stayed: the playhead has turned at beat 2 of 4.
+  run loopBeforeSongTest = loopBeforeSongScenario.expect(
+    uiLoop == (0, 4) and region == (0, 2) and pos == 1 and not(loopKeptOnceLoaded))
+  // The song first, and nothing is wrong.
+  run songBeforeLoopTest = songBeforeLoopScenario.expect(region == (0, 4) and pos == 3 and holds)
+}
+
+module transportSeekInSeconds {
+  import transport(DROP_WHEN_FULL = false, START_OVER = true, HALT = true, COALESCE_REPLACE = false,
+                   LOOP_IN_SECONDS = false, SEEK_IN_SECONDS = true, QCAP = 2).*
+
+  // Beat 2 was asked for; the playhead is on beat 1, and stays there.
+  run seekBeforeSongTest = seekBeforeSongScenario.expect(pos == 1 and not(seekLands))
 }

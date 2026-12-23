@@ -7,7 +7,10 @@
 //! counts as held, its owed releases, and which instrument it plays (made
 //! for which track, of which kind, in which document).
 //!
-//! The spec's units are UNIT samples; its synth is testTone, its singer
+//! The spec's units are UNIT samples, times the song's tempo (a unit is a beat
+//! there, and a tempo seconds a beat): a block of n units is as long as n
+//! beats of the song it plays. Seeks and loops go in the seconds the spec
+//! says were sent. The spec's synth is testTone, its singer
 //! wavetable (another type, so a change of kind makes a new instrument). A
 //! synth's notes go as MIDI bytes, as the app sends them; a singer's as a
 //! SysEx standing for a trigger (no instrument here sings it: only the
@@ -17,14 +20,17 @@ use super::*;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// Samples per unit of the spec's time.
-const UNIT: usize = 256;
-/// 960 bpm at this rate is half a beat a unit; 0.1 ms is a sample here, so
+/// Samples per unit of the spec's time, at its tempo 1 (seconds a beat).
+const UNIT: usize = 128;
+/// 960 bpm at this rate is a quarter of a beat a unit; 0.1 ms is a sample here, so
 /// the notes a jump strikes again come after what starts the block, as in
 /// the spec (and in the app, at any real rate).
 const RATE: f64 = 8192.0;
 const BPM: f64 = 960.0;
-const BEATS_PER_UNIT: f64 = 0.5;
+const BEATS_PER_UNIT: f64 = 0.25;
+/// Two units at the slower of the spec's TEMPOS. No more than SCRATCH: past
+/// that a track is rendered in parts, and its events' offsets with them.
+const MAX_BLOCK: usize = 4 * UNIT;
 /// The spec's QCAP.
 const QUEUE: usize = 2;
 /// The spec's END: past the song, where its position stays.
@@ -45,7 +51,7 @@ fn track_id(id: i64) -> String {
 }
 
 /// The spec's song as carve-core reads it.
-fn song_of(song: &Value) -> Song {
+fn song_of(song: &Value, tempo: i64) -> Song {
     let tracks: Vec<Value> = song
         .as_array()
         .unwrap()
@@ -68,7 +74,7 @@ fn song_of(song: &Value) -> Song {
                     "clips": [ { "start": 0, "length": END as f64 * BEATS_PER_UNIT, "notes": [], "midi": midi } ] })
         })
         .collect();
-    Song::from_json(&json!({ "bpm": BPM, "tail": 0, "tracks": tracks }).to_string()).unwrap()
+    Song::from_json(&json!({ "bpm": BPM / tempo as f64, "tail": 0, "tracks": tracks }).to_string()).unwrap()
 }
 
 /// What an instrument is, as the spec has it: (made, kind, document, track id).
@@ -92,7 +98,7 @@ impl Replay {
         let kinds: Vec<(String, i64)> = song.as_array().unwrap().iter().map(|t| (t["kind"].as_str().unwrap().to_string(), int(&t["id"]))).collect();
         let tags = &mut self.tags;
         self.session
-            .load_seen(&song_of(song), |a| {
+            .load_seen(&song_of(song, int(&state["tempo"])), |a| {
                 for (t, (kind, id)) in a.tracks.iter().zip(&kinds) {
                     if let Some(at) = address(t) {
                         tags.insert(at, (true, kind.clone(), doc, *id));
@@ -102,9 +108,9 @@ impl Replay {
             .unwrap();
     }
 
-    fn block(&mut self, units: usize) {
-        let n = units * UNIT;
-        let (mut l, mut r) = ([0.0f32; 2 * UNIT], [0.0f32; 2 * UNIT]);
+    fn block(&mut self, units: usize, tempo: i64) {
+        let n = units * UNIT * tempo as usize;
+        let (mut l, mut r) = ([0.0f32; MAX_BLOCK], [0.0f32; MAX_BLOCK]);
         self.player.process(&mut l[..n], &mut r[..n]);
     }
 }
@@ -121,12 +127,12 @@ fn normalized(mut events: Vec<(i64, &'static str, i64)>) -> Vec<(i64, &'static s
     events
 }
 
-fn events_of(t: &TrackState) -> Vec<(i64, &'static str, i64)> {
+fn events_of(t: &TrackState, unit: usize) -> Vec<(i64, &'static str, i64)> {
     normalized(
         t.block_events
             .iter()
             .map(|e| {
-                let at = (e.offset / UNIT) as i64;
+                let at = (e.offset / unit) as i64;
                 let key = |note: u8| i64::from(note) - i64::from(BASE);
                 match e.event {
                     Event::NoteOn { note, .. } => (at, "onLive", key(note)),
@@ -173,7 +179,12 @@ fn compare(r: &Replay, state: &Value, at: &str) {
 
     let p = &r.player;
     assert_eq!(p.playing, state["playing"].as_bool().unwrap(), "{at}: playing");
-    assert_eq!(p.position.min(END * UNIT as u64), int(&state["pos"]) as u64 * UNIT as u64, "{at}: position");
+    // What the player keeps, in samples of the song it has.
+    let unit = UNIT * int(&state["arr"]["tempo"]) as usize;
+    assert_eq!(p.position.min(END * unit as u64), int(&state["pos"]) as u64 * unit as u64, "{at}: position");
+    // Nothing here has latency: what is heard is where it plays.
+    assert_eq!(p.audible().min(END * unit as u64), int(&state["pos"]) as u64 * unit as u64, "{at}: position heard");
+    assert_eq!(p.looping, loop_of(&state["region"], unit), "{at}: the loop");
     assert_eq!(p.status.missing_instruments() as i64, int(&state["missing"]), "{at}: instruments missing");
 
     let a = p.arrangement.as_deref().unwrap();
@@ -187,7 +198,7 @@ fn compare(r: &Replay, state: &Value, at: &str) {
             assert_eq!(i64::from(t.active[note as usize]), want, "{at}: notes held on {note}");
         }
         assert_eq!(t.flush_pending, m["flush"].as_bool().unwrap(), "{at}: releases owed");
-        assert_eq!(events_of(t), heard_of(m), "{at}: what it was sent in the last block");
+        assert_eq!(events_of(t, unit), heard_of(m), "{at}: what it was sent in the last block");
         let inst = &m["inst"];
         let want: Tag = if inst["ok"].as_bool().unwrap() {
             (true, inst["kind"].as_str().unwrap().to_string(), int(&inst["doc"]), int(&inst["id"]))
@@ -196,6 +207,21 @@ fn compare(r: &Replay, state: &Value, at: &str) {
         };
         let have = address(t).map_or((false, String::new(), -1, -1), |i| r.tags.get(&i).cloned().expect("an instrument no load made"));
         assert_eq!(have, want, "{at}: the instrument it plays");
+    }
+}
+
+/// A loop of the spec's, in samples: `unit` of them to one of its own.
+fn loop_of(l: &Value, unit: usize) -> Option<(u64, u64)> {
+    let l = items(l, "#tup");
+    let (a, b) = (int(&l[0]), int(&l[1]));
+    (a >= 0).then(|| (a as u64 * unit as u64, b as u64 * unit as u64))
+}
+
+/// CorePlayback::sendLoop: the loop in seconds, if it is not what was sent.
+fn send_loop(r: &mut Replay, before: &Value, state: &Value) {
+    let (was, is) = (loop_of(&before["uiSent"], UNIT), loop_of(&state["uiSent"], UNIT));
+    if was != is {
+        r.session.controller().set_loop(is).unwrap();
     }
 }
 
@@ -211,12 +237,12 @@ fn down_of(state: &Value) -> Vec<(i64, i64, i64)> {
 
 fn replay(name: &str, trace: &Value) {
     let states = trace["states"].as_array().unwrap();
-    let (controller, player) = with_capacity(2 * UNIT, QUEUE);
-    let mut r = Replay { session: Session::new(controller, RATE, 2 * UNIT), player, tags: HashMap::new() };
+    let (controller, player) = with_capacity(MAX_BLOCK, QUEUE);
+    let mut r = Replay { session: Session::new(controller, RATE, MAX_BLOCK), player, tags: HashMap::new() };
 
     // The spec starts with its song playing's version in place.
     r.load(&states[0]);
-    r.player.apply_commands(2 * UNIT);
+    r.player.apply_commands(MAX_BLOCK);
     compare(&r, &states[0], &format!("{name}, init"));
 
     for (i, pair) in states.windows(2).enumerate() {
@@ -228,16 +254,16 @@ fn replay(name: &str, trace: &Value) {
             "play" => c.play().unwrap(),
             "stop" => c.stop().unwrap(),
             "seek" => c.seek(int(&state["lastSent"]["arg"]) as u64 * UNIT as u64).unwrap(),
-            "loop" => {
-                let l = items(&state["uiLoop"], "#tup");
-                let (a, b) = (int(&l[0]), int(&l[1]));
-                c.set_loop((a >= 0).then(|| (a as u64 * UNIT as u64, b as u64 * UNIT as u64))).unwrap();
+            "loop" => send_loop(&mut r, before, state),
+            "load" => {
+                r.load(state);
+                send_loop(&mut r, before, state);
             }
-            "load" => r.load(state),
             // MainComponent::resetSound.
             "resetSound" => {
                 r.session.start_over();
                 r.load(state);
+                send_loop(&mut r, before, state);
             }
             // MainComponent::loadSong.
             "openDocument" => {
@@ -253,10 +279,10 @@ fn replay(name: &str, trace: &Value) {
                 r.session.live(&track_id(id), BASE + k as u8, velocity).unwrap();
             }
             "collect" => c.collect_garbage(),
-            "render1" => r.block(1),
-            "render2" => r.block(2),
+            "render1" => r.block(1, int(&state["arr"]["tempo"])),
+            "render2" => r.block(2, int(&state["arr"]["tempo"])),
             // Edits wait for the load; a lost key is the release never sent.
-            "addNote" | "removeNote" | "changeKind" | "removeTrack" | "addTrack" | "swapTracks" | "loseKey" => {}
+            "addNote" | "removeNote" | "changeKind" | "removeTrack" | "addTrack" | "swapTracks" | "setTempo" | "loseKey" => {}
             other => panic!("{at}: unknown action {other}"),
         }
         compare(&r, state, &at);
