@@ -2,6 +2,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include "SandboxAccess.h"
+
 namespace carve::app::appfiles
 {
 
@@ -67,6 +69,15 @@ inline juce::File unpackedVoicebanks()
 inline bool isInDocuments (const juce::File& file)
 {
     return file.isAChildOf (documents());
+}
+
+// Whether a file the user chose can be saved over where it is. On the iPad
+// one from elsewhere in Files can be read and not that, unless it sits in a
+// folder the user handed over.
+inline bool canSaveInPlace (const juce::File& file)
+{
+    return ! writesIntoDocuments || isInDocuments (file)
+            || sandbox::isInsideGrantedFolder (file.getParentDirectory());
 }
 
 // A place as the user would find it: through Files on the iPad -- the real

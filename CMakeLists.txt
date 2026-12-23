@@ -1781,6 +1781,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/AccentColourTests.cpp
         tests/MultibandTests.cpp
         tests/PressHoldTests.cpp
+        # The Flipbook editor on its own: what it saves, and when.
+        tests/FlipbookEditorTests.cpp
+        src/app/FlipbookEditor.cpp
         src/app/EqualiserGraph.cpp
         src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).

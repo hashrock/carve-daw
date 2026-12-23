@@ -29,8 +29,9 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
 
     // A flipbook is drawn frame by frame, small, and doubled to fill the
     // video. Its frames come from the drawing it carries, not the GIF's
-    // pictures -- the same pixels, without decoding them -- and its speed is
-    // the clip's, never its own.
+    // pictures -- the same pixels, without decoding them. Its speed is the
+    // clip's unless the clip asks for the file's own, which it has only where
+    // one was chosen for it (VisualRenderer plays the rest at a dozen).
     if (Flipbook::isFlipbookData (data.getData(), data.getSize()))
     {
         const auto book = Flipbook::fromGif (data.getData(), data.getSize());
@@ -40,6 +41,9 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
 
         for (int frame = 0; frame < book->getNumFrames(); ++frame)
             media->frames.push_back (book->render (frame));
+
+        if (const auto rate = book->getFrameRate(); rate && media->isAnimated())
+            media->delaysSeconds.assign (media->frames.size(), 1.0 / *rate);
 
         media->fillsFrame = true;
         return media;

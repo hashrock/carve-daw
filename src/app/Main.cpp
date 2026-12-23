@@ -371,6 +371,9 @@ private:
                 m.addSubMenu (TRANS ("Open Sample Song"),
                               samplesongmenu::build (id (Action::openDemoSong), firstSampleSongItemID));
                 m.addSeparator();
+                add (Action::newFlipbook, TRANS ("New Flipbook..."));
+                add (Action::openFlipbook, TRANS ("Open Flipbook..."));
+                m.addSeparator();
                 add (Action::save, TRANS ("Save"), "Cmd+S");
                 add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");
                 m.addSeparator();

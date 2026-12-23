@@ -1,5 +1,7 @@
 #include "Flipbook.h"
 
+#include "base/FileWrite.h"
+
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -834,6 +836,11 @@ juce::MemoryBlock Flipbook::toArchive() const
     description.setAttribute ("paperShown", paperShown);
     description.setAttribute ("paperColour", juce::String::toHexString ((int) paperColour.getARGB()).paddedLeft ('0', 8));
 
+    // Left out where it was never chosen. Builds from before this pass over
+    // it, and drop it when they save, so the format's version stays as it is.
+    if (frameRate)
+        description.setAttribute ("fps", *frameRate);
+
     // For builds from before the paper had a colour of its own, which read
     // only this: the paper as the nearest colour of the palette they had,
     // or none. They also draw in their own palette, not this one.
@@ -900,7 +907,7 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
     // Hundredths of a second, which is all GIF has: the rounding is carried
     // from frame to frame, so twelve a second comes out 8, 9, 8 and keeps
     // time. Under two, browsers slow a frame down to ten, so never under two.
-    const auto centiseconds = juce::jmax (1.0 / 60.0, frameSeconds) * 100.0;
+    const auto centiseconds = (frameRate ? 1.0 / *frameRate : juce::jmax (1.0 / maxFrameRate, frameSeconds)) * 100.0;
 
     for (int frame = 0; frame < numFrames; ++frame)
     {
@@ -934,24 +941,7 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
 bool Flipbook::save (const juce::File& file, double frameSeconds) const
 {
     const auto gif = toGif (frameSeconds);
-
-    // Written beside the file and moved over it, so a failed write leaves
-    // the last good one.
-    juce::TemporaryFile temp (file);
-
-    {
-        juce::FileOutputStream out (temp.getFile());
-
-        if (! out.openedOk() || ! out.write (gif.getData(), gif.getSize()))
-            return false;
-
-        out.flush();
-
-        if (out.getStatus().failed())
-            return false;
-    }
-
-    return temp.overwriteTargetFileWithTemporary();
+    return files::replaceFileContents (file, gif.getData(), gif.getSize());
 }
 
 bool Flipbook::isFlipbookData (const void* data, size_t size)
@@ -1065,6 +1055,10 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
         if (book.paperShown)
             book.setPaperColour (getDefaultColour (legacy));
     }
+
+    // Nonsense is no speed at all, the same as a file without one.
+    if (const auto fps = description->getIntAttribute ("fps"); fps >= 1 && fps <= maxFrameRate)
+        book.frameRate = fps;
 
     book.layers.clear();
 

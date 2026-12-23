@@ -523,7 +523,7 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 
 | 層 | 中身 | 使ってよい層 |
 |---|---|---|
-| `base` | `PerfProbe.h` など、juce_core だけの道具 | — |
+| `base` | `PerfProbe.h`・`FileWrite.h` など、juce_core だけの道具 | — |
 | `kernels` | ジェネレーターの音・状態の形・MIDI 処理 (`kernels/<名前>/`)。エンジンも GUI も使わない ([kernels.md](kernels.md)) | `base` |
 | `voice` / `visual` | 歌声の DSP と歌詞、画像・GIF・パラパラ漫画 (葉。juce_core / juce_graphics 程度) | `base` |
 | `model` | 曲のドキュメント (`SongModel` ほか) | `base`, `voice`, `visual` |

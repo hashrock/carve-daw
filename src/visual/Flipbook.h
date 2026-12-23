@@ -103,6 +103,15 @@ public:
     juce::Colour getPaperColour() const       { return paperColour; }
     void setPaperColour (juce::Colour c)      { paperColour = c.withAlpha (1.0f); }
 
+    // How fast it plays, in frames a second, or none where nobody has said: a
+    // file from before it was kept, or a flipbook whose speed is only its
+    // clip's. A clip in a song that has a Speed of its own plays at that, not
+    // at this.
+    static constexpr std::array<int, 4> frameRates { 8, 12, 15, 24 };
+    static constexpr int defaultFrameRate = 12, maxFrameRate = 60;
+    std::optional<int> getFrameRate() const    { return frameRate; }
+    void setFrameRate (int framesPerSecond)    { frameRate = juce::jlimit (1, maxFrameRate, framesPerSecond); }
+
     // Frames. A new frame is empty on every layer; a copied one shares the
     // copied frame's cells.
     void insertFrame (int at);
@@ -184,7 +193,8 @@ public:
     bool isFrameEmpty (int frame) const;
 
     // The file is an animated GIF of what is seen -- the 20 colours, the
-    // paper and clear, each frame held `frameSeconds` -- carrying the drawing itself in
+    // paper and clear, each frame held as its own frame rate says, or for
+    // `frameSeconds` where it has none -- carrying the drawing itself in
     // an application extension block ahead of the first frame: a zip of a
     // short description and each cell that has anything in it. Any GIF
     // viewer shows the animation and skips the block; this reads the block
@@ -198,7 +208,7 @@ public:
     static constexpr int formatVersion = 1;
     static std::optional<Flipbook> load (const juce::File&, bool* damaged = nullptr);
     static std::optional<Flipbook> fromGif (const void* data, size_t size, bool* damaged = nullptr);
-    bool save (const juce::File&, double frameSeconds = 1.0 / 12.0) const;
+    bool save (const juce::File&, double frameSeconds = 1.0 / defaultFrameRate) const;
     juce::MemoryBlock toGif (double frameSeconds) const;
 
     // Whether a file is a flipbook, from the first few bytes alone.
@@ -217,6 +227,7 @@ private:
     std::array<juce::uint32, numColours> colours;
     bool paperShown = false;
     juce::Colour paperColour { juce::Colours::white };
+    std::optional<int> frameRate;
 
     Cell& cellAt (int layer, int frame)  { return layers[(size_t) layer].cells[(size_t) frame]; }
 

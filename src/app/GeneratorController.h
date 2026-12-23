@@ -9,6 +9,7 @@
 #include "ActivityIndicator.h"
 #include "EditorHost.h"
 #include "FlipbookEditor.h"
+#include "model/VisualSampler.h"
 #include "RecentMediaList.h"
 #include "SoundLibrary.h"
 #include "model/AudioFormats.h"
@@ -255,9 +256,19 @@ public:
     // onto the playlist from there.
     void newFlipbookIn (const juce::File& folder);
 
+    // New Flipbook and Open Flipbook in the app's own menus: a file, and
+    // nothing to do with the song. On the desktop the user says where a new
+    // one goes; on the iPad it goes with the others the app made. One opened
+    // on the iPad from where it cannot be saved is copied there first, and
+    // the user told.
+    void newFlipbook();
+    void openFlipbook();
+
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;
-    void editFlipbook (const juce::File&);
+
+    // False when it could not be opened, the user having been told why.
+    bool editFlipbook (const juce::File&);
 
 private:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { triggerAsyncUpdate(); }
@@ -332,7 +343,23 @@ private:
 
     void assignSoundFont (model::Generator, const juce::File& soundFont);
     void assignSample (model::Generator, const juce::File& sample);
-    void loadPicture (std::optional<model::Generator> selected, const juce::File& picture);
+    // Gives back the track it went to.
+    model::Generator loadPicture (std::optional<model::Generator> selected, const juce::File& picture,
+                                  std::optional<model::VisualLook::Rate> rate = std::nullopt);
+
+    bool createFlipbook (const juce::File&);
+    void openFlipbookFile (const juce::File&);
+    void rememberFlipbookDirectory (const juce::File& flipbook);
+    juce::File getFlipbookBrowseDirectory() const;
+
+    // The Speed of the first clip that shows a file, or none.
+    std::optional<model::VisualLook::Rate> findClipRate (const juce::File&) const;
+
+    // The same in seconds a frame, the song's tempo turning a note length
+    // into them. None for a clip that leaves it to the file.
+    std::optional<double> getClipFrameSeconds (const juce::File&) const;
+
+    juce::String placeFlipbookInSong (const juce::File&);
 
     // The drum-kit side. A kit is the same sampler with one sound per pad, so
     // all of this is addSound/removeSound with the key range pinned to the

@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -108,8 +109,10 @@ private:
 //
 // It edits a file, not the song: a flipbook is a pad's picture as much as a
 // PNG is. It saves as it is drawn (shortly after each change, and on close),
-// and has its own undo. How fast it plays is the pad's Speed, set in the
-// Inst tab; here it always loops.
+// and has its own undo. How fast it plays is the file's own, chosen in the
+// bar, unless a clip in the song shows it at a Speed of the clip's: then it
+// plays here as it does there, and the choice is the clip's. Here it always
+// loops.
 class FlipbookEditor final : public juce::Component,
                              public juce::TooltipClient,
                              private juce::Timer
@@ -119,6 +122,17 @@ public:
 
     // Saved: the pad's picture is new, wherever it is shown.
     std::function<void (const juce::File&)> onSaved;
+
+    // The Speed of the clip that shows this file, in seconds a frame, or none
+    // where no clip does or the clip leaves it to the file. Asked each time
+    // it matters rather than given once: the clip can change, come or go
+    // while the editor is open.
+    std::function<std::optional<double>()> getClipFrameSeconds;
+
+    // Place in Song, in the settings menu while this is set: called with the
+    // file saved as it is drawn. Gives back what to tell the user, for the
+    // bar to show a moment.
+    std::function<juce::String (const juce::File&)> onPlaceInSong;
 
     // How the editor shows things, which is the user's and not the file's:
     // what is seen where nothing is drawn and there is no paper (chosen on
@@ -142,7 +156,7 @@ public:
     static juce::String backdropName (Backdrop);
     static Backdrop backdropFromName (const juce::String&);
 
-    FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, double secondsPerFrame);
+    FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave);
 
     ~FlipbookEditor() override;
 
@@ -151,6 +165,20 @@ public:
     bool saveNow();
 
     const juce::File& getFile() const  { return file; }
+
+    // The file's own speed, one undo step: what the bar's menu sets. Nothing
+    // while the speed is a clip's.
+    void setFrameRate (int framesPerSecond);
+
+    // How long each frame is held: the clip's Speed, else the file's own,
+    // else a dozen a second.
+    double getFrameSeconds() const;
+
+    // The clip that shows this may have changed: the bar says whose the speed
+    // is now, and playback takes it up.
+    void updateSpeed();
+
+    void placeInSong();
 
     //==============================================================================
     void paint (juce::Graphics& g) override;
@@ -296,6 +324,7 @@ private:
     // The settings menu: the panel's side.
 
     void showSettingsMenu();
+    void showSpeedMenu();
 
     //==============================================================================
     // Canvas
@@ -525,7 +554,6 @@ private:
 
     Flipbook book;
     juce::File file;
-    double frameSeconds;
     bool dirty = false, saveFailed = false;
 
     Flipbook::Brush brush;
@@ -597,6 +625,7 @@ private:
     IconButton thinnerButton { "", Icon::minus }, thickerButton { "", Icon::plus };
     IconButton addLayerButton { "", Icon::plus }, duplicateLayerButton { "", Icon::duplicate },
                deleteLayerButton { "", Icon::trash };
+    juce::TextButton speedButton;
     IconButton duplicateFrameButton { "", Icon::duplicate }, deleteFrameButton { "", Icon::trash };
 
     // Where the rail's line between the tools and undo goes.
@@ -632,6 +661,10 @@ private:
 
     CallbackTimer saveLater;
 
+    // What was just done, over the bar's right-hand end until its time is up.
+    juce::String notice;
+    CallbackTimer noticeOver;
+
     // A press held: the right-click a finger or an Apple Pencil has.
     PressHold pressHold;
 
@@ -649,6 +682,9 @@ public:
     FlipbookEditor& getEditor()  { return *editor; }
 
     void closeButtonPressed() override;
+
+    // Coming back from the song, where the clip may have been changed.
+    void activeWindowStatusChanged() override;
 
     // Whether the window can go without losing anything: false, and the
     // user told, when the last save failed.

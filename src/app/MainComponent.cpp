@@ -73,6 +73,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onRedo = [this] { redo(); };
     transportBar->onSaveAs = [this] { saveSongAs(); };
     transportBar->onOpen = [this] { openSong(); };
+    transportBar->onNewFlipbook = [this] { perform (Action::newFlipbook); };
+    transportBar->onOpenFlipbook = [this] { perform (Action::openFlipbook); };
     transportBar->onOpenDemo = [this] { openDemoSong(); };
     transportBar->getRecentSongs = [this] { return recentSongNames(); };
     transportBar->onOpenRecent = [this] (int index) { openRecentSong (index); };
@@ -950,6 +952,8 @@ void MainComponent::perform (Action action)
         case Action::exportWav:         openExport(); break;
         case Action::exportBundle:      exportSongBundle(); break;
         case Action::importMidi:        importMidiSong(); break;
+        case Action::newFlipbook:       generatorController->newFlipbook(); break;
+        case Action::openFlipbook:      generatorController->openFlipbook(); break;
         case Action::undo:              undo(); break;
         case Action::redo:              redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;

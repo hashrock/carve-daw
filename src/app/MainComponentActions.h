@@ -34,6 +34,7 @@ public:
     enum class Action
     {
         newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
+        newFlipbook, openFlipbook,
         undo, redo,
         toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
         toggleTypingKeyboard, resetSound, openGuide, checkForUpdates

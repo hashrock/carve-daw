@@ -7,6 +7,7 @@
 #include "app/FlipbookToolSizes.h"
 #include "visual/Flipbook.h"
 #include "visual/GifDecoder.h"
+#include "visual/MediaCache.h"
 
 #include <algorithm>
 #include <cstring>
@@ -868,4 +869,101 @@ TEST_CASE ("A GIF frame bigger than any canvas is not decoded", "[gif]")
     const auto decoded = carve::visual::decodeGif (tall.getData(), tall.getSize(), 640, 360);
     REQUIRE (decoded.frames.size() == 1);
     CHECK (decoded.frames[0].getPixelAt (7, 5) == juce::Colours::red);
+}
+
+TEST_CASE ("A flipbook is saved where only its own file may be written", "[flipbook]")
+{
+    // What the App Sandbox gives with a file chosen in a panel: that file,
+    // and nothing beside it. A folder that takes no new files is the same to
+    // the save.
+    const auto folder = juce::File::createTempFile ("flipbook-folder");
+    REQUIRE (folder.createDirectory());
+    const auto file = folder.getChildFile ("chosen.gif");
+    REQUIRE (Flipbook().save (file));
+
+    Flipbook book;
+    book.insertFrame (1);
+    book.drawLine (0, 1, { 5, 5 }, { 600, 300 }, pen (14, 10));
+
+    REQUIRE (folder.setReadOnly (true, false));
+    const auto saved = book.save (file);
+    folder.setReadOnly (false, false);
+
+    CHECK (saved);
+    const auto loaded = Flipbook::load (file);
+    REQUIRE (loaded);
+    CHECK (loaded->getNumFrames() == 2);
+    CHECK (pixel (*loaded, 1, 300, 152) == Flipbook::getDefaultColour (14));
+
+    // Nothing left beside it either.
+    CHECK (folder.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 1);
+    folder.deleteRecursively();
+}
+
+TEST_CASE ("A flipbook keeps the speed chosen for it", "[flipbook]")
+{
+    Flipbook book;
+    CHECK (! book.getFrameRate());
+
+    for (int i = 1; i < 24; ++i)
+        book.insertFrame (i);
+
+    // Never chosen: nothing is said of it, and the GIF goes at what the save
+    // is given (a dozen).
+    auto loaded = Flipbook::fromGif (book.toGif (1.0 / 12.0).getData(), book.toGif (1.0 / 12.0).getSize());
+    REQUIRE (loaded);
+    CHECK (! loaded->getFrameRate());
+
+    for (const auto fps : Flipbook::frameRates)
+    {
+        book.setFrameRate (fps);
+
+        // Chosen: kept, and what every other app plays the GIF at, whatever
+        // the save is given.
+        const auto gif = book.toGif (0.5);
+        loaded = Flipbook::fromGif (gif.getData(), gif.getSize());
+        REQUIRE (loaded);
+        CHECK (loaded->getFrameRate() == fps);
+
+        const auto decoded = carve::visual::decodeGif (gif.getData(), gif.getSize(), 64, 36);
+        double total = 0.0;
+
+        for (const auto d : decoded.delaysSeconds)
+            total += d;
+
+        CHECK (std::abs (total - 24.0 / fps) < 0.011);
+    }
+}
+
+TEST_CASE ("A flipbook without a speed, or with nonsense for one, has none", "[flipbook]")
+{
+    // The first is a file from before the speed was kept.
+    for (const auto* fps : { "", " fps=\"0\"", " fps=\"-8\"", " fps=\"100000\"", " fps=\"fast\"" })
+    {
+        const auto book = Flipbook::fromArchive (
+            writeArchive (juce::String ("<FLIPBOOK version=\"1\" width=\"640\" height=\"360\" frames=\"1\"") + fps
+                              + "><LAYER/></FLIPBOOK>", {}));
+        REQUIRE (book);
+        CHECK (! book->getFrameRate());
+    }
+}
+
+TEST_CASE ("A picture of a flipbook has its timings only where a speed was chosen", "[flipbook]")
+{
+    // What a clip whose Speed is the GIF's own plays it by. Without any the
+    // renderer goes at a dozen a second, as it did before there was a choice.
+    Flipbook book;
+    book.insertFrame (1);
+
+    const juce::TemporaryFile temp (Flipbook::fileExtension);
+    REQUIRE (book.save (temp.getFile()));
+    auto media = carve::visual::decodeMedia (temp.getFile(), 1280, 720);
+    REQUIRE (media);
+    CHECK (media->delaysSeconds.empty());
+
+    book.setFrameRate (24);
+    REQUIRE (book.save (temp.getFile()));
+    media = carve::visual::decodeMedia (temp.getFile(), 1280, 720);
+    REQUIRE (media);
+    CHECK (media->delaysSeconds == std::vector<double> { 1.0 / 24.0, 1.0 / 24.0 });
 }
