@@ -361,6 +361,26 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
+    // The frame before in red and the one after in blue, in the middle and at
+    // the ends, where they are each other's neighbours only if it loops.
+    for (auto [name, frame, before, after, loops] : { std::tuple { "Onion before", 2, true, false, false },
+                                                      std::tuple { "Onion after", 2, false, true, false },
+                                                      std::tuple { "Onion both", 2, true, true, false },
+                                                      std::tuple { "Onion both, first frame", 0, true, true, false },
+                                                      std::tuple { "Onion both, first frame, loop", 0, true, true, true },
+                                                      std::tuple { "Onion both, last frame, loop", 5, true, true, true } })
+        for (const bool paper : { true, false })
+            story.add (juce::String (name) + (paper ? "" : ", no paper"), [=]
+            {
+                auto editor = editorFor (bouncingBall (6, paper));
+                editor->setOnion ({ true, before, after, loops });
+
+                for (int i = 0; i < frame; ++i)
+                    editor->keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+
+                return editor;
+            });
+
     story.add ("Panel on the right", []
     {
         auto editor = editorFor (bouncingBall (6));

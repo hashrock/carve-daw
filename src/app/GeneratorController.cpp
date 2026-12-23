@@ -1902,13 +1902,20 @@ bool GeneratorController::editFlipbook (const juce::File& file)
     editor->onPlaceInSong = [this] (const juce::File& saved) { return placeFlipbookInSong (saved); };
     editor->updateSpeed();
 
-    // How the editor was last shown -- the backdrop, the panel's side -- is
+    // How the editor was last shown -- the backdrop, the panel's side, the
+    // onion skin -- is
     // the user's, kept with the app's settings rather than in any one file.
     {
         auto& properties = AppSettings::get();
         FlipbookEditor::View view;
         view.backdrop = FlipbookEditor::backdropFromName (properties.getValue ("flipbookBackdrop"));
         view.panelOnRight = properties.getBoolValue ("flipbookPanelOnRight", false);
+
+        auto& onion = view.onion;
+        onion.shown = properties.getBoolValue ("flipbookOnion", onion.shown);
+        onion.after = properties.getBoolValue ("flipbookOnionAfter", onion.after);
+        onion.before = ! onion.after || properties.getBoolValue ("flipbookOnionBefore", onion.before);
+        onion.loops = properties.getBoolValue ("flipbookOnionLoops", onion.loops);
         editor->setView (view);
     }
 
@@ -1917,6 +1924,10 @@ bool GeneratorController::editFlipbook (const juce::File& file)
         auto& properties = AppSettings::get();
         properties.setValue ("flipbookBackdrop", FlipbookEditor::backdropName (view.backdrop));
         properties.setValue ("flipbookPanelOnRight", view.panelOnRight);
+        properties.setValue ("flipbookOnion", view.onion.shown);
+        properties.setValue ("flipbookOnionBefore", view.onion.before);
+        properties.setValue ("flipbookOnionAfter", view.onion.after);
+        properties.setValue ("flipbookOnionLoops", view.onion.loops);
     };
 
     editor->onSaved = [this] (const juce::File& saved)

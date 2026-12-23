@@ -80,6 +80,31 @@ private:
 };
 
 //==============================================================================
+// A switch with choices behind it: a click turns it on and off, a right click
+// or a press held, a finger's too, opens them. The corner is marked, as such
+// a button is in other drawing programs.
+class HoldForMenuButton : public IconButton
+{
+public:
+    using IconButton::IconButton;
+
+    std::function<void()> onMenu;
+
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+    void openMenu();
+
+    PressHold hold;
+    bool menuOpened = false;   // by this press, which then is no click
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HoldForMenuButton)
+};
+
+//==============================================================================
 // The Flipbook editor: a visual sampler's pad drawn frame by frame. Every
 // control is down one side (the left unless the user moves it) and along the
 // bottom, so the canvas is one unbroken area to draw on:
@@ -134,20 +159,40 @@ public:
     // bar to show a moment.
     std::function<juce::String (const juce::File&)> onPlaceInSong;
 
+    // The onion skin: the frames either side of this one, faintly over it, to
+    // draw against. The one before is reddish and the one after bluish, and
+    // only where they differ from this frame: what stays put is not tinted
+    // over. Going round, the last frame comes before the first, as it plays.
+    enum class OnionSide { before, after };
+
+    struct Onion
+    {
+        bool shown = true;
+        bool before = true, after = false;   // one of them at least
+        bool loops = false;
+    };
+
     // How the editor shows things, which is the user's and not the file's:
     // what is seen where nothing is drawn and there is no paper (chosen on
-    // the paper's row), and which side the panel is on (in the settings
-    // menu). Whoever opens the editor keeps it between runs.
+    // the paper's row), which side the panel is on (in the settings menu),
+    // and the onion skin (its button). Whoever opens the editor keeps it between runs.
     enum class Backdrop { checker, black, white, grey10, grey50 };
 
     struct View
     {
         Backdrop backdrop = Backdrop::checker;
         bool panelOnRight = false;
+        Onion onion {};
     };
 
     void setView (const View&);
     const View& getView() const  { return view; }
+
+    // As its button and that button's menu set it: nothing to save.
+    void setOnion (const Onion&);
+
+    // The frame the onion skin shows on that side now, if any.
+    std::optional<int> getOnionFrame (OnionSide) const;
 
     // Changed here, in the editor.
     std::function<void (const View&)> onViewChanged;
@@ -364,8 +409,13 @@ private:
 
     void paintCanvas (juce::Graphics& g);
 
-    // The layers of a frame without their paper, tinted, for the onion skin.
-    juce::Image renderOnion (int frame) const;
+    juce::Image withoutPaper (int frame) const;
+
+    // What another frame has that this one (`now`) has not, without the paper
+    // and in shades of the side's colour.
+    juce::Image renderOnion (int frame, const juce::Image& now, OnionSide) const;
+    void paintOnion (juce::Graphics&);
+    void showOnionMenu();
 
     void beginStroke (juce::Point<int> at);
 
@@ -630,7 +680,7 @@ private:
     SelectionBar selectionBar;
     std::optional<juce::Point<int>> hoverPoint;
 
-    juce::Image currentImage, onionImage;
+    juce::Image currentImage, onionBefore, onionAfter;
     std::map<int, juce::Image> frameThumbnails;
     int framesScroll = 0, framesScrollAtPress = 0;
 
@@ -639,7 +689,8 @@ private:
 
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
     IconButton rectangleSelectButton { "", Icon::selectRectangle }, lassoButton { "", Icon::lasso };
-    IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
+    IconButton playButton { "", Icon::play };
+    HoldForMenuButton onionButton { "", Icon::onionSkin };
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
     IconButton fullScreenButton { "", Icon::fullScreen }, settingsButton { "", Icon::settings };
     IconButton thinnerButton { "", Icon::minus }, thickerButton { "", Icon::plus };

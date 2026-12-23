@@ -7,6 +7,11 @@ namespace
 {
     const juce::Colour panelColour { 0xff26262b };
     const juce::Colour railColour { 0xff212125 };
+
+    juce::Colour onionColour (FlipbookEditor::OnionSide side)
+    {
+        return juce::Colour (side == FlipbookEditor::OnionSide::before ? 0xffe8201c : 0xff1464f0);
+    }
 }
 
 FlipbookColourPicker::FlipbookColourPicker (juce::Colour current, juce::Colour originalColour)
@@ -108,6 +113,57 @@ void FlipbookSizePicker::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+void HoldForMenuButton::openMenu()
+{
+    menuOpened = true;
+    setState (buttonNormal);
+
+    if (onMenu)
+        onMenu();
+}
+
+void HoldForMenuButton::mouseDown (const juce::MouseEvent& e)
+{
+    menuOpened = false;
+
+    if (e.mods.isPopupMenu())
+    {
+        openMenu();
+        return;
+    }
+
+    IconButton::mouseDown (e);
+    hold.begin (e, [this] { openMenu(); });
+}
+
+void HoldForMenuButton::mouseDrag (const juce::MouseEvent& e)
+{
+    hold.dragged (e);
+
+    if (! menuOpened)
+        IconButton::mouseDrag (e);
+}
+
+void HoldForMenuButton::mouseUp (const juce::MouseEvent& e)
+{
+    hold.released (e);
+
+    if (! menuOpened)
+        IconButton::mouseUp (e);
+}
+
+void HoldForMenuButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    IconButton::paintButton (g, highlighted, down);
+
+    const auto corner = getLocalBounds().toFloat().reduced (4.0f).getBottomRight();
+    juce::Path mark;
+    mark.addTriangle (corner, corner.translated (-5.0f, 0.0f), corner.translated (0.0f, -5.0f));
+    g.setColour (findColour (getToggleState() ? textColourOnId : textColourOffId));
+    g.fillPath (mark);
+}
+
+//==============================================================================
 FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave)
     : book (std::move (bookToEdit)), file (std::move (fileToSave))
 {
@@ -186,12 +242,16 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave)
     playButton.setTooltip (TRANS ("Play (space)"));
     playButton.onClick = [this] { setPlaying (! playing); };
 
-    onionButton.setTooltip (TRANS ("Onion skin: the frame before, faintly"));
+    onionButton.setTooltip (TRANS ("Onion skin: the frames beside this one, faintly. Right-click or hold to choose which"));
     onionButton.setClickingTogglesState (true);
-    onionButton.setToggleState (true, juce::dontSendNotification);
-
-    // How it is shown, not what is drawn: nothing to save.
-    onionButton.onClick = [this] { repaint (viewBounds); };
+    onionButton.setToggleState (view.onion.shown, juce::dontSendNotification);
+    onionButton.onClick = [this]
+    {
+        auto onion = view.onion;
+        onion.shown = onionButton.getToggleState();
+        setOnion (onion);
+    };
+    onionButton.onMenu = [this] { showOnionMenu(); };
 
     speedButton.setTooltip (TRANS ("Speed"));
     speedButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
@@ -235,6 +295,7 @@ FlipbookEditor::~FlipbookEditor()
 void FlipbookEditor::setView (const View& newView)
 {
     view = newView;
+    onionButton.setToggleState (view.onion.shown, juce::dontSendNotification);
     resized();
     frameThumbnails.clear();
     repaint();
@@ -373,7 +434,7 @@ void FlipbookEditor::resized()
     auto bar = barBounds.reduced (8, 8);
     playButton.setBounds (bar.removeFromLeft (40).withSizeKeepingCentre (38, 38));
 
-    for (auto* button : { &deleteFrameButton, &duplicateFrameButton, &onionButton })
+    for (juce::Button* button : std::initializer_list<juce::Button*> { &deleteFrameButton, &duplicateFrameButton, &onionButton })
         button->setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 38));
 
     speedButton.setBounds (bar.removeFromRight (64).withSizeKeepingCentre (60, isTouchUi ? 38 : 28));
@@ -1367,6 +1428,51 @@ void FlipbookEditor::showSettingsMenu()
     });
 }
 
+void FlipbookEditor::setOnion (const Onion& onion)
+{
+    view.onion = onion;
+    onionButton.setToggleState (onion.shown, juce::dontSendNotification);
+    repaint (viewBounds);
+
+    if (onViewChanged)
+        onViewChanged (view);
+}
+
+void FlipbookEditor::showOnionMenu()
+{
+    const auto& onion = view.onion;
+    const bool both = onion.before && onion.after;
+
+    juce::PopupMenu menu;
+    menu.addItem (1, TRANS ("Frame Before (Red)"), true, onion.before && ! both);
+    menu.addItem (2, TRANS ("Frame After (Blue)"), true, onion.after && ! both);
+    menu.addItem (3, TRANS ("Both"), true, both);
+    menu.addSeparator();
+    menu.addItem (4, TRANS ("Loop: First and Last Side by Side"), true, onion.loops);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (onionButton),
+                        [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        auto chosen = safe->view.onion;
+
+        if (result == 4)
+        {
+            chosen.loops = ! chosen.loops;
+        }
+        else
+        {
+            chosen.before = result != 2;
+            chosen.after = result != 1;
+        }
+
+        chosen.shown = true;   // chosen to be seen
+        safe->setOnion (chosen);
+    });
+}
+
 void FlipbookEditor::placeInSong()
 {
     // The song shows the file, so what is on the canvas has to be in it; a
@@ -1590,17 +1696,7 @@ void FlipbookEditor::paintCanvas (juce::Graphics& g)
 
     g.drawImage (currentImage, canvasRect);
 
-    // The frame before, faintly over this one: where the drawing was.
-    if (onionButton.getToggleState() && currentFrame > 0 && ! playing)
-    {
-        if (! onionImage.isValid())
-            onionImage = renderOnion (currentFrame - 1);
-
-        g.setOpacity (0.3f);
-        g.drawImage (onionImage, canvasRect);
-        g.setOpacity (1.0f);
-    }
-
+    paintOnion (g);
     paintSelection (g);
 
     // The brush's footprint under the pointer.
@@ -1628,12 +1724,94 @@ void FlipbookEditor::paintCanvas (juce::Graphics& g)
     }
 }
 
-juce::Image FlipbookEditor::renderOnion (int frame) const
+std::optional<int> FlipbookEditor::getOnionFrame (OnionSide side) const
+{
+    const auto& onion = view.onion;
+    const auto numFrames = book.getNumFrames();
+
+    if (! onion.shown || playing || ! (side == OnionSide::before ? onion.before : onion.after))
+        return std::nullopt;
+
+    const auto frame = currentFrame + (side == OnionSide::before ? -1 : 1);
+
+    if (frame >= 0 && frame < numFrames)
+        return frame;
+
+    // A flipbook of one frame has none beside it to go round to.
+    return onion.loops && numFrames > 1 ? std::optional ((frame + numFrames) % numFrames) : std::nullopt;
+}
+
+void FlipbookEditor::paintOnion (juce::Graphics& g)
+{
+    // This frame without its paper, for both: rendered once, as every move of
+    // a stroke comes through here.
+    juce::Image now;
+
+    // The one before on top: it is what is being drawn on from.
+    for (const auto side : { OnionSide::after, OnionSide::before })
+    {
+        const auto frame = getOnionFrame (side);
+
+        if (! frame)
+            continue;
+
+        auto& image = side == OnionSide::before ? onionBefore : onionAfter;
+
+        if (! image.isValid())
+        {
+            if (! now.isValid())
+                now = book.hasPaper() ? withoutPaper (currentFrame) : currentImage;
+
+            image = renderOnion (*frame, now, side);
+        }
+
+        g.setOpacity (0.4f);
+        g.drawImage (image, canvasRect);
+        g.setOpacity (1.0f);
+    }
+}
+
+juce::Image FlipbookEditor::withoutPaper (int frame) const
 {
     auto copy = book;
     copy.setHasPaper (false);
-    auto image = copy.render (frame);
-    image.multiplyAllAlphas (1.0f);
+    return copy.render (frame);
+}
+
+juce::Image FlipbookEditor::renderOnion (int frame, const juce::Image& now, OnionSide side) const
+{
+    auto image = withoutPaper (frame);
+
+    // Black becomes the colour itself and white a pale one, so the drawing
+    // can still be read in it.
+    const auto tint = onionColour (side);
+    const juce::Image::BitmapData from (now, juce::Image::BitmapData::readOnly);
+    juce::Image::BitmapData to (image, juce::Image::BitmapData::readWrite);
+
+    for (int y = 0; y < to.height; ++y)
+    {
+        const auto* seen = reinterpret_cast<const juce::PixelARGB*> (from.getLinePointer (y));
+        auto* line = reinterpret_cast<juce::PixelARGB*> (to.getLinePointer (y));
+
+        for (int x = 0; x < to.width; ++x)
+        {
+            auto& p = line[x];
+
+            if (p.getAlpha() == 0)
+                continue;
+
+            if (p.getNativeARGB() == seen[x].getNativeARGB())
+            {
+                p = juce::PixelARGB (0, 0, 0, 0);
+                continue;
+            }
+
+            const auto lightness = (p.getRed() * 77 + p.getGreen() * 150 + p.getBlue() * 29) >> 8;
+            const auto shade = [lightness] (int channel) { return (juce::uint8) (channel + (255 - channel) * lightness * 6 / 2550); };
+            p = juce::PixelARGB (255, shade (tint.getRed()), shade (tint.getGreen()), shade (tint.getBlue()));
+        }
+    }
+
     return image;
 }
 
@@ -2560,7 +2738,7 @@ void FlipbookEditor::selectFrame (int frame)
         commitFloating();
         currentFrame = frame;
         currentImage = {};
-        onionImage = {};
+        onionBefore = onionAfter = {};
     }
 
     keepCurrentFrameInView();
@@ -2683,7 +2861,7 @@ void FlipbookEditor::structureChanged()
 void FlipbookEditor::canvasChanged()
 {
     currentImage = {};
-    onionImage = {};
+    onionBefore = onionAfter = {};
     floatingImage = {};
     updateSelectionBar();
     updateUndoButtons();

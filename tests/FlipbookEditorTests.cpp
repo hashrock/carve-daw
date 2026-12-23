@@ -154,3 +154,163 @@ TEST_CASE ("What is copied keeps its colour in a flipbook with another palette",
         CHECK (shown (to) == red);
     }
 }
+
+namespace
+{
+using Side = FlipbookEditor::OnionSide;
+
+// A black square on each frame, at 100, 200, 300... across, and one that
+// stays at 50, on white paper.
+Flipbook squares (int numFrames)
+{
+    Flipbook book;
+    book.setHasPaper (true);
+    Flipbook::Brush brush;
+    brush.size = 20;
+
+    for (int f = 0; f < numFrames; ++f)
+    {
+        if (f > 0)
+            book.insertFrame (f);
+
+        book.drawLine (0, f, { 50, 100 }, { 50, 100 }, brush);
+        book.drawLine (0, f, { 100 * (f + 1), 100 }, { 100 * (f + 1), 100 }, brush);
+    }
+
+    return book;
+}
+
+void goTo (FlipbookEditor& editor, int frame)
+{
+    for (int i = 0; i < 10; ++i)
+        editor.keyPressed (juce::KeyPress (juce::KeyPress::leftKey));
+
+    for (int i = 0; i < frame; ++i)
+        editor.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+}
+
+// What is seen at a canvas pixel of a 1000 x 640 editor: the canvas is
+// centred in what the 232px panel and 76px bar leave, less 16 all round.
+juce::Colour seenAt (FlipbookEditor& editor, int x, int y)
+{
+    editor.setSize (1000, 640);
+    const auto image = editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f);
+    return image.getPixelAt (248 + juce::roundToInt (x * 1.15), 75 + juce::roundToInt (y * 1.15));
+}
+
+bool isReddish (juce::Colour c)  { return c.getRed() > c.getBlue() + 40; }
+bool isBluish (juce::Colour c)   { return c.getBlue() > c.getRed() + 40; }
+} // namespace
+
+TEST_CASE ("The onion skin's frames, on each side and going round", "[flipbook]")
+{
+    Opened o (squares (3));
+    auto& editor = *o.editor;
+    const auto frames = [&editor] { return std::pair (editor.getOnionFrame (Side::before).value_or (-1), editor.getOnionFrame (Side::after).value_or (-1)); };
+
+    // As it was before there was a choice.
+    CHECK (frames() == std::pair (-1, -1));
+    goTo (editor, 1);
+    CHECK (frames() == std::pair (0, -1));
+
+    editor.setOnion ({ true, false, true, false });
+    CHECK (frames() == std::pair (-1, 2));
+    editor.setOnion ({ true, true, true, false });
+    CHECK (frames() == std::pair (0, 2));
+
+    goTo (editor, 0);
+    CHECK (frames() == std::pair (-1, 1));
+    goTo (editor, 2);
+    CHECK (frames() == std::pair (1, -1));
+
+    editor.setOnion ({ true, true, true, true });
+    CHECK (frames() == std::pair (1, 0));
+    goTo (editor, 0);
+    CHECK (frames() == std::pair (2, 1));
+
+    editor.setOnion ({ false, true, true, true });
+    CHECK (frames() == std::pair (-1, -1));
+    editor.setOnion ({ true, true, true, true });
+    buttonWith (editor, Icon::play).onClick();
+    CHECK (frames() == std::pair (-1, -1));
+
+    Opened single (squares (1));
+    single.editor->setOnion ({ true, true, true, true });
+    CHECK (! single.editor->getOnionFrame (Side::before));
+    CHECK (! single.editor->getOnionFrame (Side::after));
+}
+
+TEST_CASE ("The onion skin is red before, blue after, and only where a frame differs", "[flipbook]")
+{
+    Opened o (squares (3));
+    auto& editor = *o.editor;
+    editor.setOnion ({ true, true, true, false });
+    goTo (editor, 1);
+    CHECK (isReddish (seenAt (editor, 100, 100)));
+    CHECK (isBluish (seenAt (editor, 300, 100)));
+    CHECK (seenAt (editor, 50, 100) == seenAt (editor, 200, 100));   // on all three, and on this one alone
+    CHECK (seenAt (editor, 400, 100) == juce::Colours::white);
+
+    // Each side is kept apart: moving on, both are the new neighbours.
+    goTo (editor, 2);
+    CHECK (isReddish (seenAt (editor, 200, 100)));
+    CHECK (seenAt (editor, 100, 100) == juce::Colours::white);
+    editor.setOnion ({ true, true, true, true });
+    CHECK (isBluish (seenAt (editor, 100, 100)));
+}
+
+TEST_CASE ("Choosing the onion skin is told to whoever keeps it, and saves nothing", "[flipbook]")
+{
+    Opened o (squares (2));
+    std::optional<FlipbookEditor::View> kept;
+    o.editor->onViewChanged = [&kept] (const FlipbookEditor::View& view) { kept = view; };
+
+    o.editor->setOnion ({ true, false, true, true });
+    REQUIRE (kept);
+    CHECK (kept->onion.after);
+    CHECK (! kept->onion.before);
+    CHECK (kept->onion.loops);
+
+    // The button leaves the choice as it is.
+    auto& button = buttonWith (*o.editor, Icon::onionSkin);
+    button.setToggleState (false, juce::sendNotificationSync);
+    CHECK (! kept->onion.shown);
+    CHECK (kept->onion.after);
+
+    // Shown again as it was kept.
+    Opened other (squares (2));
+    other.editor->setView (*kept);
+    CHECK (! buttonWith (*other.editor, Icon::onionSkin).getToggleState());
+    CHECK (other.editor->getView().onion.loops);
+
+    CHECK (o.editor->saveNow());
+    CHECK (o.saves == 0);
+}
+
+TEST_CASE ("Holding the onion skin's button opens its menu and is no click", "[flipbook]")
+{
+    carve::app::HoldForMenuButton button ("", Icon::onionSkin);
+    button.setSize (30, 30);
+    int menus = 0;
+    button.onMenu = [&menus] { ++menus; };
+    button.setClickingTogglesState (true);
+
+    const auto now = juce::Time::getCurrentTime();
+    const auto event = [&] (juce::ModifierKeys mods)
+    {
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { 15.0f, 15.0f }, mods,
+                                 juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &button, &button, now,
+                                 { 15.0f, 15.0f }, now, 1, false);
+    };
+
+    button.mouseDown (event (juce::ModifierKeys::rightButtonModifier));
+    button.mouseUp (event (juce::ModifierKeys::rightButtonModifier));
+    CHECK (menus == 1);
+    CHECK (! button.getToggleState());
+
+    button.mouseDown (event (juce::ModifierKeys::leftButtonModifier));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (carve::app::PressHold::holdMs + 300);
+    CHECK (menus == 2);
+    button.mouseUp (event (juce::ModifierKeys::leftButtonModifier));
+    CHECK (! button.getToggleState());
+}
