@@ -8,6 +8,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "FirstFingerWait.h"
 #include "TouchMetrics.h"
 
 namespace carve::app
@@ -29,14 +30,18 @@ inline juce::Rectangle<int> usableScreenArea()
 // one-finger drag for everything a mouse drag does there: moving a note,
 // drawing one, a rubber band. So the viewport is told not to scroll under a
 // dragging finger (see leaveDragsToContent), and the editor passes its mouse
-// events through one of these first. When a second finger comes down the
-// gesture the first one began is called off, and from there the two fingers
+// events through one of these first. A finger's press is kept back for a
+// moment (see FirstFingerWait), so the first finger of two begins nothing;
+// when the second is later than that, the gesture the first one began is
+// called off. From there the two fingers
 // move the viewport until both are lifted: the point between them drags the
 // view, and -- if the editor gave an onPinch -- spreading or closing them
 // zooms it, each axis on its own, about that same point.
 //
 // Each of mouseDown / mouseDrag / mouseUp returns true when the event was
-// part of a scroll and the editor should do nothing with it.
+// part of a scroll, or is kept back, and the editor should do nothing with
+// it. One kept back comes to the editor's own mouseDown / mouseDrag / mouseUp
+// again when its time comes, and is let through.
 class TwoFingerScroll
 {
 public:
@@ -52,14 +57,48 @@ public:
 
     std::function<void (const Pinch&)> onPinch;
 
+    // Which finger an event is, and whether it is one to wait for another
+    // after; nothing where there are no fingers to tell apart. A test, on a
+    // desktop with no touch screen, answers for its own.
+    struct Finger
+    {
+        int index = 0;
+        bool waits = false;
+    };
+
+    std::function<std::optional<Finger> (const juce::MouseEvent&)> identify = [] (const juce::MouseEvent& e) -> std::optional<Finger>
+    {
+        if (! isTouchUi)
+            return std::nullopt;
+
+        return Finger { e.source.getIndex(), e.source.isTouch() };
+    };
+
+    TwoFingerScroll()
+    {
+        firstFinger.play = [this] (FirstFingerWait::Step step, const juce::MouseEvent& e)
+        {
+            const juce::ScopedValueSetter<bool> svs (playingBack, true);
+
+            switch (step)
+            {
+                case FirstFingerWait::Step::press: e.eventComponent->mouseDown (e); break;
+                case FirstFingerWait::Step::move:  e.eventComponent->mouseDrag (e); break;
+                case FirstFingerWait::Step::lift:  e.eventComponent->mouseUp (e); break;
+            }
+        };
+    }
+
     // cancelGesture undoes whatever the first finger's press started.
     bool mouseDown (const juce::MouseEvent& e, juce::Viewport* viewport,
                     const std::function<void()>& cancelGesture)
     {
-        if (! isTouchUi)
+        const auto known = playingBack ? std::nullopt : identify (e);
+
+        if (! known)
             return false;
 
-        const auto finger = e.source.getIndex();
+        const auto finger = known->index;
 
         if (finger > 1)
             return true;   // a third finger is nobody's
@@ -69,40 +108,60 @@ public:
         if (finger == 0)
         {
             down[0] = true;
+
+            // Lifted and put back while the other stayed: the same scroll
+            // goes on.
+            if (swallowing && down[1])
+            {
+                startScroll (viewport);
+                return true;
+            }
+
             scrolling = swallowing = false;
-            return false;
+
+            // Not a right click, which is a long press that has waited
+            // already.
+            if (! known->waits || e.mods.isPopupMenu())
+                return false;
+
+            firstFinger.hold (e);
+            return true;
         }
+
+        // Nothing has begun: there is nothing to call off.
+        const bool began = ! firstFinger.isHolding();
+        firstFinger.drop();
 
         // Before the second finger is counted as down: calling the gesture
         // off may come back through mouseUp with this same event.
-        if (! swallowing && cancelGesture)
+        if (began && ! swallowing && cancelGesture)
             cancelGesture();
 
         down[1] = true;
-
-        // Measured from where both fingers are now, not from where the
-        // first one landed.
-        swallowing = true;
-        scrolling = viewport != nullptr;
-        lastCentre = centre();
-        startSpan = lastSpan = span();
-        pinchingX = pinchingY = false;
-
+        startScroll (viewport);
         return true;
     }
 
     bool mouseDrag (const juce::MouseEvent& e, juce::Viewport* viewport)
     {
-        if (! isTouchUi)
+        const auto known = playingBack ? std::nullopt : identify (e);
+
+        if (! known)
             return false;
 
-        const auto finger = e.source.getIndex();
+        const auto finger = known->index;
 
         if (finger > 1)
             return true;
 
         // In screen coordinates: the editor itself moves as it scrolls.
         current[finger] = e.getScreenPosition();
+
+        if (firstFinger.isHolding())
+        {
+            firstFinger.add (FirstFingerWait::Step::move, e);
+            return true;
+        }
 
         if (! swallowing)
             return false;
@@ -140,15 +199,25 @@ public:
 
     bool mouseUp (const juce::MouseEvent& e)
     {
-        if (! isTouchUi)
+        const auto known = playingBack ? std::nullopt : identify (e);
+
+        if (! known)
             return false;
 
-        const auto finger = e.source.getIndex();
+        const auto finger = known->index;
 
         if (finger > 1)
             return true;
 
         down[finger] = false;
+
+        // A tap, over before the wait is.
+        if (firstFinger.isHolding())
+        {
+            firstFinger.add (FirstFingerWait::Step::lift, e);
+            firstFinger.release();
+            return true;
+        }
 
         if (! swallowing)
             return false;
@@ -164,6 +233,17 @@ private:
     // Fingers closer than this along an axis are not measuring it.
     static constexpr int minimumSpan = 40;
     static constexpr int pinchThreshold = 24;
+
+    // Measured from where both fingers are now, not from where the first one
+    // landed.
+    void startScroll (const juce::Viewport* viewport)
+    {
+        swallowing = true;
+        scrolling = viewport != nullptr;
+        lastCentre = centre();
+        startSpan = lastSpan = span();
+        pinchingX = pinchingY = false;
+    }
 
     juce::Point<int> centre() const  { return (current[0] + current[1]) / 2; }
 
@@ -190,6 +270,9 @@ private:
     juce::Point<int> current[2], lastCentre, startSpan, lastSpan;
     bool swallowing = false, scrolling = false;
     bool pinchingX = false, pinchingY = false;
+
+    FirstFingerWait firstFinger;
+    bool playingBack = false;
 };
 
 // The same mouse event with some modifier keys held as well. A touch screen

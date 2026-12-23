@@ -52,6 +52,9 @@ class PianoRollComponent : public juce::Component,
                            private juce::AsyncUpdater
 {
 public:
+    // For a test to say which finger is which (see TwoFingerScroll::identify).
+    TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
+
     enum class Tool
     {
         draw,
@@ -586,6 +589,11 @@ private:
     TwoFingerScroll twoFingerScroll;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
+
+    // What was selected when the first finger came down, for a scroll that
+    // takes its gesture back to leave as it was.
+    std::vector<juce::ValueTree> selectionAtPress;
+    bool wasJustDrawnAtPress = false;
 
     // Esc during a drag: whatever it did so far is taken back, and the rest of
     // the drag does nothing. False when no drag was under way.

@@ -80,6 +80,9 @@ class PlaylistComponent : public juce::Component,
                           private juce::ValueTree::Listener
 {
 public:
+    // For a test to say which finger is which (see TwoFingerScroll::identify).
+    TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
+
     void invalidateWaveforms() { peakCache.clear(); repaint(); }
 
     enum class Tool
@@ -620,6 +623,7 @@ private:
     TwoFingerScroll twoFingerScroll;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
+    std::vector<juce::ValueTree> selectionAtPress;   // for it to put back
 
     // Esc during a drag: whatever it did so far is taken back, and the rest of
     // the drag does nothing. False when no drag was under way.

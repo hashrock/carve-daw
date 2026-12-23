@@ -1376,6 +1376,7 @@ target_sources(carve PRIVATE
     src/app/TimeSigSupport.h
     src/app/TouchMetrics.h
     src/app/TouchUi.h
+    src/app/FirstFingerWait.h
     src/app/SandboxAccess.h
     src/app/SoundLibrary.h
     src/app/SoundLibraryPack.h
@@ -1825,6 +1826,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/PianoRollSinging.cpp
         # A track's strip beside the playlist, and the meters and clicks on
         # the playlist's row names (TrackPanelTests.cpp).
+        # Two fingers on the roll and the playlist.
+        tests/TwoFingerTests.cpp
         tests/TrackPanelTests.cpp
         src/app/ClipPropertiesPanel.cpp
         # The plain one on macOS too: a test is in no sandbox.

@@ -14,6 +14,7 @@
 #include "Fonts.h"
 #include "IconButton.h"
 #include "LongPress.h"
+#include "FirstFingerWait.h"
 #include "PressHold.h"
 #include "TouchUi.h"
 #include "visual/Flipbook.h"
@@ -728,6 +729,11 @@ private:
     juce::Point<float> panBeforeTouch;
 
     gestures::FingerTaps fingerTaps;
+
+    // A finger on the canvas draws nothing until it is clear that it is not
+    // the first of two.
+    FirstFingerWait firstFinger;
+    void beginCanvasPress (const juce::MouseEvent&);
 
     juce::Rectangle<int> boundsBeforeFullScreen;
 

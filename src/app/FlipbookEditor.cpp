@@ -260,6 +260,14 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave)
     speedButton.setWantsKeyboardFocus (false);
     speedButton.setMouseClickGrabsKeyboardFocus (false);
     speedButton.onClick = [this] { showSpeedMenu(); };
+    firstFinger.play = [this] (FirstFingerWait::Step step, const juce::MouseEvent& e)
+    {
+        if (step == FirstFingerWait::Step::press)
+            beginCanvasPress (e);
+        else
+            mouseDrag (e);
+    };
+
     addAndMakeVisible (speedButton);
     updateSpeed();
 
@@ -472,6 +480,8 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
     if (e.source.isTouch() && viewBounds.contains (pos) && touches.size() == 1
          && touches.begin()->first != e.source.getIndex())
     {
+        firstFinger.drop();
+
         if (touchEdited)
             cancelEdit();
 
@@ -523,21 +533,10 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
             return;
         }
 
-        // A selection may start off the canvas's edge, so the whole view
-        // takes it; a stroke has to start on the canvas.
-        if (selectTool != SelectTool::none)
-        {
-            if (! e.mods.isPopupMenu())
-                beginSelectionDrag (e);
-        }
-        else if (canvasBounds.contains (pos) && ! e.mods.isPopupMenu())
-        {
-            if (e.source.isTouch())
-                redoBeforeEdit = redoStack;
-
-            beginStroke (toCanvas (pos));
-            touchEdited = e.source.isTouch();
-        }
+        if (e.source.isTouch() && ! e.mods.isPopupMenu())
+            firstFinger.hold (e);
+        else
+            beginCanvasPress (e);
 
         return;
     }
@@ -548,12 +547,39 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
     if (framesBounds.contains (pos))        { clickFrames (e); return; }
 }
 
+void FlipbookEditor::beginCanvasPress (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+        return;
+
+    // A selection may start off the canvas's edge, so the whole view takes
+    // it; a stroke has to start on the canvas.
+    if (selectTool != SelectTool::none)
+    {
+        beginSelectionDrag (e);
+    }
+    else if (canvasBounds.contains (e.getPosition()))
+    {
+        if (e.source.isTouch())
+            redoBeforeEdit = redoStack;
+
+        beginStroke (toCanvas (e.getPosition()));
+        touchEdited = e.source.isTouch();
+    }
+}
+
 void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
 {
     pressHold.dragged (e);
 
     if (e.source.isTouch())
         fingerTaps.fingerMoved (e.source.getIndex(), e.position.x, e.position.y);
+
+    if (firstFinger.isHolding() && e.source.isTouch())
+    {
+        firstFinger.add (FirstFingerWait::Step::move, e);
+        return;
+    }
 
     if (dragKind == DragKind::pinch)
     {
@@ -622,6 +648,11 @@ void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
 void FlipbookEditor::mouseUp (const juce::MouseEvent& e)
 {
     pressHold.released (e);
+
+    // A tap, over before the wait is: drawn now, and ended below.
+    if (e.source.isTouch())
+        firstFinger.release();
+
     touches.erase (e.source.getIndex());
 
     const auto tapped = e.source.isTouch() ? fingerTaps.fingerUp (e.source.getIndex(), e.eventTime.toMilliseconds())

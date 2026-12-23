@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace carve::app
 {
@@ -605,6 +606,8 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     if (isTouchUi)
         undoManager.beginNewTransaction();
 
+    selectionAtPress = selectedClips;
+
     mouseIsOver = true;
     lastMousePosition = e.position;
     grabKeyboardFocus();   // ⌘D and the tool keys are ours once the grid is clicked
@@ -1148,11 +1151,11 @@ void PlaylistComponent::cancelGesture (const juce::MouseEvent& e)
     // Whatever the first finger painted, moved or erased goes back, and the
     // drag is wound up as if the finger had lifted without meaning anything.
     drag = {};
-
-    if (! rackMode)
-        clearSelection();
-
+    pressedBackingRow = -1;
     undoManager.undoCurrentTransactionOnly();
+    selectedClips = std::exchange (selectionAtPress, {});
+    pruneSelection();
+    selectionChanged();
     mouseUp (e);
 }
 

@@ -7,6 +7,7 @@
 #include "base/PerfProbe.h"
 
 #include <cmath>
+#include <utility>
 
 namespace carve::app
 {
@@ -115,6 +116,9 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     // that taking the gesture back can never reach the one before it.
     if (isTouchUi)
         undoManager.beginNewTransaction();
+
+    selectionAtPress = selectedNotes;
+    wasJustDrawnAtPress = selectionIsJustDrawn;
 
     // The key names play their note, as a keyboard would: the quickest way to
     // find which lane of a kit is the snare without writing a note to hear it.
@@ -440,8 +444,10 @@ void PianoRollComponent::cancelGesture (const juce::MouseEvent& e)
     // drag is wound up as if the finger had lifted without meaning anything.
     pendingToggleNote.reset();
     dragMode = DragMode::none;
-    clearSelection();
     undoManager.undoCurrentTransactionOnly();
+    setSelection (std::exchange (selectionAtPress, {}));
+    selectionIsJustDrawn = wasJustDrawnAtPress;
+    pruneSelection();
     mouseUp (e);
 }
 

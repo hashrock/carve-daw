@@ -1,0 +1,301 @@
+// Two fingers on the piano roll and the playlist: they scroll and zoom, and
+// the one that lands first leaves nothing behind -- no note, no sound, nothing
+// to undo or redo. Played in as the touches arrive, one event at a time.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <functional>
+#include <vector>
+
+#include "app/PianoRollComponent.h"
+#include "app/PlaylistComponent.h"
+#include "app/TouchUi.h"
+
+using namespace carve;
+
+namespace
+{
+void waitFor (int ms)
+{
+    if (ms > 0)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
+}
+
+// Before the wait is over, whatever else the machine is busy with: the
+// message loop does not run at all.
+constexpr int early = 0;                                    // a hand's second finger
+constexpr int late = app::FirstFingerWait::waitMs + 60;     // one that took its time
+
+// Fingers on an editor. The desktop a test runs on has no touch source to
+// send from, so which finger an event is travels in its orientation.
+struct Fingers
+{
+    Fingers (juce::Component& editor, app::TwoFingerScroll& scroll) : on (editor)
+    {
+        scroll.identify = [this] (const juce::MouseEvent& e)
+        {
+            return std::optional (app::TwoFingerScroll::Finger { juce::roundToInt (e.orientation), isFinger });
+        };
+    }
+
+    void down (int finger, juce::Point<float> at)
+    {
+        pressed[finger] = at;
+        on.mouseDown (event (finger, at, false));
+    }
+
+    void move (int finger, juce::Point<float> at)  { on.mouseDrag (event (finger, at, true)); }
+    void up (int finger, juce::Point<float> at)    { on.mouseUp (event (finger, at, false)); }
+
+    juce::MouseEvent event (int finger, juce::Point<float> at, bool dragged) const
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), at, mods.withFlags (juce::ModifierKeys::leftButtonModifier),
+                 0.0f, (float) finger, 0.0f, 0.0f, 0.0f, &on, &on, now, pressed[finger], now, 1, dragged };
+    }
+
+    juce::Component& on;
+    juce::ModifierKeys mods;
+    bool isFinger = true;   // false: a pencil, or a mouse
+    juce::Point<float> pressed[2];
+};
+
+struct Roll
+{
+    Roll()
+    {
+        roll.setPattern (pattern);
+        roll.onPreviewNote = [this] (int, int) { ++heard; };
+        viewport.setViewedComponent (&roll, false);
+        viewport.setSize (600, 300);
+        viewport.setViewPosition (0, 500);
+    }
+
+    ~Roll()  { viewport.setViewedComponent (nullptr, false); }
+
+    juce::Point<float> at (double beat, int row) const
+    {
+        const auto left = (float) roll.getKeyboardWidth();
+        return { left + 4.0f + (float) (beat * roll.getPixelsPerBeat()), 600.0f + (float) (row * 12) };
+    }
+
+    int heard = 0;
+    juce::UndoManager undo;
+    model::Song song = model::Song::create ("Test");
+    model::Generator synth = song.addGenerator ("Synth", model::Generator::synthType, nullptr);
+    model::Pattern pattern = synth.addPattern ("A", 16.0, nullptr);
+    app::PianoRollComponent roll { undo };
+    juce::Viewport viewport;
+    Fingers fingers { roll, roll.getTwoFingerScroll() };
+};
+} // namespace
+
+TEST_CASE ("The first finger of two draws no note, plays none and leaves nothing to undo", "[two-finger]")
+{
+    Roll r;
+
+    // Something to redo: a scroll does not cost it.
+    r.undo.beginNewTransaction();
+    r.pattern.addNote (8.0, 1.0, 40, 100, &r.undo);
+    r.undo.undo();
+    const auto before = r.pattern.state.createCopy();
+    const auto view = r.viewport.getViewPosition();
+
+    r.fingers.down (0, r.at (1.0, 0));
+    r.fingers.move (0, r.at (1.0, 0).translated (0.0f, -3.0f));
+    waitFor (early);
+    CHECK (r.pattern.getNumNotes() == 0);
+    r.fingers.down (1, r.at (3.0, 0));
+    waitFor (late);   // the wait does not come round after all
+    r.fingers.move (0, r.at (1.0, 0).translated (0.0f, -40.0f));
+    r.fingers.move (1, r.at (3.0, 0).translated (0.0f, -40.0f));
+    CHECK (r.viewport.getViewPosition().y > view.y);
+    r.fingers.up (0, r.at (1.0, 0));
+    r.fingers.up (1, r.at (3.0, 0));
+    waitFor (late);
+
+    CHECK (r.pattern.state.isEquivalentTo (before));
+    CHECK (r.heard == 0);
+    CHECK (! r.undo.canUndo());
+    CHECK (r.undo.redo());
+    CHECK (r.pattern.getNumNotes() == 1);
+}
+
+TEST_CASE ("One finger still draws: at once on a tap, after the wait when held", "[two-finger]")
+{
+    Roll r;
+    r.fingers.down (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 0);
+    r.fingers.up (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);   // no message loop in between
+    CHECK (r.heard == 1);
+
+    // Held and drawn along: what the finger did in the meantime is done.
+    r.fingers.down (0, r.at (4.0, 0));
+    r.fingers.move (0, r.at (5.0, 0));
+    r.fingers.move (0, r.at (6.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+    waitFor (late);
+    REQUIRE (r.pattern.getNumNotes() == 2);
+    CHECK (r.pattern.getNote (1).getStart() == 6.0);
+    r.fingers.move (0, r.at (7.0, 0));
+    CHECK (r.pattern.getNote (1).getStart() == 7.0);
+    r.fingers.up (0, r.at (7.0, 0));
+
+    // The whole of it one step, as ever.
+    r.undo.undo();
+    CHECK (r.pattern.getNumNotes() == 1);
+}
+
+TEST_CASE ("A pencil and a mouse are not waited for", "[two-finger]")
+{
+    Roll r;
+    r.fingers.isFinger = false;
+    r.fingers.down (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+    CHECK (r.heard == 1);
+    r.fingers.up (0, r.at (1.0, 0));
+}
+
+TEST_CASE ("Whatever the first finger was on, a second takes it back", "[two-finger]")
+{
+    for (const auto wait : { early, late })
+    {
+        // Each on a pattern with two notes, both selected.
+        const auto check = [wait] (const char* what, app::PianoRollComponent::Tool tool, juce::ModifierKeys mods, double beat, double toBeat)
+        {
+            INFO (what << ", second finger after " << wait << " ms");
+            Roll r;
+            r.fingers.down (0, r.at (1.0, 0));
+            r.fingers.up (0, r.at (1.0, 0));
+            r.fingers.down (0, r.at (4.0, 0));
+            r.fingers.up (0, r.at (4.0, 0));
+            REQUIRE (r.pattern.getNumNotes() == 2);
+            r.pattern.getNote (0).setLength (1.0, nullptr);
+            r.pattern.getNote (1).setLength (1.0, nullptr);
+            r.roll.selectAllNotes();
+            r.roll.setTool (tool);
+            r.fingers.mods = mods;
+            const auto before = r.pattern.state.createCopy();
+            const auto heard = r.heard;
+
+            r.fingers.down (0, r.at (beat, 0));
+            waitFor (wait);
+            r.fingers.move (0, r.at (toBeat, 1));
+            r.fingers.down (1, r.at (beat + 2.0, 2));
+            r.fingers.move (0, r.at (toBeat + 1.0, 3));
+            r.fingers.up (1, r.at (beat + 2.0, 2));
+            r.fingers.up (0, r.at (toBeat + 1.0, 3));
+            waitFor (late);
+
+            CHECK (r.pattern.state.isEquivalentTo (before));
+            CHECK (r.roll.getNumSelectedNotes() == 2);
+
+            if (wait == early)
+                CHECK (r.heard == heard);
+
+            // The step to undo is the second note, as it was before.
+            CHECK (r.undo.undo());
+            CHECK (r.pattern.getNumNotes() == 1);
+        };
+
+        using Tool = app::PianoRollComponent::Tool;
+        check ("drawing", Tool::draw, {}, 8.0, 9.0);
+        check ("moving", Tool::draw, {}, 1.2, 2.2);
+        check ("resizing", Tool::draw, {}, 1.88, 3.0);
+        // The touch build's latched Alt, or a right button.
+        check ("erasing", Tool::draw, app::isTouchUi ? juce::ModifierKeys::altModifier : juce::ModifierKeys::rightButtonModifier, 1.2, 4.2);
+        check ("duplicating", Tool::draw, juce::ModifierKeys::commandModifier, 1.2, 6.2);
+        check ("a rubber band", Tool::select, {}, 8.0, 0.5);
+    }
+}
+
+TEST_CASE ("A finger lifted and put back goes on scrolling", "[two-finger]")
+{
+    Roll r;
+    r.fingers.down (0, r.at (1.0, 0));
+    r.fingers.down (1, r.at (3.0, 0));
+    r.fingers.up (0, r.at (1.0, 0));
+    r.fingers.down (0, r.at (1.0, 2));
+    waitFor (late);
+    const auto view = r.viewport.getViewPosition();
+    r.fingers.move (0, r.at (1.0, 0));
+    r.fingers.move (1, r.at (3.0, -2));
+    CHECK (r.viewport.getViewPosition().y > view.y);
+    CHECK (r.pattern.getNumNotes() == 0);
+    r.fingers.up (0, r.at (1.0, 0));
+    r.fingers.up (1, r.at (3.0, 0));
+
+    // And with both up, one finger draws again.
+    r.fingers.down (0, r.at (1.0, 0));
+    r.fingers.up (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+}
+
+TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-finger]")
+{
+    constexpr float firstRow = (float) app::toolStrip::height + 40.0f;
+
+    for (const auto wait : { early, late })
+    {
+        juce::UndoManager undo;
+        auto song = model::Song::create ("Test");
+        auto track = song.addGenerator ("Track", model::Generator::synthType, nullptr);
+        song.getPlaylist().addClip (track, track.addPattern ("A", 4.0, nullptr), 0.0, nullptr);
+        app::PlaylistComponent playlist { undo };
+        playlist.setSong (song);
+        playlist.setSelection (track.getId(), track.getPattern (0).getId());
+        juce::Viewport viewport;
+        viewport.setViewedComponent (&playlist, false);
+        viewport.setSize (900, 400);
+        playlist.hostViewportResized();
+        Fingers fingers { playlist, playlist.getTwoFingerScroll() };
+
+        const auto twoFingersFrom = [&] (juce::Point<float> at)
+        {
+            INFO ("from " << at.x << ", second finger after " << wait << " ms");
+            const auto before = song.state.createCopy();
+            fingers.down (0, at);
+            waitFor (wait);
+            fingers.move (0, at.translated (0.0f, 6.0f));
+            fingers.down (1, at.translated (150.0f, 0.0f));
+            fingers.up (0, at);
+            fingers.up (1, at);
+            waitFor (late);
+            CHECK (song.state.isEquivalentTo (before));
+            CHECK (! undo.canUndo());
+        };
+
+        twoFingersFrom ({ 600.0f, firstRow + 22.0f });   // empty grid: paints a clip
+        twoFingersFrom ({ 135.0f, firstRow + 22.0f });   // the clip: moves it
+        twoFingersFrom ({ 17.0f, firstRow + 33.0f });    // the row's mute
+        twoFingersFrom ({ 82.0f, firstRow + 33.0f });    // its volume
+
+        // And one finger on its own paints.
+        fingers.down (0, { 600.0f, firstRow + 22.0f });
+        fingers.up (0, { 600.0f, firstRow + 22.0f });
+        CHECK (song.getPlaylist().getItems().size() == 2);
+        viewport.setViewedComponent (nullptr, false);
+    }
+}
+
+TEST_CASE ("The wait is as long as it says, after a quiet spell too", "[two-finger]")
+{
+    Roll r;
+    app::FirstFingerWait wait;
+    double played = 0.0;
+    wait.play = [&played] (app::FirstFingerWait::Step, const juce::MouseEvent&) { played = juce::Time::getMillisecondCounterHiRes(); };
+
+    for (const int asleep : { 0, 30, 60, 90 })
+    {
+        juce::Thread::sleep (asleep);
+        played = 0.0;
+        const auto held = juce::Time::getMillisecondCounterHiRes();
+        wait.hold (r.fingers.event (0, {}, false));
+
+        for (int i = 0; i < 200 && wait.isHolding(); ++i)
+            waitFor (5);
+
+        CHECK (played - held > app::FirstFingerWait::waitMs - 2.0);
+    }
+}
