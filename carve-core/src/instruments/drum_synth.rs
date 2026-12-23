@@ -96,7 +96,7 @@ const FIELDS: &[Field] = &[
     ("kickClick", 0.0, 1.0, |p| &mut p.kick_click),
     ("snareSnappy", 0.0, 1.0, |p| &mut p.snare_snappy),
     ("snareDecay", 0.05, 0.6, |p| &mut p.snare_decay),
-    ("clapDecay", 0.05, 0.8, |p| &mut p.clap_decay),
+    ("clapDecay", 0.01, 0.8, |p| &mut p.clap_decay),
     ("closedHatDecay", 0.02, 0.3, |p| &mut p.closed_hat_decay),
     ("openHatDecay", 0.1, 1.5, |p| &mut p.open_hat_decay),
     ("tomDecay", 0.1, 1.0, |p| &mut p.tom_decay),

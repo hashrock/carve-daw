@@ -69,7 +69,9 @@ const std::array<kernels::ParameterInfo, 19> DrumSynthKernel::parameters {{
     { "kickClick", "kickClick", "Kick Click", 0.0f, 1.0f, 0.0f, 1.0f, 0.25f, percentText, percentValue },
     { "snareSnappy", "snareSnappy", "Snare Snappy", 0.0f, 1.0f, 0.0f, 1.0f, 0.6f, percentText, percentValue },
     { "snareDecay", "snareDecay", "Snare Decay", 0.05f, 0.6f, 0.0f, 0.6f, 0.05f, secondsText, secondsValue },
-    { "clapDecay", "clapDecay", "Clap Decay", 0.05f, 0.8f, 0.0f, 0.6f, 0.05f, secondsText, secondsValue },
+    // From 0.05 once: the knob's middle is where it was.
+    { "clapDecay", "clapDecay", "Clap Decay", 0.01f, 0.8f, 0.0f, kernels::skewForCentre (0.01f, 0.8f, 0.286f), 0.05f,
+      secondsText, secondsValue, false, 0.05f },
     { "closedHatDecay", "closedHatDecay", "Closed Hat Decay", 0.02f, 0.3f, 0.0f, 0.5f, 0.06f, secondsText, secondsValue },
     { "openHatDecay", "openHatDecay", "Open Hat Decay", 0.1f, 1.5f, 0.0f, 0.5f, 0.5f, secondsText, secondsValue },
     { "tomDecay", "tomDecay", "Tom Decay", 0.1f, 1.0f, 0.0f, 0.6f, 0.35f, secondsText, secondsValue },

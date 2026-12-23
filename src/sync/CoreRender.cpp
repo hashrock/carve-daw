@@ -286,7 +286,8 @@ namespace
                         points.push_back ({ song.secondsFromBeats (point.getBeat()), point.getValue(), point.getCurve() });
             if (points.empty())
                 continue;
-            auto stream = std::make_unique<plugins::AutomationStream> (std::move (points), juce::Range<float> (info.start, info.end));
+            const auto range = kernels::automationRangeOf (info, points, [] (const auto& point) { return point.value; });
+            auto stream = std::make_unique<plugins::AutomationStream> (std::move (points), range);
             if (stream->isEmpty())
                 i.fixed[p] = stream->fixedValue();
             else

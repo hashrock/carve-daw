@@ -78,6 +78,12 @@ struct ParameterInfo
     // as its inverse): a knob and an automation lane run from `end` up to
     // `start`, so that up is still more. What is stored does not change.
     bool reversed = false;
+
+    // Where `start` was before the range was widened downwards, for a
+    // parameter whose range was. A curve is thinned by a share of its range's
+    // length (carve-core's automation.rs), so one drawn before the widening
+    // would come out a little different: automationRangeOf reads it as then.
+    std::optional<float> narrowerStart {};
 };
 
 // Where a value sits on a knob, 0 to 1, and back.
@@ -91,6 +97,21 @@ inline juce::NormalisableRange<float> knobRangeOf (const ParameterInfo& info)
              [range] (float, float, float position) { return range.convertFrom0to1 (1.0f - position); },
              [range] (float, float, float value) { return 1.0f - range.convertTo0to1 (value); },
              [range] (float, float, float value) { return range.snapToLegalValue (value); } };
+}
+
+// The range a curve of these values is read with: the parameter's, or, where
+// they all lie in what it was before it was widened, that.
+template <typename Points, typename ValueOf>
+juce::Range<float> automationRangeOf (const ParameterInfo& info, const Points& points, ValueOf&& valueOf)
+{
+    if (! info.narrowerStart)
+        return { info.start, info.end };
+
+    for (const auto& point : points)
+        if ((float) valueOf (point) < *info.narrowerStart)
+            return { info.start, info.end };
+
+    return { *info.narrowerStart, info.end };
 }
 
 // What prepare() is told: the rate and the most samples one block will have,

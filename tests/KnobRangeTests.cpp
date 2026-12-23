@@ -2,12 +2,14 @@
 // Compressor's ratio, which is stored as its inverse and shown reversed.
 
 #include <cmath>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
+#include "plugins/DrumSynthKernel.h"
 #include "plugins/Parameter.h"
 
 using namespace carve;
@@ -45,4 +47,35 @@ TEST_CASE ("A reversed knob reads back where it was set, and stores the same val
         parameter.setParameter (0.25f);
         RC_ASSERT (parameter.getCurrentValue() == 0.25f);
     }));
+}
+
+TEST_CASE ("The clap goes down to 10 ms, its knob's middle where it was", "[knob-range]")
+{
+    using D = plugins::DrumSynthKernel;
+    const auto& decay = D::parameters[D::clapDecay];
+    const auto range = kernels::knobRangeOf (decay);
+    const auto before = juce::NormalisableRange<float> (0.05f, 0.8f, 0.0f, 0.6f);
+
+    CHECK (decay.defaultValue == 0.05f);
+    CHECK (range.convertFrom0to1 (0.0f) == 0.01f);
+    CHECK (range.convertFrom0to1 (1.0f) == 0.8f);
+    CHECK (std::abs (range.convertFrom0to1 (0.5f) - before.convertFrom0to1 (0.5f)) < 0.001f);
+    CHECK (decay.toText (0.01f) == "10 ms");
+    CHECK (std::abs (decay.fromText ("10 ms") - 0.01f) < 1.0e-6f);
+}
+
+TEST_CASE ("A curve from before a range was widened is read with the range it had", "[knob-range]")
+{
+    using D = plugins::DrumSynthKernel;
+    const auto& decay = D::parameters[D::clapDecay];
+    const auto rangeFor = [] (const kernels::ParameterInfo& info, const std::vector<float>& values)
+    {
+        return kernels::automationRangeOf (info, values, [] (float value) { return value; });
+    };
+
+    CHECK (rangeFor (decay, { 0.05f, 0.3f, 0.8f }) == juce::Range<float> (0.05f, 0.8f));
+    CHECK (rangeFor (decay, { 0.3f, 0.02f }) == juce::Range<float> (0.01f, 0.8f));
+
+    const auto& snare = D::parameters[D::snareDecay];
+    CHECK (rangeFor (snare, { 0.3f }) == juce::Range<float> (snare.start, snare.end));
 }

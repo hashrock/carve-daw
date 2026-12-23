@@ -531,8 +531,9 @@ namespace
                 if (curve.points.empty())
                     continue;
                 curve.param = (int) p;
-                curve.start = parameters[p].start;
-                curve.end = parameters[p].end;
+                const auto range = kernels::automationRangeOf (parameters[p], curve.points, [] (const auto& point) { return point.value; });
+                curve.start = range.getStart();
+                curve.end = range.getEnd();
                 spec.automation.push_back (std::move (curve));
             }
         }
