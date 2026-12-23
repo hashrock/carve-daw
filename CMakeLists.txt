@@ -1835,6 +1835,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
         tests/TwoFingerTests.cpp
+        tests/TouchTraceReplay.cpp
         tests/TrackPanelTests.cpp
         src/app/ClipPropertiesPanel.cpp
         # The plain one on macOS too: a test is in no sandbox.

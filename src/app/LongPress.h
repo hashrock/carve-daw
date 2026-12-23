@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "AccentColour.h"
@@ -52,6 +54,19 @@ class LongPressAsRightClick : public juce::MouseListener,
 public:
     LongPressAsRightClick() = default;
 
+    // Whether a finger other than the first is on the screen. A test, on a
+    // desktop with no touch screen, answers for its own.
+    std::function<bool()> anotherFingerIsDown = []
+    {
+        const auto& desktop = juce::Desktop::getInstance();
+
+        for (int i = 0; i < desktop.getNumMouseSources(); ++i)
+            if (const auto* finger = desktop.getMouseSource (i); finger->isTouch() && finger->getIndex() != 0 && finger->isDragging())
+                return true;
+
+        return false;
+    };
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         stopTimer();
@@ -79,6 +94,11 @@ public:
             return;
 
         if (! wantsLongPress (e.eventComponent))
+            return;
+
+        // Two fingers scrolling, and the first put back: held still, it is
+        // still a scroll.
+        if (anotherFingerIsDown())
             return;
 
         target = e.eventComponent;

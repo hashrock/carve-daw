@@ -137,6 +137,7 @@ void PianoRollComponent::setPattern (std::optional<model::Pattern> newPattern)
     pattern = std::move (newPattern);
     dragMode = DragMode::none;
     draggedNote.reset();
+    twoFingerScroll.contentChanged();
 
     // the selection belongs to the pattern that was on screen, not to the roll
     selectedNotes.clear();

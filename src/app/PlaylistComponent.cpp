@@ -147,6 +147,8 @@ void PlaylistComponent::setSong (model::Song newSong)
     song.state.addListener (this);
 
     drag = {};
+    twoFingerScroll.contentChanged();
+    getProperties().remove (noLongPressProperty);   // left by a drag on a knob
     volumePopup.reset();   // with no undo step to end: the history is another song's
     lengthGesture.reset();
     fileDropTarget.reset();

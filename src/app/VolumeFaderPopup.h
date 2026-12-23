@@ -24,7 +24,7 @@ namespace carve::app
 class VolumeFaderPopup : public juce::Component
 {
 public:
-    explicit VolumeFaderPopup (juce::String trackId) : generatorId (std::move (trackId))
+    VolumeFaderPopup (juce::String trackId, float volumeDb) : generatorId (std::move (trackId)), firstDb (volumeDb)
     {
         setWantsKeyboardFocus (false);
         optOutOfLongPress (*this);   // nothing in it has a menu to hold for
@@ -46,6 +46,7 @@ public:
     std::function<void (bool secondFinger)> onDismiss;
 
     const juce::String& getGeneratorId() const   { return generatorId; }
+    float getFirstDb() const                     { return firstDb; }   // as it came up
     juce::Slider& getFader()                     { return box.fader; }
     juce::Rectangle<int> getBoxBounds() const    { return box.getBounds(); }
 
@@ -153,6 +154,7 @@ private:
     };
 
     const juce::String generatorId;
+    const float firstDb;
     Box box;
     bool shown = false;
 

@@ -9,6 +9,7 @@
 | `notes.qnt` | note-on / note-off（再生中の編集でクリップが鳴らす音符、ライブ入力の鍵盤） |
 | `midiimport.qnt` | MIDI を曲として読み込むときのテンポ・拍子、長いパターンの長さの上限、分割で作る配置の数 |
 | `transport.qnt` | carve-core の再生・停止（コマンドのキューと backlog、停止・シーク・ループ、再生中の差し替え、別の文書を開くとき、ライブの鍵盤、シンガー） |
+| `touch.qnt` | Playlist に触れる指（2 本指、80 ms の待ち、長押し、音量のポップアップ、取り消し） |
 
 ## CI での実行
 
@@ -350,3 +351,48 @@ python3 scripts/quint-traces.py --spec transport-app
 - `CorePlayback::startOver` のホスト側（取っておいたカーネル、`clipCache`）、書き出し中の停止（`setSuspended`。そのあいだアプリは読み込まない）
 - 止まりすぎ。クリップの離鍵が同じ鍵のライブの音も止めるのは、止まらない音にはならないので見ていない
 
+# touch.qnt: 指の順番
+
+Playlist に 2 本までの指が触れたとき、何が始まり、何が取り消されるかのモデル。押す・動かす・離す・80 ms の時間切れ・長押し・ポップアップの開閉・指の下の部品が消える・Esc・別の曲を開く・画面の回転を、好きな順に起こす。対応する実装（`FirstFingerWait`、`TwoFingerScroll`、`LongPressAsRightClick`、`VolumeFaderPopup`、`PlaylistComponent` のドラッグ）は、ファイルの冒頭に書いてある。
+
+### 不変条件
+
+| 名前 | 内容 |
+|---|---|
+| `scrollBeginsNothing` | 2 本指のスクロールは、曲を何も変えない |
+| `editsStay` | 1 本目が別の場所にある 2 本目は、前の編集を取り消さない |
+| `onlyAHeldPressIsTimed` | 長押しを計るのは、押した部品の上に指があるときだけ |
+| `restIsRest` | 指が全部離れたら、何も途中で残らず、次の長押しも効く |
+| `oneStep` | 1 つの操作（ポップアップを開いてから閉じるまで）は、undo 1 回で元に戻る |
+| `noEmptyStep` | 音量のドラッグを取り消したあとに、何もしない undo が残らない |
+| `pressStaysInItsSong` | 押したときの曲と違う曲には、何もしない |
+| `dragHasItsFader` | つまみのドラッグ中は、そのフェーダーが出ている |
+
+### 見つけた不具合
+
+`touchFixed` が今の実装。ほかのモジュールは定数を 1 つだけ変えた、直す前の動きで、どれも `violates` で反例が出る。
+
+| モジュール | 直す前の動き |
+|---|---|
+| `touchNoWait`、`touchNoRejoin` | 585c0ec8 より前。2 本指の 1 本目で描く。スクロール中に離して置き直した指で描く |
+| `touchDismissTimes` | 6155c8cb より前。ポップアップを閉じた指で、長押しのリングが出る |
+| `touchOthersFirst` | 1 本目がツールバーやフェーダーの上にあるとき（長押しのあとも）、2 本目が Playlist に触れると、直前の編集が取り消される |
+| `touchTimesBeside` | スクロール中に離して置き直した指を止めると、長押しのリングが出る。もう 1 本を離したあとも止めていると、下の Clip が消える |
+| `touchHeldOver` | 押してから曲が替わると、待っていた押下や長押しが新しい曲に効く |
+| `touchKeepsOff` | つまみのドラッグが Esc や曲の差し替えで切れると、次の 1 回だけ長押しが効かない |
+| `touchHalfBack` | つまみを持ったまま画面を回すと、フェーダーが消えたままドラッグが続き、undo が 2 回に分かれる |
+| `touchEmptyStep` | 開いているフェーダーのつまみのドラッグを取り消すと、何もしない undo が 1 回残る |
+
+585c0ec8 の「描いて音も鳴らす」は、モデルでは「2 本目が来たときに 1 本目の操作が始まっている」こととして見る。
+
+長押しは、空いた場所では描いた Clip を消すので、undo は 2 回分残る（直していない。`oneStep` は長押しで区切る）。
+
+### C++ へのリプレイ
+
+`tests/traces/touch/` のトレースを、`carve-sync-tests` の「Quint traces of fingers replay on the app's own playlist」（`tests/TouchTraceReplay.cpp`）が本物の Playlist で再生し、各ステップで Clip、音量、undo の数、出ているフェーダー、長押しが効くかを比べる。1 本目の指は JUCE の配送を通す（指の下の部品が消えたときの振る舞いがそこで決まるため）。デスクトップの JUCE は入力元を 1 つしか持たないので、2 本目はテストが配る。
+
+ピアノロールと Flipbook のキャンバスはモデルに入れていない（ピアノロールは同じ `TwoFingerScroll` を使い、`tests/TwoFingerTests.cpp` で確かめる）。
+
+```sh
+python3 scripts/quint-traces.py --spec touch   # 24 本 × 30 ステップと名前付きの手順、seed 7
+```

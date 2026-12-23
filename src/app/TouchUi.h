@@ -109,6 +109,11 @@ public:
         {
             down[0] = true;
 
+            if (known->waits && e.mods.isPopupMenu() && pressIsOld)
+                return true;
+
+            pressIsOld = false;
+
             // Lifted and put back while the other stayed: the same scroll
             // goes on.
             if (swallowing && down[1])
@@ -127,6 +132,13 @@ public:
             firstFinger.hold (e);
             return true;
         }
+
+        // The first finger is on something else -- a toolbar, the volume's
+        // fader -- or has had its long press: this one is not the second of
+        // two here. Taking back "the first one's gesture" would take back
+        // the last edit.
+        if (! down[0])
+            return true;
 
         // Nothing has begun: there is nothing to call off.
         const bool began = ! firstFinger.isHolding();
@@ -151,7 +163,7 @@ public:
 
         const auto finger = known->index;
 
-        if (finger > 1)
+        if (finger > 1 || isStray (finger))
             return true;
 
         // In screen coordinates: the editor itself moves as it scrolls.
@@ -206,7 +218,7 @@ public:
 
         const auto finger = known->index;
 
-        if (finger > 1)
+        if (finger > 1 || isStray (finger))
             return true;
 
         down[finger] = false;
@@ -229,7 +241,20 @@ public:
         return true;
     }
 
+    // What the editor shows is another song or pattern now. A finger still on
+    // it pressed the one before: what is kept back of it is dropped, and so
+    // is its long press, whose right click would clear what is there now.
+    void contentChanged()
+    {
+        firstFinger.drop();
+        pressIsOld = true;
+    }
+
 private:
+    // One that was no second finger as it came down is none as it moves and
+    // lifts, though the first may have come here since.
+    bool isStray (int finger) const  { return finger == 1 && ! down[1]; }
+
     // Fingers closer than this along an axis are not measuring it.
     static constexpr int minimumSpan = 40;
     static constexpr int pinchThreshold = 24;
@@ -273,6 +298,7 @@ private:
 
     FirstFingerWait firstFinger;
     bool playingBack = false;
+    bool pressIsOld = false;
 };
 
 // The same mouse event with some modifier keys held as well. A touch screen

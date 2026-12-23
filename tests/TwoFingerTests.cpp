@@ -232,6 +232,43 @@ TEST_CASE ("A finger lifted and put back goes on scrolling", "[two-finger]")
     CHECK (r.pattern.getNumNotes() == 1);
 }
 
+TEST_CASE ("A finger whose first is elsewhere takes nothing back", "[two-finger]")
+{
+    Roll r;
+    r.fingers.down (0, r.at (1.0, 0));
+    r.fingers.up (0, r.at (1.0, 0));
+    REQUIRE (r.pattern.getNumNotes() == 1);
+
+    // The other hand rests on a toolbar: only the second finger comes here.
+    r.fingers.down (1, r.at (4.0, 0));
+    r.fingers.move (1, r.at (5.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+
+    // One that comes meanwhile is on its own, whatever the stray one does.
+    r.fingers.down (0, r.at (8.0, 0));
+    r.fingers.up (1, r.at (5.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+    r.fingers.up (0, r.at (8.0, 0));
+    CHECK (r.pattern.getNumNotes() == 2);
+}
+
+TEST_CASE ("A press kept back is not played into another pattern", "[two-finger]")
+{
+    Roll r;
+    auto other = r.synth.addPattern ("B", 16.0, nullptr);
+    r.fingers.down (0, r.at (1.0, 0));
+    r.roll.setPattern (other);
+    waitFor (late);
+    r.fingers.up (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 0);
+    CHECK (other.getNumNotes() == 0);
+
+    // The next is one again.
+    r.fingers.down (0, r.at (1.0, 0));
+    r.fingers.up (0, r.at (1.0, 0));
+    CHECK (other.getNumNotes() == 1);
+}
+
 TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-finger]")
 {
     constexpr float firstRow = (float) app::toolStrip::height + 40.0f;

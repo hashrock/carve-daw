@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the Quint traces the tests replay against the real code.
 
-  python3 scripts/quint-traces.py [--spec document|transport|transport-app|all] [--traces N] [--steps N] [--seed 7]
+  python3 scripts/quint-traces.py [--spec document|transport|transport-app|touch|all] [--traces N] [--steps N] [--seed 7]
 
 Runs a spec's main module through `quint run` (which has to be on the PATH:
 npm i -g @informalsystems/quint), checking `holds` on every state, and
@@ -25,6 +25,10 @@ writes each trace to tests/traces/<spec>/NN.itf.json:
              tests/TransportTraceReplay.cpp in carve-sync-tests through the
              app's own Transport and CorePlayback, over carve-core: what
              turns beats into seconds, and at which song's tempo.
+  touch      spec/touch.qnt's `touchFixed`, 24 traces of 30 steps and its
+             scenarios. Replayed by tests/TouchTraceReplay.cpp in
+             carve-sync-tests: the fingers put on a real playlist in a
+             window, with the volume's fader and the long press.
 
 The traces are committed, so the tests need no Quint. Run this again after
 a change to the spec and commit what it writes; with the same seed and the
@@ -74,6 +78,15 @@ def transport_state(plain):
     return kept
 
 
+def touch_state(plain):
+    s = plain["s"]
+    kept = {"lastAction": plain["lastAction"]}
+    kept.update({name: s[name] for name in ["doc", "popup", "noLongPress", "timing", "down"]})
+    kept["held"] = s["held"]["is"]
+    kept["undoSteps"] = big(len(s["history"]))
+    return kept
+
+
 def transport_app_state(plain):
     kept = {name: plain[name] for name in ["lastAction", "tempo", "loadedTempo", "uiLoop", "playing", "pos"]}
     kept["playerTempo"] = plain["arr"]["tempo"]
@@ -88,6 +101,7 @@ SPECS = {
     "transport": {"main": "transportFixed", "traces": 24, "steps": 40, "state": transport_state, "tests": True},
     "transport-app": {"spec": "transport", "main": "transportApp", "step": "timeStep", "traces": 24, "steps": 40,
                       "state": transport_app_state, "tests": True},
+    "touch": {"main": "touchFixed", "traces": 24, "steps": 30, "state": touch_state, "tests": True},
 }
 
 
@@ -117,7 +131,8 @@ def generate(quint, name, traces, steps, seed):
                             f"--seed={seed}", f"--out-itf={tests}/{{test}}_{{seq}}.itf.json"],
                            check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
             for path in sorted(tests.glob("*.itf.json")):
-                test = path.name.rsplit("_", 1)[0]
+                # Without the module's path: Windows has no ":" in a file name.
+                test = path.name.rsplit("_", 1)[0].split("::")[-1]
                 files.append((test, path, test))
 
         if out_dir.exists():

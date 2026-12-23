@@ -1269,6 +1269,7 @@ bool PlaylistComponent::cancelDrag()
     else if (dragAs<VolumeDrag>() != nullptr)
     {
         takeBackVolumeDrag();
+        getProperties().remove (noLongPressProperty);
     }
     else if (dragAs<RowDrag>() == nullptr)
     {

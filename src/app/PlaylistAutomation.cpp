@@ -165,7 +165,7 @@ void PlaylistComponent::showVolumePopup (const model::Generator& generator, int 
         return;
 
     auto* window = getTopLevelComponent();
-    volumePopup = std::make_unique<VolumeFaderPopup> (generator.getId());
+    volumePopup = std::make_unique<VolumeFaderPopup> (generator.getId(), generator.getVolumeDb());
     volumePopup->setVolumeDb (generator.getVolumeDb());
     volumePopup->setLevelDb (rowMeters.getLevelDb (generator.getId()));
 
@@ -182,10 +182,13 @@ void PlaylistComponent::showVolumePopup (const model::Generator& generator, int 
     };
     volumePopup->onDismiss = [this] (bool secondFinger)
     {
-        // Two fingers that landed far apart in time: a scroll after all.
-        if (secondFinger && dragAs<VolumeDrag>() != nullptr)
+        if (dragAs<VolumeDrag>() != nullptr)
         {
-            takeBackVolumeDrag();
+            // Two fingers that landed far apart in time: a scroll after all.
+            // Otherwise the window has turned: what was set stays.
+            if (secondFinger)
+                takeBackVolumeDrag();
+
             drag = {};
             getProperties().remove (noLongPressProperty);
         }
@@ -210,7 +213,9 @@ void PlaylistComponent::takeBackVolumeDrag()
 {
     const auto held = *dragAs<VolumeDrag>();
 
-    if (! held.dbToGoBackTo)
+    // Back to where the fader came up at, the step is undone whole: written
+    // back, it would stay as one that does nothing.
+    if (! held.dbToGoBackTo || (volumePopup != nullptr && juce::exactlyEqual (*held.dbToGoBackTo, volumePopup->getFirstDb())))
         undoManager.undoCurrentTransactionOnly();
     else if (auto generator = song.findGenerator (held.generatorId))
         generator->setVolumeDb (*held.dbToGoBackTo, &undoManager);
