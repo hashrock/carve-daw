@@ -560,6 +560,17 @@ fn the_playhead_shows_what_is_heard() {
     }
     assert_eq!(block(&mut controller), (15_632, 14_632));
 
+    // The tempo halved as it plays: twice as many samples to where it is and
+    // to where it is heard, which go on from there one block at a time.
+    let mut slow = s.clone();
+    slow.bpm = 60.0;
+    let (a, _, _) = Arrangement::prepare_against(&slow, 48000.0, 512, None, Some(&host())).unwrap();
+    controller.replace(a).unwrap();
+    assert_eq!(block(&mut controller), (31_776, 29_776));
+    assert_eq!(block(&mut controller), (32_288, 31_288));
+    // A latency on, all that is heard is at the new tempo.
+    assert_eq!(block(&mut controller), (32_800, 31_800));
+
     // A jump: held at once, then on from there.
     controller.seek(48_000).unwrap();
     assert_eq!(block(&mut controller), (48_512, 48_000));

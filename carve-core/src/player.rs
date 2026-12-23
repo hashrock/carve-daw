@@ -1457,7 +1457,7 @@ pub struct Player {
     /// (`elapsed`, `position`) where playback started, jumped or wrapped,
     /// oldest first: where the sound leaving now came from. Cleared by a
     /// start or a jump, so the playhead holds there; a wrap keeps what came
-    /// before it. Fixed size, the oldest dropped.
+    /// before it. A new tempo starts them again, from where it is heard. Fixed size, the oldest dropped.
     marks: [(u64, u64); MARKS],
     mark_count: usize,
     /// The last sample put out, and what is still to be added to the output
@@ -1678,6 +1678,7 @@ impl Player {
                     }
                 }
                 Command::Replace(mut new) => {
+                    let heard = self.audible();
                     let mut old = self.arrangement.take();
                     if let Some(old) = old.as_deref_mut() {
                         // Where the song is, musically, stays put when its
@@ -1686,8 +1687,18 @@ impl Player {
                             let at = |s: u64| new.tempo.beat_to_sample(old.tempo.sample_to_beat(s));
                             self.position = at(self.position);
                             self.looping = self.looping.map(|(a, b)| (at(a), at(b).max(at(a) + 1)));
-                            for m in &mut self.marks[..self.mark_count] {
-                                m.1 = at(m.1);
+                            // What was put out since a mark was at the old
+                            // tempo: counted on from it at the new one, the
+                            // playhead would be off by the difference. Marked
+                            // afresh, where it is heard and where it plays.
+                            if self.mark_count > 0 {
+                                let since = self.elapsed.saturating_sub(old.latency as u64).max(self.marks[0].0);
+                                self.mark_count = 0;
+                                if since < self.elapsed {
+                                    self.marks[0] = (since, at(heard));
+                                    self.mark_count = 1;
+                                }
+                                self.mark();
                             }
                         }
                     }
