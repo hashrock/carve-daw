@@ -8,6 +8,7 @@
 #include "FaderTaper.h"
 #include "Fonts.h"
 #include "LevelMeterView.h"
+#include "LongPress.h"
 #include "model/SongModel.h"
 
 namespace carve::app
@@ -26,6 +27,7 @@ public:
     explicit VolumeFaderPopup (juce::String trackId) : generatorId (std::move (trackId))
     {
         setWantsKeyboardFocus (false);
+        optOutOfLongPress (*this);   // nothing in it has a menu to hold for
         addAndMakeVisible (box);
         box.fader.onValueChange = [this]
         {

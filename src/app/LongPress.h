@@ -71,6 +71,13 @@ public:
 
         cancel();
 
+        // The press took away what it was on (a popup put away by a touch
+        // outside it). JUCE names the nearest parent left in its place, and
+        // tells nobody of that finger's moves or of its lifting: a press
+        // timed here would never end. It has done what it was for.
+        if (e.source.getComponentUnderMouse() == nullptr)
+            return;
+
         if (! wantsLongPress (e.eventComponent))
             return;
 

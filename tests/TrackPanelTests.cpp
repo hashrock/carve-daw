@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "WindowlessPeer.h"
 #include "app/ChosenFile.h"
 #include "app/ClipPropertiesPanel.h"
 #include "app/FaderTaper.h"
@@ -678,6 +679,127 @@ TEST_CASE ("A second finger takes back what the first did to the volume", "[row-
     again.to (knob.y - 30.0f);
     p.playlist.getVolumePopup()->onDismiss (true);
     CHECK (std::abs (track.getVolumeDb() + 15.0f) < 1.0e-3f);
+}
+
+namespace
+{
+// The playlist in a window of its own, on no screen, pressed the way the
+// system presses one: through the window's peer, so what JUCE tells the
+// component, and the listener that times long presses, is what it tells the
+// app -- even of a press whose component goes away under it.
+struct PressedWindow
+{
+    explicit PressedWindow (Playlist& p) : playlist (p.playlist)
+    {
+        window.setBounds (0, 0, 900, 400);
+        window.addAndMakeVisible (p.viewport);
+        window.setVisible (true);
+        window.addToDesktop (0);
+        juce::Desktop::getInstance().addGlobalMouseListener (&longPress);
+    }
+
+    ~PressedWindow()
+    {
+        lift();
+        juce::Desktop::getInstance().removeGlobalMouseListener (&longPress);
+        window.removeAllChildren();
+    }
+
+    void press (juce::Point<float> at)   { touch (at, juce::ModifierKeys::leftButtonModifier); }
+    void lift()                          { touch (last, {}); }
+
+    // The finger down, wherever it has moved to, or up.
+    void touch (juce::Point<float> at, juce::ModifierKeys mods)
+    {
+        last = at;
+        window.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, at, mods, 0.0f, 0.0f,
+                                            juce::Time::currentTimeMillis());
+    }
+
+    // Held for this long; whether anything was put over the window, which is
+    // what the long press's ring is.
+    bool ringWhileHeld (int ms)
+    {
+        const auto before = window.getNumChildComponents();
+        bool seen = false;
+        for (const auto until = juce::Time::getMillisecondCounter() + (juce::uint32) ms; juce::Time::getMillisecondCounter() < until;)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            seen = seen || window.getNumChildComponents() > before;
+        }
+        return seen;
+    }
+
+    juce::Point<float> inWindow (const juce::Component& c, juce::Point<float> at) const  { return window.getLocalPoint (&c, at); }
+
+    struct Window : test::WindowlessComponent
+    {
+        void mouseDown (const juce::MouseEvent&) override  { ++presses; }
+        int presses = 0;
+    };
+
+    PlaylistComponent& playlist;
+    app::LongPressAsRightClick longPress;
+    Window window;
+    juce::Point<float> last;
+};
+} // namespace
+
+TEST_CASE ("The touch that puts the volume's fader away begins nothing until it is lifted", "[row-volume][volume-popup]")
+{
+    Playlist p (3);
+    p.playlist.setUsesVolumePopup (true);
+    PressedWindow w (p);
+    auto track = p.song.getGenerator (0);
+    const auto before = track.getVolumeDb();
+    const auto clips = p.song.getPlaylist().getItems().size();
+    p.undo.clearUndoHistory();
+
+    // A tap on the knob, and the fader taken hold of and moved, held as long
+    // as anybody likes.
+    w.press (w.inWindow (p.playlist, knobOf (0)));
+    w.lift();
+    REQUIRE (p.playlist.getVolumePopup() != nullptr);
+    auto& popup = *p.playlist.getVolumePopup();
+    const auto onFader = w.inWindow (popup.getFader(), popup.getFader().getLocalBounds().getCentre().toFloat());
+    w.press (onFader);
+    w.touch (onFader.translated (0.0f, 30.0f), juce::ModifierKeys::leftButtonModifier);
+    CHECK (! w.ringWhileHeld (300));
+    w.lift();
+    const auto moved = track.getVolumeDb();
+    CHECK (moved < before);
+
+    // Held on the panel round the fader: there is no menu there to wait for.
+    w.press (w.inWindow (popup, popup.getBoxBounds().getTopLeft().toFloat().translated (6.0f, 6.0f)));
+    CHECK (! w.ringWhileHeld (300));
+    w.lift();
+    REQUIRE (p.playlist.getVolumePopup() != nullptr);
+
+    // Outside it, on a clip: the fader goes at once. The finger stays, moves
+    // about and is lifted, and none of it is a press on anything.
+    const auto outside = w.inWindow (popup, popup.getBoxBounds().getTopRight().toFloat().translated (60.0f, 60.0f));
+    w.press (outside);
+    CHECK (p.playlist.getVolumePopup() == nullptr);
+    CHECK (! w.ringWhileHeld (700));
+    w.touch (outside.translated (50.0f, 20.0f), juce::ModifierKeys::leftButtonModifier);
+    CHECK (! w.ringWhileHeld (200));
+    w.lift();
+    CHECK (! w.ringWhileHeld (700));
+    CHECK (w.window.presses == 0);
+    CHECK (p.selected == 0);
+    CHECK (p.song.getPlaylist().getItems().size() == clips);
+    CHECK (track.getVolumeDb() == moved);
+
+    // One undo for all of it.
+    REQUIRE (p.undo.canUndo());
+    p.undo.undo();
+    CHECK (track.getVolumeDb() == before);
+    CHECK (! p.undo.canUndo());
+
+    // The next press is one again, long and all.
+    w.press (outside);
+    CHECK (w.ringWhileHeld (400));
+    w.lift();
 }
 
 TEST_CASE ("The volume's fader stays inside the window, clear of the knob", "[row-volume][volume-popup]")
