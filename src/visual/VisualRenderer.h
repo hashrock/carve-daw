@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include <juce_graphics/juce_graphics.h>
@@ -68,6 +69,20 @@ struct VisualScene
     // is soloed, are not drawn.
     static VisualScene build (const model::Song&, const sync::Audition*);
 };
+
+// What an effect does to a picture at a moment of one of its rounds, in video
+// pixels: apart from the drawing, for a test to read.
+struct Motion
+{
+    float x = 0.0f, y = 0.0f;
+    float scale = 1.0f;
+    float radians = 0.0f;   // clockwise
+    float flash = 0.0f;     // white over the frame, 0..1
+    bool hidden = false;
+};
+
+// `seed` is what a shake's direction is drawn from.
+Motion motionAt (const model::VisualLook&, model::EffectRound, uint32_t seed);
 
 // Draws the frame at `seconds` on the edit's timeline into `area` (which
 // should be the scene's shape; it is letterboxed otherwise). The background

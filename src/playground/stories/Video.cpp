@@ -109,6 +109,59 @@ namespace
         app::VideoView view;
     };
 
+    // Every effect across a beat and into the next: a row each, a column a
+    // sixteenth, from a clip that starts part way into the beat before.
+    class EffectSheet : public juce::Component
+    {
+    public:
+        explicit EffectSheet (float amountToUse, bool withTempoChange) : amount (amountToUse)
+        {
+            auto titles = song.addGenerator ("Titles", model::Generator::visualSamplerType, nullptr);
+            clip = song.getPlaylist().addVisualClip (titles, backdrop(), 0.7, 8.0, nullptr).state;
+            clip.setProperty (model::ids::amount, amount, nullptr);
+
+            if (withTempoChange)
+                song.addTempoChange (1.5, 63.0, nullptr);
+
+            setSize (labelWidth + columns * (cellWidth + gap), headerHeight + rows * (cellHeight + gap));
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (juce::Colour (0xff1e1e22));
+            g.setFont (juce::FontOptions (12.0f));
+
+            for (int column = 0; column < columns; ++column)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawText (juce::String (1.0 + column * 0.25, 2), cellAt (0, column).withY (0).withHeight (headerHeight), juce::Justification::centred);
+            }
+
+            for (int row = 0; row < rows; ++row)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawText (model::VisualLook::getEffectNames()[row + 1], 4, cellAt (row, 0).getY(), labelWidth, cellHeight, juce::Justification::centredLeft);
+                model::VisualLook (clip).setEffect ((model::VisualLook::Effect) (row + 1), nullptr);
+                const auto scene = visual::VisualScene::build (song, nullptr);
+
+                for (int column = 0; column < columns; ++column)
+                    visual::renderFrame (g, cellAt (row, column).toFloat(), scene, song.secondsFromBeats (1.0 + column * 0.25), visual::getSharedMediaCache());
+            }
+        }
+
+    private:
+        static constexpr int rows = 7, columns = 9, cellWidth = 128, cellHeight = 72, gap = 4, labelWidth = 60, headerHeight = 20;
+
+        static juce::Rectangle<int> cellAt (int row, int column)
+        {
+            return { labelWidth + column * (cellWidth + gap), headerHeight + row * (cellHeight + gap), cellWidth, cellHeight };
+        }
+
+        float amount;
+        model::Song song = model::Song::create ("Video");
+        juce::ValueTree clip;
+    };
+
     carve::playground::Factory video (VideoOptions options)
     {
         return [options] { return std::make_unique<VideoHarness> (options); };
@@ -121,4 +174,6 @@ CARVE_STORY ("Video", "VideoView")
     story.add ("Backdrop row moved to the top", video ({ .backdropOnTop = true }));
     story.add ("Flipbook on white paper over a backdrop", video ({ .clearPaper = false }));
     story.add ("Upright, as a short video", video ({ .portrait = true }));
+    story.add ("Effects, beat by beat", [] { return std::make_unique<EffectSheet> (0.5f, false); });
+    story.add ("Effects, over a tempo change", [] { return std::make_unique<EffectSheet> (0.5f, true); });
 }

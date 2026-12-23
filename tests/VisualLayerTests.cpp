@@ -3,6 +3,8 @@
 // is in a video editor. Rendered for real here, into an image, and read back
 // pixel by pixel -- the order is only visible once something is drawn.
 
+#include <cmath>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "ModelAssertions.h"
@@ -164,4 +166,168 @@ TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "
     f.um.undo();
     CHECK (f.song.getVideoShape() == Song::VideoShape::landscape);
     CHECK (! f.song.state.hasProperty (ids::videoShape));
+}
+
+//==============================================================================
+// Effects on the beat
+
+namespace
+{
+using Motions = VisualLook::Effect;
+using Interval = VisualLook::Interval;
+
+double phaseAt (const Song& song, double beat, Interval interval = Interval::quarter)
+{
+    return effectRoundAt (song, beat, interval).phase;
+}
+
+bool near (double a, double b)  { return std::abs (a - b) < 1.0e-4; }
+
+// How far an effect has gone from the picture at rest.
+float strengthOf (Motions effect, const visual::Motion& m)
+{
+    switch (effect)
+    {
+        case Motions::shake:   return std::hypot (m.x, m.y);
+        case Motions::zoom:    return m.scale - 1.0f;
+        case Motions::flash:   return m.flash;
+        case Motions::wobble:  return m.radians;
+        case Motions::bounce:  return 1000.0f + m.y;   // down on the ground
+        case Motions::none:
+        case Motions::spin:
+        case Motions::strobe:  break;
+    }
+
+    return 0.0f;
+}
+} // namespace
+
+TEST_CASE ("An effect's rounds start on the song's bars and beats", "[visual][effects]")
+{
+    auto song = Song::create ("Rounds");
+
+    CHECK (near (phaseAt (song, 0.0), 0.0));
+    CHECK (near (phaseAt (song, 2.25), 0.25));
+    CHECK (near (phaseAt (song, 7.0 - 1.0e-9), 0.0));   // a rounding short of the beat
+    CHECK (near (phaseAt (song, 5.0, Interval::bar), 0.25));
+    CHECK (near (phaseAt (song, 5.0, Interval::half), 0.5));
+    CHECK (near (phaseAt (song, 5.25, Interval::eighth), 0.5));
+
+    // 7/8 from bar 3, then 3/4: every bar line is a start, and the last
+    // quarter of a 7/8 bar is half as long.
+    song.addTimeSigChange (8.0, { 7, 8 }, nullptr);
+    song.addTimeSigChange (15.0, { 3, 4 }, nullptr);
+
+    for (const auto interval : { Interval::bar, Interval::half, Interval::quarter, Interval::eighth })
+        for (const auto bar : { 0.0, 4.0, 8.0, 11.5, 15.0, 18.0 })
+            CHECK (near (phaseAt (song, bar, interval), 0.0));
+
+    CHECK (near (phaseAt (song, 11.25), 0.5));
+    CHECK (near (phaseAt (song, 12.0), 0.5));
+    CHECK (near (phaseAt (song, 17.5, Interval::half), 0.5));
+
+    // None is counted twice or missed, whatever the bars.
+    for (const auto interval : { Interval::bar, Interval::half, Interval::quarter, Interval::eighth })
+    {
+        auto last = effectRoundAt (song, 0.0, interval);
+        CHECK (last.index == 0.0);
+
+        for (int i = 1; i <= 24 * 32; ++i)
+        {
+            const auto round = effectRoundAt (song, i / 32.0, interval);
+            CHECK (round.index == last.index + (round.phase < last.phase ? 1.0 : 0.0));
+            last = round;
+        }
+    }
+}
+
+TEST_CASE ("An effect hits on the beat and is over by the next", "[visual][effects]")
+{
+    VisualLook look { juce::ValueTree (ids::VISUALCLIP) };
+
+    for (const auto effect : { Motions::shake, Motions::zoom, Motions::flash, Motions::wobble, Motions::bounce })
+        for (const float amount : { 0.0f, 0.5f, 1.0f })
+        {
+            INFO ("effect " << (int) effect << ", amount " << amount);
+            look.setEffect (effect, nullptr);
+            look.setAmount (amount, nullptr);
+            const auto at = [&] (double phase, uint32_t seed) { return strengthOf (effect, visual::motionAt (look, { 3.0, phase }, seed)); };
+            const auto onBeat = at (0.0, 1);
+
+            for (int i = 1; i < 20; ++i)
+                CHECK (at (i / 20.0, (uint32_t) i) < onBeat);
+
+            // Without a jump into the next: a wobble and a bounce are back at
+            // the top of theirs, the rest at rest.
+            if (effect == Motions::wobble || effect == Motions::bounce)
+                CHECK (std::abs (at (1.0, 7) - onBeat) < 1.0e-3f);
+            else
+                CHECK (std::abs (at (1.0, 7)) < 1.0e-3f);
+        }
+
+    // A strobe is on as the beat comes; once a round, or twice.
+    look.setEffect (Motions::strobe, nullptr);
+    look.setAmount (0.5f, nullptr);
+    CHECK (! visual::motionAt (look, { 0.0, 0.0 }, 0).hidden);
+    CHECK (visual::motionAt (look, { 0.0, 0.6 }, 0).hidden);
+    look.setAmount (0.8f, nullptr);
+    CHECK (visual::motionAt (look, { 0.0, 0.3 }, 0).hidden);
+    CHECK (! visual::motionAt (look, { 0.0, 0.6 }, 0).hidden);
+
+    // A spin is a whole number of quarter turns round on every beat, and goes
+    // on from the one before.
+    look.setEffect (Motions::spin, nullptr);
+    for (const float amount : { 0.0f, 0.3f, 0.5f, 1.0f })
+    {
+        look.setAmount (amount, nullptr);
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto quarters = visual::motionAt (look, { (double) i, 0.0 }, 0).radians / juce::MathConstants<float>::halfPi;
+            CHECK (std::abs (quarters - std::round (quarters)) < 1.0e-3f);
+            const auto before = visual::motionAt (look, { (double) i, 1.0 }, 0).radians, after = visual::motionAt (look, { i + 1.0, 0.0 }, 0).radians;
+            CHECK (std::abs (std::remainder (before - after, juce::MathConstants<float>::twoPi)) < 1.0e-3f);
+        }
+    }
+}
+
+TEST_CASE ("An effect is on the beat wherever its clip starts, and as the tempo changes", "[visual][effects]")
+{
+    Fixture f;
+    f.song.setTempo (120.0, nullptr);
+    f.song.addTempoChange (2.0, 90.0, nullptr);
+    f.song.addTempoChange (5.0, 173.0, nullptr);
+
+    auto clip = f.song.getPlaylist().getVisualClips().front();
+    clip.setLength (16.0, nullptr);
+    f.song.removeGenerator (f.lower, nullptr);
+    VisualLook (clip.state).setEffect (Motions::zoom, nullptr);
+
+    // How wide the red square is drawn, across the middle.
+    const auto widthAt = [&f] (double beat)
+    {
+        juce::Image image (juce::Image::RGB, visual::videoWidth, visual::videoHeight, true);
+        {
+            juce::Graphics g (image);
+            visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (f.song, nullptr),
+                                 f.song.secondsFromBeats (beat), f.cache);
+        }
+        int width = 0;
+        for (int x = 0; x < image.getWidth(); ++x)
+            width += isRed (image.getPixelAt (x, 360)) ? 1 : 0;
+        return width;
+    };
+
+    for (const auto start : { 0.0, 0.5, 0.83 })
+    {
+        INFO ("clip from beat " << start);
+        clip.setStart (start, nullptr);
+
+        for (const auto beat : { 1.0, 2.0, 3.0, 5.0, 6.0, 7.0 })
+        {
+            INFO ("beat " << beat);
+            CHECK (std::abs (widthAt (beat) - 280) <= 2);          // 200 across, 1.4 times
+            CHECK (std::abs (widthAt (beat + 0.5) - 210) <= 2);    // an eighth of the way in
+            CHECK (std::abs (widthAt (beat + 0.98) - 200) <= 2);
+        }
+    }
 }

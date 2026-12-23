@@ -399,6 +399,8 @@ R"ja(
 "Effect" = "効果"
 "Loop" = "ループ"
 "Speed" = "速さ"
+"Interval" = "間隔"
+"1 bar" = "1 小節"
 "Amount" = "強さ"
 "Opacity" = "不透明度"
 "No picture" = "画像がありません"

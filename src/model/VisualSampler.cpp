@@ -12,6 +12,7 @@ namespace
     // The stored spellings: what goes in the file, so never renamed. Kept in
     // enum order.
     const char* const effectKeys[]   = { "none", "shake", "bounce", "zoom", "flash", "spin", "strobe", "wobble" };
+    const char* const intervalKeys[] = { "bar", "1/2", "1/4", "1/8" };
     const char* const playModeKeys[] = { "loop", "once", "pingpong" };
     const char* const rateKeys[]     = { "1/16", "1/8", "1/4", "8fps", "12fps", "source" };
 
@@ -67,6 +68,7 @@ juce::StringArray VisualLook::getEffectNames()
     return { "None", "Shake", "Bounce", "Zoom", "Flash", "Spin", "Strobe", "Wobble" };
 }
 
+juce::StringArray VisualLook::getIntervalNames()  { return { "1 bar", "1/2", "1/4", "1/8" }; }
 juce::StringArray VisualLook::getPlayModeNames()  { return { "Loop", "Once", "Ping-pong" }; }
 juce::StringArray VisualLook::getRateNames()      { return { "1/16", "1/8", "1/4", "8 fps", "12 fps", "GIF" }; }
 
@@ -78,6 +80,21 @@ VisualLook::Effect VisualLook::getEffect() const
 void VisualLook::setEffect (Effect e, juce::UndoManager* um)
 {
     storeKey (state, ids::visualEffect, e, Effect::none, effectKeys, um);
+}
+
+VisualLook::Interval VisualLook::defaultIntervalOf (Effect e)
+{
+    return e == Effect::strobe ? Interval::eighth : Interval::quarter;
+}
+
+VisualLook::Interval VisualLook::getInterval() const
+{
+    return fromKey (state[ids::visualInterval], intervalKeys, defaultIntervalOf (getEffect()));
+}
+
+void VisualLook::setInterval (Interval i, juce::UndoManager* um)
+{
+    storeKey (state, ids::visualInterval, i, defaultIntervalOf (getEffect()), intervalKeys, um);
 }
 
 float VisualLook::getAmount() const            { return readUnit (state, ids::amount, defaultAmount); }
@@ -104,6 +121,60 @@ VisualLook::Rate VisualLook::getRate() const
 void VisualLook::setRate (Rate r, juce::UndoManager* um)
 {
     storeKey (state, ids::rate, r, Rate::eighth, rateKeys, um);
+}
+
+EffectRound effectRoundAt (const Song& song, double beat, VisualLook::Interval interval)
+{
+    // A frame on the beat can come out of the tempo map a hair before it,
+    // which would be the end of the round before.
+    constexpr double hair = 1.0e-6;
+    beat = juce::jmax (0.0, beat) + hair;
+
+    double before = 0.0;   // rounds in the stretches gone by
+
+    // One stretch of the song in one signature: from its start to the next's.
+    const auto within = [&] (double from, double until, TimeSignature sig) -> std::optional<EffectRound>
+    {
+        const auto bar = sig.getBeatsPerBar();
+        const auto length = interval == VisualLook::Interval::bar    ? bar
+                          : interval == VisualLook::Interval::half    ? 2.0
+                          : interval == VisualLook::Interval::quarter ? 1.0 : 0.5;
+        const auto roundsIn = [length] (double beats) { return std::ceil (beats / length - hair); };
+
+        if (beat >= until)
+        {
+            const auto bars = std::floor ((until - from) / bar + hair);
+            before += bars * roundsIn (bar) + juce::jmax (0.0, roundsIn (until - from - bars * bar));
+            return std::nullopt;
+        }
+
+        const auto bars = std::floor ((beat - from) / bar);
+        const auto barStart = from + bars * bar;
+        const auto rounds = std::floor ((beat - barStart) / length);
+        const auto start = barStart + rounds * length;
+        const auto end = std::min ({ start + length, barStart + bar, until });
+
+        return EffectRound { before + bars * roundsIn (bar) + rounds,
+                             juce::jlimit (0.0, 1.0, (beat - hair - start) / juce::jmax (hair, end - start)) };
+    };
+
+    double from = 0.0;
+    TimeSignature sig;   // 4/4 until the first change
+
+    for (const auto& change : song.getTimeSigChanges())
+    {
+        if (const auto at = change.getStartBeat(); at > from)
+        {
+            if (const auto found = within (from, at, sig))
+                return *found;
+
+            from = at;
+        }
+
+        sig = change.getSignature();
+    }
+
+    return within (from, std::numeric_limits<double>::infinity(), sig).value_or (EffectRound {});
 }
 
 std::vector<VisualHit> getVisualHits (const Song& song, const Generator& generator)

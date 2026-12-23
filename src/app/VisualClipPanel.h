@@ -32,6 +32,10 @@ public:
         {
             target.setEffect ((model::VisualLook::Effect) index, um);
         });
+        setUpCombo (interval, TRANS ("Interval"), model::VisualLook::getIntervalNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setInterval ((model::VisualLook::Interval) index, um);
+        });
         setUpCombo (loop, TRANS ("Loop"), model::VisualLook::getPlayModeNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
             target.setPlayMode ((model::VisualLook::PlayMode) index, um);
@@ -57,7 +61,7 @@ public:
 
         const bool has = look.has_value();
 
-        for (auto* c : { &effect, &loop, &speed })
+        for (auto* c : { &effect, &interval, &loop, &speed })
             c->box.setEnabled (has);
 
         for (auto* k : { &amount, &opacity })
@@ -70,6 +74,8 @@ public:
             return;
 
         effect.box.setSelectedItemIndex ((int) look->getEffect(), juce::dontSendNotification);
+        interval.box.setSelectedItemIndex ((int) look->getInterval(), juce::dontSendNotification);
+        interval.box.setEnabled (look->getEffect() != model::VisualLook::Effect::none);
         loop.box.setSelectedItemIndex ((int) look->getPlayMode(), juce::dontSendNotification);
         speed.box.setSelectedItemIndex ((int) look->getRate(), juce::dontSendNotification);
         amount.setValue (look->getAmount() * 100.0);
@@ -87,9 +93,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        // The picture, put up over and over: its effect restarts every two seconds
-        // (four beats at 120), long enough to see a zoom settle or a spin
-        // go round, short enough to judge a shake without waiting.
+        // The picture, put up over and over: a bar at 120, so every interval
+        // comes round as it does on a song's beat.
         if (look)
         {
             visual::VisualScene scene;
@@ -127,6 +132,7 @@ public:
         };
 
         comboRow (effect);
+        comboRow (interval);
 
         auto knobs = area.removeFromTop (84);
         auto placeKnob = [] (Knob& k, juce::Rectangle<int> column)
@@ -146,7 +152,7 @@ public:
     // Tall enough for the preview at `width` and every control under it.
     static int getPreferredHeight (int width)
     {
-        return width * 9 / 16 + 10 + 3 * (26 + 6) + 84 + 6;
+        return width * 9 / 16 + 10 + 4 * (26 + 6) + 84 + 6;
     }
 
 private:
@@ -232,13 +238,13 @@ private:
         addAndMakeVisible (k.dial);
     }
 
-    // VisualLook's effect and play mode names, which the lists above show
+    // VisualLook's effect, interval and play mode names, which the lists above show
     // through TRANS: marked here so scripts/check-translations.py counts
-    // their table entries as used. The rates (1/16, 8 fps, GIF) stay as they are.
+    // their table entries as used. The rest (1/16, 8 fps, GIF) stay as they are.
     static constexpr const char* lookNames[] {
         NEEDS_TRANS ("None"), NEEDS_TRANS ("Shake"), NEEDS_TRANS ("Bounce"), NEEDS_TRANS ("Zoom"),
         NEEDS_TRANS ("Flash"), NEEDS_TRANS ("Spin"), NEEDS_TRANS ("Strobe"), NEEDS_TRANS ("Wobble"),
-        NEEDS_TRANS ("Once"), NEEDS_TRANS ("Ping-pong")
+        NEEDS_TRANS ("1 bar"), NEEDS_TRANS ("Once"), NEEDS_TRANS ("Ping-pong")
     };
 
     visual::MediaCache& cache;
@@ -246,7 +252,7 @@ private:
     std::optional<model::VisualLook> look;
 
     juce::Rectangle<int> previewBounds;
-    Combo effect, loop, speed;
+    Combo effect, interval, loop, speed;
     Knob amount, opacity;
 };
 

@@ -140,7 +140,8 @@
 // │  │                               per-placement and optional; see
 // │  │                               PlaylistClip
 // │  ├─ VISUALCLIP {id, generatorId, file, relPath, start, length,
-// │  │              visualEffect, amount, opacity, playMode, rate}
+// │  │              visualEffect, visualInterval, amount, opacity,
+// │  │              playMode, rate}
 // │  │                               a picture (PNG, JPEG or GIF; a flipbook
 // │  │                               is a GIF) shown on a visual sampler's
 // │  │                               row for a stretch of the song: start and
@@ -149,7 +150,9 @@
 // │  │                               default: visualEffect (none | shake |
 // │  │                               bounce | zoom | flash | spin | strobe |
 // │  │                               wobble), amount (0..1; 0.5), opacity
-// │  │                               (0..1; 1), playMode (loop | once |
+// │  │                               (0..1; 1), visualInterval (bar | 1/2 |
+// │  │                               1/4 | 1/8; 1/4, a strobe's 1/8),
+// │  │                               playMode (loop | once |
 // │  │                               pingpong; loop), rate ("1/16", "1/8",
 // │  │                               "1/4" of a beat, "8fps", "12fps", or
 // │  │                               "source" for a GIF's own timing; "1/8").
@@ -302,6 +305,7 @@ CARVE_DECLARE_ID (singPre)
 CARVE_DECLARE_ID (singOvl)
 CARVE_DECLARE_ID (matchLevel)
 CARVE_DECLARE_ID (visualEffect)
+CARVE_DECLARE_ID (visualInterval)
 CARVE_DECLARE_ID (opacity)
 CARVE_DECLARE_ID (playMode)
 

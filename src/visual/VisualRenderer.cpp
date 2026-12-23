@@ -11,8 +11,8 @@ namespace
     using PlayMode = model::VisualLook::PlayMode;
     using Rate = model::VisualLook::Rate;
 
-    // A repeatable pseudo-random number in -1..1 for a whole number: what a
-    // shake jitters by, so the same frame of the same song always shakes the
+    // A repeatable pseudo-random number in -1..1 for a whole number: which way
+    // a shake throws the picture, so the same frame of the same song always shakes the
     // same way -- on screen, in the export, and on every export.
     float jitter (uint32_t n)
     {
@@ -85,8 +85,8 @@ namespace
         return 0;
     }
 
-    void drawHit (juce::Graphics& g, juce::Rectangle<float> area, VideoSize frame, const model::VisualHit& hit,
-                  double beat, double seconds, double hitSeconds, MediaCache& cache)
+    void drawHit (juce::Graphics& g, juce::Rectangle<float> area, VideoSize frame, const model::Song& song,
+                  const model::VisualHit& hit, double beat, double seconds, double hitSeconds, MediaCache& cache)
     {
         const auto& look = hit.look;
         const auto media = cache.get (look.getFile());
@@ -100,7 +100,6 @@ namespace
 
         // Laid out in video pixels, then scaled to the area.
         const auto scale = area.getWidth() / (float) frame.width;
-        const auto amount = look.getAmount();
         auto opacity = look.getOpacity();
 
         // Fitted whole into the frame, centred, never enlarged past its own
@@ -112,69 +111,18 @@ namespace
                                             juce::Rectangle<float> ((float) frame.width, (float) frame.height));
 
         const auto centre = fitted.getCentre();
-        auto transform = juce::AffineTransform();
-        float flash = 0.0f;
+
+        // On the song's beat, wherever the clip starts. Two clips up at once
+        // shake apart, not in step.
         const auto frameIndex = (uint32_t) std::floor (seconds * videoFps);
+        const auto motion = motionAt (look, model::effectRoundAt (song, beat, look.getInterval()),
+                                      frameIndex * 2654435761u + (uint32_t) (hit.startBeat * 97.0));
+        const auto transform = juce::AffineTransform::scale (motion.scale, motion.scale, centre.x, centre.y)
+                                   .rotated (motion.radians, centre.x, centre.y)
+                                   .translated (motion.x, motion.y);
 
-        switch (look.getEffect())
-        {
-            case Effect::none:
-                break;
-
-            case Effect::shake:
-            {
-                const auto reach = 6.0f + 60.0f * amount;
-                // Two clips up at once shake apart, not in step.
-                const auto seed = frameIndex * 2654435761u + (uint32_t) (hit.startBeat * 97.0);
-                transform = transform.translated (jitter (seed) * reach, jitter (seed ^ 0x9e3779b9u) * reach);
-                break;
-            }
-
-            case Effect::bounce:
-            {
-                // Two hops a beat, landing on the beat and the off-beat.
-                const auto hop = std::abs (std::sin (juce::MathConstants<double>::pi * sinceBeats * 2.0));
-                transform = transform.translated (0.0f, -(float) hop * (20.0f + 140.0f * amount));
-                break;
-            }
-
-            case Effect::zoom:
-            {
-                const auto punch = 1.0f + (0.1f + 0.6f * amount) * (float) std::exp (-sinceBeats * 4.0);
-                transform = juce::AffineTransform::scale (punch, punch, centre.x, centre.y);
-                break;
-            }
-
-            case Effect::flash:
-                flash = (0.3f + 0.7f * amount) * (float) std::exp (-sinceBeats * 6.0);
-                break;
-
-            case Effect::spin:
-            {
-                const auto turns = sinceBeats * (0.25 + 1.75 * amount);
-                transform = juce::AffineTransform::rotation ((float) (turns * juce::MathConstants<double>::twoPi),
-                                                             centre.x, centre.y);
-                break;
-            }
-
-            case Effect::strobe:
-            {
-                // On and off on sixteenths, up to on thirty-seconds.
-                const auto rate = amount > 0.5f ? 8.0 : 4.0;
-
-                if (((long long) std::floor (sinceBeats * rate)) % 2 != 0)
-                    opacity = 0.0f;
-
-                break;
-            }
-
-            case Effect::wobble:
-            {
-                const auto swing = (float) std::sin (sinceBeats * juce::MathConstants<double>::twoPi);
-                transform = juce::AffineTransform::rotation (swing * (0.05f + 0.35f * amount), centre.x, centre.y);
-                break;
-            }
-        }
+        if (motion.hidden)
+            opacity = 0.0f;
 
         if (opacity <= 0.0f)
             return;
@@ -194,14 +142,78 @@ namespace
         g.setOpacity (opacity);
         g.drawImageTransformed (image, imageToVideo.followedBy (transform).followedBy (toArea));
 
-        if (flash > 0.0f)
+        if (motion.flash > 0.0f)
         {
-            g.setColour (juce::Colours::white.withAlpha (juce::jlimit (0.0f, 1.0f, flash * opacity)));
+            g.setColour (juce::Colours::white.withAlpha (juce::jlimit (0.0f, 1.0f, motion.flash * opacity)));
             g.fillRect (area);
         }
 
         g.setOpacity (1.0f);
     }
+}
+
+Motion motionAt (const model::VisualLook& look, model::EffectRound round, uint32_t seed)
+{
+    constexpr auto pi = juce::MathConstants<double>::pi;
+    const auto amount = look.getAmount();
+    const auto phase = round.phase;
+
+    // Everything hits as the round starts and is over as the next does: the
+    // power says how much sooner it seems to be.
+    const auto settling = [phase] (int power) { return (float) std::pow (1.0 - phase, power); };
+
+    Motion motion;
+
+    switch (look.getEffect())
+    {
+        case Effect::none:
+            break;
+
+        case Effect::shake:
+        {
+            // Another way every frame, as far as the round has left it.
+            const auto reach = (6.0f + 60.0f * amount) * settling (2);
+            const auto angle = jitter (seed) * (float) pi;
+            motion.x = reach * std::cos (angle);
+            motion.y = reach * std::sin (angle);
+            break;
+        }
+
+        case Effect::bounce:
+            // Lands as the round starts.
+            motion.y = -(float) std::sin (pi * phase) * (20.0f + 140.0f * amount);
+            break;
+
+        case Effect::zoom:
+            motion.scale = 1.0f + (0.1f + 0.6f * amount) * settling (3);
+            break;
+
+        case Effect::flash:
+            motion.flash = (0.3f + 0.7f * amount) * settling (5);
+            break;
+
+        case Effect::spin:
+        {
+            // A quarter, a half, one or two whole turns a round, so that it is
+            // square to the frame again on the beat. Turned on from the rounds
+            // before, or a quarter turn would jump back.
+            const auto turns = std::pow (2.0, juce::jlimit (-2, 1, juce::roundToInt ((amount - 0.5f) * 4.0f)));
+            motion.radians = (float) (std::fmod ((round.index + phase) * turns, 1.0) * 2.0 * pi);
+            break;
+        }
+
+        case Effect::strobe:
+            // On, then off; past half way up, twice in the round.
+            motion.hidden = (int) std::floor (phase * (amount > 0.5f ? 4.0 : 2.0)) % 2 != 0;
+            break;
+
+        case Effect::wobble:
+            // Furthest over as the round starts, across and back by the next.
+            motion.radians = (float) std::cos (2.0 * pi * phase) * (0.05f + 0.35f * amount);
+            break;
+    }
+
+    return motion;
 }
 
 VideoSize getVideoSize (model::Song::VideoShape shape)
@@ -276,7 +288,7 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     for (const auto& layer : scene.layers)
         if (layer.drawn)
             for (const auto& hit : model::getShownVisualHits (layer.hits, beat))
-                drawHit (g, area, scene.size, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
+                drawHit (g, area, scene.size, song, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
 }
 
 juce::Image getThumbnail (MediaCache& cache, const juce::File& file)

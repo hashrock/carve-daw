@@ -749,8 +749,13 @@ README の「機能」を、画面ごと・機能ごとに詳しく書いたも�
   ドラッグして Clip として置く。絵が出るのは Song モードだけ。Clip を選ぶと
   Clip のプロパティに見え方が出る (複数選べばまとめて変わる):
   **Effect** (None / Shake / Bounce / Zoom / Flash / Spin / Strobe / Wobble) と
-  その **Amount**、**Opacity**、アニメーションの回し方 (Loop / Once / Ping-pong)
+  その **Interval** (間隔: 1 小節・1/2・1/4・1/8)、**Amount**、**Opacity**、アニメーションの回し方 (Loop / Once / Ping-pong)
   と **Speed** (1/16・1/8・1/4 拍で 1 コマ、8 / 12 fps、GIF は GIF 自身の速さ。Flipbook の「GIF」は、エディタで選んだ速さ)。
+  Effect は曲の拍に合わせて動く。Clip が拍の途中から始まっても、拍の頭で効き、テンポや
+  拍子が途中で変わってもついていく。間隔ははじめは 1/4 (1 拍ごと。Strobe だけ 1/8) で、
+  どの間隔も小節の頭から数え直す。Shake・Zoom・Flash は拍の頭でいちばん強く、次の拍までに
+  おさまる。Bounce は拍の頭で着地し、Spin は間隔ごとに 1/4・1/2・1・2 回転 (Amount で選ぶ)、
+  Strobe は間隔ごとに 1 回 (Amount が 50 % を超えると 2 回) 点滅する。
   ビデオトラックの行は上ほど手前に重なり、M / S で絵も消える
 - **Video ウィンドウ**: 曲にビデオトラックがあるとツールバーに **Video** ボタンが
   出る。再生位置の絵を 1280x720・30 fps で描く (背景は黒)。再生中でも停止中でも

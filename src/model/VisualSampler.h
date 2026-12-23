@@ -32,9 +32,13 @@ public:
     // with the song, a fixed rate, or a GIF's own frame timings.
     enum class Rate { sixteenth, eighth, quarter, fps8, fps12, source };
 
+    // How often the effect comes round, on the song's own bars and beats.
+    enum class Interval { bar, half, quarter, eighth };
+
     static constexpr float defaultAmount = 0.5f;
 
     static juce::StringArray getEffectNames();     // display names, in Effect order
+    static juce::StringArray getIntervalNames();
     static juce::StringArray getPlayModeNames();
     static juce::StringArray getRateNames();
 
@@ -42,6 +46,12 @@ public:
 
     Effect getEffect() const;
     void setEffect (Effect, juce::UndoManager*);
+
+    // Every beat unless chosen, but for the strobe, which is eighths: on and
+    // off by turns.
+    static Interval defaultIntervalOf (Effect);
+    Interval getInterval() const;
+    void setInterval (Interval, juce::UndoManager*);
 
     // 0..1: how far the effect goes -- how far a shake throws the picture,
     // how much a zoom punches in.
@@ -67,6 +77,17 @@ struct VisualHit
     VisualLook look;
     double startBeat = 0.0, endBeat = 0.0;
 };
+
+// Where a song beat is in an effect's rounds. They are counted from each bar
+// line, so a round starts on every bar whatever the time signature: the last
+// of a bar that does not divide evenly (a 7/8 bar in quarters) is cut short.
+struct EffectRound
+{
+    double index = 0.0;   // how many have been since the song began
+    double phase = 0.0;   // 0 as it starts, up to 1 as the next does
+};
+
+EffectRound effectRoundAt (const Song&, double beat, VisualLook::Interval);
 
 // Every picture clip of a visual sampler, in song beats, sorted by start.
 // Clips that start together keep their playlist order, so the one placed

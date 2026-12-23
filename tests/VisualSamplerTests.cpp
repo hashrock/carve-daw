@@ -63,12 +63,14 @@ TEST_CASE ("A picture clip names its file and stores only the look that differs"
     CHECK (look.getOpacity() == 1.0f);
     CHECK (look.getPlayMode() == VisualLook::PlayMode::loop);
     CHECK (look.getRate() == VisualLook::Rate::eighth);
+    CHECK (look.getInterval() == VisualLook::Interval::quarter);
 
     look.setEffect (VisualLook::Effect::wobble, &f.um);
     look.setAmount (0.8f, &f.um);
     look.setOpacity (0.25f, &f.um);
     look.setPlayMode (VisualLook::PlayMode::pingpong, &f.um);
     look.setRate (VisualLook::Rate::source, &f.um);
+    look.setInterval (VisualLook::Interval::bar, &f.um);
 
     // Read back through a fresh wrapper, from the tree alone.
     VisualLook again (clip.state);
@@ -77,6 +79,14 @@ TEST_CASE ("A picture clip names its file and stores only the look that differs"
     CHECK (again.getOpacity() == 0.25f);
     CHECK (again.getPlayMode() == VisualLook::PlayMode::pingpong);
     CHECK (again.getRate() == VisualLook::Rate::source);
+    CHECK (again.getInterval() == VisualLook::Interval::bar);
+
+    // A strobe's own is finer, and is what is not stored of it.
+    again.setEffect (VisualLook::Effect::strobe, &f.um);
+    CHECK (again.getInterval() == VisualLook::Interval::bar);
+    again.setInterval (VisualLook::Interval::eighth, &f.um);
+    CHECK (! clip.state.hasProperty (ids::visualInterval));
+    CHECK (again.getInterval() == VisualLook::Interval::eighth);
 
     // Back to the defaults: nothing left behind in the file.
     look.setEffect (VisualLook::Effect::none, &f.um);
@@ -88,6 +98,7 @@ TEST_CASE ("A picture clip names its file and stores only the look that differs"
 
     // The names the panel lists line up with the enums.
     CHECK (VisualLook::getEffectNames().size() == 8);
+    CHECK (VisualLook::getIntervalNames().size() == 4);
     CHECK (VisualLook::getPlayModeNames().size() == 3);
     CHECK (VisualLook::getRateNames().size() == 6);
 }
