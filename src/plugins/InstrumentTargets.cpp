@@ -258,6 +258,16 @@ const SfzLoad* SfzTarget::getLoad() const
     return shownSource != nullptr ? static_cast<const SfzLoad*> (shownSource->owner.get()) : nullptr;
 }
 
+ParameterPtr SfzTarget::makeControl (const kernels::sfz::Control& control) const
+{
+    const auto& info = K::parameters[K::firstController + (size_t) control.cc];
+    auto parameter = std::make_shared<Parameter> (info.id, control.label, kernels::knobRangeOf (info), control.initial,
+                                                  info.toText, getEditState());
+    if (auto* um = getEditUndoManager())
+        parameter->bindTo (getEditState(), um);
+    return parameter;
+}
+
 juce::File SfzTarget::getLoadedFile() const
 {
     const auto* load = getLoad();

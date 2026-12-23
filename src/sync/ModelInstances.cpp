@@ -188,7 +188,8 @@ CoreInstances::Singer ModelInstances::singer (const juce::String& generatorId)
 namespace
 {
     void addParameters (std::vector<AutomatableParameter>& result, const CorePluginRef& ref,
-                        const juce::String& target, const juce::String& suffix)
+                        const juce::String& target, const juce::String& suffix,
+                        const model::Generator* generator = nullptr)
     {
         if (ref.hosted != nullptr)
         {
@@ -198,11 +199,24 @@ namespace
             return;
         }
 
-        for (const auto& p : plugins::corePluginParameters (ref.state[model::ids::type].toString()))
+        const auto type = ref.state[model::ids::type].toString();
+        const auto parameters = plugins::corePluginParameters (type);
+        for (size_t i = 0; i < parameters.size(); ++i)
         {
+            const auto& p = parameters[i];
+            auto offered = plugins::offeredParameter (type, ref.key, i);
+
+            // One the plugin has no name for now, but that a curve drives (an
+            // SFZ player given another file): still listed, so the curve can
+            // be found and taken out.
+            if (! offered && generator != nullptr && generator->findAutomationLane (target, p.id).has_value())
+                offered = plugins::OfferedParameter { TRANS (p.name), juce::jmax (p.start, p.defaultValue) };
+            if (! offered)
+                continue;
+
             const auto* stored = ref.state.getPropertyPointer (juce::Identifier (p.property));
-            result.push_back ({ target, p.id, TRANS (p.name) + suffix, p.start, p.end,
-                                stored != nullptr ? static_cast<float> (*stored) : p.defaultValue,
+            result.push_back ({ target, p.id, offered->name + suffix, p.start, p.end,
+                                stored != nullptr ? static_cast<float> (*stored) : offered->defaultValue,
                                 p.reversed });
         }
     }
@@ -223,7 +237,8 @@ std::vector<AutomatableParameter> automatableParametersOf (const model::Song& so
     std::vector<AutomatableParameter> result;
     ModelInstances instances (song);
 
-    addParameters (result, instances.instrument (generator.getId()), model::AutomationLane::instrumentTarget, instrumentSuffix);
+    addParameters (result, instances.instrument (generator.getId()), model::AutomationLane::instrumentTarget, instrumentSuffix,
+                   &generator);
 
     for (const auto& effect : generator.getEffectChain().getEffects())
     {

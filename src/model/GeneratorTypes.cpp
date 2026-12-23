@@ -96,6 +96,7 @@ namespace
 
                 auto& sfz = add (row (Generator::sfzType));
                 sfz.playsOneFile = true;
+                sfz.keepsPluginState = true;   // its knobs, and the instrument's own
                 sfz.readsPitchBend = true;   // bend_up / bend_down; the mod wheel only reaches locc1 ranges
             }
 

@@ -422,6 +422,22 @@ namespace
         static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree&, kernels::sfz::SfzKernel::Shared&, bool) {}
 
+        // A controller is offered under the name the instrument gives it,
+        // from where the instrument starts it.
+        static std::optional<OfferedParameter> offered (const juce::String& modelKey, size_t index)
+        {
+            using K = kernels::sfz::SfzKernel;
+            if (index < K::firstController)
+                return OfferedParameter { TRANS (K::parameters[index].name), K::parameters[index].defaultValue };
+
+            if (const auto shared = LiveShared::find<K> (modelKey))
+                if (const auto source = shared->source.get(); source != nullptr && source->instrument != nullptr)
+                    for (const auto& control : source->instrument->controls)
+                        if ((size_t) control.cc == index - K::firstController)
+                            return OfferedParameter { control.label, control.initial };
+            return {};
+        }
+
         static juce::var nativePatch (const juce::ValueTree&, const InstrumentSources& sources)
         {
             const auto& file = sources.sfz;
@@ -739,7 +755,18 @@ namespace
         const kernels::PluginInfo* info = nullptr;
         std::span<const kernels::ParameterInfo> parameters;
         std::optional<NativePlugin> native;   // when carve-core plays it natively
+        // For a type whose parameters depend on what it plays; null for the rest.
+        std::optional<OfferedParameter> (*offered) (const juce::String& modelKey, size_t index) = nullptr;
     };
+
+    template <typename K>
+    constexpr auto offeredOf() -> std::optional<OfferedParameter> (*) (const juce::String&, size_t)
+    {
+        if constexpr (requires (const juce::String& key) { CoreTraits<K>::offered (key, size_t()); })
+            return &CoreTraits<K>::offered;
+        else
+            return nullptr;
+    }
 
     template <typename K>
     CoreType coreType()
@@ -756,7 +783,8 @@ namespace
                  },
                  &K::info,
                  std::span<const kernels::ParameterInfo> (K::parameters.data(), kernels::numParameters<K>),
-                 nativeOf<K>() };
+                 nativeOf<K>(),
+                 offeredOf<K>() };
     }
 
     // Every type carve-core plays itself, by the PLUGIN type its tree says.
@@ -822,6 +850,18 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
 {
     const auto found = coreTypes().find (xmlTypeName);
     return found != coreTypes().end() ? found->second.parameters : std::span<const kernels::ParameterInfo>();
+}
+
+std::optional<OfferedParameter> offeredParameter (const juce::String& xmlTypeName, const juce::String& modelKey, size_t index)
+{
+    const auto found = coreTypes().find (xmlTypeName);
+    if (found == coreTypes().end() || index >= found->second.parameters.size())
+        return {};
+    if (found->second.offered != nullptr)
+        return found->second.offered (modelKey, index);
+
+    const auto& p = found->second.parameters[index];
+    return OfferedParameter { TRANS (p.name), p.defaultValue };
 }
 
 namespace

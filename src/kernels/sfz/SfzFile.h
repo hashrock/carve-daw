@@ -2,7 +2,9 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <juce_core/juce_core.h>
@@ -17,9 +19,11 @@ namespace carve::kernels::sfz
 //
 // The opcodes read are the SFZ v1 set that sample libraries are built from
 // (key and velocity ranges, round robins, keyswitches, release triggers,
-// choke groups, the amplitude envelope and loops) plus the parts of v2 that
-// the libraries Carve offers lean on (sw_label, note and octave offsets,
-// #define and #include). Anything else is listed in `unsupported` so the
+// choke groups, the amplitude envelope, velocity curves and loops) plus the
+// parts of v2 that the libraries Carve offers lean on (sw_label, note and
+// octave offsets, #define and #include) and the controls their authors give
+// them: a named controller (label_ccN) that moves pitch, level, pan, width
+// or the envelope (*_onccN), through a curve (*_curveccN, <curve>). Anything else is listed in `unsupported` so the
 // editor can say what an instrument asked for and did not get.
 
 enum class Trigger { attack, release, first, legato };
@@ -40,6 +44,38 @@ struct ControllerRange
     int cc = 0, lo = 0, hi = 127;
 };
 
+// What a controller can move (<target>_onccN), and in what unit its depth is:
+// cents; dB; percent, multiplied onto the level; percent of the pan and the
+// width; seconds, and percent for the sustain.
+enum class ModTarget
+{
+    pitch, volume, amplitude, pan, width,
+    ampDelay, ampAttack, ampHold, ampDecay, ampSustain, ampRelease
+};
+
+// A controller moving something of a region: at full, by `depth`, through the
+// curve of index `curve` (Instrument::curves, or one of the format's own).
+struct Modulation
+{
+    ModTarget target = ModTarget::pitch;
+    int cc = 0;
+    float depth = 0.0f;
+    int curve = 0;
+};
+
+// A curve over 0 to 127, of a controller or a velocity.
+using CurveTable = std::array<float, 128>;
+
+// The format's own curves, by index: 0 up from 0 to 1, 1 from -1 to 1, 2 and 3
+// those two down, 4 the square, 5 and 6 the two sides of an equal-power
+// crossfade. The instrument's (<curve>) usually go on from 7.
+constexpr int numBuiltInCurves = 7;
+CurveTable builtInCurve (int index);
+
+// Straight lines between the points given, which are in any order; 0 at 0 and
+// 1 at 127 unless a point says otherwise.
+CurveTable curveThrough (const std::vector<std::pair<int, float>>& points);
+
 struct Region
 {
     // The sample, relative to the .sfz's folder (default_path already in
@@ -57,9 +93,14 @@ struct Region
     float tune = 0.0f;
     float bendUp = 200.0f, bendDown = -200.0f;
 
-    // Level: dB, a percentage of full, -100 (left) to 100 (right), and how
-    // much velocity moves the level (percent, negative inverts).
-    float volume = 0.0f, amplitude = 100.0f, pan = 0.0f, ampVelTrack = 100.0f;
+    // Level: dB, a percentage of full, -100 (left) to 100 (right), how wide a
+    // stereo sample is (0 mono, -100 its sides swapped), and how much
+    // velocity moves the level (percent, negative inverts).
+    float volume = 0.0f, amplitude = 100.0f, pan = 0.0f, width = 100.0f, ampVelTrack = 100.0f;
+
+    // The level at a velocity (amp_velcurve_N), as points of a curve; none
+    // for the format's default, the square.
+    std::vector<std::pair<int, float>> velocityCurve;
 
     // In the sample's frames. `end` is the last frame played, inclusive as in
     // the format; -1 for the end of the file.
@@ -88,6 +129,7 @@ struct Region
     OffMode offMode = OffMode::fast;
 
     std::vector<ControllerRange> controllers;
+    std::vector<Modulation> modulations;
 
     // Whether a note at this key and velocity is in range (no other
     // condition).
@@ -103,6 +145,15 @@ struct Articulation
 {
     int key = 60;
     juce::String label;
+};
+
+// A controller the instrument's author made a control of: its number, the
+// name they gave it (label_ccN) and where it starts (0 to 127, set_ccN).
+struct Control
+{
+    int cc = 0;
+    juce::String label;
+    float initial = 0.0f;
 };
 
 struct Instrument
@@ -121,9 +172,17 @@ struct Instrument
     // Every key a region's sw_last names, low to high, with its label.
     std::vector<Articulation> articulations;
 
-    // Each controller's value before the song moves it (set_ccN); 0 unless
-    // the file sets it.
-    std::array<int, 128> initialControllers {};
+    // Each controller's value before the song moves it (set_ccN, which may
+    // be between two steps: 63.5 is the middle); 0 unless the file sets it.
+    std::array<float, 128> initialControllers {};
+
+    // The controllers named (label_ccN) that something the player reads
+    // listens to, by number. A named one that would do nothing here is left
+    // out.
+    std::vector<Control> controls;
+
+    // The curves the file writes (<curve>), by the index they are named by.
+    std::map<int, CurveTable> curves;
 
     // Opcodes and headers the file uses that this reader does not act on,
     // each named once, in the order first met.

@@ -81,6 +81,17 @@ juce::File Generator::getSfzFile() const
 
 void Generator::setSfzFile (const juce::File& file, juce::UndoManager* um)
 {
+    // Another instrument's controllers mean something else: where the last
+    // one's were set goes with it (the player's "cc76" and the like). The
+    // knobs any instrument has stay.
+    if (file != getSfzFile())
+        for (auto holder : state)
+            if (auto knobs = holder.getChildWithName (te_pluginStateType); holder.hasType (ids::INSTRUMENT) && knobs.isValid())
+                for (int i = knobs.getNumProperties(); --i >= 0;)
+                    if (const auto name = knobs.getPropertyName (i);
+                        name.toString().startsWith ("cc") && name.toString().substring (2).containsOnly ("0123456789"))
+                        knobs.removeProperty (name, um);
+
     setSingleSound (file, um);
 }
 

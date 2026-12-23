@@ -7,14 +7,16 @@
 
 #include "EditorHost.h"
 #include "InstrumentEditorBase.h"
+#include "KnobFlow.h"
 #include "RecentMediaList.h"
 #include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
 
-// The SFZ player's Inst tab: which .sfz, what it holds, and its keyswitched
-// articulations.
+// The SFZ player's Inst tab: which .sfz, what it holds, a few knobs any
+// instrument has a use for, the controls the instrument's author gave it
+// (label_ccN), if any, and its keyswitched articulations, if any.
 //
 // The articulations are the instrument's switch keys with their names
 // (sw_label). Clicking one plays its switch key and then a note, as a
@@ -59,6 +61,7 @@ private:
 
     void refreshFromPlugin (plugins::SfzTarget&) override;
     void setDragOver (bool over);
+    void showControls (const kernels::sfz::Instrument*);
 
     // A key the instrument plays, to hear an articulation by: the middle of
     // the keys its regions cover, past the switch keys.
@@ -76,6 +79,8 @@ private:
     juce::TextButton libraryButton { TRANS ("Get Instruments...") };
     juce::Label fileLabel, articulationTitle, hint;
     juce::ListBox list;
+    KnobSection playKnobs { "PLAY" }, outKnobs { "OUT" };   // names, as every editor's boxes are
+    KnobFlow controls { TRANS ("Instrument controls") };
     RecentMediaList recent;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SfzEditor)

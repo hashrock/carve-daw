@@ -17,6 +17,7 @@
 #include "plugins/SfzPlugin.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
+#include "sync/ModelInstances.h"
 
 using namespace carve;
 
@@ -198,4 +199,94 @@ TEST_CASE ("An SFZ generator whose file is missing plays silence and says why", 
     const auto report = plugins::LoadReport::obtain (plugins::LiveShared::instrumentKey (generator.getId()))->error;
     INFO (report.toStdString());
     CHECK (report.startsWith ("File not found"));
+}
+
+TEST_CASE ("An SFZ instrument's own controls are set, automated and offered by name", "[sync][sfz]")
+{
+    Instrument instrument;
+    instrument.sfz.replaceWithText ("<control> default_path=samples\\\n"
+                                    "label_cc72=Sine tune\nset_cc72=63.5\nlabel_cc105=Mic vol\nset_cc105=127\n"
+                                    "<global> ampeg_release=0.05 tune_cc72=1200 tune_curvecc72=1 amplitude_oncc105=100\n"
+                                    "<region> sample=loud sine.wav lokey=36 hikey=84 pitch_keycenter=60\n");
+
+    auto song = model::Song::create ("Controls");
+    auto generator = song.addGenerator ("Sine", model::Generator::sfzType, nullptr);
+    juce::UndoManager um;
+    generator.setSfzFile (instrument.sfz, &um);
+    auto pattern = generator.createPattern (nullptr, 8.0);
+    pattern.addNote (0.0, 1.0, 48, 127, nullptr);
+    pattern.addNote (2.0, 1.0, 48, 127, nullptr);
+    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+    sync::storeMadeUpPluginStates (song);
+
+    auto knobs = generator.getInternalState (plugins::SfzPlugin::xmlTypeName);
+    REQUIRE (knobs.isValid());
+
+    auto render = [&song] (bool native)
+    {
+        plugins::setNativeInstruments (native);
+        juce::String error;
+        auto out = sync::renderWithCore (song, sampleRate, 2.0, error);
+        plugins::setNativeInstruments (true);
+        INFO (error.toStdString());
+        REQUIRE (out.has_value());
+        return std::move (out->audio);
+    };
+    auto sameBothWays = [&render]
+    {
+        auto native = render (true);   // not const: moved out, not copied
+        const auto hosted = render (false);
+        int differing = 0;
+        for (int ch = 0; ch < native.getNumChannels(); ++ch)
+            for (int i = 0; i < native.getNumSamples(); ++i)
+                if (std::bit_cast<std::uint32_t> (native.getSample (ch, i)) != std::bit_cast<std::uint32_t> (hosted.getSample (ch, i)))
+                    ++differing;
+        CHECK (differing == 0);
+        return native;
+    };
+
+    // Untouched: where the instrument starts them, in tune and full up.
+    const auto asWritten = sameBothWays();
+    CHECK (std::abs (crossings (asWritten, 0.05) - 52) <= 2);
+    const auto full = peakOver (asWritten, 0.05, 0.4);
+    CHECK (full > 0.3f);
+
+    // The knob an octave up, and the other one drawn down between the notes.
+    knobs.setProperty ("cc72", 127.0f, &um);
+    auto lane = generator.addAutomationLane (model::AutomationLane::instrumentTarget, "cc105", nullptr);
+    lane.addPoint (0.0, 127.0f, nullptr);
+    lane.addPoint (1.5, 127.0f, nullptr);
+    lane.addPoint (1.9, 12.7f, nullptr);
+    const auto moved = sameBothWays();
+    CHECK (std::abs (crossings (moved, 0.05) - 105) <= 3);
+    CHECK (std::abs (peakOver (moved, 0.05, 0.4) - full) < 0.01f);
+    CHECK (std::abs (peakOver (moved, 1.1, 1.4) - full * 0.1f) < 0.01f);
+
+    // The automation menu: the instrument's names, and no other controller.
+    sync::fillLiveShared (song, nullptr, sampleRate);
+    juce::StringArray names;
+    for (const auto& p : sync::automatableParametersOf (song, generator, {}))
+        names.add (p.name);
+    INFO (names.joinIntoString (", ").toStdString());
+    CHECK (names.size() == 7);
+    CHECK (names.contains ("Sine tune"));
+    CHECK (names.contains ("Mic vol"));
+
+    // Another instrument: its controllers mean something else, so where this
+    // one's were goes, the knobs any instrument has stay, and an undo brings
+    // it all back. The curve stays, and can still be found.
+    knobs.setProperty ("release", 20.0f, &um);
+    um.beginNewTransaction();
+    generator.setSfzFile (instrument.sfz.getSiblingFile ("Other.sfz"), &um);
+    CHECK_FALSE (knobs.hasProperty ("cc72"));
+    CHECK (knobs.hasProperty ("release"));
+    sync::fillLiveShared (song, nullptr, sampleRate);
+    names.clear();
+    for (const auto& p : sync::automatableParametersOf (song, generator, {}))
+        names.add (p.name);
+    CHECK (names.contains ("CC 105"));
+    CHECK_FALSE (names.contains ("Sine tune"));
+    um.undo();
+    CHECK ((float) knobs["cc72"] == 127.0f);
+    CHECK (generator.getSfzFile() == instrument.sfz);
 }

@@ -1203,7 +1203,8 @@ R"ja(
 "Articulations" = "奏法"
 "Keyswitch" = "キースイッチ"
 "Not supported here, ignored:" = "未対応のため無視："
-"This instrument has no keyswitches.  Drop an .sfz here to load another." = "この音源にはキースイッチがありません。別の .sfz をここにドロップで読み込みます。"
+"Drop an .sfz anywhere here to load another." = "別の .sfz をここのどこかにドロップで読み込みます。"
+"Instrument controls" = "音源のつまみ"
 "Click an articulation to hear it.  Drop an .sfz anywhere here to load it." = "奏法をクリックで試聴。.sfz をここのどこかにドロップで読み込みます。"
 
 // UtauEditor.cpp, VocalModelEditor.cpp

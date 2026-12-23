@@ -7,13 +7,13 @@ SFZ 音源 (`.sfz` と、それが名前で指すサンプルのフォルダー)
 
 | 層 | ファイル | 中身 |
 |---|---|---|
-| `kernels` | `src/kernels/sfz/SfzFile.*` | SFZ のテキストを `Instrument` (リージョンの並び、キースイッチ、未対応のオペコード) に読む。ファイルは読まない (`#include` は呼び出し側が渡す関数で読む) |
+| `kernels` | `src/kernels/sfz/SfzFile.*` | SFZ のテキストを `Instrument` (リージョンの並び、キースイッチ、作者のつまみ、曲線、未対応のオペコード) に読む。ファイルは読まない (`#include` は呼び出し側が渡す関数で読む) |
 | `kernels` | `src/kernels/sfz/SfzKernel.*` | 再生の C++ 版 (Rust 版の基準)。ボイス 96、線形補間、DAHDSR のアンプ EG、ループ、ラウンドロビン、乱数、キースイッチ、リリーストリガー、チョークグループ、サスティンペダル、ピッチベンド。`Source::index` が音源を平らな `RegionView` / `SourceView` に並べ、再生はそれだけを読む |
 | carve-core | `carve-core/src/instruments/sfz.rs` | 再生の Rust 版。`SfzKernel.cpp` を 1 行ずつ移したもの。同じ `SourceView` のバイト列を読む |
 | `plugins` | `src/plugins/SfzPlugin.*` | `.sfz` を読み、サンプルをデコードして (`readSamplerFile`。同じファイルは 1 度だけ) カーネルの `Shared` に渡す |
-| `model` | `Generator::getSfzFile` / `setSfzFile` | SF2 Player と同じく SOUND ノード 1 つで `.sfz` を持つ。プラグインの状態は持たない |
+| `model` | `Generator::getSfzFile` / `setSfzFile` | SF2 Player と同じく SOUND ノード 1 つで `.sfz` を持つ。つまみはプラグインの状態 (`keepsPluginState`)。別のファイルにすると、CC の値 (`cc0`〜`cc127`) だけを消す |
 | `sync` | `InstrumentTypes.h`、`LiveSync.cpp`、`CoreRender.cpp` | 再生用の Shared を埋め、書き出しでは自前の Shared に読ませる |
-| `app` | `SfzEditor.*`、`GeneratorController.cpp` | Inst タブ (ファイル、奏法の一覧、未対応の表示)、追加メニュー、Sound Library |
+| `app` | `SfzEditor.*`、`GeneratorController.cpp` | Inst タブ (ファイル、つまみ、奏法の一覧、未対応の表示)、追加メニュー、Sound Library |
 
 再生は SF2 Player と同じく Rust 版が受け持つ (`SfzPlugin` = `PluginType<kernels::Ported<SfzKernel>>`)。
 
@@ -35,22 +35,46 @@ juce::Random ではなく xorshift32 (両方に同じものを書いた)。
 ## 読むオペコード
 
 - ヘッダー: `<control>` `<global>` `<master>` `<group>` `<region>`。上のヘッダーの値が下に引き継がれる
-- `<control>`: `default_path`、`note_offset`、`octave_offset`、`set_ccN`
+- `<control>`: `default_path`、`note_offset`、`octave_offset`、`set_ccN` (小数も可)、`set_hdccN`、`label_ccN`
+- `<curve>`: `curve_index` (なければ 7 以降の次の番号)、`v000`〜`v127` (間は直線)。組み込みの 0〜6 もある
 - 前処理: `#define $NAME 値`、`#include "path"` (8 段まで)、`//` と `/* */` のコメント
 - 範囲: `lokey` `hikey` `key` `lovel` `hivel` `loccN` `hiccN`
 - 音程: `pitch_keycenter` `pitch_keytrack` `transpose` `tune` `bend_up` `bend_down`
-- 音量: `volume` `amplitude` `pan` `amp_veltrack` (既定の曲線はベロシティの 2 乗)
+- 音量: `volume` `amplitude` `pan` `width` `amp_veltrack` `amp_velcurve_N` (点の間は直線。なければベロシティの 2 乗)
 - サンプル: `sample` (値に空白を含んでよい。`\` は `/` に直す) `offset` `end` `loop_mode` `loop_start` `loop_end`
 - EG: `ampeg_delay` `ampeg_attack` `ampeg_hold` `ampeg_decay` `ampeg_sustain` `ampeg_release`
+- CC による変化: `tune` (`pitch`) `volume` (`gain`) `amplitude` `pan` `width` `ampeg_*` に `_onccN` (`_ccN`) と
+  `_curveccN`。`ampeg_*` は発音したときの値、ほかは鳴っている音も 5 ms かけて追う (`_smoothccN` は読み飛ばす)
 - 発音条件: `trigger` (attack / release / first / legato) `seq_length` `seq_position` `lorand` `hirand`
 - キースイッチ: `sw_lokey` `sw_hikey` `sw_last` `sw_down` `sw_up` `sw_previous` `sw_default` `sw_label`
 - チョーク: `group` `off_by` `off_mode`
 
-それ以外 (フィルター、LFO、`*sine` などの内蔵波形、`<curve>` `<effect>`) は鳴らさずに
+それ以外 (フィルター、LFO、`*sine` などの内蔵波形、`<effect>`) は鳴らさずに
 `Instrument::unsupported` に名前を残し、エディターの下に出す。
 
 ノート名は c4 = 60 (SFZ の慣例)。`sw_default` がない音源は、いちばん低いキースイッチで始める
 (仕様どおり -1 にすると、キースイッチのある音源が最初は何も鳴らないため)。
+
+## つまみ
+
+どの音源にもあるもの (既定値なら、音源に書いてあるとおりの音):
+
+| つまみ | 働き |
+|---|---|
+| Attack | 音源のアタックに足す (0〜5 秒) |
+| Release | 中央が音源のまま。左は短く (端で 0)、右は長く (端で +5 秒)。放したときの値を使う |
+| Velocity | 強弱の差 (dB) を何倍にするか。0 % で一定、100 % で音源のまま、200 % で 2 倍 |
+| Tune | ±1200 セント |
+| Level | 音量 |
+
+音源の作者が決めたもの (`Instrument::controls`): `label_ccN` で名前が付いていて、再生が実際に読む CC
+(`loccN` / `hiccN` か、深さが 0 でない `_onccN`) だけを出す。効かないつまみは出さない。
+
+- パラメーターは CC 0〜127 の全部にある (`SfzKernel::firstController` から)。既定値は範囲の外の `unset` (-1) で、
+  「音源の初期値 (`set_ccN`) に任せる」という意味
+- パラメーターは**変わったときだけ**コントローラーを動かす。MIDI の CC と後勝ちになる
+- 名前と初期値は音源によるので、`offeredParameter` (`CorePlugin.h`) が読み込んである音源に聞く。
+  オートメーションの一覧はこれを使う。別の音源に替えて名前がなくなった CC も、レーンが残っていれば「CC 76」として出す
 
 ## 奏法 (キースイッチ) とピアノロール
 
@@ -123,4 +147,4 @@ Sound Library のウィンドウは一覧の上にカテゴリのボタン (す�
 - サンプルはすべてメモリーに float で展開する (ストリーミングなし)。軽量版 3 つで数百 MB
 - 読み込みはメッセージスレッドで同期 (SF2 と同じ理由。大きな音源では数秒止まる)
 - 曲のバンドル (`SongBundle`) は `.sfz` だけを入れ、サンプルのフォルダーは入れない
-- フィルター、LFO、モジュレーション (`*_onccN`)、`<curve>`、`<effect>`
+- フィルター、LFO、CC によるクロスフェード (`xfin_loccN` など)、`rt_decay`、`<effect>`

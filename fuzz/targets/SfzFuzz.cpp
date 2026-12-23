@@ -61,7 +61,9 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
     player.getShared().source.publish (source);
     player.prepare ({ 44100.0, 128 });
 
-    std::vector<float> left (128), right (128), parameters { 0.0f };
+    std::vector<float> left (128), right (128), parameters;
+    for (const auto& p : kernels::sfz::SfzKernel::parameters)
+        parameters.push_back (p.defaultValue);
     float* channels[] { left.data(), right.data() };
 
     auto block = [&] (std::vector<juce::MidiMessage> midi)
@@ -84,7 +86,10 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
     {
         block ({ juce::MidiMessage::noteOn (1, note, (juce::uint8) (1 + note % 127)),
                  juce::MidiMessage::pitchWheel (1, (note * 128) % 16384) });
+        // A controller of each number in turn, by message and by its knob.
+        parameters[kernels::sfz::SfzKernel::firstController + (size_t) note] = (float) ((note * 7) % 128);
         block ({ juce::MidiMessage::controllerEvent (1, 64, note % 2 == 0 ? 127 : 0),
+                 juce::MidiMessage::controllerEvent (1, (note + 1) % 120, (note * 11) % 128),
                  juce::MidiMessage::noteOff (1, note) });
     }
     block ({ juce::MidiMessage::allNotesOff (1) });

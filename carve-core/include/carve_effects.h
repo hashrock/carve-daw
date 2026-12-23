@@ -145,21 +145,34 @@ typedef struct CarveFxSfzRegion {
     int sw_last, sw_down, sw_up, sw_previous;
     int group, off_by, off_mode;
     unsigned int first_controller, num_controllers;
+    float width;
+    int velocity_curve;
+    unsigned int first_modulation, num_modulations;
 } CarveFxSfzRegion;
 
 typedef struct CarveFxSfzController {
     int cc, lo, hi;
 } CarveFxSfzController;
 
+typedef struct CarveFxSfzModulation {
+    int target, cc;
+    float depth;
+    int curve;
+} CarveFxSfzModulation;
+
 typedef struct CarveFxSfz {
     const CarveFxSfzRegion* regions;
     size_t num_regions;
     const CarveFxSfzController* controllers;
     size_t num_controllers;
-    int initial_controllers[128];
+    float initial_controllers[128];
     unsigned char switch_keys[128];
     unsigned char release_keys[128];
     int initial_switch;
+    const CarveFxSfzModulation* modulations;
+    size_t num_modulations;
+    const float (*curves)[128];
+    size_t num_curves;
 } CarveFxSfz;
 
 // The SFZ Player's instrument, before the block that plays it: null is none

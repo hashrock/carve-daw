@@ -16,8 +16,9 @@ namespace carve::plugins
 // (CoreRender.cpp's lendSfz).
 //
 // What it plays is set from outside, like the SF2 player's: the sync hands it
-// the generator's .sfz (Generator::getSfzFile), so nothing but its level is
-// saved with the plugin.
+// the generator's .sfz (Generator::getSfzFile), so nothing but its knobs --
+// any instrument's, and the controllers this one's author named -- is saved
+// with the plugin.
 //
 // Reading is synchronous, on the message thread, for the reason the SF2
 // player's is: a render that began before the samples were in would open on

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -86,6 +87,19 @@ bool isCorePluginType (const juce::String& xmlTypeName);
 // made; null and empty for a type carve-core does not play itself.
 const kernels::PluginInfo* corePluginInfo (const juce::String& xmlTypeName);
 std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String& xmlTypeName);
+
+// How one of a type's parameters is offered to the user, for the plugin of
+// model id `modelKey` as it is now: its name (translated) and the value it
+// has while the tree holds none. The table's, for most; for a type whose
+// parameters depend on what it has loaded (the SFZ Player's controllers,
+// which the instrument names), what its live Shared says, and nothing for
+// one that means nothing there.
+struct OfferedParameter
+{
+    juce::String name;
+    float defaultValue = 0.0f;
+};
+std::optional<OfferedParameter> offeredParameter (const juce::String& xmlTypeName, const juce::String& modelKey, size_t index);
 
 // The plugin of type state[type], its knobs read from `state` (and kept in
 // step with it, on the message thread).

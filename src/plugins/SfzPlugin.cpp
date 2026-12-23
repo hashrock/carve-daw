@@ -16,7 +16,10 @@ static_assert (sizeof (kernels::sfz::RegionView) == sizeof (CarveFxSfzRegion)
 static_assert (offsetof (kernels::sfz::RegionView, offset) == offsetof (CarveFxSfzRegion, offset)
                && offsetof (kernels::sfz::RegionView, numControllers) == offsetof (CarveFxSfzRegion, num_controllers));
 static_assert (sizeof (kernels::sfz::ControllerView) == sizeof (CarveFxSfzController));
-static_assert (offsetof (kernels::sfz::SourceView, initialSwitch) == offsetof (CarveFxSfz, initial_switch));
+static_assert (offsetof (kernels::sfz::RegionView, numModulations) == offsetof (CarveFxSfzRegion, num_modulations));
+static_assert (sizeof (kernels::sfz::ModulationView) == sizeof (CarveFxSfzModulation));
+static_assert (offsetof (kernels::sfz::SourceView, initialSwitch) == offsetof (CarveFxSfz, initial_switch)
+               && offsetof (kernels::sfz::SourceView, numCurves) == offsetof (CarveFxSfz, num_curves));
 
 namespace
 {

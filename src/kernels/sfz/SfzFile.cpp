@@ -282,12 +282,60 @@ namespace
         return region.controllers.back();
     }
 
+    Modulation& modulationOf (Region& region, ModTarget target, int cc)
+    {
+        for (auto& m : region.modulations)
+            if (m.target == target && m.cc == cc)
+                return m;
+
+        region.modulations.push_back ({ target, cc, 0.0f, 0 });
+        return region.modulations.back();
+    }
+
+    // "tune_oncc90" and the like taken apart: what it moves, which part of the
+    // modulation it sets, and the controller. The depth is written _onccN, or
+    // _ccN as some players also take it, or ccN alone on the envelope (v1).
+    struct ModulationOpcode
+    {
+        enum class Part { depth, curve, smooth };
+        ModTarget target;
+        Part part;
+        int cc;
+    };
+
+    std::optional<ModulationOpcode> modulationOpcode (const juce::String& name)
+    {
+        static constexpr std::pair<const char*, ModTarget> targets[] {
+            { "tune", ModTarget::pitch },              { "pitch", ModTarget::pitch },
+            { "volume", ModTarget::volume },           { "gain", ModTarget::volume },
+            { "amplitude", ModTarget::amplitude },     { "pan", ModTarget::pan },
+            { "width", ModTarget::width },             { "ampeg_delay", ModTarget::ampDelay },
+            { "ampeg_attack", ModTarget::ampAttack },  { "ampeg_hold", ModTarget::ampHold },
+            { "ampeg_decay", ModTarget::ampDecay },    { "ampeg_sustain", ModTarget::ampSustain },
+            { "ampeg_release", ModTarget::ampRelease },
+        };
+        static constexpr std::pair<const char*, ModulationOpcode::Part> parts[] {
+            { "_oncc", ModulationOpcode::Part::depth },     { "_cc", ModulationOpcode::Part::depth },
+            { "cc", ModulationOpcode::Part::depth },        { "_curvecc", ModulationOpcode::Part::curve },
+            { "_smoothcc", ModulationOpcode::Part::smooth },
+        };
+
+        for (const auto& [targetName, target] : targets)
+            if (name.startsWith (targetName))
+                for (const auto& [suffix, part] : parts)
+                    if (const auto cc = controllerSuffix (name, (juce::String (targetName) + suffix).toRawUTF8()); cc >= 0)
+                        return ModulationOpcode { target, part, cc };
+
+        return {};
+    }
+
     struct Reader
     {
         Instrument instrument;
         juce::String defaultPath;
         int noteOffset = 0;
         std::map<int, juce::String> labels;   // sw_label, by switch key
+        std::map<int, juce::String> controlLabels;   // label_ccN, by controller
 
         int key (const juce::String& value) const  { return parseKey (value, noteOffset); }
 
@@ -307,12 +355,41 @@ namespace
                 else if (name == "octave_offset")
                     noteOffset += 12 * toInt (value);
                 else if (const auto cc = controllerSuffix (name, "set_cc"); cc >= 0)
-                    instrument.initialControllers[(size_t) cc] = juce::jlimit (0, 127, toInt (value));
+                    setInitialController (cc, toFloat (value));
+                else if (const auto fine = controllerSuffix (name, "set_hdcc"); fine >= 0)
+                    setInitialController (fine, toFloat (value) * 127.0f);   // the same, 0 to 1
+                else if (const auto named = controllerSuffix (name, "label_cc"); named >= 0)
+                    controlLabels[named] = value;
                 else if (name.startsWith ("label_cc") || name.startsWith ("label_key"))
-                    continue;   // names for a UI of controllers this reader does not draw
+                    continue;   // a controller past MIDI's, or a key's name: nowhere to show it
                 else
                     unsupported (name);
             }
+        }
+
+        void setInitialController (int cc, float value)
+        {
+            instrument.initialControllers[(size_t) cc] = std::isfinite (value) ? juce::jlimit (0.0f, 127.0f, value) : 0.0f;
+        }
+
+        // <curve>: v000 to v127 are its points. One that gives itself no
+        // index takes the next after the last.
+        void curve (const Opcodes& opcodes)
+        {
+            auto index = juce::jmax (numBuiltInCurves, instrument.curves.empty() ? 0 : instrument.curves.rbegin()->first + 1);
+            std::vector<std::pair<int, float>> points;
+
+            for (const auto& [name, value] : opcodes)
+            {
+                if (name == "curve_index")
+                    index = juce::jlimit (0, 100000, toInt (value));
+                else if (const auto at = controllerSuffix (name, "v"); at >= 0)
+                    points.emplace_back (at, toFloat (value));
+                else
+                    unsupported (name);
+            }
+
+            instrument.curves[index] = curveThrough (points);
         }
 
         // One opcode onto a region. Headers above a region (global, master,
@@ -339,7 +416,10 @@ namespace
             else if (name == "volume" || name == "gain")  r.volume = toFloat (value);
             else if (name == "amplitude")        r.amplitude = toFloat (value);
             else if (name == "pan")              r.pan = toFloat (value);
+            else if (name == "width")            r.width = toFloat (value);
             else if (name == "amp_veltrack")     r.ampVelTrack = toFloat (value);
+            else if (const auto velocity = controllerSuffix (name, "amp_velcurve_"); velocity >= 0)
+                r.velocityCurve.emplace_back (velocity, toFloat (value));
             else if (name == "offset")           r.offset = toInt64 (value);
             else if (name == "end")              r.end = toInt64 (value);
             else if (name == "loop_mode" || name == "loopmode")
@@ -392,6 +472,14 @@ namespace
                 controllerOf (r, hi).hi = toInt (value);
             else if (name == "lochan" || name == "hichan" || name == "polyphony" || name == "note_polyphony")
                 return;   // one channel; voices are capped by the player
+            else if (const auto m = modulationOpcode (name))
+            {
+                if (m->part == ModulationOpcode::Part::depth)
+                    modulationOf (r, m->target, m->cc).depth = toFloat (value);
+                else if (m->part == ModulationOpcode::Part::curve)
+                    modulationOf (r, m->target, m->cc).curve = toInt (value);
+                // smooth: every change the player hears is smoothed.
+            }
             else
                 unsupported (name);
         }
@@ -419,7 +507,10 @@ namespace
             r.volume = within (r.volume, -144.0f, 24.0f, 0.0f);
             r.amplitude = within (r.amplitude, 0.0f, 100.0f, 100.0f);
             r.pan = within (r.pan, -100.0f, 100.0f, 0.0f);
+            r.width = within (r.width, -100.0f, 100.0f, 100.0f);
             r.ampVelTrack = within (r.ampVelTrack, -100.0f, 100.0f, 100.0f);
+            for (auto& m : r.modulations)
+                m.depth = within (m.depth, -12000.0f, 12000.0f, 0.0f);
             // Frames: no file is longer than this, and adding one to it
             // must not overflow.
             constexpr juce::int64 maxFrame = juce::int64 (1) << 40;
@@ -482,9 +573,53 @@ namespace
                 const auto found = labels.find (k);
                 instrument.articulations.push_back ({ k, found != labels.end() ? found->second : juce::String() });
             }
+
+            for (const auto& [number, label] : controlLabels)
+            {
+                const auto listens = [cc = number] (const Region& r)
+                {
+                    return std::any_of (r.controllers.begin(), r.controllers.end(), [cc] (const auto& c) { return c.cc == cc; })
+                        || std::any_of (r.modulations.begin(), r.modulations.end(),
+                                        [cc] (const auto& m) { return m.cc == cc && std::abs (m.depth) > 0.0f; });
+                };
+                if (label.isNotEmpty() && std::any_of (instrument.regions.begin(), instrument.regions.end(), listens))
+                    instrument.controls.push_back ({ number, label, instrument.initialControllers[(size_t) number] });
+            }
         }
     };
 } // namespace
+
+CurveTable builtInCurve (int index)
+{
+    CurveTable table {};
+    for (size_t i = 0; i < table.size(); ++i)
+    {
+        const auto x = (float) i / 127.0f;
+        table[i] = index == 1   ? 2.0f * x - 1.0f
+                   : index == 2 ? 1.0f - x
+                   : index == 3 ? 1.0f - 2.0f * x
+                   : index == 4 ? x * x
+                   : index == 5 ? std::sqrt (x)
+                   : index == 6 ? std::sqrt (1.0f - x)
+                                : x;
+    }
+    return table;
+}
+
+CurveTable curveThrough (const std::vector<std::pair<int, float>>& points)
+{
+    std::map<int, float> at { { 0, 0.0f }, { 127, 1.0f } };
+    for (const auto& [x, y] : points)
+        if (x >= 0 && x < 128)
+            at[x] = std::isfinite (y) ? juce::jlimit (-10.0f, 10.0f, y) : 0.0f;
+
+    CurveTable table {};
+    for (auto from = at.begin(), to = std::next (from); to != at.end(); from = to++)
+        for (int x = from->first; x <= to->first; ++x)
+            table[(size_t) x] = from->second
+                                + (to->second - from->second) * (float) (x - from->first) / (float) (to->first - from->first);
+    return table;
+}
 
 juce::StringArray Instrument::samplePaths() const
 {
@@ -551,6 +686,8 @@ Instrument parse (const juce::String& text, const IncludeReader& readInclude)
     {
         if (header.name == "control")
             reader.control (header.opcodes);
+        else if (header.name == "curve")
+            reader.curve (header.opcodes);
         else if (header.name == "global")
         {
             global = header.opcodes;

@@ -1292,6 +1292,7 @@ target_sources(carve PRIVATE
     src/app/GeneratorWindow.h
     src/app/GeneratorSplit.h
     src/app/GeneratorSplitLayout.h
+    src/app/KnobFlow.h
     src/app/KnobPanel.h
     src/app/MidiInputController.h
     src/app/MidiInputController.cpp

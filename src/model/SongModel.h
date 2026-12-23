@@ -1054,6 +1054,8 @@ public:
 
     // For type "sfz": the .sfz it plays (an empty File for none yet).
     juce::File getSfzFile() const;
+    // Another file takes the last one's controls (its controllers' values,
+    // kept with the player's knobs) with it.
     void setSfzFile (const juce::File&, juce::UndoManager*);
 
     void setName (const juce::String& n, juce::UndoManager* um)  { state.setProperty (ids::name, n, um); }

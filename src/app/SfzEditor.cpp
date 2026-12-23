@@ -1,5 +1,7 @@
 #include "SfzEditor.h"
 
+#include "KnobPanel.h"
+
 namespace carve::app
 {
 
@@ -22,7 +24,7 @@ namespace
 SfzEditor::SfzEditor (plugins::PluginRef ref)
     : InstrumentEditorBase (std::move (ref), Presets::none)
 {
-    setSize (560, 440);
+    setSize (560, 516);
 
     loadButton.onClick = [this] { if (onLoadSfz) onLoadSfz(); };
     addAndMakeVisible (loadButton);
@@ -34,6 +36,15 @@ SfzEditor::SfzEditor (plugins::PluginRef ref)
     fileLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8de));
     fileLabel.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (fileLabel);
+
+    const auto alive = [this] { return isPluginAlive(); };
+    for (const auto& [parameter, name] : { std::pair { edited().attack, "Attack" }, std::pair { edited().release, "Release" },
+                                           std::pair { edited().velocity, "Velocity" }, std::pair { edited().tune, "Tune" } })
+        playKnobs.addKnob (std::make_unique<ParameterKnob> (*parameter, name, KnobSize::medium, alive));
+    outKnobs.addKnob (std::make_unique<ParameterKnob> (*edited().level, "Level", KnobSize::medium, alive));
+    addAndMakeVisible (playKnobs);
+    addAndMakeVisible (outKnobs);
+    addChildComponent (controls);
 
     articulationTitle.setText (TRANS ("Articulations"), juce::dontSendNotification);
     articulationTitle.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
@@ -89,12 +100,36 @@ void SfzEditor::resized()
     hint.setBounds (area.removeFromBottom (20));
     area.removeFromBottom (4);
 
-    const auto listArea = area;
+    // In the place of all that follows while there is no instrument.
+    recent.setBounds (area);
+
+    auto knobRow = area.removeFromTop (juce::jmax (playKnobs.getPreferredHeight(), outKnobs.getPreferredHeight()));
+    playKnobs.setBounds (knobRow.removeFromLeft (playKnobs.getPreferredWidth()));
+    knobRow.removeFromLeft (6);
+    outKnobs.setBounds (knobRow.removeFromLeft (outKnobs.getPreferredWidth()));
+    area.removeFromTop (8);
+
+    // The author's controls take the height they need, up to all of it, or
+    // to what leaves the articulations a few rows.
+    if (controls.isVisible())
+    {
+        const auto forList = articulations.empty() ? 0 : juce::jmin (area.getHeight() / 2, 20 + 24 * juce::jmin (5, (int) articulations.size()));
+        controls.setBounds (area.removeFromTop (juce::jmin (controls.getHeightFor (area.getWidth()), area.getHeight() - forList)));
+        area.removeFromTop (6);
+    }
+
     articulationTitle.setBounds (area.removeFromTop (20));
     list.setBounds (area);
+}
 
-    // In the list's place while there is no instrument.
-    recent.setBounds (listArea);
+void SfzEditor::showControls (const kernels::sfz::Instrument* instrument)
+{
+    std::vector<std::pair<juce::String, std::shared_ptr<KnobParameter>>> knobs;
+    if (instrument != nullptr)
+        for (const auto& control : instrument->controls)
+            knobs.emplace_back (control.label, std::make_shared<EngineKnobParameter> (*edited().makeControl (control),
+                                                                                    [this] { return isPluginAlive(); }));
+    controls.setKnobs (knobs);
 }
 
 bool SfzEditor::isSfzFile (const juce::File& file)
@@ -194,7 +229,10 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
         juce::StringArray unsupported;
         int regions = 0, samples = 0;
 
-        if (const auto* load = sfz.getLoad(); load != nullptr && load->instrument != nullptr)
+        const auto* load = sfz.getLoad();
+        showControls (load != nullptr ? load->instrument.get() : nullptr);
+
+        if (load != nullptr && load->instrument != nullptr)
         {
             const auto& instrument = *load->instrument;
             articulations = instrument.articulations;
@@ -225,7 +263,7 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
             hint.setText (TRANS ("Not supported here, ignored:") + " " + unsupported.joinIntoString (", "),
                           juce::dontSendNotification);
         else if (file != juce::File() && articulations.empty())
-            hint.setText (TRANS ("This instrument has no keyswitches.  Drop an .sfz here to load another."),
+            hint.setText (TRANS ("Drop an .sfz anywhere here to load another."),
                           juce::dontSendNotification);
         else
             hint.setText (TRANS ("Click an articulation to hear it.  Drop an .sfz anywhere here to load it."),
@@ -233,11 +271,19 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
 
         const bool empty = file == juce::File();
         recent.setVisible (empty);
-        list.setVisible (! empty);
-        articulationTitle.setVisible (! empty);
+        list.setVisible (! articulations.empty());
+        articulationTitle.setVisible (! articulations.empty());
+        playKnobs.setVisible (! empty);
+        outKnobs.setVisible (! empty);
+        controls.setVisible (! controls.isEmpty());
         list.updateContent();
         list.repaint();
+        resized();
     }
+
+    playKnobs.refresh();
+    outKnobs.refresh();
+    controls.refresh();
 
     if (const auto now = sfz.getCurrentSwitch(); now != shownSwitch)
     {

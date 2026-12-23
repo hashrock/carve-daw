@@ -56,6 +56,10 @@ struct RegionView
 
     std::uint32_t firstController = 0, numControllers = 0;
 
+    float width = 100.0f;
+    std::int32_t velocityCurve = -1;   // into SourceView::curves; -1 for the square
+    std::uint32_t firstModulation = 0, numModulations = 0;
+
     static RegionView of (const Region&, const sampler::AudioData*) noexcept;
 };
 
@@ -65,21 +69,36 @@ struct ControllerView
     std::int32_t cc = 0, lo = 0, hi = 127;
 };
 
+// A controller moving something of a region (Modulation), as
+// CarveFxSfzModulation: `curve` is a place in SourceView::curves.
+struct ModulationView
+{
+    std::int32_t target = 0;   // ModTarget
+    std::int32_t cc = 0;
+    float depth = 0.0f;
+    std::int32_t curve = 0;
+};
+
 // A whole instrument as the player reads it, laid out as CarveFxSfz: its
 // regions in the file's order, their controller conditions, the
 // controllers' values before the song moves them, which keys switch rather
-// than play, which a release trigger answers, and the switch in force
-// before one is pressed.
+// than play, which a release trigger answers, the switch in force before one
+// is pressed, what the controllers move, and the curves (each 128 values)
+// they and the velocities go through.
 struct SourceView
 {
     const RegionView* regions = nullptr;
     std::size_t numRegions = 0;
     const ControllerView* controllers = nullptr;
     std::size_t numControllers = 0;
-    std::int32_t initialControllers[128] {};
+    float initialControllers[128] {};
     std::uint8_t switchKeys[128] {};
     std::uint8_t releaseKeys[128] {};   // keys some release-trigger region covers
     std::int32_t initialSwitch = -1;
+    const ModulationView* modulations = nullptr;
+    std::size_t numModulations = 0;
+    const CurveTable* curves = nullptr;
+    std::size_t numCurves = 0;
 };
 
 // What a player plays: an instrument and its samples, decoded. Built off the
@@ -99,9 +118,11 @@ struct Source
     std::vector<std::shared_ptr<const sampler::AudioData>> audio;
 
     // The instrument and its audio laid out for the player (index()), which
-    // reads nothing else: `view` points into the two vectors.
+    // reads nothing else: `view` points into the vectors.
     std::vector<RegionView> regions;
     std::vector<ControllerView> controllers;
+    std::vector<ModulationView> modulations;
+    std::vector<CurveTable> curves;
     SourceView view;
 
     // Counts up with every publish, so a kernel never goes back to an older
@@ -128,15 +149,26 @@ struct Source
 // a lane the sync turns into switch notes.
 //
 // What it plays comes from outside, through Shared (plugins/SfzPlugin, from
-// the song's file): nothing of it is a parameter but the level.
+// the song's file). Its parameters are a few that any instrument has a use
+// for, each at rest leaving the instrument as its author wrote it, and one
+// for each MIDI controller, which is how the controls the author gave the
+// instrument (Instrument::controls) are set and automated. A controller
+// nobody set (`unset`) is where the instrument starts it, so an instrument
+// opened for the first time sounds as written; a controller message moves it
+// as well, and whichever came last holds.
 class SfzKernel
 {
 public:
     static constexpr PluginInfo info { .xmlTypeName = "carveSfz", .name = "SFZ Player", .shortName = "SFZ",
                                        .instrument = true, .takesMidi = true };
 
-    enum Parameter { level };
-    static const std::array<ParameterInfo, 1> parameters;
+    enum Parameter { level, attackKnob, releaseKnob, velocityKnob, tuneKnob, firstController };
+    static constexpr size_t numParameters = firstController + 128;
+    static const std::array<ParameterInfo, numParameters> parameters;
+
+    // A controller parameter's default, below its range: left to the
+    // instrument.
+    static constexpr float unset = -1.0f;
 
     static const layout::EditorLayout editorLayout;
 
@@ -234,12 +266,21 @@ private:
     {
         const RegionView* region = nullptr;
         int note = -1;            // -1 for a release trigger's, which no note-off ends
+        int key = 0, velocity = 0;   // what started it
         std::uint32_t age = 0;
         double position = 0.0, baseStep = 1.0, step = 1.0;
         std::int64_t end = 0;      // one past the last frame played
         std::int64_t loopStart = 0, loopEnd = 0;   // loopEnd 0: no loop
         bool loops = false, oneShot = false, sustained = false;
-        float gainLeft = 0.0f, gainRight = 0.0f;
+        float gainLeft = 0.0f, gainRight = 0.0f, width = 1.0f;
+        // Where the four above that a control moves are headed, and the
+        // samples left to get there (rampLeft 0: they are there).
+        double toBaseStep = 1.0, baseStepRate = 0.0, bendFactor = 1.0;
+        float toLeft = 0.0f, toRight = 0.0f, toWidth = 1.0f;
+        float leftRate = 0.0f, rightRate = 0.0f, widthRate = 0.0f;
+        int rampLeft = 0;
+        // The envelope as the controllers had it when the note began.
+        float delay = 0.0f, attack = 0.0f, hold = 0.0f, decay = 0.0f, release = 0.0f;
         Stage stage = Stage::done;
         float level = 0.0f, rate = 0.0f;   // envelope level and its step a sample
         int stageLeft = 0;                 // samples left in a timed stage
@@ -259,6 +300,12 @@ private:
     void cut (Voice&, float seconds) noexcept;
     void enterStage (Voice&, Stage) noexcept;
     void updatePitch (Voice&) const noexcept;
+    float modulated (const RegionView&, ModTarget, float base) const noexcept;
+    void aim (Voice&) const noexcept;
+    void retarget (Voice&) noexcept;
+    void advanceRamp (Voice&) const noexcept;
+    void setController (int cc, float value) noexcept;
+    void applyParameters (std::span<const float>) noexcept;
     int samplesFor (float seconds) const noexcept;
     void render (float* left, float* right, int numSamples) noexcept;
     void renderVoice (Voice&, float* left, float* right, int numSamples) noexcept;
@@ -274,13 +321,17 @@ private:
     std::uint32_t nextAge = 1;
     float levelGain = 1.0f;
 
+    // The parameters as last read; a controller's `unset` until it is set.
+    float attackAdded = 0.0f, releaseAmount = 0.0f, velocityAmount = 1.0f, tuneCents = 0.0f;
+    std::array<float, 128> controllerParameters {};
+
     // The channel: held keys (with each one's velocity, for its release
     // trigger), the sustain pedal, the controllers, the bend.
     std::array<bool, 128> held {};
     int numHeld = 0;
     std::array<int, 128> heldVelocity {};
     std::array<std::uint32_t, 128> roundRobin {}, releaseRobin {};
-    std::array<int, 128> controllers {};
+    std::array<float, 128> controllers {};
     bool pedal = false;
     float bend = 0.0f;   // the wheel, as a fraction of its range: -1 to 1
     int currentSwitch = -1, previousNote = -1;

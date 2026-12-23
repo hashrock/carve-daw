@@ -227,6 +227,11 @@ namespace
             const auto r = random.nextInt (6);
             const auto proportion = r == 0 ? 0.0f : r == 1 ? 1.0f : random.nextFloat();
             values[i] = range.convertFrom0to1 (proportion);
+
+            // One that starts below its range (an SFZ player's controller)
+            // is left there more often than not: there it does another thing.
+            if (p.defaultValue < p.start && random.nextInt (4) != 0)
+                values[i] = p.defaultValue;
         }
 
         return values;
@@ -255,7 +260,8 @@ namespace
         if (switches)
             text << "<global> sw_lokey=30 sw_hikey=34" << (random.nextBool() ? " sw_default=32" : "") << "\n";
         if (random.nextBool())
-            text << "<control> set_cc1=" << random.nextInt (128) << "\n";
+            text << "<control> set_cc1=" << random.nextInt (128) << " set_cc74=" << 127.0f * random.nextFloat() << "\n";
+        text << "<curve> curve_index=9 v000=" << random.nextFloat() - 0.5f << " v064=" << random.nextFloat() << " v127=1\n";
 
         const auto numSamples = 1 + random.nextInt (4);
         const auto numRegions = random.nextInt (24);
@@ -319,6 +325,25 @@ namespace
                      << " pitch_keytrack=" << random.nextInt (200) - 50;
             if (random.nextInt (4) == 0)
                 text << " bend_up=" << random.nextInt (1200) << " bend_down=" << -random.nextInt (1200);
+            if (random.nextInt (3) == 0)
+                text << " amp_velcurve_" << 1 + random.nextInt (127) << "=" << random.nextFloat()
+                     << " amp_velcurve_" << random.nextInt (128) << "=" << random.nextFloat();
+            if (random.nextInt (3) == 0)
+                text << " width=" << -120.0f + 240.0f * random.nextFloat();
+            // On controllers the test's messages send, and on ones only the
+            // parameters move.
+            for (int m = random.nextInt (4); --m >= 0;)
+            {
+                static constexpr std::pair<const char*, float> targets[] {
+                    { "tune", 2400.0f }, { "volume", 24.0f }, { "amplitude", 120.0f }, { "pan", 200.0f }, { "width", 200.0f },
+                    { "ampeg_delay", 0.02f }, { "ampeg_attack", 0.1f }, { "ampeg_hold", 0.1f }, { "ampeg_decay", 0.3f },
+                    { "ampeg_sustain", 100.0f }, { "ampeg_release", 0.3f },
+                };
+                const auto& [target, most] = targets[random.nextInt ((int) std::size (targets))];
+                const auto cc = juce::String (pick ({ "1", "64", "74", "7", "105" }));
+                text << " " << target << "_oncc" << cc << "=" << most * (random.nextFloat() * 1.4f - 0.4f)
+                     << " " << target << "_curvecc" << cc << "=" << random.nextInt (11);
+            }
             text << "\n";
         }
 

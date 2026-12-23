@@ -1,0 +1,6 @@
+<control> label_cc72=Tune set_cc72=63.5 label_cc105=Vol set_hdcc105=1 label_cc20=Sustain
+<curve> curve_index=7 v000=0 v095=1 v127=1
+<curve> v000=-1 v064=0.2
+<global> amplitude_oncc105=100 width=0 width_oncc1=100 amp_velcurve_1=0.4 amp_velcurve_40=1
+<region> sample=a.wav key=36 tune_cc72=1200 tune_curvecc72=1 pan_oncc10=100 pan_curvecc10=1
+<region> sample=b.wav lokey=37 hikey=90 volume_oncc7=-12 ampeg_attackcc20=0.1 ampeg_sustain=50 ampeg_sustain_oncc20=50 ampeg_sustain_curvecc20=8 ampeg_release_oncc72=1 tune_smoothcc72=20

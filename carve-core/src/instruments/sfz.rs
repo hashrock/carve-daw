@@ -27,7 +27,15 @@ use crate::libm::sin_cos_f32;
 use crate::native::Exact;
 
 pub const LEVEL: usize = 0;
-pub const NUM_PARAMS: usize = 1;
+pub const ATTACK: usize = 1;
+pub const RELEASE: usize = 2;
+pub const VELOCITY: usize = 3;
+pub const TUNE: usize = 4;
+/// One for each MIDI controller, from here; `UNSET` leaves it to the
+/// instrument.
+pub const FIRST_CONTROLLER: usize = 5;
+pub const NUM_PARAMS: usize = FIRST_CONTROLLER + 128;
+const UNSET: f32 = -1.0;
 
 /// The most voices that sound at once; a note past it takes the voice
 /// furthest into its release, or else the oldest.
@@ -48,6 +56,39 @@ const CUT_SECONDS: f32 = 0.006;
 // The shortest release, so a note-off never clicks either.
 const MIN_RELEASE_SECONDS: f32 = 0.002;
 const SUSTAIN_CONTROLLER: usize = 64;
+// How long a sounding voice takes to follow a control.
+const RAMP_SECONDS: f32 = 0.005;
+// The most the Attack knob, and the Release knob turned up, add.
+const MAX_ADDED_SECONDS: f32 = 5.0;
+
+// ModulationView::target (kernels::sfz::ModTarget).
+const TARGET_PITCH: i32 = 0;
+const TARGET_VOLUME: i32 = 1;
+const TARGET_AMPLITUDE: i32 = 2;
+const TARGET_PAN: i32 = 3;
+const TARGET_WIDTH: i32 = 4;
+const TARGET_AMP_DELAY: i32 = 5;
+const TARGET_AMP_ATTACK: i32 = 6;
+const TARGET_AMP_HOLD: i32 = 7;
+const TARGET_AMP_DECAY: i32 = 8;
+const TARGET_AMP_SUSTAIN: i32 = 9;
+const TARGET_AMP_RELEASE: i32 = 10;
+
+fn percent_of(value: f32, low: f32, high: f32) -> f32 {
+    jlimit(low, high, value) / 100.0
+}
+
+/// A curve between its steps.
+fn curve_at(table: &[f32; 128], value: f32) -> f32 {
+    let x = jlimit(0.0f32, 127.0, value);
+    let index = (x as usize).min(126);
+    table[index] + (x - index as f32) * (table[index + 1] - table[index])
+}
+
+/// The Release knob turned up: slowly at first.
+fn added_release(amount: f32) -> f32 {
+    MAX_ADDED_SECONDS * (amount / 100.0) * (amount / 100.0)
+}
 
 /// A region as the player reads it (kernels::sfz::RegionView, carve_effects.h's
 /// CarveFxSfzRegion): the parsed numbers, the enums as ints, the sample's
@@ -100,6 +141,10 @@ pub struct RegionView {
     pub off_mode: i32,
     pub first_controller: u32,
     pub num_controllers: u32,
+    pub width: f32,
+    pub velocity_curve: i32, // into SourceView::curves; -1 for the square
+    pub first_modulation: u32,
+    pub num_modulations: u32,
 }
 
 /// A region sounds only while controller `cc` sits inside [lo, hi].
@@ -109,6 +154,17 @@ pub struct ControllerView {
     pub cc: i32,
     pub lo: i32,
     pub hi: i32,
+}
+
+/// A controller moving something of a region: at full, by `depth`, through
+/// the curve at `curve` in `SourceView::curves`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ModulationView {
+    pub target: i32,
+    pub cc: i32,
+    pub depth: f32,
+    pub curve: i32,
 }
 
 /// A whole instrument as the player reads it (kernels::sfz::SourceView,
@@ -122,10 +178,14 @@ pub struct SourceView {
     pub num_regions: usize,
     pub controllers: *const ControllerView,
     pub num_controllers: usize,
-    pub initial_controllers: [i32; 128],
+    pub initial_controllers: [f32; 128],
     pub switch_keys: [u8; 128],
     pub release_keys: [u8; 128],
     pub initial_switch: i32,
+    pub modulations: *const ModulationView,
+    pub num_modulations: usize,
+    pub curves: *const [f32; 128],
+    pub num_curves: usize,
 }
 
 // SAFETY: it only borrows what the host keeps alive and never writes to it.
@@ -139,10 +199,14 @@ impl SourceView {
         num_regions: 0,
         controllers: std::ptr::null(),
         num_controllers: 0,
-        initial_controllers: [0; 128],
+        initial_controllers: [0.0; 128],
         switch_keys: [0; 128],
         release_keys: [0; 128],
         initial_switch: -1,
+        modulations: std::ptr::null(),
+        num_modulations: 0,
+        curves: std::ptr::null(),
+        num_curves: 0,
     };
 
     // The views' slices, for as long as the host keeps them (the caller's
@@ -162,6 +226,25 @@ impl SourceView {
         // SAFETY: as `regions`.
         unsafe { std::slice::from_raw_parts(self.controllers, self.num_controllers) }
     }
+
+    fn curves<'a>(&self) -> &'a [[f32; 128]] {
+        if self.curves.is_null() || self.num_curves == 0 {
+            return &[];
+        }
+        // SAFETY: as `regions`.
+        unsafe { std::slice::from_raw_parts(self.curves, self.num_curves) }
+    }
+
+    /// What the controllers move of region `r`.
+    fn modulations<'a>(&self, r: &RegionView) -> &'a [ModulationView] {
+        if self.modulations.is_null() || self.num_modulations == 0 {
+            return &[];
+        }
+        // SAFETY: as `regions`.
+        let all: &'a [ModulationView] = unsafe { std::slice::from_raw_parts(self.modulations, self.num_modulations) };
+        let first = r.first_modulation as usize;
+        all.get(first..first + r.num_modulations as usize).unwrap_or(&[])
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -179,6 +262,8 @@ enum Stage {
 struct Voice {
     region: usize,
     note: i32, // -1 for a release trigger's, which no note-off ends
+    key: i32,  // what started it
+    velocity: i32,
     age: u32,
     position: f64,
     base_step: f64,
@@ -191,6 +276,25 @@ struct Voice {
     sustained: bool,
     gain_left: f32,
     gain_right: f32,
+    width: f32,
+    // Where the four above that a control moves are headed, and the samples
+    // left to get there (ramp_left 0: they are there).
+    to_base_step: f64,
+    base_step_rate: f64,
+    bend_factor: f64,
+    to_left: f32,
+    to_right: f32,
+    to_width: f32,
+    left_rate: f32,
+    right_rate: f32,
+    width_rate: f32,
+    ramp_left: i32,
+    // The envelope as the controllers had it when the note began.
+    delay: f32,
+    attack: f32,
+    hold: f32,
+    decay: f32,
+    release: f32,
     stage: Stage,
     level: f32,
     rate: f32,
@@ -202,6 +306,8 @@ impl Voice {
     const IDLE: Voice = Voice {
         region: 0,
         note: -1,
+        key: 0,
+        velocity: 0,
         age: 0,
         position: 0.0,
         base_step: 1.0,
@@ -214,6 +320,22 @@ impl Voice {
         sustained: false,
         gain_left: 0.0,
         gain_right: 0.0,
+        width: 1.0,
+        to_base_step: 1.0,
+        base_step_rate: 0.0,
+        bend_factor: 1.0,
+        to_left: 0.0,
+        to_right: 0.0,
+        to_width: 1.0,
+        left_rate: 0.0,
+        right_rate: 0.0,
+        width_rate: 0.0,
+        ramp_left: 0,
+        delay: 0.0,
+        attack: 0.0,
+        hold: 0.0,
+        decay: 0.0,
+        release: 0.0,
         stage: Stage::Done,
         level: 0.0,
         rate: 0.0,
@@ -252,6 +374,13 @@ pub struct Sfz {
     next_age: u32,
     level_gain: f32,
 
+    // The parameters as last read; a controller's UNSET until it is set.
+    attack_added: f32,
+    release_amount: f32,
+    velocity_amount: f32,
+    tune_cents: f32,
+    controller_parameters: [f32; 128],
+
     // The channel: held keys (with each one's velocity, for its release
     // trigger), the sustain pedal, the controllers, the bend.
     held: [bool; 128],
@@ -259,7 +388,7 @@ pub struct Sfz {
     held_velocity: [i32; 128],
     round_robin: [u32; 128],
     release_robin: [u32; 128],
-    controllers: [i32; 128],
+    controllers: [f32; 128],
     pedal: bool,
     bend: f32,
     current_switch: i32,
@@ -281,12 +410,17 @@ impl Default for Sfz {
             sample_rate: 44100.0,
             next_age: 1,
             level_gain: 1.0,
+            attack_added: 0.0,
+            release_amount: 0.0,
+            velocity_amount: 1.0,
+            tune_cents: 0.0,
+            controller_parameters: [UNSET; 128],
             held: [false; 128],
             num_held: 0,
             held_velocity: [0; 128],
             round_robin: [0; 128],
             release_robin: [0; 128],
-            controllers: [0; 128],
+            controllers: [0.0; 128],
             pedal: false,
             bend: 0.0,
             current_switch: -1,
@@ -360,7 +494,8 @@ impl Sfz {
         let controllers = view.controllers();
         for i in 0..r.num_controllers as usize {
             let Some(c) = controllers.get(r.first_controller as usize + i) else { return false };
-            let value = self.controllers[c.cc as usize & 127];
+            // Whole steps, so that no value falls between two ranges.
+            let value = self.controllers[c.cc as usize & 127] as i32;
             if value < c.lo || value > c.hi {
                 return false;
             }
@@ -430,7 +565,7 @@ impl Sfz {
                 if self.pedal {
                     self.voices[i].sustained = true;
                 } else {
-                    self.release(&view, i);
+                    self.release(i);
                 }
             }
         }
@@ -453,7 +588,7 @@ impl Sfz {
                 let v = self.voices[i];
                 if v.active() && regions[v.region].off_by == r.group {
                     if regions[v.region].off_mode == OFF_NORMAL {
-                        self.release(view, i);
+                        self.release(i);
                     } else {
                         self.cut(i, CUT_SECONDS);
                     }
@@ -483,6 +618,8 @@ impl Sfz {
         let mut v = Voice::IDLE;
         v.region = index;
         v.note = if release_trigger { -1 } else { note };
+        v.key = note;
+        v.velocity = velocity;
         v.age = self.next_age;
         self.next_age = self.next_age.wrapping_add(1);
         v.position = r.offset.clamp(0, frames - 1) as f64;
@@ -495,56 +632,211 @@ impl Sfz {
         v.loop_end = if has_loop { r.loop_end + 1 } else { 0 };
         v.one_shot = mode == ONE_SHOT || release_trigger;
 
-        // Pitch: the key's distance from the centre, scaled by the key
-        // track, with the fixed offsets, at the sample's own rate.
-        let cents = jlimit(-12000.0f32, 12000.0, (note - r.key_center) as f32 * r.key_track + r.transpose as f32 * 100.0 + r.tune);
-        v.base_step = (f64::from(cents) / 1200.0).exp2() * r.sample_rate / self.sample_rate;
+        // Where the controls have it now, with nowhere to come from.
+        self.aim(view, r, &mut v);
+        v.base_step = v.to_base_step;
+        v.gain_left = v.to_left;
+        v.gain_right = v.to_right;
+        v.width = v.to_width;
         self.update_pitch(r, &mut v);
 
-        // Level: the region's, and the velocity's through amp_veltrack.
-        let normal = velocity as f32 / 127.0;
-        let track = jlimit(-100.0f32, 100.0, r.amp_vel_track) / 100.0;
-        let curve = if track >= 0.0 { normal * normal } else { (1.0 - normal) * (1.0 - normal) };
-        let velocity_gain = 1.0 + track.abs() * (curve - 1.0);
-        let gain = decibels_to_gain(r.volume) * jmax(0.0f32, r.amplitude) / 100.0 * velocity_gain;
+        v.delay = self.modulated(view, r, TARGET_AMP_DELAY, r.amp_delay);
+        v.attack = self.modulated(view, r, TARGET_AMP_ATTACK, r.amp_attack) + self.attack_added;
+        v.hold = self.modulated(view, r, TARGET_AMP_HOLD, r.amp_hold);
+        v.decay = self.modulated(view, r, TARGET_AMP_DECAY, r.amp_decay);
+        v.release = self.modulated(view, r, TARGET_AMP_RELEASE, r.amp_release);
+        v.sustain_level = jlimit(0.0f32, 1.0, self.modulated(view, r, TARGET_AMP_SUSTAIN, r.amp_sustain) / 100.0);
+        self.enter_stage(&mut v, Stage::Delay);
+        self.voices[slot] = v;
+    }
+
+    /// Where controller modulation `m` has its curve now, 0 to 1 for most.
+    fn curve_of(&self, view: &SourceView, m: &ModulationView) -> f32 {
+        let value = self.controllers[m.cc as usize & 127];
+        view.curves().get(m.curve as usize).map_or(0.0, |table| curve_at(table, value))
+    }
+
+    /// `base` with what the region's controllers add to it.
+    fn modulated(&self, view: &SourceView, r: &RegionView, target: i32, base: f32) -> f32 {
+        let mut value = base;
+        for m in view.modulations(r) {
+            if m.target == target {
+                value += m.depth * self.curve_of(view, m);
+            }
+        }
+        value
+    }
+
+    /// The pitch, level and width the voice should have, from its region, its
+    /// note and the controls as they are now.
+    fn aim(&self, view: &SourceView, r: &RegionView, v: &mut Voice) {
+        // Pitch: the key's distance from the centre, scaled by the key
+        // track, with the fixed offsets, at the sample's own rate.
+        let written = (v.key - r.key_center) as f32 * r.key_track + r.transpose as f32 * 100.0 + r.tune;
+        let cents = jlimit(-12000.0f32, 12000.0, self.modulated(view, r, TARGET_PITCH, written) + self.tune_cents);
+        v.to_base_step = (f64::from(cents) / 1200.0).exp2() * r.sample_rate / self.sample_rate;
+
+        // Level: the region's, and the velocity's through amp_veltrack (on
+        // the region's own curve, or the format's: the velocity's square).
+        let normal = v.velocity as f32 / 127.0;
+        let track = percent_of(r.amp_vel_track, -100.0, 100.0);
+        let own = usize::try_from(r.velocity_curve).ok().and_then(|i| view.curves().get(i));
+        let curve = match own {
+            Some(table) => {
+                let at = table[v.velocity as usize & 127];
+                if track >= 0.0 { at } else { 1.0 - at }
+            }
+            None if track >= 0.0 => normal * normal,
+            None => (1.0 - normal) * (1.0 - normal),
+        };
+        let mut velocity_gain = 1.0 + track.abs() * (curve - 1.0);
+        // The Velocity knob: so many times the decibels.
+        if self.velocity_amount != 1.0 {
+            velocity_gain = jmax(0.0f32, velocity_gain).powf(self.velocity_amount);
+        }
+
+        // A controller on the amplitude multiplies it.
+        let mut amplitude = r.amplitude;
+        for m in view.modulations(r) {
+            if m.target == TARGET_AMPLITUDE {
+                amplitude *= jmax(0.0f32, m.depth * self.curve_of(view, m) / 100.0);
+            }
+        }
+
+        let volume = jlimit(-144.0f32, 48.0, self.modulated(view, r, TARGET_VOLUME, r.volume));
+        let gain = decibels_to_gain(volume) * jlimit(0.0f32, 1000.0, amplitude) / 100.0 * velocity_gain;
 
         // Pan: a balance for a stereo sample, equal power for a mono one.
-        let pan = jlimit(-1.0f32, 1.0, r.pan / 100.0);
+        let pan = percent_of(self.modulated(view, r, TARGET_PAN, r.pan), -100.0, 100.0);
         if r.channels > 1 {
-            v.gain_left = gain * jmin(1.0f32, 1.0 - pan);
-            v.gain_right = gain * jmin(1.0f32, 1.0 + pan);
+            v.to_left = gain * jmin(1.0f32, 1.0 - pan);
+            v.to_right = gain * jmin(1.0f32, 1.0 + pan);
         } else {
             let angle = (pan + 1.0) * std::f32::consts::PI * 0.25;
             let (sin, cos) = sin_cos_f32(angle);
-            v.gain_left = gain * cos * std::f32::consts::SQRT_2;
-            v.gain_right = gain * sin * std::f32::consts::SQRT_2;
+            v.to_left = gain * cos * std::f32::consts::SQRT_2;
+            v.to_right = gain * sin * std::f32::consts::SQRT_2;
         }
 
-        v.sustain_level = jlimit(0.0f32, 1.0, r.amp_sustain / 100.0);
-        self.enter_stage(r, &mut v, Stage::Delay);
-        self.voices[slot] = v;
+        v.to_width = percent_of(self.modulated(view, r, TARGET_WIDTH, r.width), -100.0, 100.0);
+    }
+
+    /// A control moved under sounding voice `i`: it goes there over a moment,
+    /// from wherever it is.
+    fn retarget(&mut self, view: &SourceView, i: usize) {
+        let mut v = self.voices[i];
+        self.aim(view, &view.regions()[v.region], &mut v);
+        v.ramp_left = jmax(1, self.samples_for(RAMP_SECONDS));
+        let samples = v.ramp_left as f32;
+        v.base_step_rate = (v.to_base_step - v.base_step) / f64::from(v.ramp_left);
+        v.left_rate = (v.to_left - v.gain_left) / samples;
+        v.right_rate = (v.to_right - v.gain_right) / samples;
+        v.width_rate = (v.to_width - v.width) / samples;
+        self.voices[i] = v;
+    }
+
+    fn advance_ramp(v: &mut Voice) {
+        v.ramp_left -= 1;
+        if v.ramp_left > 0 {
+            v.base_step += v.base_step_rate;
+            v.gain_left += v.left_rate;
+            v.gain_right += v.right_rate;
+            v.width += v.width_rate;
+        } else {
+            v.base_step = v.to_base_step;
+            v.gain_left = v.to_left;
+            v.gain_right = v.to_right;
+            v.width = v.to_width;
+        }
+        v.step = v.base_step * v.bend_factor;
     }
 
     fn update_pitch(&self, r: &RegionView, v: &mut Voice) {
         let range = if self.bend >= 0.0 { r.bend_up } else { -r.bend_down };
-        v.step = v.base_step * (f64::from(self.bend * range) / 1200.0).exp2();
+        v.bend_factor = (f64::from(self.bend * range) / 1200.0).exp2();
+        v.step = v.base_step * v.bend_factor;
     }
 
-    fn enter_stage(&self, r: &RegionView, v: &mut Voice, mut stage: Stage) {
+    fn set_controller(&mut self, cc: usize, value: f32) {
+        let moved = self.controllers[cc] != value;
+        self.controllers[cc] = value;
+
+        if cc == SUSTAIN_CONTROLLER {
+            let down = value >= 64.0;
+            if self.pedal && !down {
+                for i in 0..MAX_VOICES {
+                    if self.voices[i].active() && self.voices[i].sustained {
+                        self.voices[i].sustained = false;
+                        self.release(i);
+                    }
+                }
+            }
+            self.pedal = down;
+        }
+
+        let Some(view) = self.view else { return };
+        if !moved {
+            return;
+        }
+        for i in 0..MAX_VOICES {
+            let v = &self.voices[i];
+            if v.active() && view.modulations(&view.regions()[v.region]).iter().any(|m| m.cc as usize == cc) {
+                self.retarget(&view, i);
+            }
+        }
+    }
+
+    fn apply_parameters(&mut self, params: &[f32]) {
+        let value_of = |index: usize, otherwise: f32| params.get(index).copied().unwrap_or(otherwise);
+
+        let level = value_of(LEVEL, 0.0);
+        self.level_gain = if level > -60.0 { 10.0f32.powf(level * 0.05) } else { 0.0 };
+        self.attack_added = jlimit(0.0f32, MAX_ADDED_SECONDS, value_of(ATTACK, 0.0));
+        self.release_amount = jlimit(-100.0f32, 100.0, value_of(RELEASE, 0.0));
+
+        let velocity = jlimit(0.0f32, 200.0, value_of(VELOCITY, 100.0)) / 100.0;
+        let tune = jlimit(-1200.0f32, 1200.0, value_of(TUNE, 0.0));
+        if velocity != self.velocity_amount || tune != self.tune_cents {
+            self.velocity_amount = velocity;
+            self.tune_cents = tune;
+            if let Some(view) = self.view {
+                for i in 0..MAX_VOICES {
+                    if self.voices[i].active() {
+                        self.retarget(&view, i);
+                    }
+                }
+            }
+        }
+
+        // A controller's parameter speaks when it changes, so that a
+        // controller message between two changes is heard; back at UNSET (an
+        // undo), the controller goes back to where the instrument starts it.
+        for cc in 0..128 {
+            let value = jlimit(UNSET, 127.0, value_of(FIRST_CONTROLLER + cc, UNSET));
+            if value == self.controller_parameters[cc] {
+                continue;
+            }
+            self.controller_parameters[cc] = value;
+            let initial = self.view.map_or(0.0, |view| view.initial_controllers[cc]);
+            self.set_controller(cc, if value >= 0.0 { value } else { initial });
+        }
+    }
+
+    fn enter_stage(&self, v: &mut Voice, mut stage: Stage) {
         loop {
             v.stage = stage;
             match stage {
                 Stage::Delay => {
                     v.level = 0.0;
                     v.rate = 0.0;
-                    v.stage_left = self.samples_for(r.amp_delay);
+                    v.stage_left = self.samples_for(v.delay);
                     if v.stage_left > 0 {
                         return;
                     }
                     stage = Stage::Attack;
                 }
                 Stage::Attack => {
-                    v.stage_left = self.samples_for(r.amp_attack);
+                    v.stage_left = self.samples_for(v.attack);
                     if v.stage_left > 0 {
                         v.rate = (1.0 - v.level) / v.stage_left as f32;
                         return;
@@ -554,14 +846,14 @@ impl Sfz {
                 }
                 Stage::Hold => {
                     v.rate = 0.0;
-                    v.stage_left = self.samples_for(r.amp_hold);
+                    v.stage_left = self.samples_for(v.hold);
                     if v.stage_left > 0 {
                         return;
                     }
                     stage = Stage::Decay;
                 }
                 Stage::Decay => {
-                    v.stage_left = self.samples_for(r.amp_decay);
+                    v.stage_left = self.samples_for(v.decay);
                     if v.stage_left > 0 {
                         v.rate = (v.sustain_level - v.level) / v.stage_left as f32;
                         return;
@@ -578,7 +870,15 @@ impl Sfz {
                     return;
                 }
                 Stage::Release => {
-                    v.stage_left = jmax(1, self.samples_for(jmax(MIN_RELEASE_SECONDS, r.amp_release)));
+                    // The Release knob as it is now, not as the note began.
+                    let seconds = if self.release_amount < 0.0 {
+                        v.release * (1.0 + self.release_amount / 100.0)
+                    } else if self.release_amount > 0.0 {
+                        v.release + added_release(self.release_amount)
+                    } else {
+                        v.release
+                    };
+                    v.stage_left = jmax(1, self.samples_for(jmax(MIN_RELEASE_SECONDS, seconds)));
                     v.rate = -v.level / v.stage_left as f32;
                     return;
                 }
@@ -587,10 +887,10 @@ impl Sfz {
         }
     }
 
-    fn release(&mut self, view: &SourceView, i: usize) {
+    fn release(&mut self, i: usize) {
         let mut v = self.voices[i];
         if v.active() && v.stage != Stage::Release {
-            self.enter_stage(&view.regions()[v.region], &mut v, Stage::Release);
+            self.enter_stage(&mut v, Stage::Release);
             self.voices[i] = v;
         }
     }
@@ -606,7 +906,7 @@ impl Sfz {
         v.rate = -v.level / v.stage_left as f32;
     }
 
-    fn advance_envelope(&self, r: &RegionView, v: &mut Voice) {
+    fn advance_envelope(&self, v: &mut Voice) {
         if v.stage == Stage::Sustain || v.stage == Stage::Done {
             return;
         }
@@ -616,15 +916,15 @@ impl Sfz {
             return;
         }
         match v.stage {
-            Stage::Delay => self.enter_stage(r, v, Stage::Attack),
+            Stage::Delay => self.enter_stage(v, Stage::Attack),
             Stage::Attack => {
                 v.level = 1.0;
-                self.enter_stage(r, v, Stage::Hold);
+                self.enter_stage(v, Stage::Hold);
             }
-            Stage::Hold => self.enter_stage(r, v, Stage::Decay),
+            Stage::Hold => self.enter_stage(v, Stage::Decay),
             Stage::Decay => {
                 v.level = v.sustain_level;
-                self.enter_stage(r, v, Stage::Sustain);
+                self.enter_stage(v, Stage::Sustain);
             }
             Stage::Release => {
                 v.level = 0.0;
@@ -667,23 +967,7 @@ impl Sfz {
                 }
             }
         } else if status == 0xb0 {
-            let cc = (d1 & 127) as usize;
-            self.controllers[cc] = d2;
-            if cc == SUSTAIN_CONTROLLER {
-                let down = d2 >= 64;
-                if self.pedal
-                    && !down
-                    && let Some(view) = self.view
-                {
-                    for i in 0..MAX_VOICES {
-                        if self.voices[i].active() && self.voices[i].sustained {
-                            self.voices[i].sustained = false;
-                            self.release(&view, i);
-                        }
-                    }
-                }
-                self.pedal = down;
-            }
+            self.set_controller((d1 & 127) as usize, d2 as f32);
         }
     }
 
@@ -713,12 +997,20 @@ impl Sfz {
             }
             let at = index as usize;
             let frac = (v.position - index as f64) as f32;
-            let l = in_left[at] + frac * (in_left[at + 1] - in_left[at]);
-            let rr = in_right[at] + frac * (in_right[at + 1] - in_right[at]);
+            let mut l = in_left[at] + frac * (in_left[at + 1] - in_left[at]);
+            let mut rr = in_right[at] + frac * (in_right[at + 1] - in_right[at]);
+            if v.width != 1.0 {
+                let (middle, side) = ((l + rr) * 0.5, (l - rr) * 0.5 * v.width);
+                l = middle + side;
+                rr = middle - side;
+            }
             left[i] += l * v.gain_left * v.level;
             right[i] += rr * v.gain_right * v.level;
             v.position += v.step;
-            self.advance_envelope(r, v);
+            if v.ramp_left > 0 {
+                Self::advance_ramp(v);
+            }
+            self.advance_envelope(v);
         }
     }
 
@@ -768,6 +1060,8 @@ impl Sfz {
             *v = Voice::IDLE;
         }
         self.view = view;
+        // The new instrument's controllers, then the parameters' again.
+        self.controller_parameters = [UNSET; 128];
         if let Some(view) = view {
             self.controllers = view.initial_controllers;
             self.current_switch = view.initial_switch;
@@ -791,7 +1085,8 @@ impl KernelEffect for Sfz {
         self.num_held = 0;
         self.round_robin = [0; 128];
         self.release_robin = [0; 128];
-        self.controllers = [0; 128];
+        self.controllers = [0.0; 128];
+        self.controller_parameters = [UNSET; 128];
         self.pedal = false;
         self.bend = 0.0;
         self.previous_note = -1;
@@ -845,8 +1140,7 @@ impl KernelEffect for Sfz {
             self.pedal = false;
         }
 
-        let level = params.get(LEVEL).copied().unwrap_or(0.0);
-        self.level_gain = if level > -60.0 { 10.0f32.powf(level * 0.05) } else { 0.0 };
+        self.apply_parameters(params);
 
         let mut pos = 0usize;
         for m in ctx.midi {
@@ -868,8 +1162,8 @@ impl KernelEffect for Sfz {
 mod tests {
     use super::*;
 
-    const _: () = assert!(std::mem::size_of::<RegionView>() == 216);
-    const _: () = assert!(std::mem::size_of::<SourceView>() == 32 + 512 + 256 + 4 + 4);
+    const _: () = assert!(std::mem::size_of::<RegionView>() == 232);
+    const _: () = assert!(std::mem::size_of::<SourceView>() == 32 + 512 + 256 + 4 + 4 + 32);
 
     fn region(left: &[f32]) -> RegionView {
         RegionView {
@@ -917,6 +1211,10 @@ mod tests {
             off_mode: 0,
             first_controller: 0,
             num_controllers: 0,
+            width: 100.0,
+            velocity_curve: -1,
+            first_modulation: 0,
+            num_modulations: 0,
         }
     }
 
@@ -959,6 +1257,46 @@ mod tests {
         let b = play(&mut s, &[MidiMessage::short(0.0, [0x90, 26, 100]), MidiMessage::short(0.0, [0x90, 60, 127])], 256);
         assert_eq!(s.meters(), &[26.0]);
         assert!(b[100] > 0.05 && b[100] < 0.2, "{}", b[100]);
+    }
+
+    #[test]
+    fn a_controller_moves_the_level_and_its_parameter_can_let_go_of_it() {
+        let sample = vec![0.5f32; 48000];
+        let mut r = region(&sample);
+        r.channels = 2;
+        r.num_modulations = 1;
+        let regions = [r];
+        let modulations = [ModulationView { target: TARGET_AMPLITUDE, cc: 105, depth: 100.0, curve: 0 }];
+        let curves = [std::array::from_fn::<f32, 128, _>(|i| i as f32 / 127.0)];
+        let mut view = view_of(&regions);
+        view.modulations = modulations.as_ptr();
+        view.num_modulations = 1;
+        view.curves = curves.as_ptr();
+        view.num_curves = 1;
+        view.initial_controllers[105] = 63.5;
+
+        let mut s = Sfz::default();
+        s.prepare(48000.0, 512);
+        s.set_sfz(Some(view));
+        let mut params = [UNSET; NUM_PARAMS];
+        params[..FIRST_CONTROLLER].copy_from_slice(&[0.0, 0.0, 0.0, 100.0, 0.0]);
+        let mut level = |params: &[f32], midi: &[MidiMessage]| {
+            let (mut l, mut r) = (vec![0.0; 512], vec![0.0; 512]);
+            let ctx = Context { midi, ..Context::IDLE };
+            s.process_with(&mut [&mut l, &mut r], params, &ctx);
+            l[511]
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 1.0e-4;
+
+        assert!(near(level(&params, &[MidiMessage::short(0.0, [0x90, 60, 127])]), 0.25));
+        params[FIRST_CONTROLLER + 105] = 127.0;
+        assert!(near(level(&params, &[]), 0.5));
+        // A message moves it past the parameter, which speaks again when it
+        // changes: here to UNSET, the instrument's own.
+        assert!(near(level(&params, &[MidiMessage::short(0.0, [0xb0, 105, 0])]), 0.0));
+        assert!(near(level(&params, &[]), 0.0));
+        params[FIRST_CONTROLLER + 105] = UNSET;
+        assert!(near(level(&params, &[]), 0.25));
     }
 
     #[test]

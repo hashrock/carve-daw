@@ -306,6 +306,16 @@ public:
     const SfzLoad* getLoad() const;
     juce::File getLoadedFile() const;
 
+    using K = kernels::sfz::SfzKernel;
+
+    const ParameterPtr attack = getParameterPtr (K::attackKnob), release = getParameterPtr (K::releaseKnob),
+        velocity = getParameterPtr (K::velocityKnob), tune = getParameterPtr (K::tuneKnob), level = getParameterPtr (K::level);
+
+    // One of the instrument's own controls (Instrument::controls) as a knob
+    // edits it: the controller's value in the song, or, while the song has
+    // none, where the instrument starts it.
+    ParameterPtr makeControl (const kernels::sfz::Control&) const;
+
     // The switch key in force, or -1.
     int getCurrentSwitch() const  { return getShared().currentSwitch.load (std::memory_order_relaxed); }
 

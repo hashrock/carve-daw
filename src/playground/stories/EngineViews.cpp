@@ -7,6 +7,7 @@
 #include "app/DrumPadGrid.h"
 #include "app/FaderLookAndFeel.h"
 #include "app/GeneratorSplit.h"
+#include "app/KnobFlow.h"
 #include "app/KnobPanel.h"
 #include "app/LevelMeterView.h"
 #include "app/ParameterRows.h"
@@ -696,6 +697,35 @@ namespace
         holder->setSize (width, 4 * EditorRow::height);
         return holder;
     }
+}
+
+namespace
+{
+    // An SFZ instrument's own controls, as SfzEditor shows them.
+    std::unique_ptr<juce::Component> knobFlow (const juce::StringArray& names, int width, int height)
+    {
+        auto flow = std::make_unique<KnobFlow> (TRANS ("Instrument controls"));
+        std::vector<std::pair<juce::String, std::shared_ptr<KnobParameter>>> knobs;
+        for (int i = 0; i < names.size(); ++i)
+            knobs.emplace_back (names[i], std::make_shared<EngineKnobParameter> (
+                                              *playground::standInParameter ("cc" + juce::String (i), { 0.0f, 127.0f },
+                                                                             (float) (i * 37 % 128), 63.5f),
+                                              nullptr));
+        flow->setKnobs (knobs);
+        flow->setSize (width, height > 0 ? height : flow->getHeightFor (width));
+        return flow;
+    }
+}
+
+CARVE_STORY ("Controls", "KnobFlow")
+{
+    const juce::StringArray kit { "Roll dynamics", "Hi-hat pedal", "Snares off", "Kick dampen", "Kick tune", "Snare tune",
+                                  "Low tom tune", "High tom tune", "Master tune", "Kick mic vol", "Snare mic vol",
+                                  "OH mic vol", "OH width", "Mid mic vol", "Mid width", "Room mic vol", "Room width" };
+    story.add ("A drum kit's", [kit] { return knobFlow (kit, 536, 0); });
+    story.add ("Too little height", [kit] { return knobFlow (kit, 536, 120); });
+    story.add ("Two", [] { return knobFlow ({ "Tone", "Room" }, 536, 0); });
+    story.add ("Narrow", [kit] { return knobFlow (kit, 240, 0); });
 }
 
 CARVE_STORY ("Controls", "ParameterKnob")

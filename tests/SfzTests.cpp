@@ -85,7 +85,16 @@ namespace
         }
 
         kernels::Instance<SfzKernel> instance;
-        std::vector<float> parameters { 0.0f };
+        // Each at its default, as a song that sets none has them.
+        std::vector<float> parameters = []
+        {
+            std::vector<float> values;
+            for (const auto& p : SfzKernel::parameters)
+                values.push_back (p.defaultValue);
+            return values;
+        }();
+
+        float& controller (int cc)  { return parameters[SfzKernel::firstController + (size_t) cc]; }
     };
 
     juce::MidiMessage on (int note, int velocity = 127)  { return juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity); }
@@ -325,4 +334,173 @@ TEST_CASE ("SFZ values are held to the format's ranges", "[sfz]")
     CHECK (r.loKey == 0);
     CHECK (r.hiKey == 127);
     CHECK (r.hiRand == 1.0f);
+}
+
+//==============================================================================
+TEST_CASE ("SFZ curves are lines through their points", "[sfz]")
+{
+    const auto velocity = curveThrough ({ { 40, 1.0f }, { 1, 0.4f } });
+    CHECK (velocity[0] == 0.0f);
+    CHECK (velocity[1] == 0.4f);
+    CHECK_THAT (velocity[20], WithinAbs (0.4 + 0.6 * 19.0 / 39.0, 1e-5));
+    CHECK (velocity[40] == 1.0f);
+    CHECK (velocity[100] == 1.0f);
+
+    CHECK_THAT (builtInCurve (1)[0], WithinAbs (-1.0, 1e-6));
+    CHECK_THAT (builtInCurve (2)[127], WithinAbs (0.0, 1e-6));
+
+    const auto instrument = parse ("<curve>curve_index=17\nv000=0\nv095=1\nv127=1\n<curve> v000=1 v127=0");
+    REQUIRE (instrument.curves.count (17) == 1);
+    CHECK (instrument.curves.at (17)[95] == 1.0f);
+    CHECK (instrument.curves.count (18) == 1);   // no index of its own: the next
+    CHECK (instrument.unsupported.isEmpty());
+}
+
+TEST_CASE ("The SFZ player plays a velocity on the region's own curve", "[sfz]")
+{
+    // A layer up to 40 that its author made as loud at 40 as the sample is.
+    Player player ("<region> sample=e.wav key=60 hivel=40 amp_velcurve_40=1\n"
+                   "<region> sample=e.wav key=62 amp_velcurve_127=1 amp_velcurve_64=0.5 amp_veltrack=50");
+
+    CHECK_THAT (player.hit (60, 40), WithinAbs (0.5, 1e-4));
+    CHECK_THAT (player.hit (60, 20), WithinAbs (0.25, 1e-4));
+    CHECK_THAT (player.hit (62, 64), WithinAbs (0.5 * 0.75, 1e-4));
+}
+
+TEST_CASE ("An SFZ instrument's controls are its named controllers that do something", "[sfz]")
+{
+    const auto instrument = parse (R"(
+        <control>
+        label_cc72=Kick tune
+        label_cc74=Cutoff
+        label_cc21=Snares off
+        set_cc72=63.5
+        set_hdcc21=1
+        <region> sample=a.wav key=36 tune_cc72=1200 tune_curvecc72=1 cutoff_oncc74=1200
+        <region> sample=b.wav key=38 hicc21=63 ampeg_attackcc20=0.1
+    )");
+
+    REQUIRE (instrument.controls.size() == 2);   // nothing here plays a cutoff
+    CHECK (instrument.controls[0].cc == 21);
+    CHECK (instrument.controls[0].label == "Snares off");
+    CHECK (instrument.controls[0].initial == 127.0f);
+    CHECK (instrument.controls[1].cc == 72);
+    CHECK (instrument.controls[1].initial == 63.5f);
+
+    REQUIRE (instrument.regions[0].modulations.size() == 1);
+    CHECK (instrument.regions[0].modulations[0].target == ModTarget::pitch);
+    CHECK (instrument.regions[0].modulations[0].depth == 1200.0f);
+    CHECK (instrument.regions[0].modulations[0].curve == 1);
+    CHECK (instrument.regions[1].modulations[0].target == ModTarget::ampAttack);
+    CHECK (instrument.unsupported == juce::StringArray { "cutoff_oncc74" });
+}
+
+TEST_CASE ("An SFZ controller moves a sounding voice, and its knob back at rest is the instrument's own", "[sfz]")
+{
+    Player player ("<control> set_cc105=127\n"
+                   "<region> sample=e.wav key=60 amplitude_oncc105=100\n"
+                   "<region> sample=e.wav key=62 volume_oncc7=-6.0206 pan_oncc10=100\n");
+
+    CHECK_THAT (player.play ({ on (60) }), WithinAbs (0.5, 1e-4));
+
+    // By the knob, there within the block and without a jump on the way.
+    player.controller (105) = 63.5f;
+    CHECK_THAT (player.play(), WithinAbs (0.25, 1e-4));
+
+    // By a message, which holds until the knob moves again.
+    CHECK_THAT (player.play ({ juce::MidiMessage::controllerEvent (1, 105, 0) }), WithinAbs (0.0, 1e-4));
+    CHECK_THAT (player.play(), WithinAbs (0.0, 1e-4));
+    player.controller (105) = SfzKernel::unset;
+    CHECK_THAT (player.play(), WithinAbs (0.5, 1e-4));
+
+    player.play ({ off (60) });
+    player.controller (7) = 127.0f;
+    CHECK_THAT (player.hit (62), WithinAbs (0.25, 1e-4));
+    player.controller (10) = 127.0f;
+    CHECK_THAT (player.hit (62), WithinAbs (0.0, 1e-4));
+}
+
+TEST_CASE ("A control moved under a sounding SFZ voice does not click", "[sfz]")
+{
+    Player player ("<region> sample=e.wav key=60 amplitude_oncc105=100");
+    player.controller (105) = 127.0f;
+    player.play ({ on (60) });
+
+    player.controller (105) = 0.0f;
+    std::vector<float> left (blockSize), right (blockSize);
+    float* channels[] { left.data(), right.data() };
+    kernels::ProcessBlock block;
+    block.channels = channels;
+    block.numChannels = 2;
+    block.numSamples = blockSize;
+    block.parameters = player.parameters;
+    player.instance.process (block);
+
+    auto most = std::abs (left[0] - 0.5f);
+    for (size_t i = 1; i < left.size(); ++i)
+        most = juce::jmax (most, std::abs (left[i] - left[i - 1]));
+    CHECK (most < 0.004f);   // 0.5 over 5 ms
+    CHECK_THAT (left.back(), WithinAbs (0.0, 1e-4));
+}
+
+TEST_CASE ("The SFZ player's own knobs leave the instrument alone at rest, and shape it otherwise", "[sfz]")
+{
+    Player player ("<region> sample=e.wav key=60 ampeg_release=0.05");
+    auto& p = player.parameters;
+
+    SECTION ("Velocity")
+    {
+        // Each hit after the last one's release is over.
+        const auto hit = [&player]
+        {
+            const auto level = player.hit (60, 64);
+            for (int i = 0; i < 12; ++i)
+                player.play();
+            return level;
+        };
+
+        const auto written = hit();
+        CHECK_THAT (written, WithinAbs (0.5 * std::pow (64.0 / 127.0, 2.0), 1e-4));
+        p[SfzKernel::velocityKnob] = 0.0f;
+        CHECK_THAT (hit(), WithinAbs (0.5, 1e-4));
+        p[SfzKernel::velocityKnob] = 200.0f;
+        CHECK_THAT (hit(), WithinAbs (0.5 * std::pow (64.0 / 127.0, 4.0), 1e-4));
+    }
+
+    SECTION ("Attack")
+    {
+        p[SfzKernel::attackKnob] = 0.1f;   // 4800 samples: a block in, 256 of them
+        CHECK_THAT (player.play ({ on (60) }), WithinAbs (0.5 * 255.0 / 4800.0, 1e-4));
+    }
+
+    SECTION ("Release")
+    {
+        // 50 ms as written: still sounding two blocks after the note-off.
+        player.play ({ on (60) });
+        player.play ({ off (60) });
+        CHECK (player.play() > 0.3f);
+        for (int i = 0; i < 12; ++i)
+            player.play();
+
+        p[SfzKernel::releaseKnob] = -100.0f;
+        player.play ({ on (60) });
+        CHECK_THAT (player.play ({ off (60) }), WithinAbs (0.0, 1e-6));
+
+        p[SfzKernel::releaseKnob] = 100.0f;   // five seconds more
+        player.play ({ on (60) });
+        for (int i = 0; i < 20; ++i)
+            player.play (i == 0 ? std::vector<juce::MidiMessage> { off (60) } : std::vector<juce::MidiMessage> {});
+        CHECK (player.play() > 0.45f);
+    }
+
+    SECTION ("Tune")
+    {
+        // An octave up runs through the second's sample in half the time.
+        p[SfzKernel::tuneKnob] = 1200.0f;
+        player.play ({ on (60) });
+        int blocks = 1;
+        while (player.play() > 0.0f && blocks < 1000)
+            ++blocks;
+        CHECK (std::abs (blocks * blockSize - 24000) <= blockSize);
+    }
 }
