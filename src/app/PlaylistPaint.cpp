@@ -675,7 +675,7 @@ void PlaylistComponent::paintRuler (juce::Graphics& g)
         // Bars are 0-based in the model and 1-based on screen, like every
         // other DAW.
         g.drawText (juce::String (bar + 1), (int) x + 3, (int) ruler.getY(),
-                    juce::roundToInt ((double) labelStep * lengthBeats * pixelsPerBeat), rulerHeight,
+                    juce::roundToInt ((double) labelStep * lengthBeats * pixelsPerBeat), rulerHeight(),
                     juce::Justification::centredLeft);
     });
 

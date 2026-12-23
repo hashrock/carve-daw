@@ -1330,7 +1330,7 @@ void MainComponent::showPictureMenu (juce::Rectangle<int> screenArea)
     juce::PopupMenu menu;
 
     // The one being drawn, first: it may be all that is missing.
-    if (const auto open = generatorController->getOpenFlipbookName(); open.isNotEmpty())
+    if (const auto open = generatorController->getFlipbookNameToPlace(); open.isNotEmpty())
     {
         menu.addItem (1, TRANS ("Place <name> in Song").replace ("<name>", open));
         menu.addSeparator();

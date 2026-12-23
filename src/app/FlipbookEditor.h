@@ -157,8 +157,13 @@ public:
 
     // Place in Song, a button in the bar once this is set: called with the
     // file saved as it is drawn. Gives back what to tell the user, for the
-    // bar to show a moment.
-    void setPlaceInSong (std::function<juce::String (const juce::File&)>);
+    // bar to show a moment. Not there while isInSong says a clip shows the
+    // file already: pressed then, it would put down the same picture again.
+    void setPlaceInSong (std::function<juce::String (const juce::File&)> place,
+                         std::function<bool (const juce::File&)> isInSong = {});
+
+    // A clip may have come or gone: the button goes or comes back.
+    void updatePlaceButton();
 
     // The onion skin: the frames either side of this one, faintly over it, to
     // draw against. The one before is reddish and the one after bluish, and
@@ -699,6 +704,8 @@ private:
                deleteLayerButton { "", Icon::trash };
     juce::TextButton speedButton, placeButton { TRANS ("Place in Song") };
     std::function<juce::String (const juce::File&)> onPlaceInSong;
+    std::function<bool (const juce::File&)> isPlacedInSong;
+    bool canPlaceInSong() const  { return onPlaceInSong != nullptr && ! (isPlacedInSong && isPlacedInSong (file)); }
     IconButton duplicateFrameButton { "", Icon::duplicate }, deleteFrameButton { "", Icon::trash };
 
     // Where the rail's line between the tools and undo goes.

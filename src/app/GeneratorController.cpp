@@ -1937,9 +1937,12 @@ juce::String GeneratorController::placeFlipbookInSong (const juce::File& file)
     return TRANS ("Placed on <track>").replace ("<track>", loadPicture (getSelectedGenerator(), file, rate).getName());
 }
 
-juce::String GeneratorController::getOpenFlipbookName() const
+juce::String GeneratorController::getFlipbookNameToPlace() const
 {
-    return flipbookWindow != nullptr ? flipbookWindow->getEditor().getFile().getFileNameWithoutExtension() : juce::String();
+    if (flipbookWindow == nullptr || findClipRate (flipbookWindow->getEditor().getFile()))
+        return {};
+
+    return flipbookWindow->getEditor().getFile().getFileNameWithoutExtension();
 }
 
 void GeneratorController::placeOpenFlipbook()
@@ -1990,7 +1993,8 @@ bool GeneratorController::editFlipbook (const juce::File& file)
 
     // Played in the editor as the first clip that shows it plays it.
     editor->getClipFrameSeconds = [this, file] { return getClipFrameSeconds (file); };
-    editor->setPlaceInSong ([this] (const juce::File& saved) { return placeFlipbookInSong (saved); });
+    editor->setPlaceInSong ([this] (const juce::File& saved) { return placeFlipbookInSong (saved); },
+                            [this] (const juce::File& saved) { return findClipRate (saved).has_value(); });
     editor->updateSpeed();
 
     // How the editor was last shown -- the backdrop, the panel's side, the
@@ -3013,6 +3017,9 @@ void GeneratorController::refresh()
 
     if (onPatternsChanged)
         onPatternsChanged();
+
+    if (flipbookWindow != nullptr)
+        flipbookWindow->getEditor().updatePlaceButton();
 
     // The fallback above is a real selection change (a deleted generator, an
     // undone pattern), and the host must hear about those the same way it

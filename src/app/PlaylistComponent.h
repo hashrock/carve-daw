@@ -233,11 +233,28 @@ public:
         }
     }
 
+    // The ruler, tall enough to press for a seek: a finger's height on a
+    // touch screen.
+    static constexpr int tallRulerHeight = forTouch (26, touchTarget::minimum);
+
+    // The band over the rows: the tools, the tempo lane, the ruler. The rows
+    // start under it, in Song mode where the window is not short this far down.
+    static constexpr int fullHeaderHeight = toolStrip::height + 20 + tallRulerHeight;
+    int headerHeight() const  { return toolbarHeight + laneHeight() + rulerHeight(); }
+
     // Called by the host when the viewport we sit in changes size. Our width
     // is clamped to at least the viewport's, so the header band spans the
     // window -- but nothing else tells us the viewport grew.
     void hostViewportResized()
     {
+        if (auto* viewport = getViewport())
+            if (const bool isShort = viewport->getHeight() < leastHeightForTallRuler; isShort != shortRuler)
+            {
+                closeVolumePopup();   // the rows move
+                shortRuler = isShort;
+                repaint();
+            }
+
         if (rackMode)
             fitRackToView();
 
@@ -306,10 +323,16 @@ private:
     // would mean every ruler press had to decide which of the two it meant.
     static constexpr int toolbarHeight = toolStrip::height;
     static constexpr int markerLaneHeight = 20;
-    static constexpr int rulerHeight = 20;
     // Pattern mode has no markers to show, so no lane for them.
     int laneHeight() const    { return rackMode ? 0 : markerLaneHeight; }
-    int headerHeight() const  { return toolbarHeight + laneHeight() + rulerHeight; }
+
+    // Where the window leaves the rows less than three of them -- the iPad's
+    // on-screen keyboard up, a small window -- they get the ruler's extra back.
+    static constexpr int shortRulerHeight = forTouch (20, 28);
+    static_assert (fullHeaderHeight == toolbarHeight + markerLaneHeight + tallRulerHeight);
+    static constexpr int leastHeightForTallRuler = fullHeaderHeight + 3 * rowHeight + addRowHeight;
+    bool shortRuler = false;
+    int rulerHeight() const  { return shortRuler ? shortRulerHeight : tallRulerHeight; }
 
     // Zoom limits, in pixels per beat. The bottom of the range is where a
     // 4-beat bar is still ~12px wide, which is about as far out as the grid

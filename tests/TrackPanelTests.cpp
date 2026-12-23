@@ -90,12 +90,12 @@ struct Playlist
 
     ~Playlist()  { viewport.setViewedComponent (nullptr, false); }
 
-    static constexpr int firstRow = app::toolStrip::height + 40;
 
     juce::UndoManager undo;
     model::Song song = model::Song::create ("Test");
     PlaylistComponent playlist { undo };
     juce::Viewport viewport;
+    static constexpr int firstRow = PlaylistComponent::fullHeaderHeight;
     int selected = 0;
     juce::String chosen;
 };
@@ -846,4 +846,28 @@ TEST_CASE ("A mouse on the volume knob brings up no fader", "[row-volume][volume
     KnobDrag tap (playlist, knobOf (0));
     tap.letGo (knobOf (0).y);
     CHECK (playlist.getVolumePopup() == nullptr);
+}
+
+TEST_CASE ("The ruler is tall enough to press, and gives way where the window is short", "[track-panel]")
+{
+    Playlist p { 4 };
+    CHECK (p.playlist.headerHeight() == PlaylistComponent::fullHeaderHeight);
+    CHECK (PlaylistComponent::tallRulerHeight >= app::forTouch (24, app::touchTarget::minimum));
+
+    // Near its bottom, just over the first row: a seek, and no row is chosen.
+    std::vector<double> sought;
+    p.playlist.onSeek = [&sought] (double beat) { sought.push_back (beat); };
+    clickOn (p.playlist, { (float) PlaylistComponent::labelWidth + 8.0f * 14.0f, (float) p.firstRow - 3.0f });
+    CHECK (sought == std::vector { 8.0 });
+    CHECK (p.selected == 0);
+
+    p.viewport.setSize (900, 200);
+    p.playlist.hostViewportResized();
+    CHECK (p.playlist.headerHeight() < PlaylistComponent::fullHeaderHeight);
+    clickOn (p.playlist, { (float) PlaylistComponent::labelWidth + 20.0f, (float) p.playlist.headerHeight() + 4.0f });
+    CHECK (p.selected == 1);
+
+    p.viewport.setSize (900, 400);
+    p.playlist.hostViewportResized();
+    CHECK (p.playlist.headerHeight() == PlaylistComponent::fullHeaderHeight);
 }

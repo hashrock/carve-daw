@@ -636,7 +636,7 @@ void SampleBrowser::saveFavourites()
 
 bool SampleBrowser::wasShownLastSession() const
 {
-    return settings->getBoolValue ("visible", true);
+    return settings->getBoolValue ("visible", false);
 }
 
 void SampleBrowser::visibilityChanged()

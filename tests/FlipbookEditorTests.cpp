@@ -135,6 +135,24 @@ TEST_CASE ("Place in Song is a button in sight, where there is a song", "[flipbo
     CHECK (o.editor->getLocalBounds().contains (find()->getBounds()));
     find()->onClick();
     CHECK (placed == 1);
+
+    // Already in the song: not there, and asking for it another way (the
+    // export's menu) does nothing.
+    bool inSong = true;
+    o.editor->setPlaceInSong ([&] (const juce::File&) { ++placed; inSong = true; return juce::String ("Placed"); },
+                              [&] (const juce::File& file) { CHECK (file == o.temp.getFile()); return inSong; });
+    CHECK (! find()->isVisible());
+    o.editor->placeInSong();
+    CHECK (placed == 1);
+
+    // The clip is deleted: back, for one press.
+    inSong = false;
+    o.editor->updatePlaceButton();
+    CHECK (find()->isVisible());
+    find()->onClick();
+    find()->onClick();
+    CHECK (placed == 2);
+    CHECK (! find()->isVisible());
 }
 
 TEST_CASE ("What is copied keeps its colour in a flipbook with another palette", "[flipbook]")

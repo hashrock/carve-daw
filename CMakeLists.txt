@@ -1841,6 +1841,11 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/TouchTraceReplay.cpp
         tests/TrackPanelTests.cpp
         src/app/ClipPropertiesPanel.cpp
+        # Whether the browser is there on a first run.
+        tests/SampleBrowserTests.cpp
+        src/app/SampleBrowser.cpp
+        src/app/SoundLibrary.cpp
+        src/app/SoundLibraryPack.cpp
         # The plain one on macOS too: a test is in no sandbox.
         src/app/SandboxAccess.cpp
         src/app/TrackPanel.cpp
@@ -1862,6 +1867,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/AudioDevices.cpp
         src/app/AppSettings.cpp
         src/app/TypingKeyboard.cpp)
+    if(APPLE)
+        target_sources(carve-sync-tests PRIVATE src/app/SoundLibraryApple.mm)
+    endif()
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
     # writes them), read from the checkout rather than copied next to the

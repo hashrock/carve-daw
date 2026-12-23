@@ -271,7 +271,7 @@ TEST_CASE ("A press kept back is not played into another pattern", "[two-finger]
 
 TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-finger]")
 {
-    constexpr float firstRow = (float) app::toolStrip::height + 40.0f;
+    constexpr float firstRow = (float) app::PlaylistComponent::fullHeaderHeight;
 
     for (const auto wait : { early, late })
     {

@@ -231,7 +231,7 @@ struct Replay
     };
 
     static constexpr int width = 1500, clipRow = 2, paintRow = 3, clipBar = 5;
-    static constexpr float firstRow = (float) app::toolStrip::height + 40.0f;
+    static constexpr float firstRow = (float) app::PlaylistComponent::fullHeaderHeight;
 
     // Where in the window a place is now.
     juce::Point<float> pointOf (const juce::String& place)

@@ -172,8 +172,9 @@ public:
     // hand the bar back to whatever it was showing.
     std::function<void (std::vector<ShortcutHelpBar::Entry>)> onShortcutHelpChanged;
 
-    // Whether the browser was showing when the app last ran; the host
-    // decides where it goes, this only remembers.
+    // Whether the browser was showing when the app last ran -- not, on a first
+    // run, which opens on the song alone. The host decides where it goes,
+    // this only remembers.
     bool wasShownLastSession() const;
 
     void addFavourite (const juce::File& folder);

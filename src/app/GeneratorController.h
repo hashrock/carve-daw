@@ -298,8 +298,9 @@ public:
     bool hasStandInVoices() const;
     void chooseVoicesForUst();
 
-    // The flipbook open in the editor, for the menus that offer to place it.
-    juce::String getOpenFlipbookName() const;
+    // The flipbook open in the editor, for the menus that offer to place it;
+    // empty with none open, or one the song has already.
+    juce::String getFlipbookNameToPlace() const;
     void placeOpenFlipbook();
 
     // The voicebank used last, or failing that one the library has; none on

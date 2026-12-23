@@ -1507,21 +1507,33 @@ void FlipbookEditor::showOnionMenu()
     });
 }
 
-void FlipbookEditor::setPlaceInSong (std::function<juce::String (const juce::File&)> place)
+void FlipbookEditor::setPlaceInSong (std::function<juce::String (const juce::File&)> place,
+                                     std::function<bool (const juce::File&)> isInSong)
 {
     onPlaceInSong = std::move (place);
-    placeButton.setVisible (onPlaceInSong != nullptr);
-    resized();
+    isPlacedInSong = std::move (isInSong);
+    updatePlaceButton();
+}
+
+void FlipbookEditor::updatePlaceButton()
+{
+    if (const bool shown = canPlaceInSong(); shown != placeButton.isVisible())
+    {
+        placeButton.setVisible (shown);
+        resized();   // the frames take the room, or give it back
+        repaint (barBounds);
+    }
 }
 
 void FlipbookEditor::placeInSong()
 {
     // The song shows the file, so what is on the canvas has to be in it; a
     // save that fails says so in the bar.
-    if (! onPlaceInSong || ! saveNow())
+    if (! canPlaceInSong() || ! saveNow())
         return;
 
     notice = onPlaceInSong (file);
+    updatePlaceButton();
     noticeOver.startTimer (4000);
     updateSpeed();
     repaint (barBounds);

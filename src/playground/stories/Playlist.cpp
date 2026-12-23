@@ -26,10 +26,10 @@ namespace
     // under the tool strip, the marker lane and the ruler). Change with
     // PlaylistComponent.h if it moves them.
     float beatX (double beat)  { return (float) PlaylistComponent::labelWidth + (float) beat * 14.0f; }
-    float rowTop (int row)     { return (float) (app::toolStrip::height + 20 + 20) + (float) row * 44.0f; }
+    float rowTop (int row)     { return (float) PlaylistComponent::fullHeaderHeight + (float) row * 44.0f; }
     float rowMid (int row)     { return rowTop (row) + 22.0f; }
     float laneY (int row, float down)  { return rowTop (row) + 44.0f + down; }   // in an expanded row's lane
-    float rulerMid()           { return (float) (app::toolStrip::height + 20 + 10); }
+    float rulerMid()           { return (float) PlaylistComponent::fullHeaderHeight - (float) PlaylistComponent::tallRulerHeight * 0.5f; }
     float markerLaneMid()      { return (float) (app::toolStrip::height + 10); }
 
     const auto leftButton = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
@@ -251,7 +251,7 @@ namespace
                 // The playlist's private layout constants (toolbar, marker
                 // lane, ruler, half a row; the label column, two beats in).
                 // Change with PlaylistComponent.h if it moves them.
-                const auto y = app::toolStrip::height + 20 + 20 + 44 / 2;
+                const auto y = PlaylistComponent::fullHeaderHeight + 44 / 2;
                 const auto x = PlaylistComponent::labelWidth + (int) (2.0 * 14.0);
                 carve::playground::clickAt (playlist, { x, y });
             }
@@ -265,7 +265,7 @@ namespace
             if (options.tapCorner && ! clicked && options.generators > 0)
             {
                 clicked = true;
-                const auto y = app::toolStrip::height + 20 + 20 + (app::isTouchUi ? 8 : 44 / 2);
+                const auto y = PlaylistComponent::fullHeaderHeight + (app::isTouchUi ? 8 : 44 / 2);
                 const auto x = PlaylistComponent::labelWidth + (app::isTouchUi ? 4 * 14 - 3 - 7 : 2 * 14);
                 carve::playground::clickAt (playlist, { x, y });
             }
@@ -275,7 +275,7 @@ namespace
             if (options.tapRow && ! clicked && options.generators > 1)
             {
                 clicked = true;
-                carve::playground::clickAt (playlist, { PlaylistComponent::labelWidth + 300, app::toolStrip::height + 20 + 44 + 44 / 2 });
+                carve::playground::clickAt (playlist, { PlaylistComponent::labelWidth + 300, PlaylistComponent::fullHeaderHeight - 20 + 44 + 44 / 2 });
             }
 
             // The first row's name pressed and carried down: held over the gap
@@ -284,7 +284,7 @@ namespace
             {
                 clicked = true;
                 const auto x = 40.0f;
-                const auto top = (float) (app::toolStrip::height + 20 + 20);
+                const auto top = (float) PlaylistComponent::fullHeaderHeight;
                 const auto from = juce::Point<float> (x, top + 22.0f);
                 const auto to = juce::Point<float> (x, top + 3.0f * 44.0f - 6.0f);
                 const auto now = juce::Time::getCurrentTime();
@@ -312,7 +312,7 @@ namespace
             if (options.dragPatternEdge && ! clicked && options.generators > 1)
             {
                 clicked = true;
-                const auto y = (float) (app::toolStrip::height + 40 + 44 + 22);
+                const auto y = (float) (PlaylistComponent::fullHeaderHeight + 44 + 22);
                 const auto from = juce::Point<float> ((float) PlaylistComponent::labelWidth + 12.0f * 14.0f - 3.0f, y);
                 const auto to = juce::Point<float> ((float) PlaylistComponent::labelWidth + 8.0f * 14.0f, y);
                 const auto now = juce::Time::getCurrentTime();
@@ -351,7 +351,7 @@ namespace
             if (options.hoverClip && ! hovered && options.generators > 1)
             {
                 hovered = true;
-                const auto at = juce::Point<float> ((float) PlaylistComponent::labelWidth + 6.0f * 14.0f, app::toolStrip::height + 40 + 44 + 22);
+                const auto at = juce::Point<float> ((float) PlaylistComponent::labelWidth + 6.0f * 14.0f, PlaylistComponent::fullHeaderHeight + 44 + 22);
                 const auto now = juce::Time::getCurrentTime();
                 const juce::MouseEvent move (juce::Desktop::getInstance().getMainMouseSource(), at, {},
                                              juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -533,6 +533,8 @@ CARVE_STORY ("Song", "Playlist")
     // marker lane and ruler must pass under the corner above them too.
     story.add ("Scrolled right", playlist ({ .markers = true, .playhead = 10.0, .scrollX = 66 }));
     story.add ("Scrolled right, loop", playlist ({ .markers = true, .scrollX = 250 }));
+    // Too short for a tall ruler: the rows get its extra.
+    story.add ("Short", playlist ({ .markers = true, .playhead = 10.0, .height = 230 }));
     story.add ("Narrow", playlist ({ .width = 480, .height = 360 }));
     story.add ("Wide", playlist ({ .generators = 8, .width = 1800, .height = 520 }));
 }

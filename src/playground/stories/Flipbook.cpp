@@ -218,6 +218,14 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
+    // Opened from a clip of the song: no button to place it again.
+    story.add ("In the song already", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->setPlaceInSong ([] (const juce::File&) { return juce::String(); }, [] (const juce::File&) { return true; });
+        return editor;
+    });
+
     story.add ("Many frames and layers", []
     {
         auto book = bouncingBall (40);

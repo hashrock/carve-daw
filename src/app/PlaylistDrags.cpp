@@ -691,7 +691,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
         if (song.hasLoopRange())
         {
-            constexpr float grabPixels = 5.0f;
+            constexpr auto grabPixels = (float) forTouch (5, 14);
             if (std::abs (e.position.x - beatToX (song.getLoopStart())) <= grabPixels)
                 loop.anchorBeats = song.getLoopEnd();
             else if (std::abs (e.position.x - beatToX (song.getLoopEnd())) <= grabPixels)
