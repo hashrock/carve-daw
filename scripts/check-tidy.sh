@@ -85,7 +85,9 @@ if [[ $mode == changed ]]; then
     merge_base=$(git merge-base "$base" HEAD)
     while IFS= read -r f; do
         files+=("$f")
-    done < <(git diff --name-only --diff-filter=ACMR "$merge_base" -- '*.cpp')
+    done < <(git diff --name-only --diff-filter=ACMR "$merge_base" -- '*.cpp'
+             # A new file not yet added is a change too.
+             git ls-files --others --exclude-standard -- '*.cpp')
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/carve-tidy.XXXXXX")

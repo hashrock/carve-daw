@@ -92,6 +92,10 @@ def changed_files(base):
     out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", merge_base,
                           "--", "*.cpp", "*.h"], cwd=ROOT, capture_output=True, text=True,
                          check=True).stdout
+    # A new file not yet added is a change too, and git diff leaves it out.
+    out += subprocess.run(["git", "ls-files", "--others", "--exclude-standard",
+                           "--", "*.cpp", "*.h"], cwd=ROOT, capture_output=True, text=True,
+                          check=True).stdout
     return [os.path.join(ROOT, f) for f in out.split()]
 
 
