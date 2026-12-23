@@ -450,8 +450,20 @@ private:
         float y = 0.0f;
     };
 
+    // The volume knob under a row's name, up or down. Where on the fader's
+    // travel it is, kept here rather than read back from the song so that the
+    // steps of a slow drag add up; and whether the pointer has gone far enough
+    // to mean it.
+    struct VolumeDrag
+    {
+        juce::String generatorId;
+        float travel = 0.0f;
+        float lastY = 0.0f;
+        bool moved = false;
+    };
+
     using Drag = std::variant<std::monostate, PaintDrag, EraseDrag, FlipbookDrag, MoveDrag, TrimDrag,
-                              PatternLengthDrag, LoopDrag, MarkerDrag, AutoPointDrag, RubberBandDrag, RowDrag>;
+                              PatternLengthDrag, LoopDrag, MarkerDrag, AutoPointDrag, RubberBandDrag, RowDrag, VolumeDrag>;
 
     // The drag under way, when it is one of this kind; null otherwise.
     template <typename Kind> Kind* dragAs()              { return std::get_if<Kind> (&drag); }
@@ -468,6 +480,7 @@ private:
     void continueDrag (TrimDrag&, const juce::MouseEvent&);
     void continueDrag (PatternLengthDrag&, const juce::MouseEvent&);
     void continueDrag (LoopDrag&, const juce::MouseEvent&);
+    void continueDrag (VolumeDrag&, const juce::MouseEvent&)  {}   // both modes: see dragVolumeTo
     void continueDrag (MarkerDrag&, const juce::MouseEvent&);
     void continueDrag (AutoPointDrag&, const juce::MouseEvent&);
     void continueDrag (RubberBandDrag&, const juce::MouseEvent&);
@@ -865,6 +878,18 @@ private:
     std::vector<std::pair<RowSwitch, juce::Rectangle<float>>> rowSwitches (int row) const;
     RowSwitch rowSwitchAt (int row, juce::Point<float>) const;
     void toggleRowSwitch (int row, RowSwitch);
+
+    // Beside them, the track's volume: the mixer's fader as a small knob.
+    // Empty for a row that makes no sound. What takes the press is larger
+    // than what is drawn, and for a finger most of the space there is: the
+    // cell itself stays as it is.
+    juce::Rectangle<float> volumeKnobBounds (int row) const;
+    int volumeKnobAt (juce::Point<float>) const;   // the row, or -1
+    bool beginVolumeDrag (const juce::MouseEvent&);
+    void dragVolumeTo (VolumeDrag&, const juce::MouseEvent&);
+    void endVolumeDrag (const juce::MouseEvent&);
+    void paintVolumeKnob (juce::Graphics&, int row, const model::Generator&);
+    void paintVolumeReadout (juce::Graphics&);
     juce::Rectangle<float> automationLaneBounds (int row) const;   // empty when collapsed
     juce::Rectangle<float> automationCurveBounds (int row) const;  // the part right of the labels
     juce::Rectangle<float> laneSelectorBounds (int row) const;
@@ -1046,6 +1071,7 @@ private:
 
     // Over a row's name, where the help bar lists what a label does.
     bool hoverLabel = false;
+    bool hoverVolume = false;
 
     // A file drag currently over us, and where it would land.
     std::optional<FileDropTarget> fileDropTarget;

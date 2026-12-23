@@ -6,6 +6,7 @@
 #include "PlaylistComponent.h"
 #include "PlaylistText.h"
 #include "base/PerfProbe.h"
+#include "FaderTaper.h"
 #include "Fonts.h"
 #include "Palette.h"
 #include "model/VisualSampler.h"
@@ -376,6 +377,8 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
                         box, juce::Justification::centred);
         }
 
+        paintVolumeKnob (g, row, generator);
+
         if (recording && isSelectedRow && generator.playsPatterns())
         {
             g.setColour (juce::Colour (0xffe5484d));
@@ -438,6 +441,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
     }
 
     paintRowDrag (g);
+    paintVolumeReadout (g);
 }
 
 //==============================================================================
@@ -454,6 +458,65 @@ int PlaylistComponent::rowGapAt (float y) const
             return row;
 
     return numRows;
+}
+
+void PlaylistComponent::paintVolumeKnob (juce::Graphics& g, int row, const model::Generator& generator)
+{
+    const auto bounds = volumeKnobBounds (row);
+
+    if (bounds.isEmpty())
+        return;
+
+    // Three quarters of a turn over the fader's own travel, open at the
+    // bottom; 0 dB is at three quarters of it, where the fader has it.
+    constexpr auto end = juce::MathConstants<float>::pi * 0.75f;
+    const auto angle = juce::jmap (juce::jlimit (0.0f, 1.0f, dbToFaderPosition (generator.getVolumeDb())), -end, end);
+    const auto centre = bounds.getCentre();
+    const auto radius = bounds.getWidth() * 0.5f - 1.5f;
+    const auto* held = dragAs<VolumeDrag>();
+    const bool isHeld = held != nullptr && held->generatorId == generator.getId();
+
+    const auto arc = [&] (float to, juce::Colour colour)
+    {
+        juce::Path path;
+        path.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, -end, to, true);
+        g.setColour (colour);
+        g.strokePath (path, juce::PathStrokeType (2.0f));
+    };
+
+    arc (end, juce::Colour (0xff4c4c56));
+    arc (angle, isHeld ? palette::accent() : juce::Colour (0xff9a9aa4));
+
+    g.setColour (isHeld ? juce::Colours::white : juce::Colour (0xffc8c8d0));
+    g.drawLine ({ centre.getPointOnCircumference (1.0f, angle), centre.getPointOnCircumference (radius - 1.5f, angle) }, 1.6f);
+}
+
+// Beside the row's name, over the clips: a finger on the knob covers the rest
+// of the cell.
+void PlaylistComponent::paintVolumeReadout (juce::Graphics& g)
+{
+    const auto* held = dragAs<VolumeDrag>();
+
+    if (held == nullptr)
+        return;
+
+    for (int row = 0; row < song.getNumGenerators(); ++row)
+    {
+        const auto generator = song.getGenerator (row);
+
+        if (generator.getId() != held->generatorId)
+            continue;
+
+        const juce::Rectangle<float> box (labelBandRight() + 8.0f, rowY (row) + (float) rowHeight * 0.5f - 12.0f, 76.0f, 24.0f);
+        g.setColour (juce::Colour (0xf0101014));
+        g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (juce::Colour (0xff4c4c56));
+        g.drawRoundedRectangle (box.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (juce::Colours::white);
+        g.setFont (uiFont (fonts::normal));
+        g.drawText (formatDb (generator.getVolumeDb()) + " dB", box, juce::Justification::centred);
+        return;
+    }
 }
 
 void PlaylistComponent::paintRowDrag (juce::Graphics& g)

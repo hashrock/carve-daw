@@ -7,6 +7,8 @@
 
 #include "app/ChosenFile.h"
 #include "app/ClipPropertiesPanel.h"
+#include "app/FaderTaper.h"
+#include "app/LongPress.h"
 #include "app/PlaylistComponent.h"
 #include "app/PlaylistEmptyHint.h"
 #include "app/TrackPanel.h"
@@ -23,6 +25,9 @@ std::vector<Kind*> allIn (juce::Component& parent)
 
     for (auto* child : parent.getChildren())
     {
+        if (child == nullptr)
+            continue;   // never; clang-tidy cannot tell
+
         if (auto* kind = dynamic_cast<Kind*> (child))
             found.push_back (kind);
 
@@ -380,4 +385,141 @@ TEST_CASE ("An empty song offers a UST to begin with, at any size", "[empty-hint
     }
 
     CHECK (ust == 3);
+}
+
+namespace
+{
+// A press on a row's volume knob, held until it is let go or taken back.
+struct KnobDrag
+{
+    KnobDrag (PlaylistComponent& on, juce::Point<float> from) : playlist (on), pressed (from)
+    {
+        playlist.mouseDown (event (from, {}, false));
+    }
+
+    void to (float y, juce::ModifierKeys mods = {})  { playlist.mouseDrag (event ({ pressed.x, y }, mods, true)); }
+    void letGo (float y)                             { playlist.mouseUp (event ({ pressed.x, y }, {}, true)); }
+
+    juce::MouseEvent event (juce::Point<float> at, juce::ModifierKeys mods, bool dragged) const
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), at, mods.withFlags (juce::ModifierKeys::leftButtonModifier),
+                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &playlist, &playlist, now, pressed, now, 1, dragged };
+    }
+
+    PlaylistComponent& playlist;
+    juce::Point<float> pressed;
+};
+
+juce::Point<float> knobOf (int row)  { return { 82.0f, (float) (Playlist::firstRow + row * 44) + 33.0f }; }
+} // namespace
+
+TEST_CASE ("A row's volume knob is the track's fader", "[track-panel][row-volume]")
+{
+    Playlist p (3);
+    app::TrackPanel panel { p.undo };
+    panel.setSize (210, 500);
+    panel.setSong (p.song);
+    auto track = p.song.getGenerator (1);
+    panel.setGenerator (track.getId());
+    auto& fader = sliderFrom (panel, 0.0, 1.0);
+    const auto before = track.getVolumeDb();
+    const auto knob = knobOf (1);
+
+    // Up is louder; the panel's fader follows, and one undo takes back all of
+    // the drag. Holding the knob chooses no other track and moves no row.
+    KnobDrag drag (p.playlist, knob);
+    drag.to (knob.y - 10.0f);
+    const auto once = track.getVolumeDb();
+    drag.to (knob.y - 20.0f);
+    CHECK (once > before);
+    CHECK (track.getVolumeDb() > once);
+    CHECK (std::abs (fader.getValue() - app::dbToFaderPosition (track.getVolumeDb())) < 1.0e-5);
+    drag.letGo (knob.y - 20.0f);
+    CHECK (p.song.getGenerator (1).getId() == track.getId());
+    CHECK (p.song.getGenerator (0).getVolumeDb() == before);
+    CHECK (p.chosen.isEmpty());
+
+    p.undo.undo();
+    CHECK (track.getVolumeDb() == before);
+
+    // As the fader moves, the knob starts from there.
+    fader.setValue (app::dbToFaderPosition (-20.0f), juce::sendNotificationSync);
+    KnobDrag again (p.playlist, knob);
+    again.to (knob.y - 1.0f);
+    again.letGo (knob.y - 1.0f);
+    CHECK (track.getVolumeDb() > -20.0f);
+    CHECK (track.getVolumeDb() < -19.0f);
+}
+
+TEST_CASE ("A row's volume moves finely, stops at its ends and comes back", "[row-volume]")
+{
+    Playlist p (2);
+    auto track = p.song.getGenerator (0);
+    const auto knob = knobOf (0);
+    const auto start = app::dbToFaderPosition (track.getVolumeDb());
+
+    // Shift taken up on the way: a tenth of the way from there, no jump.
+    KnobDrag drag (p.playlist, knob);
+    drag.to (knob.y - 10.0f);
+    const auto coarse = app::dbToFaderPosition (track.getVolumeDb());
+    drag.to (knob.y - 20.0f, juce::ModifierKeys::shiftModifier);
+    const auto fine = app::dbToFaderPosition (track.getVolumeDb());
+    CHECK (std::abs ((fine - coarse) - (coarse - start) * 0.1f) < 1.0e-4f);
+
+    drag.to (knob.y - 1000.0f);
+    CHECK (std::abs (track.getVolumeDb() - 6.0f) < 1.0e-3f);
+    drag.to (knob.y + 1000.0f);
+    CHECK (track.getVolumeDb() <= -100.0f);
+
+    // Esc while it is held puts it back.
+    CHECK (p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (std::abs (app::dbToFaderPosition (track.getVolumeDb()) - start) < 1.0e-6f);
+    drag.letGo (knob.y);
+
+    // A double click is 0 dB, one undo step.
+    p.playlist.mouseDoubleClick (drag.event (knob, {}, false));
+    CHECK (track.getVolumeDb() == 0.0f);
+    p.undo.undo();
+    CHECK (std::abs (app::dbToFaderPosition (track.getVolumeDb()) - start) < 1.0e-6f);
+}
+
+TEST_CASE ("A held volume knob is no long press, and a video track has none", "[row-volume]")
+{
+    Playlist p (1);
+    const auto knob = knobOf (0);
+    CHECK (app::wantsLongPress (&p.playlist));
+
+    KnobDrag drag (p.playlist, knob);
+    CHECK (app::wantsLongPress (&p.playlist));   // still a hold for the row's menu
+    drag.to (knob.y - 6.0f);
+    CHECK (! app::wantsLongPress (&p.playlist));
+    drag.letGo (knob.y - 6.0f);
+    CHECK (app::wantsLongPress (&p.playlist));
+
+    auto video = p.song.addGenerator ("Video", model::Generator::visualSamplerType, nullptr);
+    const auto volume = video.getVolumeDb();
+    KnobDrag none (p.playlist, knobOf (1));
+    none.to (knobOf (1).y - 2.0f);
+    none.letGo (knobOf (1).y - 2.0f);
+    CHECK (video.getVolumeDb() == volume);
+    CHECK (p.chosen == video.getId());   // it is the row's name there
+}
+
+TEST_CASE ("The volume knob works in Pattern mode too", "[row-volume]")
+{
+    Playlist p (2);
+    p.playlist.setRack (true, {}, 4.0);
+    auto track = p.song.getGenerator (0);
+    const auto before = track.getVolumeDb();
+
+    // No tempo lane over the rows there.
+    const auto knob = knobOf (0).translated (0.0f, -20.0f);
+    KnobDrag drag (p.playlist, knob);
+    drag.to (knob.y - 12.0f);
+    CHECK (track.getVolumeDb() > before);
+    CHECK (p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (track.getVolumeDb() == before);
+    drag.letGo (knob.y - 12.0f);
+    CHECK (! p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
 }

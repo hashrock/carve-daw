@@ -3,6 +3,8 @@
 // heights and back, and hit-testing the points and the curve.
 
 #include "PlaylistComponent.h"
+#include "FaderTaper.h"
+#include "LongPress.h"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +85,100 @@ void PlaylistComponent::toggleRowSwitch (int row, RowSwitch kind)
         generator.setSoloed (! generator.isSoloed());   // not an edit: see Generator::setSoloed
     else if (kind == RowSwitch::match)
         generator.setReferenceLevelMatched (! generator.isReferenceLevelMatched(), &undoManager);
+
+    repaint();
+}
+
+juce::Rectangle<float> PlaylistComponent::volumeKnobBounds (int row) const
+{
+    if (row < 0 || row >= song.getNumGenerators() || ! song.getGenerator (row).makesSound())
+        return {};
+
+    // Between the switches (a reference's Match, and the recording light, end
+    // at 68) and the disclosure.
+    return { labelBandLeft() + 74.0f, rowY (row) + (float) rowHeight - 19.0f, 17.0f, 17.0f };
+}
+
+int PlaylistComponent::volumeKnobAt (juce::Point<float> p) const
+{
+    if (! inLabelBand (p) || headerBounds().contains (p))
+        return -1;
+
+    const int row = clipRowAt (p.y);
+    const auto knob = volumeKnobBounds (row);
+
+    if (knob.isEmpty() || rowSwitchAt (row, p) != RowSwitch::none)
+        return -1;
+
+    // A finger gets from the switches to the disclosure, and the cell from
+    // under the first half of the name to its bottom.
+    const auto target = isTouchUi ? juce::Rectangle<float> (labelBandLeft() + 52.0f, rowY (row) + 18.0f, 48.0f, (float) rowHeight - 18.0f)
+                                  : knob.expanded (3.0f, 2.0f);
+    return target.contains (p) ? row : -1;
+}
+
+bool PlaylistComponent::beginVolumeDrag (const juce::MouseEvent& e)
+{
+    const int row = volumeKnobAt (e.position);
+
+    if (row < 0)
+        return false;
+
+    const auto generator = song.getGenerator (row);
+    undoManager.beginNewTransaction();
+    drag = VolumeDrag { generator.getId(), dbToFaderPosition (generator.getVolumeDb()), e.position.y, false };
+    repaint();
+    return true;
+}
+
+void PlaylistComponent::dragVolumeTo (VolumeDrag& held, const juce::MouseEvent& e)
+{
+    // A finger held for the row's menu is never perfectly still.
+    if (! held.moved && std::abs (e.position.y - held.lastY) < (isTouchUi ? 4.0f : 1.0f))
+        return;
+
+    auto generator = song.findGenerator (held.generatorId);
+
+    if (! generator)
+        return;
+
+    // From here a hold is the knob being held at a value, not a long press.
+    if (! held.moved)
+        optOutOfLongPress (*this);
+
+    // By what it has moved since the last event, so taking the key up or
+    // down on the way changes how fast it goes on and never jumps.
+    const auto steps = held.moved || ! isTouchUi ? held.lastY - e.position.y : 0.0f;
+    const bool fine = e.mods.isShiftDown() || e.mods.isCommandDown() || e.mods.isAltDown();
+    constexpr float pixelsForAll = 160.0f;
+
+    held.moved = true;
+    held.lastY = e.position.y;
+
+    const auto travel = juce::jlimit (0.0f, 1.0f, held.travel + steps / pixelsForAll * (fine ? 0.1f : 1.0f));
+
+    if (! juce::exactlyEqual (travel, held.travel))
+    {
+        held.travel = travel;
+        generator->setVolumeDb (faderPositionToDb (travel), &undoManager);
+    }
+}
+
+void PlaylistComponent::endVolumeDrag (const juce::MouseEvent& e)
+{
+    const auto held = *dragAs<VolumeDrag>();
+    drag = {};
+    getProperties().remove (noLongPressProperty);
+
+    // A tap that took hold of the knob from beside it was aimed at the row.
+    if (! held.moved && ! volumeKnobBounds (clipRowAt (e.position.y)).contains (e.position))
+    {
+        if (! rackMode)
+            clearSelection();
+
+        if (onSelectGenerator)
+            onSelectGenerator (held.generatorId);
+    }
 
     repaint();
 }

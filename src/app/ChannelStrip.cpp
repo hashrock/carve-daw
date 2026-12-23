@@ -17,12 +17,6 @@ void styleRemoveKey (juce::TextButton& button)
     button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
 }
 
-static juce::String formatDb (float db)
-{
-    if (db <= -100.0f)
-        return "-inf";
-    return juce::String (db, 1);
-}
 
 void makeLevelTypeable (juce::Label& label, juce::Slider& fader, juce::UndoManager& undoManager)
 {

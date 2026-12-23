@@ -244,6 +244,9 @@ void PlaylistComponent::rackMouseDown (const juce::MouseEvent& e)
             return;
         }
 
+    if (! e.mods.isPopupMenu() && beginVolumeDrag (e))
+        return;
+
     if (onSelectGenerator)
         onSelectGenerator (generator.getId());
 

@@ -5,6 +5,7 @@
 // reads one gesture at a time; drawing them stays in PlaylistPaint.cpp.
 
 #include "PlaylistComponent.h"
+#include "LongPress.h"
 #include "Shortcuts.h"
 
 #include <algorithm>
@@ -609,6 +610,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     grabKeyboardFocus();   // ⌘D and the tool keys are ours once the grid is clicked
 
     drag = {};
+    getProperties().remove (noLongPressProperty);   // left by a knob drag that was cut off
 
     // Pressed here, and done on letting go over it, as a button is: a file
     // panel opened by the press would take the release with it.
@@ -777,6 +779,9 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
                 toggleRowSwitch (row, kind);
                 return;
             }
+
+        if (! e.mods.isPopupMenu() && beginVolumeDrag (e))
+            return;
 
         // The track is what is chosen now, and what the panel beside the
         // playlist shows: a clip left selected unseen would be what Backspace
@@ -1005,6 +1010,12 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
         return;
     }
 
+    if (auto* volume = dragAs<VolumeDrag>())
+    {
+        dragVolumeTo (*volume, e);
+        return;
+    }
+
     if (rackMode)
         return;
 
@@ -1165,6 +1176,12 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
 
     if (dragAs<RowDrag>() != nullptr)
         dropRow();
+
+    if (dragAs<VolumeDrag>() != nullptr)
+    {
+        endVolumeDrag (e);
+        return;
+    }
 
     if (rackMode)
         return;

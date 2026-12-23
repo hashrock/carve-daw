@@ -1102,6 +1102,18 @@ void PlaylistComponent::updateShortcutHelp()
 
     // A row's name is not the grid: none of the tools reach it, and what it
     // does is listed nowhere else, so it gets the bar to itself.
+    if (hoverVolume)
+    {
+        entries.push_back ({ "drag up / down", "track volume" });
+        entries.push_back ({ "Shift+drag", "finer" });
+        entries.push_back ({ "double click", "0 dB" });
+
+        if (onShortcutHelpChanged)
+            onShortcutHelpChanged (std::move (entries));
+
+        return;
+    }
+
     if (hoverLabel)
     {
         entries.push_back ({ "drag", "reorder tracks" });
@@ -1246,6 +1258,9 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
             && disclosureBounds (overRow).contains (position))
         return juce::MouseCursor::PointingHandCursor;   // toggles the lane
 
+    if (volumeKnobAt (position) >= 0)
+        return juce::MouseCursor::UpDownResizeCursor;
+
     if (inLabelBand (position) || headerBounds().contains (position))
         return juce::MouseCursor::NormalCursor;
 
@@ -1330,6 +1345,12 @@ void PlaylistComponent::updateHover (juce::Point<float> position)
         updateShortcutHelp();
     }
 
+    if (const bool overVolume = volumeKnobAt (position) >= 0; overVolume != hoverVolume)
+    {
+        hoverVolume = overVolume;
+        updateShortcutHelp();
+    }
+
     const int row = ! inLabelBand (position) && ! headerBounds().contains (position)
                         ? clipRowAt (position.y) : -1;
     const auto start = row >= 0 && row < song.getNumGenerators()
@@ -1359,7 +1380,9 @@ void PlaylistComponent::mouseMove (const juce::MouseEvent& event)
 
     if (rackMode)
     {
-        setMouseCursor (backingButtonAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        setMouseCursor (backingButtonAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor
+                        : volumeKnobAt (e.position) >= 0  ? juce::MouseCursor::UpDownResizeCursor
+                                                          : juce::MouseCursor::NormalCursor);
         return;
     }
 
@@ -1373,6 +1396,7 @@ void PlaylistComponent::mouseExit (const juce::MouseEvent&)
     hoverClip = {};
     hoverMarkerLane = false;
     hoverLabel = false;
+    hoverVolume = false;
     hoverLaneRow = -1;
     updateShortcutHelp();
     repaint();
@@ -1421,6 +1445,13 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
     if (inLabelBand (e.position))
         if (const int row = clipRowAt (e.position.y); rowSwitchAt (row, e.position) != RowSwitch::none)
             return;
+
+    if (const int row = volumeKnobAt (e.position); row >= 0)
+    {
+        undoManager.beginNewTransaction();
+        song.getGenerator (row).setVolumeDb (0.0f, &undoManager);
+        return;
+    }
 
     // In the rack a double click opens what was double clicked: a label its
     // generator, a band the pattern it is playing.
@@ -1539,7 +1570,7 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
     // The rack has no clips to copy, delete or paint, and its ⌘D is the
     // host's: clone the pattern being worked on.
     if (rackMode)
-        return false;
+        return key == juce::KeyPress::escapeKey && dragAs<VolumeDrag>() != nullptr && cancelDrag();
 
     // Esc takes back the drag under way; with none, it lets go of the
     // selection. With neither it is not ours.

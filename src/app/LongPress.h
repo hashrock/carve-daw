@@ -85,7 +85,7 @@ public:
     {
         // A finger is never perfectly still; past this it is a drag.
         if (isTimerRunning() && e.source.getIndex() == source
-            && e.getDistanceFromDragStart() > slopPixels)
+            && (e.getDistanceFromDragStart() > slopPixels || ! wantsLongPress (e.eventComponent)))
             cancel();
     }
 

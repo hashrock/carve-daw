@@ -73,6 +73,7 @@ namespace
         bool longNames = false;
         bool japanese = false;       // generator and pattern names
         bool muteSolo = false;
+        bool levels = false;         // each track at another volume, silent to the top
         bool markers = false;        // tempo and time-signature changes, a loop range
         bool selectClip = false;
         bool hoverClip = false;      // the pointer over a clip on the second row
@@ -124,6 +125,12 @@ namespace
                 {
                     if (i == 1) generator.setMuted (true, nullptr);
                     if (i == 2) generator.setSoloed (true);
+                }
+
+                if (options.levels)
+                {
+                    const float volumes[] = { -100.0f, -24.0f, -6.0f, 0.0f, 6.0f };
+                    generator.setVolumeDb (volumes[i % 5], nullptr);
                 }
 
                 if (! options.clips)
@@ -414,6 +421,17 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Meters, recording, iPad size", playlist ({ .generators = 12, .japanese = true, .meters = true, .recording = true, .width = 1180, .height = 640 }));
     story.add ("Meters, scrolled right", playlist ({ .meters = true, .scrollX = 250 }));
     story.add ("Meters, Pattern mode", playlist ({ .rack = true, .meters = true, .recording = true }));
+
+    // The volume knob under a name: at rest at several levels, and held.
+    story.add ("Volumes", playlist ({ .levels = true, .visualRow = true }));
+    const juce::Point<float> volumeKnob { 82.0f, rowMid (1) + 11.0f };
+    const auto turnUp = dragGesture (volumeKnob, { volumeKnob.translated (0.0f, -8.0f), volumeKnob.translated (0.0f, -20.0f) }, leftButton, false);
+    story.add ("Volume held", playlist ({ .gesture = turnUp }));
+    story.add ("Volume held, iPad size", playlist ({ .generators = 12, .japanese = true, .levels = true, .meters = true, .recording = true, .gesture = turnUp, .width = 1180, .height = 640 }));
+    const auto rackKnob = volumeKnob.translated (0.0f, -20.0f);   // no tempo lane there
+    story.add ("Volume held, Pattern mode", playlist ({ .rack = true, .gesture = dragGesture (rackKnob, { rackKnob.translated (0.0f, -20.0f) }, leftButton, false) }));
+    story.add ("Volume held, Esc", playlist ({ .gesture = turnUp + escape }));
+
     story.add ("Row dragged by its name", playlist ({ .dragRow = 1 }));
     story.add ("Row dropped", playlist ({ .dragRow = 2 }));
     story.add ("Clip hovered", playlist ({ .hoverClip = true }));

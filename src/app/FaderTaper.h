@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include <juce_core/juce_core.h>
+
 namespace carve::app
 {
 
@@ -17,6 +19,12 @@ inline float dbToFaderPosition (float db)
 inline float faderPositionToDb (float position)
 {
     return position > 0.0f ? 20.0f * std::log (position) + 6.0f : -100.0f;
+}
+
+// A level as every readout beside a fader has it, without the unit.
+inline juce::String formatDb (float db)
+{
+    return db > -100.0f ? juce::String (db, 1) : juce::String ("-inf");
 }
 
 } // namespace carve::app
