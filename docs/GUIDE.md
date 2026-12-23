@@ -227,9 +227,11 @@ README の「機能」を、画面ごと・機能ごとに詳しく書いたも�
   - **VST3・AU** (プラグイン自身のプリセットも Presets メニューから選べる) /
     **オーディオトラック**
   - Sampler・SF2 Player・UTAU Singer・Break Slicer は「+ Generator」で選ぶとすぐ空のまま作られ、
-    その Inst タブが開く (ファイル選択で待たされない)。空の Inst タブには Load
-    ボタンと、その種類で最近使ったファイル (UTAU Singer は音源フォルダ) の一覧が出て、
-    一覧はクリック 1 回で読み込む。仮の名前 ("Sampler 2" など) のままなら、
+    その Inst タブが開く (ファイル選択で待たされない)。空の Inst タブには、
+    その種類で最近使ったファイル (UTAU Singer は音源フォルダ) の一覧が出て、
+    クリック 1 回で読み込む。SF2 Player・SFZ Player・UTAU Singer は、上の大きな
+    音源名のボタンから、Sound Library に入れた音源や最近使ったものへいつでも
+    差し替えられる (ノートやミキサーの設定はそのまま)。仮の名前 ("Sampler 2" など) のままなら、
     最初に読み込んだファイル (UTAU Singer は音源の名前) が Generator の名前になる。
     サンプルや .sf2、音源フォルダは相対パスでも覚え、見つからなければ Missing
     Media に出る

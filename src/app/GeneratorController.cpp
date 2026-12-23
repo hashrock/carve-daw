@@ -510,8 +510,9 @@ void GeneratorController::assignSoundFont (model::Generator generator, const juc
 
     undoManager.beginNewTransaction();
     const bool wasEmpty = generator.getSounds().empty();
+    const auto replaced = generator.getSoundFontFile().getFileNameWithoutExtension();
     generator.setSoundFontFile (soundFont, &undoManager);
-    nameAfterFirstMedia (generator, wasEmpty, soundFont.getFileNameWithoutExtension());
+    nameAfterFirstMedia (generator, wasEmpty, soundFont.getFileNameWithoutExtension(), replaced);
     rememberMedia (MediaKind::soundFont, soundFont);
     refresh();
 }
@@ -603,8 +604,9 @@ void GeneratorController::assignSfz (model::Generator generator, const juce::Fil
 
     undoManager.beginNewTransaction();
     const bool wasEmpty = generator.getSounds().empty();
+    const auto replaced = generator.getSfzFile().getFileNameWithoutExtension();
     generator.setSfzFile (sfz, &undoManager);
-    nameAfterFirstMedia (generator, wasEmpty, sfz.getFileNameWithoutExtension());
+    nameAfterFirstMedia (generator, wasEmpty, sfz.getFileNameWithoutExtension(), replaced);
     rememberMedia (MediaKind::sfz, sfz);
     refresh();
 }
@@ -706,8 +708,9 @@ void GeneratorController::assignVoicebankNow (model::Generator generator, const 
 {
     undoManager.beginNewTransaction();
     const bool wasEmpty = generator.getSounds().empty();
+    const auto replaced = wasEmpty ? juce::String() : voice::Voicebank::readName (generator.getVoicebankFolder());
     generator.setVoicebankFolder (folder, &undoManager);
-    nameAfterFirstMedia (generator, wasEmpty, voice::Voicebank::readName (folder));
+    nameAfterFirstMedia (generator, wasEmpty, voice::Voicebank::readName (folder), replaced);
     rememberMedia (MediaKind::voicebank, folder);
     refresh();
 }
@@ -1208,14 +1211,15 @@ void GeneratorController::recentMediaChosen (MediaKind kind, const juce::File& f
     }
 }
 
-void GeneratorController::nameAfterFirstMedia (model::Generator& generator, bool wasEmpty, const juce::String& newName)
+void GeneratorController::nameAfterFirstMedia (model::Generator& generator, bool wasEmpty, const juce::String& newName,
+                                               const juce::String& replacedName)
 {
-    if (! wasEmpty || newName.isEmpty())
+    if (newName.isEmpty())
         return;
 
     const auto name = generator.getName();
 
-    if (givenNameStem (name, generator.getType()).isEmpty())
+    if (wasEmpty ? givenNameStem (name, generator.getType()).isEmpty() : name != replacedName)
         return;
 
     // Its first pattern was named from the placeholder too ("Si1" for

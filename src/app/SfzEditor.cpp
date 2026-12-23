@@ -24,14 +24,10 @@ namespace
 SfzEditor::SfzEditor (plugins::PluginRef ref)
     : InstrumentEditorBase (std::move (ref), Presets::none)
 {
-    setSize (560, 516);
+    setSize (560, 556);   // getPreferredSize, until the window lays it out
 
-    loadButton.onClick = [this] { if (onLoadSfz) onLoadSfz(); };
-    addAndMakeVisible (loadButton);
-
-    libraryButton.setTooltip (TRANS ("Download free SFZ instruments from the sound library"));
-    libraryButton.onClick = [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); };
-    addAndMakeVisible (libraryButton);
+    instrumentButton.onClick = [this] { showInstrumentMenu(); };
+    addAndMakeVisible (instrumentButton);
 
     fileLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8de));
     fileLabel.setMinimumHorizontalScale (0.7f);
@@ -89,12 +85,9 @@ void SfzEditor::resized()
 {
     auto area = getLocalBounds().reduced (12);
 
-    auto top = area.removeFromTop (26);
-    loadButton.setBounds (top.removeFromLeft (110));
-    top.removeFromLeft (6);
-    libraryButton.setBounds (top.removeFromLeft (130));
-    top.removeFromLeft (10);
-    fileLabel.setBounds (top);
+    instrumentButton.setBounds (area.removeFromTop (44));
+    area.removeFromTop (4);
+    fileLabel.setBounds (area.removeFromTop (18));
 
     area.removeFromTop (8);
     hint.setBounds (area.removeFromBottom (20));
@@ -250,14 +243,14 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
         else if (file == juce::File())
             fileLabel.setText (TRANS ("No SFZ loaded"), juce::dontSendNotification);
         else
-            fileLabel.setText (file.getFileNameWithoutExtension() + "   ("
-                                   + TRANS ("<regions> regions, <samples> samples")
-                                         .replace ("<regions>", juce::String (regions))
-                                         .replace ("<samples>", juce::String (samples))
-                                   + ")",
+            fileLabel.setText (TRANS ("<regions> regions, <samples> samples")
+                                   .replace ("<regions>", juce::String (regions))
+                                   .replace ("<samples>", juce::String (samples)),
                                juce::dontSendNotification);
 
-        fileLabel.setColour (juce::Label::textColourId, juce::Colour (error.isNotEmpty() ? 0xffe0a060 : 0xffd8d8de));
+        showInstrumentName();
+
+        fileLabel.setColour (juce::Label::textColourId, juce::Colour (error.isNotEmpty() ? 0xffe0a060 : 0xff9a9aa4));
 
         if (! unsupported.isEmpty())
             hint.setText (TRANS ("Not supported here, ignored:") + " " + unsupported.joinIntoString (", "),
@@ -290,6 +283,26 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
         shownSwitch = now;
         list.repaint();
     }
+}
+
+void SfzEditor::showRecentMedia (const EditorHost& host)
+{
+    setRecentItems (host.getRecentMedia (MediaKind::sfz));
+    showInstrumentName();   // the first poll was before getInstruments was set
+}
+
+void SfzEditor::showInstrumentName()
+{
+    instrumentButton.setSoundName (SoundButton::nameFor (shownFile, getInstruments ? getInstruments()
+                                                                                   : std::vector<RecentMediaList::Item>()));
+}
+
+void SfzEditor::showInstrumentMenu()
+{
+    instrumentButton.showMenu (getInstruments ? getInstruments() : std::vector<RecentMediaList::Item>(), shownFile,
+                               { { TRANS ("Choose File..."),          [this] { if (onLoadSfz) onLoadSfz(); } },
+                                 { TRANS ("Get More Instruments..."), [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); } } },
+                               [this] (const juce::File& file) { if (onRecentChosen) onRecentChosen (file); });
 }
 
 void SfzEditor::setDragOver (bool over)

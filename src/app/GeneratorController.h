@@ -354,8 +354,10 @@ private:
 
     // A generator made empty is named "Sampler 3", "UTAU Singer 2"...; the
     // first file it is given names it instead, unless the user has named it
-    // something else meanwhile.
-    void nameAfterFirstMedia (model::Generator&, bool wasEmpty, const juce::String& newName);
+    // something else meanwhile. One still called what the sound it had is
+    // called (`replacedName`) goes on being named after its sound.
+    void nameAfterFirstMedia (model::Generator&, bool wasEmpty, const juce::String& newName,
+                              const juce::String& replacedName = {});
 
     // Everything behind showPatternMenu works on (generatorId, patternId)
     // rather than on a Pattern, because the menu and the file choosers behind

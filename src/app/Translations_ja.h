@@ -834,6 +834,7 @@ R"ja(
 
 // UtauEditor.h
 "Recent" = "最近使ったもの"
+"Choose a singer" = "歌い手を選択"
 "Get More Singers..." = "歌い手をさらに入手..."
 
 // GabberKickEditor.h
@@ -1192,15 +1193,19 @@ R"ja(
 "Filter slope" = "フィルターの傾き"
 "Voice mode" = "発音のしかた"
 "LFO wave" = "LFO の波形"
-"Load SF2..." = "SF2 を読み込む..."
+"Choose a SoundFont" = "SoundFont を選択"
+"Choose what plays: a SoundFont from the sound library, one used lately, or an .sf2 file" = "鳴らす音源を選ぶ：Sound Library の SoundFont、最近使ったもの、または .sf2 ファイル"
+"Get More SoundFonts..." = "SoundFont をさらに入手..."
+"<count> presets" = "プリセット <count> 個"
 "Filter presets" = "プリセットを絞り込む"
 "Click a preset to hear it.  Drop an .sf2 anywhere here to load it." = "プリセットをクリックで試聴。.sf2 をここのどこかにドロップで読み込みます。"
 "No SF2 loaded" = "SF2 が読み込まれていません"
 "Choose an SFZ file" = "SFZ ファイルを選択"
 "sample library (.sfz)" = "サンプル音源 (.sfz)"
-"Load SFZ..." = "SFZ を読み込む..."
-"Get Instruments..." = "音源を入手..."
-"Download free SFZ instruments from the sound library" = "Sound Library から無料の SFZ 音源をダウンロードします"
+"Choose File..." = "ファイルを選択..."
+"Choose an instrument" = "音源を選択"
+"Choose what plays: an instrument from the sound library, one used lately, or an .sfz file" = "鳴らす音源を選ぶ：Sound Library の音源、最近使ったもの、または .sfz ファイル"
+"Get More Instruments..." = "音源をさらに入手..."
 "No SFZ loaded" = "SFZ が読み込まれていません"
 "<regions> regions, <samples> samples" = "リージョン <regions> 個、サンプル <samples> 個"
 "Articulations" = "奏法"
