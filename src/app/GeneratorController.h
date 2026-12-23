@@ -281,7 +281,7 @@ public:
 
     // Where the user's voicebanks are, for finding one by its name
     // (voice/SingerMatch.h): the ones used lately, the library's, the ones
-    // unpacked from zips, and the folder one was last chosen in.
+    // unpacked from zips, OpenUtau's, and the folder one was last chosen in.
     juce::Array<juce::File> getVoicebankPlaces() const;
 
     // Where New Flipbook in a video track's menu puts it.

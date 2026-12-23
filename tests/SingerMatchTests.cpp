@@ -177,3 +177,30 @@ TEST_CASE ("A UST's VoiceDir names its singer", "[singer][ust]")
     REQUIRE (parsed);
     CHECK (parsed->singer == "%VOICE%Someone");
 }
+
+TEST_CASE ("OpenUtau's singers are looked for where it installs them", "[singer]")
+{
+    const auto folder = voice::singers::openUtauFolder();
+    CHECK (folder.getFileName() == "Singers");
+    CHECK (folder.getParentDirectory().getFileName() == "OpenUtau");
+    const auto data = folder.getParentDirectory().getParentDirectory();
+
+   #if JUCE_MAC
+    CHECK (data == juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library"));
+   #elif JUCE_WINDOWS
+    CHECK (data == juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+   #else
+    const auto stated = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    CHECK (data == (stated.isNotEmpty() ? juce::File (stated)
+                                        : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".local/share")));
+   #endif
+
+    // As it lays them out: a singer's folder with a name but no sounds, and
+    // its voicebanks inside, each a singer to the .ustx.
+    const Singers s;
+    const auto single = s.add ("Singers/Teto/Single"), connected = s.add ("Singers/Teto/Connected", "Teto VCV");
+    s.root.getChildFile ("Singers/Teto/character.txt").replaceWithText ("name=Teto\n");
+    const auto found = findVoicebanks ({ s.root.getChildFile ("Singers") });
+    CHECK (match ("Teto\\Single", found) == single);
+    CHECK (match ("Teto/Connected", found) == connected);
+}

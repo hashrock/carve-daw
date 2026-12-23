@@ -21,6 +21,11 @@ namespace carve::voice::singers
 // (as in names a Mac has unpacked).
 juce::String folded (const juce::String& name);
 
+// Where OpenUtau installs its singers unless told otherwise, whether or not
+// it is there (its PathManager.cs). On Windows that is the installed one's
+// folder: a portable copy keeps them beside itself, wherever that is.
+juce::File openUtauFolder();
+
 // Every folder that could be a voicebank, in or under `places`, the earlier
 // place first and the nearer to it first: what has an oto.ini at most two
 // levels down (Voicebank::load), except one that only holds other voicebanks.

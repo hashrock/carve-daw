@@ -104,6 +104,23 @@ juce::String folded (const juce::String& name)
     return juce::String (juce::CharPointer_UTF32 (out.data())).toLowerCase().trim();
 }
 
+juce::File openUtauFolder()
+{
+   #if JUCE_WINDOWS
+    const auto data = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+   #else
+    const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    #if JUCE_LINUX || JUCE_BSD
+    const auto stated = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    const auto data = juce::File::isAbsolutePath (stated) ? juce::File (stated) : home.getChildFile (".local/share");
+    #else
+    const auto data = home.getChildFile ("Library");
+    #endif
+   #endif
+
+    return data.getChildFile ("OpenUtau").getChildFile ("Singers");
+}
+
 std::vector<juce::File> findVoicebanks (const juce::Array<juce::File>& places, const std::function<bool()>& shouldStop)
 {
     // <place>/<what the zip was called>/<singer>/<voicebank>, and the two

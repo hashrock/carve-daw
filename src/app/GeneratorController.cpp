@@ -9,6 +9,7 @@
 
 #include "DrumPadGrid.h"
 #include "model/VisualSampler.h"
+#include "voice/SingerMatch.h"
 #include "visual/FlipbookImport.h"
 #include "visual/MediaCache.h"
 #include "model/MidiPatternIO.h"
@@ -646,9 +647,8 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
                                      .getValue (lastVoicebankDirectoryKey));
 
     // Where voicebanks usually are: OpenUtau installs them here, and someone
-    // with UTAU voicebanks on a Mac most likely has OpenUtau.
-    const auto openUtauSingers = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                                     .getChildFile ("Library/OpenUtau/Singers");
+    // with UTAU voicebanks most likely has OpenUtau.
+    const auto openUtauSingers = voice::singers::openUtauFolder();
 
     const auto start = remembered.isDirectory()       ? remembered
                      : openUtauSingers.isDirectory()  ? openUtauSingers
@@ -785,6 +785,10 @@ juce::Array<juce::File> GeneratorController::getVoicebankPlaces() const
             places.addIfNotAlreadyThere (entry);
 
     places.add (appfiles::unpackedVoicebanks());
+
+    // Before the folder below, which can be one as big as Downloads, and the
+    // search stops after so many.
+    places.add (voice::singers::openUtauFolder());
 
     if (const auto chosenIn = AppSettings::get().getValue (lastVoicebankDirectoryKey); juce::File::isAbsolutePath (chosenIn))
         places.add (juce::File (chosenIn));
