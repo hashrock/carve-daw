@@ -119,7 +119,8 @@ private:
 // before the Download button is pressed.
 //
 //   Download / Update / Retry / Cancel   by state
-//   Use                                  a new generator with it, once installed
+//   Use                                  a new generator with it, once installed,
+//                                        or the singers it was opened for
 //   Re-download, Delete                  for an installed copy
 class SoundLibraryComponent : public juce::Component,
                               private juce::ListBoxModel,
@@ -134,6 +135,15 @@ public:
 
     // Opens on this pack, or on the first one.
     void select (const juce::String& id);
+
+    // Only the voicebanks, with no categories to pick from: what it is
+    // opened for is a voice.
+    void setVoicebanksOnly (bool);
+
+    // What Use does with a voicebank, asked each time the button is drawn up;
+    // empty for a new generator. refreshUse when the answer may have changed.
+    std::function<juce::String()> describeVoicebankUse;
+    void refreshUse()  { updateDetail(); }
 
 private:
     int getNumRows() override;
@@ -157,6 +167,7 @@ private:
     // category chosen, or all).
     std::vector<SoundLibrary::Pack> allPacks, packs;
     std::optional<LibraryCategory> shownCategory;
+    bool voicebanksOnly = false;
     std::vector<LibraryCategory> listedCategories;
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons;   // All, then each listed category
     juce::String selectedId, termsShownFor;
@@ -186,6 +197,14 @@ public:
 
     void closeButtonPressed() override;
     void select (const juce::String& id)  { content.select (id); }
+    void setVoicebanksOnly (bool only)    { content.setVoicebanksOnly (only); }
+    void refreshUse()                     { content.refreshUse(); }
+
+    void setDescribeVoicebankUse (std::function<juce::String()> describe)
+    {
+        content.describeVoicebankUse = std::move (describe);
+        content.refreshUse();
+    }
 
 private:
     std::function<void()> onClose;

@@ -14,6 +14,7 @@
 #include <rapidcheck.h>
 
 #include "ModelAssertions.h"
+#include "app/UstVoiceReport.h"
 #include "model/PatternSplit.h"
 #include "model/UstSongImport.h"
 
@@ -349,6 +350,91 @@ TEST_CASE ("Only a song with nothing but its backing takes a UST in", "[ustsong]
     CHECK (takesParts (song));
     song.addGenerator ("Synth", Generator::synthType, nullptr);
     CHECK (! takesParts (song));
+}
+
+TEST_CASE ("A backing that cannot be read gives way to the next, and is said to", "[ustsong]")
+{
+    const Folder folder;
+    const auto tune = folder.write ("tune.ust", ust (150));
+    const auto broken = folder.write ("off vocal.wav", "not audio");
+    const auto place = folder.file.getChildFile ("unpacked");
+    const auto reading = read ({ folder.zip ("pack.zip", { tune, broken, folder.sound ("tune.wav", 3.0) }) });
+    REQUIRE (reading.backings.size() == 2);
+    CHECK (reading.backings[0].name == "off vocal.wav");
+
+    const auto choice = chooseBacking (reading, place);
+    CHECK (choice.file.getFileName() == "tune.wav");
+    CHECK (choice.unreadable == juce::StringArray { "off vocal.wav" });
+
+    auto song = Song::create ("Untitled");
+    const auto result = commit (prepared (reading), song, choice.file, "Backing", nullptr);
+    CHECK (result.backingPlaced);
+
+    const auto report = app::describeUstBacking (reading, choice, result);
+    CHECK (report.loaded == "Loaded the backing (tune.wav), one of 2 audio files");
+    CHECK (report.problems == juce::StringArray { "Could not read off vocal.wav" });
+
+    // None of them can be: the track is there, empty, and that is what is said.
+    const auto none = read ({ tune, broken });
+    const auto noChoice = chooseBacking (none, place);
+    CHECK (noChoice.file == juce::File());
+    auto without = Song::create ("Untitled");
+    const auto left = commit (prepared (none), without, noChoice.file, "Backing", nullptr);
+    CHECK (! left.backingPlaced);
+    CHECK (without.getPlaylist().getAudioClips().empty());
+    const auto bad = app::describeUstBacking (none, noChoice, left);
+    CHECK (bad.loaded.isEmpty());
+    CHECK (bad.problems.size() == 2);
+
+    // The song has a backing: it stays, and the one that came is not said
+    // to be in.
+    const auto kept = commit (prepared (reading), song, choice.file, "Backing", nullptr);
+    CHECK (kept.backingKept);
+    CHECK (song.getPlaylist().getAudioClips().size() == 1);
+    const auto said = app::describeUstBacking (reading, choice, kept);
+    CHECK (said.loaded.isEmpty());
+    CHECK (said.problems.size() == 1);
+
+    // With no audio along there is nothing to say.
+    const auto alone = read ({ tune });
+    const auto quiet = app::describeUstBacking (alone, {}, left);
+    CHECK ((quiet.loaded.isEmpty() && quiet.problems.isEmpty()));
+}
+
+TEST_CASE ("A UST joins a song begun with pictures", "[ustsong]")
+{
+    const Folder folder;
+    const auto reading = read ({ folder.write ("tune.ust", ust (150)) });
+    const auto backing = folder.sound ("off.wav", 4.0);
+
+    auto song = Song::create ("Untitled");
+    song.setTempo (120.0, nullptr);
+    const auto video = song.addGenerator ("Video", Generator::visualSamplerType, nullptr);
+    song.getPlaylist().addVisualClip (video, folder.write ("a.gif", "x"), 8.0, 4.0, nullptr);
+    const auto recorded = song.addGenerator ("Audio 1", Generator::audioType, nullptr);
+    CHECK (! takesParts (song));
+
+    const auto ready = prepared (reading);
+    CHECK (changesTempo (ready, song));
+    CHECK (app::describeAddingUst (ready, song).contains ("120 BPM now, 150 BPM after"));
+
+    juce::UndoManager um;
+    um.beginNewTransaction();
+    const auto before = shapeOf (song);
+    const auto result = commit (ready, song, backing, "Backing", &um);
+
+    CHECK (result.backingPlaced);
+    CHECK_THAT (song.getTempo(), WithinAbs (150.0, 1e-9));
+    REQUIRE (song.getPlaylist().getVisualClips().size() == 1);
+    CHECK (song.getPlaylist().getVisualClips()[0].getStart() == 8.0);
+
+    // Not a song that is only its backing: the track keeps its name.
+    CHECK (song.findGenerator (recorded.getId())->getName() == "Audio 1");
+    CHECK (! changesTempo (ready, song));
+    CHECK (! app::describeAddingUst (ready, song).contains ("BPM"));
+
+    um.undo();
+    CHECK (shapeOf (song) == before);
 }
 
 TEST_CASE ("What is no UST is said to be none", "[ustsong]")

@@ -2,6 +2,7 @@
 #include "AppSettings.h"
 #include "FactoryContent.h"
 #include "Fonts.h"
+#include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "visual/MediaCache.h"
 #include "visual/VisualRenderer.h"
@@ -745,7 +746,7 @@ void SampleBrowser::chooseFolderToAdd()
                                     | juce::FileBrowserComponent::canSelectDirectories,
                                 [this] (const juce::FileChooser& chooser)
     {
-        if (const auto chosen = sandbox::claimChosen (chooser.getURLResult()); chosen.isDirectory())
+        if (const auto chosen = takeChosenFile (chooser.getURLResult()); chosen.isDirectory())
         {
             sandbox::rememberAccess (chosen);
             addFavourite (chosen);

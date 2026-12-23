@@ -31,6 +31,11 @@ void MainComponent::openExport()
 
     exportWindow = std::make_unique<ExportWindow> (song, masteringMode, std::move (onClose));
     exportWindow->setUndoManager (&undoManager);
+    exportWindow->setOnAddPictures ([safe = juce::Component::SafePointer (this)] (juce::Rectangle<int> screenArea)
+    {
+        if (safe != nullptr)
+            safe->showPictureMenu (screenArea);
+    });
 
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,
                                                                                     bool withMastering)
@@ -145,6 +150,21 @@ void MainComponent::openSettings()
 
 void MainComponent::openSoundLibrary (const juce::String& packId)
 {
+    generatorController->libraryOpened();
+    auto& window = showSoundLibraryWindow();
+    window.setVoicebanksOnly (false);
+
+    if (packId.isNotEmpty())
+        window.select (packId);
+}
+
+void MainComponent::openVoiceLibrary()
+{
+    showSoundLibraryWindow().setVoicebanksOnly (true);
+}
+
+SoundLibraryWindow& MainComponent::showSoundLibraryWindow()
+{
     carve::perf::Scope perfProbe ("lib.open");
     if (soundLibraryWindow == nullptr)
     {
@@ -167,12 +187,14 @@ void MainComponent::openSoundLibrary (const juce::String& packId)
         };
 
         soundLibraryWindow = std::make_unique<SoundLibraryWindow> (*soundLibrary, std::move (onUse), std::move (onClose));
+        soundLibraryWindow->setDescribeVoicebankUse ([safe = juce::Component::SafePointer (this)]
+        {
+            return safe != nullptr ? safe->generatorController->describeVoiceTargets() : juce::String();
+        });
     }
 
-    if (packId.isNotEmpty())
-        soundLibraryWindow->select (packId);
-
     soundLibraryWindow->toFront (true);
+    return *soundLibraryWindow;
 }
 
 void MainComponent::openVideo()

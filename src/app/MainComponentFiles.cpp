@@ -6,6 +6,7 @@
 #include "AppSettings.h"
 #include "MessageBoxes.h"
 #include "sync/SongPlugins.h"
+#include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "UstVoiceReport.h"
 #include "AppFiles.h"
@@ -62,7 +63,7 @@ void MainComponent::chooseSongFolder (std::function<void()> onChosen)
         if (safe == nullptr)
             return;
 
-        const auto folder = sandbox::claimChosen (chooser.getURLResult());
+        const auto folder = takeChosenFile (chooser.getURLResult());
 
         if (folder.isDirectory())
             AppSettings::get()
@@ -260,7 +261,7 @@ void MainComponent::importMidiSong()
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
     {
-        const auto file = sandbox::claimChosen (chooser.getURLResult());
+        const auto file = takeChosenFile (chooser.getURLResult());
 
         if (safe != nullptr && file.existsAsFile())
             safe->importMidiSongFrom (file);
@@ -385,16 +386,14 @@ static juce::File ustBrowseDirectory()
 
 void MainComponent::openUst()
 {
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open UST"), ustBrowseDirectory(), model::ustsong::fileWildcard);
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open UST"), ustBrowseDirectory(),
+                                                       juce::String (model::ustsong::fileWildcard) + ";" + model::ustsong::audioWildcard);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::canSelectMultipleItems,
                               [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
     {
-        juce::Array<juce::File> chosen;
-
-        for (const auto& url : chooser.getURLResults())
-            if (const auto file = sandbox::claimChosen (url); file.existsAsFile())
-                chosen.add (file);
+        // The backing can be picked along with the UST.
+        const auto chosen = takeChosenFiles (chooser.getURLResults());
 
         if (safe != nullptr && ! chosen.isEmpty())
             safe->openUstFiles (chosen);
@@ -436,6 +435,31 @@ void MainComponent::finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>
         return;
     }
 
+    // A song begun some other way -- the pictures first, or the main part --
+    // may be what the UST is for.
+    if (song.getNumGenerators() == 0)
+    {
+        openUstAsNewSong (outcome);
+        return;
+    }
+
+    juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon, TRANS ("Open UST"),
+                                           describeAddingUst (*outcome->prepared, song),
+                                           TRANS ("Add to This Song"), TRANS ("Open as a New Song"), TRANS ("Cancel"), this,
+                                           juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer (this), outcome] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (result == 1)
+            safe->addUst (*outcome);
+        else if (result == 2)
+            safe->openUstAsNewSong (outcome);
+    }));
+}
+
+void MainComponent::openUstAsNewSong (const std::shared_ptr<UstOpenThread::Outcome>& outcome)
+{
     confirmDiscardChanges ([safe = juce::Component::SafePointer (this), outcome] (bool goAhead)
     {
         if (safe == nullptr || ! goAhead)
@@ -451,11 +475,11 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
     // An edit like any other, a new song's too: undone in one step, and asked
     // about before it is thrown away.
     undoManager.beginNewTransaction();
-    const auto result = model::ustsong::commit (*outcome.prepared, song, outcome.backing, TRANS ("Backing"), &undoManager);
+    const auto result = model::ustsong::commit (*outcome.prepared, song, outcome.backing.file, TRANS ("Backing"), &undoManager);
 
     // It is on the playlist, and Pattern mode would play none of it.
     transportBar->setPatternMode (false);
-    generatorController->ustOpened (result, outcome.reading.parts);
+    generatorController->ustOpened (result, outcome.reading.parts, outcome.voices);
 
     juce::StringArray left;
 
@@ -470,25 +494,42 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
     if (numWithMode1Pitch > 0)
         left.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (numWithMode1Pitch)));
 
-    // Which voicebank each part got, and which backing: news only when there
-    // was a choice.
+    // Which voicebank each part got, and what became of the backing.
     const auto& parts = outcome.reading.parts;
     const bool anySinger = std::any_of (parts.begin(), parts.end(), [] (const auto& part) { return part.singer.isNotEmpty(); });
-    auto news = anySinger ? describeUstVoices (parts, outcome.voices) : juce::StringArray();
-
-    if (outcome.reading.backings.size() > 1 && outcome.backing != juce::File())
-        news.add (TRANS ("Of <n> audio files, <file> is the backing").replace ("<n>", juce::String ((int) outcome.reading.backings.size()))
-                                                                      .replace ("<file>", outcome.backing.getFileName()));
+    auto news = describeUstVoices (parts, outcome.voices);
+    const auto backing = describeUstBacking (outcome.reading, outcome.backing, result);
+    left.addArray (backing.problems);
 
     // More than a line that goes away by itself can say stays until read.
     const bool isLong = ! left.isEmpty() || news.size() > 1 || (anySinger && parts.size() > 1);
+
+    if (backing.loaded.isNotEmpty())
+        news.add (backing.loaded);
+
     news.addArray (left);
 
-    if (isLong)
+    // One sung with another voicebank than it asks for can be given its own.
+    // With none at all, the library is open already.
+    const bool canChange = generatorController->hasStandInVoices();
+    const auto change = [safe = juce::Component::SafePointer (this)]
+    {
+        if (safe != nullptr)
+            safe->generatorController->chooseVoicesForUst();
+    };
+
+    if (! isLong)
+        transientMessage.show (news.joinIntoString ("\n"), canChange ? TRANS ("Choose Voicebank...") : juce::String(), change);
+    else if (! canChange)
         showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"), news.joinIntoString ("\n\n"));
     else
-        showTransientMessage (! news.isEmpty() ? news[0]
-                                               : TRANS ("Imported <file>").replace ("<file>", outcome.files.getFirst().getFileName()));
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"), news.joinIntoString ("\n\n"),
+                                            TRANS ("Choose Voicebank..."), TRANS ("Close"), this,
+                                            juce::ModalCallbackFunction::create ([change] (int result)
+        {
+            if (result == 1)
+                change();
+        }));
 }
 
 void MainComponent::chooseBacking (const juce::String& generatorId)
@@ -497,7 +538,7 @@ void MainComponent::chooseBacking (const juce::String& generatorId)
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe = juce::Component::SafePointer (this), generatorId] (const juce::FileChooser& chooser)
     {
-        const auto file = sandbox::claimChosen (chooser.getURLResult());
+        const auto file = takeChosenFile (chooser.getURLResult());
 
         if (safe == nullptr || ! file.existsAsFile())
             return;
@@ -799,7 +840,7 @@ void MainComponent::openSong()
                                             | juce::FileBrowserComponent::canSelectFiles,
                                         [safe] (const juce::FileChooser& chooser)
         {
-            const auto file = sandbox::claimChosen (chooser.getURLResult());
+            const auto file = takeChosenFile (chooser.getURLResult());
 
             if (safe != nullptr && file != juce::File())
                 safe->openSongFile (file);

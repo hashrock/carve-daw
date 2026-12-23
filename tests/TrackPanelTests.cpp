@@ -3,7 +3,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+
+#include "app/ChosenFile.h"
+#include "app/ClipPropertiesPanel.h"
 #include "app/PlaylistComponent.h"
+#include "app/PlaylistEmptyHint.h"
 #include "app/TrackPanel.h"
 
 using namespace carve;
@@ -304,4 +309,75 @@ TEST_CASE ("The playlist paints a part of itself as it paints the whole", "[trac
             different += isApart (whole.getPixelAt (x, y), parts.getPixelAt (x, y)) ? 1 : 0;
 
     CHECK (different == 0);
+}
+
+TEST_CASE ("A row's offset opens on its first clip", "[track-panel]")
+{
+    Playlist p (2);
+    app::ClipPropertiesPanel panel { p.undo };
+    panel.setSize (210, 500);
+    panel.setSong (p.song);
+    p.playlist.onClipSelectionChanged = [&panel, &p] (const std::vector<model::PlaylistItem>& items)
+    {
+        p.selected = (int) items.size();
+        panel.setSelection (items);
+    };
+
+    // The second row's first is at bar 2, whatever was selected before.
+    clickOn (p.playlist, { 140.0f, (float) p.firstRow + 22.0f });
+    REQUIRE (p.playlist.selectFirstClipOf (p.song.getGenerator (1).getId()));
+    CHECK (p.selected == 1);
+    panel.editOffset();
+
+    auto& offset = sliderFrom (panel, -3600.0, 36000.0);
+    CHECK (offset.isVisible());
+    CHECK (std::abs (offset.getValue() - 2.0) < 1.0e-6);   // 4 beats at 120
+
+    // A row of pictures has none.
+    const auto video = p.song.addGenerator ("Video", model::Generator::visualSamplerType, nullptr);
+    p.song.getPlaylist().addVisualClip (video, juce::File ("/nowhere/a.gif"), 0.0, 4.0, nullptr);
+    CHECK (! p.playlist.selectFirstClipOf (video.getId()));
+}
+
+TEST_CASE ("A file picked and not to be had is not a cancelled chooser", "[chosen-file]")
+{
+    CHECK (app::claimChosenFiles ({}).missing.isEmpty());
+    CHECK (app::claimChosenFiles ({ juce::URL() }).missing.isEmpty());
+
+    const juce::TemporaryFile temp (".txt");
+    REQUIRE (temp.getFile().replaceWithText ("x"));
+    const auto gone = temp.getFile().getSiblingFile ("not here 1.mp3");
+    const auto chosen = app::claimChosenFiles ({ juce::URL (temp.getFile()), juce::URL (gone) });
+    CHECK (chosen.files == juce::Array<juce::File> { temp.getFile() });
+    CHECK (chosen.missing == juce::StringArray { "not here 1.mp3" });
+    CHECK (app::describeMissingChosen (chosen.missing).contains ("not here 1.mp3"));
+}
+
+TEST_CASE ("An empty song offers a UST to begin with, at any size", "[empty-hint]")
+{
+    app::PlaylistEmptyHint hint;
+    int ust = 0;
+    hint.onOpenUst = [&ust] { ++ust; };
+
+    for (const auto [width, height] : { std::pair { 1000, 400 }, { 1000, 160 }, { 420, 300 } })
+    {
+        hint.setSize (width, height);
+        hint.setState (app::PlaylistEmptyHint::State::noGenerators);
+        const auto buttons = allIn<juce::TextButton> (hint);
+        REQUIRE (buttons.size() == 3);
+
+        for (size_t i = 0; i < buttons.size(); ++i)
+        {
+            CHECK (buttons[i]->isVisible());
+            CHECK (hint.getLocalBounds().contains (buttons[i]->getBounds()));
+
+            for (size_t j = 0; j < i; ++j)
+                CHECK (! buttons[i]->getBounds().intersects (buttons[j]->getBounds()));
+
+            if (buttons[i]->onClick)
+                buttons[i]->onClick();
+        }
+    }
+
+    CHECK (ust == 3);
 }

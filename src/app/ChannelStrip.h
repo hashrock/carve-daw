@@ -276,6 +276,9 @@ public:
             row->label.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
             row->label.setInterceptsMouseClicks (false, false);
 
+            if (layout == Layout::wide)
+                row->label.setBorderSize ({ 0, 4, 0, 0 });
+
             auto& slider = row->slider;
             slider.setSliderStyle (juce::Slider::LinearHorizontal);
             // A fader is grabbed where it is and moved from there, as on a desk and
@@ -503,7 +506,8 @@ public:
 
 private:
     static constexpr int wideFaderWidth = forTouch (88, 104);   // the fader's scale is cut short under 72
-    static constexpr int wideSendHeight = forTouch (18, touchTarget::smallRow);
+    static constexpr int wideSendNameHeight = 14;
+    static constexpr int wideSendHeight = wideSendNameHeight + forTouch (16, touchTarget::smallRow);
     static constexpr int wideOutputHeight = forTouch (20, touchTarget::smallRow);
 
     // What is between the pan and the keys: the meter and fader on the left,
@@ -529,8 +533,10 @@ private:
 
         for (auto it = sendRows.rbegin(); it != sendRows.rend(); ++it)
         {
+            // The name over its level: beside it there is room for five
+            // letters.
             auto row = area.removeFromBottom (wideSendHeight);
-            (*it)->label.setBounds (row.removeFromLeft (row.getWidth() * 2 / 5));
+            (*it)->label.setBounds (row.removeFromTop (wideSendNameHeight));
             (*it)->slider.setBounds (row);
         }
 

@@ -206,6 +206,13 @@ CARVE_STORY ("Windows", "SoundLibrary")
         h->getContent().select ("kasane-teto");
         return h;
     });
+    story.add ("For a UST's singers", []
+    {
+        auto h = std::make_unique<SoundLibraryHarness> (LibraryOptions {});
+        h->getContent().describeVoicebankUse = [] { return TRANS ("Sing with This (<n> parts with no voicebank)").replace ("<n>", "3"); };
+        h->getContent().setVoicebanksOnly (true);
+        return h;
+    });
     story.add ("Offline", [] { return std::make_unique<SoundLibraryHarness> (LibraryOptions { .listed = false, .installed = 1 }); });
     story.add ("Empty list", [] { return std::make_unique<SoundLibraryHarness> (LibraryOptions { .installed = 0, .empty = true }); });
 }

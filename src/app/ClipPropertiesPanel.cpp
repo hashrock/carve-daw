@@ -2,6 +2,7 @@
 
 #include "ClipPropertiesPanel.h"
 #include "Fonts.h"
+#include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "TimelineView.h"
 #include "visual/Flipbook.h"
@@ -94,7 +95,7 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     // A millisecond: a vocal is lined up by ear, finer than any grid. An hour
     // before the song, which a head left out never comes to.
     styleStepper (offsetSlider, -3600.0, 36000.0, 0.001);
-    offsetNote.setText (TRANS ("from the song's start"), juce::dontSendNotification);
+    offsetNote.setText (TRANS ("From the song's start: more is later, below 0 leaves its beginning out"), juce::dontSendNotification);
 
     lengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     patternLengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
@@ -382,6 +383,17 @@ void ClipPropertiesPanel::refreshOffset (const juce::ValueTree& clip, bool singl
     offsetSlider.setEnabled (single);   // as with the start: several would be stacked
 }
 
+void ClipPropertiesPanel::editOffset()
+{
+    refresh();
+
+    if (! offsetSlider.isVisible() || ! offsetSlider.isEnabled())
+        return;
+
+    viewport.setViewPosition (0, juce::jmax (0, offsetNote.getBottom() - viewport.getHeight()));
+    offsetSlider.showTextBox();
+}
+
 void ClipPropertiesPanel::refreshVisualClip (const std::vector<model::VisualClip>& clips)
 {
     const auto& first = clips.front();
@@ -619,7 +631,7 @@ void ClipPropertiesPanel::relocateAudioFile()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [safe = juce::Component::SafePointer (this), node] (const juce::FileChooser& fc)
     {
-        const auto file = sandbox::claimChosen (fc.getURLResult());
+        const auto file = takeChosenFile (fc.getURLResult());
 
         // The clip can have been deleted while the dialog was up.
         if (safe == nullptr || file == juce::File() || ! node.isAChildOf (safe->song.state))
@@ -676,7 +688,7 @@ int ClipPropertiesPanel::layOutContent (int width)
     auto offsetRow = [&]
     {
         row (offsetLabel, offsetSlider);
-        offsetNote.setBounds (area.removeFromTop (14).withTrimmedLeft (66));
+        offsetNote.setBounds (area.removeFromTop (30));
         area.removeFromTop (6);
     };
 

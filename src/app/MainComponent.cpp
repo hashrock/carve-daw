@@ -120,6 +120,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         activity.runAfterShowing (text, std::move (work));
     };
     generatorController->onOpenSoundLibrary = [this] { openSoundLibrary(); };
+    generatorController->onOpenVoiceLibrary = [this] { openVoiceLibrary(); };
+    generatorController->onSetOffset = [this] (const juce::String& generatorId) { editRowOffset (generatorId); };
 
     // Before a generator is copied: the copy is made from the song, and the
     // knobs turned since the last save are only in the live plugins. Not an
@@ -155,6 +157,10 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         if (generatorWindow != nullptr)
             generatorWindow->updatePatterns (song.findGenerator (selectedGeneratorId),
                                              selectedPatternId);
+
+        // Its Use button names the singers still there to be given a voice.
+        if (soundLibraryWindow != nullptr)
+            soundLibraryWindow->refreshUse();
 
         // Pattern mode plays a pattern of every generator, not only the
         // selected one, so a pattern deleted or restored on another generator
@@ -377,6 +383,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     emptyHint.onShowSampleSongs = [this] (juce::Rectangle<int> area) { showSampleSongMenu (area); };
     emptyHint.onOpenGuide = [this] { openGuide(); };
+    emptyHint.onOpenUst = [this] { openUst(); };
     addChildComponent (transientMessage);
     addChildComponent (activity);
     addChildComponent (songDropOverlay);
@@ -1315,6 +1322,47 @@ void MainComponent::showSampleSongMenu (juce::Rectangle<int> screenArea)
         else if (result >= firstSampleId)
             safe->openSampleSong (result - firstSampleId);
     });
+}
+
+void MainComponent::showPictureMenu (juce::Rectangle<int> screenArea)
+{
+    juce::PopupMenu menu;
+
+    // The one being drawn, first: it may be all that is missing.
+    if (const auto open = generatorController->getOpenFlipbookName(); open.isNotEmpty())
+    {
+        menu.addItem (1, TRANS ("Place <name> in Song").replace ("<name>", open));
+        menu.addSeparator();
+    }
+
+    menu.addItem (2, TRANS ("New Flipbook..."));
+    menu.addItem (3, TRANS ("Open GIF..."));
+
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                             [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (result == 1)
+            safe->generatorController->placeOpenFlipbook();
+        else if (result == 2)
+            safe->perform (Action::newFlipbook);
+        else if (result == 3)
+            safe->perform (Action::openFlipbook);
+    });
+}
+
+void MainComponent::editRowOffset (const juce::String& generatorId)
+{
+    // Pattern mode shows no clips to select.
+    transportBar->setPatternMode (false);
+
+    if (! playlist.selectFirstClipOf (generatorId))
+        return;
+
+    setPropertiesShown (true);
+    clipProperties.editOffset();
 }
 
 std::unique_ptr<juce::Component> createMainComponent (AudioDevices& devices)

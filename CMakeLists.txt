@@ -1311,6 +1311,7 @@ target_sources(carve PRIVATE
     src/app/AppSettings.h
     src/app/AppSettings.cpp
     src/app/PanelTooltipWindow.h
+    src/app/ChosenFile.h
     src/app/RowMeters.h
     src/app/TrackPanel.h
     src/app/TrackPanel.cpp
@@ -1825,6 +1826,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # A track's strip beside the playlist, and the meters and clicks on
         # the playlist's row names (TrackPanelTests.cpp).
         tests/TrackPanelTests.cpp
+        src/app/ClipPropertiesPanel.cpp
+        # The plain one on macOS too: a test is in no sandbox.
+        src/app/SandboxAccess.cpp
         src/app/TrackPanel.cpp
         src/app/ChannelStrip.cpp
         src/app/EffectSlotList.cpp

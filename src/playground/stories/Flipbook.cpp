@@ -210,6 +210,14 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
 
     story.add ("Drawn", [] { return editorFor (bouncingBall (6)); });
 
+    story.add ("Place in Song", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->setPlaceInSong ([] (const juce::File&) { return TRANS ("Placed on <track>").replace ("<track>", "Video 1"); });
+        editor->placeInSong();
+        return editor;
+    });
+
     story.add ("Many frames and layers", []
     {
         auto book = bouncingBall (40);
@@ -260,6 +268,13 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
     {
         auto editor = editorFor (bouncingBall (6));
         editor->setSize (720, 480);
+        return editor;
+    });
+    story.add ("Place in Song, small window", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->setSize (720, 480);
+        editor->setPlaceInSong ([] (const juce::File&) { return juce::String(); });
         return editor;
     });
 

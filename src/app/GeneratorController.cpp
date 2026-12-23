@@ -16,6 +16,7 @@
 #include "model/UstImport.h"
 #include "voice/Voicebank.h"
 #include "voice/VoicebankArchive.h"
+#include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "AppFiles.h"
 #include "TouchUi.h"
@@ -415,7 +416,7 @@ void GeneratorController::launchSampleChooser (std::function<void (const juce::F
                                     | juce::FileBrowserComponent::canSelectFiles,
                                 [this, chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
-        if (const auto sample = sandbox::claimChosen (chooser.getURLResult()); sample.existsAsFile())
+        if (const auto sample = takeChosenFile (chooser.getURLResult()); sample.existsAsFile())
         {
             rememberSampleDirectory (sample);
             chosen (sample);
@@ -488,7 +489,7 @@ void GeneratorController::launchSoundFontChooser (std::function<void (const juce
                                     | juce::FileBrowserComponent::canSelectFiles,
                                 [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
-        if (const auto soundFont = sandbox::claimChosen (chooser.getURLResult()); soundFont.existsAsFile())
+        if (const auto soundFont = takeChosenFile (chooser.getURLResult()); soundFont.existsAsFile())
         {
             AppSettings::get()
                 .setValue (lastSoundFontDirectoryKey, soundFont.getParentDirectory().getFullPathName());
@@ -584,7 +585,7 @@ void GeneratorController::launchSfzChooser (std::function<void (const juce::File
                                     | juce::FileBrowserComponent::canSelectFiles,
                                 [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
-        if (const auto sfz = sandbox::claimChosen (chooser.getURLResult()); sfz.existsAsFile())
+        if (const auto sfz = takeChosenFile (chooser.getURLResult()); sfz.existsAsFile())
         {
             AppSettings::get().setValue (lastSfzDirectoryKey, sfz.getParentDirectory().getFullPathName());
             chosen (sfz);
@@ -660,7 +661,7 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
                                     | juce::FileBrowserComponent::canSelectDirectories,
                                 [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
-        if (const auto folder = sandbox::claimChosen (chooser.getURLResult()); folder.isDirectory())
+        if (const auto folder = takeChosenFile (chooser.getURLResult()); folder.isDirectory())
         {
             AppSettings::get()
                 .setValue (lastVoicebankDirectoryKey, folder.getParentDirectory().getFullPathName());
@@ -708,46 +709,111 @@ void GeneratorController::assignVoicebank (model::Generator generator, const juc
 
 void GeneratorController::assignVoicebankNow (model::Generator generator, const juce::File& folder)
 {
+    // A UST's singers with no voice at all are given it together.
+    juce::StringArray ids { generator.getId() };
+    const bool isAwaiting = std::any_of (awaitingVoice.begin(), awaitingVoice.end(),
+                                         [&ids] (const AwaitingVoice& w) { return w.generatorId == ids[0]; });
+
+    if (isAwaiting && generator.getSounds().empty())
+        ids.mergeArray (singersAwaiting (false));
+
+    assignVoicebankNow (ids, folder);
+}
+
+void GeneratorController::assignVoicebankNow (const juce::StringArray& generatorIds, const juce::File& folder)
+{
     undoManager.beginNewTransaction();
-    const bool wasEmpty = generator.getSounds().empty();
-    const auto replaced = wasEmpty ? juce::String() : voice::Voicebank::readName (generator.getVoicebankFolder());
-    generator.setVoicebankFolder (folder, &undoManager);
-    giveVoiceToTheRest (generator, folder);
-    nameAfterFirstMedia (generator, wasEmpty, voice::Voicebank::readName (folder), replaced);
+    std::optional<voice::ust::OtoTiming> otoTiming;   // read once, and only for a UST's
+
+    for (const auto& id : generatorIds)
+    {
+        auto singer = song.findGenerator (id);
+
+        if (! singer || ! singer->getTypeInfo().readsSingParams)   // gone, or made another instrument, since
+            continue;
+
+        const bool wasEmpty = singer->getSounds().empty();
+        const auto replaced = wasEmpty ? juce::String() : voice::Voicebank::readName (singer->getVoicebankFolder());
+        singer->setVoicebankFolder (folder, &undoManager);
+
+        for (const auto& waiting : awaitingVoice)
+        {
+            if (waiting.generatorId != id)
+                continue;
+
+            if (! otoTiming)
+                otoTiming = voice::ust::otoTimingOf (folder);
+
+            if (auto pattern = singer->findPattern (waiting.patternId); pattern && *otoTiming)
+                voice::ust::applyTiming (waiting.part, *pattern, *otoTiming, &undoManager);
+        }
+
+        if (id == generatorIds[0])
+            nameAfterFirstMedia (*singer, wasEmpty, voice::Voicebank::readName (folder), replaced);
+    }
+
     rememberMedia (MediaKind::voicebank, folder);
     refresh();
 }
 
-void GeneratorController::giveVoiceToTheRest (const model::Generator& given, const juce::File& folder)
+juce::StringArray GeneratorController::singersAwaiting (bool withStandIns) const
 {
-    const auto isWaiting = [&given] (const AwaitingVoice& w) { return w.generatorId == given.getId(); };
+    juce::StringArray ids;
 
-    if (std::none_of (awaitingVoice.begin(), awaitingVoice.end(), isWaiting))
-        return;
+    for (const auto& waiting : awaitingVoice)
+        if (const auto singer = song.findGenerator (waiting.generatorId);
+            singer && singer->getTypeInfo().readsSingParams && (singer->getSounds().empty() || (withStandIns && waiting.hasStandIn)))
+            ids.add (waiting.generatorId);
 
-    const auto otoTiming = voice::ust::otoTimingOf (folder);
-
-    for (const auto& waiting : std::exchange (awaitingVoice, {}))
-    {
-        auto singer = song.findGenerator (waiting.generatorId);
-
-        if (! singer || ! singer->getTypeInfo().readsSingParams)   // made another instrument since
-            continue;
-
-        if (singer->getId() != given.getId())
-        {
-            if (! singer->getSounds().empty())
-                continue;   // given one of its own since
-
-            singer->setVoicebankFolder (folder, &undoManager);
-        }
-
-        if (auto pattern = singer->findPattern (waiting.patternId); pattern && otoTiming)
-            voice::ust::applyTiming (waiting.part, *pattern, otoTiming, &undoManager);
-    }
+    return ids;
 }
 
-void GeneratorController::ustOpened (const model::ustsong::Result& result, const std::vector<voice::ust::ImportedUst>& parts)
+std::vector<model::Generator> GeneratorController::liveVoiceTargets() const
+{
+    std::vector<model::Generator> singers;
+
+    for (const auto& id : voiceTargets)
+        if (const auto singer = song.findGenerator (id); singer && singer->getTypeInfo().readsSingParams)
+            singers.push_back (*singer);
+
+    return singers;
+}
+
+juce::String GeneratorController::describeVoiceTargets() const
+{
+    const auto singers = liveVoiceTargets();
+
+    if (singers.empty())
+        return {};
+
+    if (singers.size() == 1)
+        return TRANS ("Sing <name> with This").replace ("<name>", ActivityIndicator::shortName (singers[0].getName()));
+
+    const bool allEmpty = std::all_of (singers.begin(), singers.end(), [] (const auto& s) { return s.getSounds().empty(); });
+    return (allEmpty ? TRANS ("Sing with This (<n> parts with no voicebank)") : TRANS ("Sing with This (<n> parts)"))
+               .replace ("<n>", juce::String ((int) singers.size()));
+}
+
+void GeneratorController::libraryOpened()
+{
+    voiceTargets = singersAwaiting (false);
+}
+
+bool GeneratorController::hasStandInVoices() const
+{
+    return singersAwaiting (true).size() > singersAwaiting (false).size();
+}
+
+void GeneratorController::chooseVoicesForUst()
+{
+    voiceTargets = singersAwaiting (true);
+
+    if (onOpenVoiceLibrary)
+        onOpenVoiceLibrary();
+}
+
+void GeneratorController::ustOpened (const model::ustsong::Result& result, const std::vector<voice::ust::ImportedUst>& parts,
+                                     const std::vector<model::ustsong::Voice>& voices)
 {
     awaitingVoice.clear();
 
@@ -755,13 +821,24 @@ void GeneratorController::ustOpened (const model::ustsong::Result& result, const
         return;
 
     for (size_t i = 0; i < result.singers.size() && i < parts.size(); ++i)
-        if (result.singers[i].getSounds().empty())
-            awaitingVoice.push_back ({ result.singers[i].getId(), result.singers[i].getPattern (0).getId(), parts[i] });
+    {
+        const bool isEmpty = result.singers[i].getSounds().empty();
 
-    selectGenerator (awaitingVoice.empty() ? result.singers.front().getId() : awaitingVoice.front().generatorId);
+        if (isEmpty || i >= voices.size() || ! voices[i].isSingers)
+            awaitingVoice.push_back ({ result.singers[i].getId(), result.singers[i].getPattern (0).getId(), parts[i], ! isEmpty });
+    }
 
-    if (! awaitingVoice.empty())
-        openSoundLibrary();
+    const auto withNone = singersAwaiting (false);
+    selectGenerator (withNone.isEmpty() ? result.singers.front().getId() : withNone[0]);
+
+    // For those alone: a stand-in sings already, and is changed when asked.
+    if (! withNone.isEmpty())
+    {
+        voiceTargets = withNone;
+
+        if (onOpenVoiceLibrary)
+            onOpenVoiceLibrary();
+    }
 }
 
 juce::File GeneratorController::getLastVoicebank() const
@@ -932,7 +1009,7 @@ void GeneratorController::chooseVoicebankZipForSelected()
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                 [this, generatorId = generator->getId()] (const juce::FileChooser& chooser)
     {
-        if (const auto zip = sandbox::claimChosen (chooser.getURLResult()); zip.existsAsFile())
+        if (const auto zip = takeChosenFile (chooser.getURLResult()); zip.existsAsFile())
         {
             AppSettings::get()
                 .setValue (lastVoicebankZipDirectoryKey, zip.getParentDirectory().getFullPathName());
@@ -1020,7 +1097,7 @@ void GeneratorController::launchBreakChooser (std::function<void (const juce::Fi
                                     | juce::FileBrowserComponent::canSelectFiles,
                                 [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
-        if (const auto loop = sandbox::claimChosen (chooser.getURLResult()); loop.existsAsFile())
+        if (const auto loop = takeChosenFile (chooser.getURLResult()); loop.existsAsFile())
         {
             AppSettings::get()
                 .setValue (lastBreakDirectoryKey, loop.getParentDirectory().getFullPathName());
@@ -1269,14 +1346,13 @@ void GeneratorController::addFromLibrary (MediaKind kind, const juce::File& entr
 {
     if (kind == MediaKind::voicebank && entry.isDirectory())
     {
-        // The library was opened for a UST's singers with no voice yet: it is
-        // theirs, not another singer's.
-        for (const auto& waiting : awaitingVoice)
-            if (auto singer = song.findGenerator (waiting.generatorId); singer && singer->getTypeInfo().readsSingParams && singer->getSounds().empty())
-            {
-                assignVoicebank (*singer, entry);
-                return;
-            }
+        // The library was opened for these singers: it is theirs, not another
+        // singer's. They stay its targets, so another can be tried after it.
+        if (! liveVoiceTargets().empty())
+        {
+            showingVoicebankLoad (entry, [this, ids = voiceTargets, entry] { assignVoicebankNow (ids, entry); });
+            return;
+        }
 
         addUtauGenerator (entry);
     }
@@ -1615,7 +1691,7 @@ void GeneratorController::openFlipbook()
                                     | juce::FileBrowserComponent::canSelectFiles,
                                 [this] (const juce::FileChooser& chooser)
     {
-        if (const auto file = sandbox::claimChosen (chooser.getURLResult()); file.existsAsFile())
+        if (const auto file = takeChosenFile (chooser.getURLResult()); file.existsAsFile())
             openFlipbookFile (file);
     });
 }
@@ -1861,6 +1937,17 @@ juce::String GeneratorController::placeFlipbookInSong (const juce::File& file)
     return TRANS ("Placed on <track>").replace ("<track>", loadPicture (getSelectedGenerator(), file, rate).getName());
 }
 
+juce::String GeneratorController::getOpenFlipbookName() const
+{
+    return flipbookWindow != nullptr ? flipbookWindow->getEditor().getFile().getFileNameWithoutExtension() : juce::String();
+}
+
+void GeneratorController::placeOpenFlipbook()
+{
+    if (flipbookWindow != nullptr)
+        flipbookWindow->getEditor().placeInSong();
+}
+
 bool GeneratorController::editFlipbook (const juce::File& file)
 {
     // Open already: brought forward, never loaded a second time -- the copy
@@ -1903,7 +1990,7 @@ bool GeneratorController::editFlipbook (const juce::File& file)
 
     // Played in the editor as the first clip that shows it plays it.
     editor->getClipFrameSeconds = [this, file] { return getClipFrameSeconds (file); };
-    editor->onPlaceInSong = [this] (const juce::File& saved) { return placeFlipbookInSong (saved); };
+    editor->setPlaceInSong ([this] (const juce::File& saved) { return placeFlipbookInSong (saved); });
     editor->updateSpeed();
 
     // How the editor was last shown -- the backdrop, the panel's side, the
@@ -2121,6 +2208,7 @@ void GeneratorController::setSong (model::Song newSong)
     selectedPatternId.clear();
     lastPatternByGenerator.clear();   // ids from another song mean nothing here
     awaitingVoice.clear();
+    voiceTargets.clear();
     refresh();
     fireSelectionChanged();
 }
@@ -2291,7 +2379,7 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
     menu.addItem (3, pattern->isEmpty() ? TRANS ("Import MIDI...")
                                         : TRANS ("Import MIDI (replaces <name>)...").replace ("<name>", pattern->getName()));
 
-    if (generator->isUtau())
+    if (generator->getTypeInfo().readsSingParams)
         menu.addItem (6, pattern->isEmpty() ? TRANS ("Import UST...")
                                             : TRANS ("Import UST (replaces <name>)...").replace ("<name>", pattern->getName()));
 
@@ -2364,6 +2452,17 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
     if (generator->isVisualSampler())
         menu.addItem (6, TRANS ("New Flipbook..."));
 
+    // What a sung part and its backing need when they are out of time, or
+    // sung by the wrong voice.
+    if (generator->getTypeInfo().readsSingParams)
+        menu.addItem (8, TRANS ("Choose Voicebank..."));
+
+    const auto items = song.getPlaylist().getItems();
+
+    if (onSetOffset && std::any_of (items.begin(), items.end(), [&generatorId] (const model::PlaylistItem& item)
+                                    { return item.getGeneratorId() == generatorId && item.getKind() != model::PlaylistItem::Kind::visual; }))
+        menu.addItem (7, TRANS ("Set Offset in Seconds..."));
+
     // Every instrument the add menu offers, the one it has now ticked: the
     // patterns, clips, effects and mixer stay, and only what plays the
     // notes changes. An audio row plays files, not notes, so it has none.
@@ -2423,6 +2522,15 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
         {
             if (auto target = song.findGenerator (generatorId))
                 newFlipbook (*target, getPlayheadBeat ? getPlayheadBeat() : 0.0);
+        }
+        else if (result == 7 && onSetOffset)
+            onSetOffset (generatorId);
+        else if (result == 8)
+        {
+            voiceTargets = juce::StringArray { generatorId };
+
+            if (onOpenVoiceLibrary)
+                onOpenVoiceLibrary();
         }
         else if (const auto* choice = findChoice (result); choice != nullptr && isInstrument (*choice))
             replaceInstrument (generatorId, choice->type, newNameStem (*choice), nullptr, choice->opensSetup);
@@ -2731,7 +2839,7 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
                                   | juce::FileBrowserComponent::canSelectFiles,
                               [this, generatorId, patternId] (const juce::FileChooser& chooser)
     {
-        const auto source = sandbox::claimChosen (chooser.getURLResult());
+        const auto source = takeChosenFile (chooser.getURLResult());
 
         if (! source.existsAsFile())
             return;
@@ -2785,7 +2893,7 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
                                   | juce::FileBrowserComponent::canSelectFiles,
                               [this, generatorId, patternId] (const juce::FileChooser& chooser)
     {
-        const auto source = sandbox::claimChosen (chooser.getURLResult());
+        const auto source = takeChosenFile (chooser.getURLResult());
 
         if (! source.existsAsFile())
             return;

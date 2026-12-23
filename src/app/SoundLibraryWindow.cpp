@@ -201,6 +201,18 @@ void SoundLibraryComponent::showCategory (std::optional<LibraryCategory> categor
     rebuild();
 }
 
+void SoundLibraryComponent::setVoicebanksOnly (bool only)
+{
+    if (voicebanksOnly != only)
+    {
+        voicebanksOnly = only;
+        shownCategory.reset();
+        rebuild();
+    }
+
+    refreshUse();
+}
+
 void SoundLibraryComponent::select (const juce::String& id)
 {
     // A pack of a category not shown: everything, so it is in the list.
@@ -230,6 +242,10 @@ void SoundLibraryComponent::rebuild()
 {
     carve::perf::Scope perfProbe ("lib.rebuild");
     allPacks = library.getPacks();
+
+    if (voicebanksOnly)
+        std::erase_if (allPacks, [] (const SoundLibrary::Pack& p) { return p.kind != SoundLibrary::Kind::voicebank; });
+
     std::stable_sort (allPacks.begin(), allPacks.end(),
                       [] (const SoundLibrary::Pack& a, const SoundLibrary::Pack& b) { return a.category < b.category; });
 
@@ -461,6 +477,8 @@ void SoundLibraryComponent::updateDetail()
     style (primaryButton, busy ? ButtonRole::normal : ButtonRole::primary);
     style (useButton, status.state == SoundLibrary::State::installed ? ButtonRole::primary : ButtonRole::normal);
 
+    const auto use = pack.kind == SoundLibrary::Kind::voicebank && describeVoicebankUse ? describeVoicebankUse() : juce::String();
+    useButton.setButtonText (use.isNotEmpty() ? use : TRANS ("Use in New Generator"));
     useButton.setVisible (installed && ! busy);
     redownloadButton.setVisible (installed && ! busy && status.state == SoundLibrary::State::installed);
     deleteButton.setVisible (installed && ! busy);
@@ -591,10 +609,18 @@ void SoundLibraryComponent::resized()
     area.removeFromTop (6);
 
     auto buttons = area.removeFromTop (30);
-    const auto place = [&buttons] (juce::Component& c, int width)
+    const auto place = [&buttons, &area] (juce::Component& c, int width)
     {
         if (c.isVisible())
         {
+            // What the voicebank is used for can be long: then the rest goes
+            // on a row of its own.
+            if (width > buttons.getWidth() && buttons.getX() != area.getX())
+            {
+                area.removeFromTop (6);
+                buttons = area.removeFromTop (30);
+            }
+
             c.setBounds (buttons.removeFromLeft (width));
             buttons.removeFromLeft (8);
         }

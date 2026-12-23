@@ -53,8 +53,7 @@ MODEL_HEADER = "src/model/SongModel.h"
 # remove one; never raise it.
 BASELINE = {
     "src/app/EffectSlotList.cpp": 1,
-    "src/app/ExportComponent.cpp": 1,
-    "src/app/GeneratorController.cpp": 29,
+    "src/app/GeneratorController.cpp": 28,
     "src/app/GeneratorWindow.cpp": 15,
     "src/app/MainComponent.cpp": 1,
     "src/app/MainComponentReference.cpp": 3,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "Localisation.h"
@@ -59,6 +60,69 @@ inline juce::StringArray describeUstVoices (const std::vector<voice::ust::Import
     }
 
     return said;
+}
+
+// What became of the audio that came along with a UST: `problems` to be read,
+// or else the one line saying which file is the backing. Said to be in only
+// when it is.
+struct BackingReport
+{
+    juce::String loaded;
+    juce::StringArray problems;
+};
+
+inline BackingReport describeUstBacking (const model::ustsong::Reading& reading, const model::ustsong::BackingChoice& choice,
+                                         const model::ustsong::Result& result)
+{
+    BackingReport report;
+
+    if (reading.backings.empty())
+        return report;
+
+    const auto name = choice.file.getFileName();
+
+    if (result.backingKept)
+    {
+        report.problems.add (TRANS ("The song has audio already, so <file> was not loaded.").replace ("<file>", name));
+        return report;
+    }
+
+    auto unreadable = choice.unreadable;
+
+    if (choice.file != juce::File() && ! result.backingPlaced)
+        unreadable.add (name);
+
+    if (! unreadable.isEmpty())
+        report.problems.add (TRANS ("Could not read <file>").replace ("<file>", unreadable.joinIntoString (", ")));
+
+    if (result.backingPlaced)
+        report.loaded = (reading.backings.size() > 1 ? TRANS ("Loaded the backing (<file>), one of <n> audio files")
+                                                     : TRANS ("Loaded the backing (<file>)"))
+                            .replace ("<n>", juce::String ((int) reading.backings.size()))
+                            .replace ("<file>", name);
+    else
+        report.problems.add (TRANS ("There is no backing yet. Choose one with Load Backing... on the <track> row.")
+                                 .replace ("<track>", result.backingTrack ? result.backingTrack->getName() : TRANS ("Backing")));
+
+    return report;
+}
+
+// What the user is asked when a UST is opened with a song already begun.
+inline juce::String describeAddingUst (const model::ustsong::Prepared& prepared, const model::Song& song)
+{
+    auto text = TRANS ("Add the UST to the song that is open, or start a new song with it?");
+
+    if (model::ustsong::changesTempo (prepared, song))
+    {
+        const auto bpm = [] (double value) { return juce::String (std::round (value * 100.0) / 100.0); };
+        text << "\n\n"
+             << TRANS ("Adding it changes the song's tempo and time signature to the UST's (<from> BPM now, <to> BPM after). "
+                      "Notes and pictures stay on their beats, audio stays at its time in seconds.")
+                    .replace ("<from>", bpm (song.getTempo()))
+                    .replace ("<to>", bpm (prepared.scratch.getTempo()));
+    }
+
+    return text;
 }
 
 } // namespace carve::app

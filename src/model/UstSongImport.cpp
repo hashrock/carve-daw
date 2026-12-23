@@ -254,6 +254,27 @@ std::optional<juce::File> unpack (const Backing& backing, const juce::File& fold
     return partial.getFile().moveFileTo (place) ? std::optional (place) : std::nullopt;
 }
 
+BackingChoice chooseBacking (const Reading& reading, const juce::File& folder, const std::function<bool()>& shouldStop)
+{
+    BackingChoice choice;
+
+    for (const auto& backing : reading.backings)
+    {
+        if (shouldStop && shouldStop())
+            break;
+
+        if (const auto file = unpack (backing, folder); file && readAudioFileLengthSeconds (*file) > 0.0)
+        {
+            choice.file = *file;
+            break;
+        }
+
+        choice.unreadable.add (backing.name);
+    }
+
+    return choice;
+}
+
 std::vector<Voice> chooseVoices (const Reading& reading, const std::vector<juce::File>& voicebanks, const juce::File& otherwise)
 {
     // Each singer looked for, and each voicebank read, once: a song's
@@ -338,6 +359,22 @@ bool takesParts (const Song& song)
     return song.getPlaylist().getItems().size() <= 1;
 }
 
+bool changesTempo (const Prepared& prepared, const Song& song)
+{
+    auto after = Song::create ({});
+    midiio::takeTempoAndSignature (prepared.tempos, prepared.signatures, after, nullptr);
+
+    const auto tempos = after.getTempoChanges(), temposNow = song.getTempoChanges();
+    const auto signatures = after.getTimeSigChanges(), signaturesNow = song.getTimeSigChanges();
+
+    return std::abs (after.getTempo() - song.getTempo()) > 1.0e-6
+        || ! (after.getTimeSigAt (0.0) == song.getTimeSigAt (0.0))
+        || ! std::equal (tempos.begin(), tempos.end(), temposNow.begin(), temposNow.end(), [] (const auto& a, const auto& b)
+               { return std::abs (a.getStartBeat() - b.getStartBeat()) < 1.0e-6 && std::abs (a.getBpm() - b.getBpm()) < 1.0e-6; })
+        || ! std::equal (signatures.begin(), signatures.end(), signaturesNow.begin(), signaturesNow.end(), [] (const auto& a, const auto& b)
+               { return std::abs (a.getStartBeat() - b.getStartBeat()) < 1.0e-6 && a.getSignature() == b.getSignature(); });
+}
+
 std::optional<AudioClip> placeBacking (Song& song, const Generator& track, const juce::File& file, juce::UndoManager* um)
 {
     const auto seconds = readAudioFileLengthSeconds (file);
@@ -351,6 +388,8 @@ std::optional<AudioClip> placeBacking (Song& song, const Generator& track, const
 Result commit (const Prepared& prepared, Song& target, const juce::File& backing, const juce::String& backingName,
                juce::UndoManager* um)
 {
+    const bool isOnlyBacking = takesParts (target);
+
     // Audio is where it is in seconds, whatever the tempo turns out to be.
     std::vector<std::pair<PlaylistItem, double>> heads;
 
@@ -378,15 +417,26 @@ Result commit (const Prepared& prepared, Song& target, const juce::File& backing
         result.singers.push_back (singer);
     }
 
+    // The one that holds something, if any does: that is the song's backing.
     auto track = firstAudioTrack (target);
+
+    for (const auto& generator : target.getGenerators())
+        if (generator.isAudio() && generator.heardInMix() && ! clipsOn (target, generator).empty())
+        {
+            track = generator;
+            break;
+        }
 
     if (! track)
         track = target.addGenerator (backingName, Generator::audioType, um);
-    else if (isGivenName (*track, clipsOn (target, *track)))
+    else if (isOnlyBacking && isGivenName (*track, clipsOn (target, *track)))
         track->setName (backingName, um);
 
-    if (backing.existsAsFile() && clipsOn (target, *track).empty())
-        placeBacking (target, *track, backing, um);
+    if (backing.existsAsFile())
+    {
+        result.backingKept = ! clipsOn (target, *track).empty();
+        result.backingPlaced = ! result.backingKept && placeBacking (target, *track, backing, um).has_value();
+    }
 
     result.backingTrack = track;
     return result;

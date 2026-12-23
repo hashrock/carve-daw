@@ -55,6 +55,12 @@ public:
         content.setMasteringMode (on);
     }
 
+    // See ExportComponent::setOnAddPictures.
+    void setOnAddPictures (std::function<void (juce::Rectangle<int>)> callback)
+    {
+        content.setOnAddPictures (std::move (callback));
+    }
+
     // See ExportComponent::onRenderingChanged.
     void setOnRenderingChanged (std::function<void (bool, bool)> callback)
     {

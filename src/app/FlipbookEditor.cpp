@@ -1,4 +1,5 @@
 #include "FlipbookEditor.h"
+#include "TextFit.h"
 
 namespace carve::app
 {
@@ -262,6 +263,12 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave)
     addAndMakeVisible (speedButton);
     updateSpeed();
 
+    // In words, and always there: what is drawn is in no song until this.
+    placeButton.setWantsKeyboardFocus (false);
+    placeButton.setMouseClickGrabsKeyboardFocus (false);
+    placeButton.onClick = [this] { placeInSong(); };
+    addChildComponent (placeButton);
+
     // Undo and redo as buttons too: a finger has no keyboard.
     fullScreenButton.setTooltip (TRANS ("Full screen"));
     fullScreenButton.onClick = [this] { toggleFullScreen(); };
@@ -433,6 +440,14 @@ void FlipbookEditor::resized()
     // The bar: play, the strip, what is done to its frames.
     auto bar = barBounds.reduced (8, 8);
     playButton.setBounds (bar.removeFromLeft (40).withSizeKeepingCentre (38, 38));
+
+    if (placeButton.isVisible())
+    {
+        const auto height = isTouchUi ? 38 : 28;
+        const auto width = textFit::widthFor (placeButton, 96, height);
+        placeButton.setBounds (bar.removeFromRight (width).withSizeKeepingCentre (width, height));
+        bar.removeFromRight (8);
+    }
 
     for (juce::Button* button : std::initializer_list<juce::Button*> { &deleteFrameButton, &duplicateFrameButton, &onionButton })
         button->setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 38));
@@ -1398,12 +1413,6 @@ void FlipbookEditor::showSettingsMenu()
 {
     juce::PopupMenu menu;
 
-    if (onPlaceInSong)
-    {
-        menu.addItem (3, TRANS ("Place in Song"));
-        menu.addSeparator();
-    }
-
     menu.addItem (1, TRANS ("Panel on the Left"), true, ! view.panelOnRight);
     menu.addItem (2, TRANS ("Panel on the Right"), true, view.panelOnRight);
 
@@ -1412,12 +1421,6 @@ void FlipbookEditor::showSettingsMenu()
     {
         if (safe == nullptr || result == 0)
             return;
-
-        if (result == 3)
-        {
-            safe->placeInSong();
-            return;
-        }
 
         auto changed = safe->view;
         changed.panelOnRight = result == 2;
@@ -1471,6 +1474,13 @@ void FlipbookEditor::showOnionMenu()
         chosen.shown = true;   // chosen to be seen
         safe->setOnion (chosen);
     });
+}
+
+void FlipbookEditor::setPlaceInSong (std::function<juce::String (const juce::File&)> place)
+{
+    onPlaceInSong = std::move (place);
+    placeButton.setVisible (onPlaceInSong != nullptr);
+    resized();
 }
 
 void FlipbookEditor::placeInSong()

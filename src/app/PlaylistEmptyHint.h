@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -20,13 +21,14 @@ namespace carve::app
 //   noGenerators   the first steps, as three short numbered lines, a way
 //                  into the sample songs for anyone who would rather take
 //                  one apart than start from nothing, and the website's
-//                  Quick Start for the longer walk through
+//                  Quick Start for the longer walk through. Over those, the
+//                  other way a song begins: from a UST and its backing
 //   noClips        Song mode with generators but nothing placed: one faint
 //                  line saying how a pattern gets onto the playlist, since
 //                  Song mode plays nothing until one does
 //
 // Quiet on purpose: dim text, no box, the button an ordinary one. It is in
-// the way of nothing, takes no clicks but the button's, and goes as soon as
+// the way of nothing, takes no clicks but the buttons', and goes as soon as
 // what it describes has happened.
 class PlaylistEmptyHint : public juce::Component
 {
@@ -38,11 +40,20 @@ public:
     std::function<void (juce::Rectangle<int>)> onShowSampleSongs;
     std::function<void()> onOpenGuide;
 
+    // The way to begin that is not an instrument: a UST and its backing.
+    std::function<void()> onOpenUst;
+
     PlaylistEmptyHint()
     {
         setInterceptsMouseClicks (false, true);
-        addChildComponent (sampleButton);
-        addChildComponent (guideButton);
+        for (auto* button : getButtons())
+            addChildComponent (*button);
+
+        ustButton.onClick = [this]
+        {
+            if (onOpenUst)
+                onOpenUst();
+        };
         sampleButton.onClick = [this]
         {
             if (onShowSampleSongs)
@@ -62,8 +73,10 @@ public:
 
         state = newState;
         setVisible (state != State::hidden);
-        sampleButton.setVisible (state == State::noGenerators);
-        guideButton.setVisible (state == State::noGenerators);
+
+        for (auto* button : getButtons())
+            button->setVisible (state == State::noGenerators);
+
         resized();
         repaint();
     }
@@ -92,6 +105,9 @@ public:
         g.setFont (uiFont (fonts::title, juce::Font::bold));
         g.drawText (TRANS ("Start a song"), area.removeFromTop (titleHeight), juce::Justification::centred);
         area.removeFromTop (titleGap);
+
+        if (! hasRoomForSteps())
+            return;
 
         // The steps as one block, centred as a whole and left-aligned inside
         // it, so the numbers line up down its left edge: centred line by
@@ -128,26 +144,10 @@ public:
     void resized() override
     {
         auto area = stepsArea();
-        area.removeFromTop (blockHeight - buttonHeight);
-        auto row = area.removeFromTop (buttonHeight);
-
-        const auto widthOf = [] (juce::TextButton& b) { return juce::jmax (140, b.getBestWidthForHeight (buttonHeight) + 24); };
-        const auto sampleWidth = widthOf (sampleButton), guideWidth = widthOf (guideButton);
-        const auto total = sampleWidth + buttonGap + guideWidth;
-
-        // Side by side, or the guide under the samples where that is too wide.
-        if (total <= row.getWidth())
-        {
-            row = row.withSizeKeepingCentre (total, buttonHeight);
-            sampleButton.setBounds (row.removeFromLeft (sampleWidth));
-            row.removeFromLeft (buttonGap);
-            guideButton.setBounds (row);
-        }
-        else
-        {
-            sampleButton.setBounds (row.withSizeKeepingCentre (sampleWidth, buttonHeight));
-            guideButton.setBounds (row.translated (0, buttonHeight + 6).withSizeKeepingCentre (guideWidth, buttonHeight));
-        }
+        area.removeFromTop (titleHeight + titleGap + (hasRoomForSteps() ? stepsHeight : 0));
+        ustButton.setBounds (area.removeFromTop (buttonHeight).withSizeKeepingCentre (widthOf (ustButton), buttonHeight));
+        area.removeFromTop (rowGap);
+        layOutPair (area, sampleButton, guideButton);
     }
 
 private:
@@ -161,7 +161,52 @@ private:
     static constexpr int badgeGap = 10;
     static constexpr int buttonGap = 10;
     static constexpr int buttonHeight = forTouch (26, touchTarget::button);
-    static constexpr int blockHeight = titleHeight + titleGap + 3 * (lineHeight + stepGap) + 12 + buttonHeight;
+    static constexpr int rowGap = 8;
+    static constexpr int stepsHeight = 3 * (lineHeight + stepGap) + 12;
+
+    std::array<juce::TextButton*, 3> getButtons()  { return { &ustButton, &sampleButton, &guideButton }; }
+
+    static int widthOf (juce::TextButton& b)  { return juce::jmax (140, b.getBestWidthForHeight (buttonHeight) + 24); }
+
+    bool isStacked (juce::TextButton& a, juce::TextButton& b) const
+    {
+        return widthOf (a) + buttonGap + widthOf (b) > getWidth() - 32;
+    }
+
+    // Side by side, or the second under the first where that is too wide.
+    void layOutPair (juce::Rectangle<int>& area, juce::TextButton& a, juce::TextButton& b) const
+    {
+        auto row = area.removeFromTop (buttonHeight);
+        const auto widthA = widthOf (a), widthB = widthOf (b);
+
+        if (isStacked (a, b))
+        {
+            a.setBounds (row.withSizeKeepingCentre (widthA, buttonHeight));
+            area.removeFromTop (6);
+            b.setBounds (area.removeFromTop (buttonHeight).withSizeKeepingCentre (widthB, buttonHeight));
+        }
+        else
+        {
+            row = row.withSizeKeepingCentre (widthA + buttonGap + widthB, buttonHeight);
+            a.setBounds (row.removeFromLeft (widthA));
+            row.removeFromLeft (buttonGap);
+            b.setBounds (row);
+        }
+
+        area.removeFromTop (rowGap);
+    }
+
+    int heightOfButtons()
+    {
+        return buttonHeight + rowGap + (isStacked (sampleButton, guideButton) ? 2 * buttonHeight + 6 : buttonHeight);
+    }
+
+    // The buttons are what can be acted on here: in a low window it is the
+    // steps that give way.
+    bool hasRoomForSteps()
+    {
+        return titleHeight + titleGap + stepsHeight + heightOfButtons() <= getHeight() - 16;
+    }
 
     static std::vector<juce::String> getSteps()
     {
@@ -175,14 +220,16 @@ private:
 
     // The block of steps, centred in what there is, or at the top when that
     // is too short for it.
-    juce::Rectangle<int> stepsArea() const
+    juce::Rectangle<int> stepsArea()
     {
+        const auto blockHeight = titleHeight + titleGap + (hasRoomForSteps() ? stepsHeight : 0) + heightOfButtons();
         const auto bounds = getLocalBounds().reduced (16, 8);
         const auto top = bounds.getY() + juce::jmax (0, (bounds.getHeight() - blockHeight) / 2);
         return { bounds.getX(), top, bounds.getWidth(), blockHeight };
     }
 
     State state = State::hidden;
+    juce::TextButton ustButton { TRANS ("Start from a UST and a Backing...") };
     juce::TextButton sampleButton { TRANS ("Open a Sample Song...") };
     juce::TextButton guideButton { TRANS ("Quick Start Guide") };
 

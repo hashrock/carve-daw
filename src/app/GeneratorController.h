@@ -45,6 +45,13 @@ public:
     // window, to download more.
     std::function<void()> onOpenSoundLibrary;
 
+    // The library with only its voicebanks, for the singers describeVoiceTargets
+    // speaks of.
+    std::function<void()> onOpenVoiceLibrary;
+
+    // A row's Offset: the owner has the clip panel to type it in.
+    std::function<void (const juce::String& generatorId)> onSetOffset;
+
     // A generator was just made that has nothing to play yet -- a sampler, a
     // SoundFont player, a singer -- and it is selected: its Inst tab is
     // where it gets something, so the owner should open it there. Nothing
@@ -60,6 +67,14 @@ public:
     // a new singer or SF2 player with the pack loaded, selected.
     void setSoundLibrary (const SoundLibrary* library)  { soundLibrary = library; }
     void addFromLibrary (MediaKind, const juce::File& entry);
+
+    // The library was opened for everything in it: a voicebank used from it
+    // is for a UST's singers that have none, or else for a new singer.
+    void libraryOpened();
+
+    // What using a voicebank from the library does, for its button: "sing
+    // the three parts that have none". Empty for a new singer.
+    juce::String describeVoiceTargets() const;
 
     // A Recent entry clicked: loads it into the selected generator, if that
     // is the kind it is for.
@@ -273,7 +288,18 @@ public:
     // the sound library opened to pick one. The one picked goes to all of its
     // singers that still have none, with the timing the UST asks for read
     // against it.
-    void ustOpened (const model::ustsong::Result&, const std::vector<voice::ust::ImportedUst>& parts);
+    void ustOpened (const model::ustsong::Result&, const std::vector<voice::ust::ImportedUst>& parts,
+                    const std::vector<model::ustsong::Voice>& voices);
+
+    // Whether some of them were given another voicebank than the one they
+    // name, and the library opened to pick another for those (and for the
+    // ones with none).
+    bool hasStandInVoices() const;
+    void chooseVoicesForUst();
+
+    // The flipbook open in the editor, for the menus that offer to place it.
+    juce::String getOpenFlipbookName() const;
+    void placeOpenFlipbook();
 
     // The voicebank used last, or failing that one the library has; none on
     // a first run.
@@ -333,7 +359,7 @@ private:
     void addUtauGenerator (const juce::File& folder);
     void assignVoicebank (model::Generator, const juce::File& folder);
     void assignVoicebankNow (model::Generator, const juce::File& folder);
-    void giveVoiceToTheRest (const model::Generator& given, const juce::File& folder);
+    void assignVoicebankNow (const juce::StringArray& generatorIds, const juce::File& folder);
     void showingVoicebankLoad (const juce::File& folder, std::function<void()> work);
 
     // A voicebank's zip, unpacked on a thread of its own into the app's
@@ -403,14 +429,22 @@ private:
 
     void ensureValidSelection();
 
-    // The singers a UST left without a voice, and what its notes ask of one.
+    // The singers of the last UST that did not get the voicebank they name,
+    // but none or a stand-in, and what their notes ask of whichever they are
+    // given.
     struct AwaitingVoice
     {
         juce::String generatorId, patternId;
         voice::ust::ImportedUst part;
+        bool hasStandIn = false;
     };
 
     std::vector<AwaitingVoice> awaitingVoice;
+    juce::StringArray singersAwaiting (bool withStandIns) const;
+
+    // Whose voicebank one used from the library becomes.
+    juce::StringArray voiceTargets;
+    std::vector<model::Generator> liveVoiceTargets() const;
 
     // Adds to a kind's history; every way a file reaches an instrument
     // comes through here.

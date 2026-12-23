@@ -178,6 +178,10 @@ public:
 
     void setSong (model::Song newSong);
     void setSelection (const juce::String& generatorId, const juce::String& patternId);
+
+    // The first clip on a generator's row that plays something, alone
+    // selected; false if there is none.
+    bool selectFirstClipOf (const juce::String& generatorId);
     void setPlayheadBeats (double beats);
 
     // Once a display tick: the meters beside the rows' names.

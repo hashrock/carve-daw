@@ -102,16 +102,39 @@ TEST_CASE ("Placing a flipbook in the song saves it first", "[flipbook]")
 {
     Opened o;
     std::optional<int> rateWhenPlaced;
-    o.editor->onPlaceInSong = [&] (const juce::File& file)
+    o.editor->setPlaceInSong ([&] (const juce::File& file)
     {
         CHECK (file == o.temp.getFile());
         rateWhenPlaced = o.savedRate();
         return juce::String ("Placed");
-    };
+    });
 
     o.editor->setFrameRate (24);
     o.editor->placeInSong();
     CHECK (rateWhenPlaced == 24);
+}
+
+TEST_CASE ("Place in Song is a button in sight, where there is a song", "[flipbook]")
+{
+    Opened o;
+    const auto find = [&o]() -> juce::TextButton*
+    {
+        for (auto* child : o.editor->getChildren())
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText() == "Place in Song")
+                return button;
+
+        return nullptr;
+    };
+
+    REQUIRE (find() != nullptr);
+    CHECK (! find()->isVisible());
+
+    int placed = 0;
+    o.editor->setPlaceInSong ([&placed] (const juce::File&) { ++placed; return juce::String ("Placed"); });
+    CHECK (find()->isVisible());
+    CHECK (o.editor->getLocalBounds().contains (find()->getBounds()));
+    find()->onClick();
+    CHECK (placed == 1);
 }
 
 TEST_CASE ("What is copied keeps its colour in a flipbook with another palette", "[flipbook]")

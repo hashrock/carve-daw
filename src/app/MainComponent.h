@@ -152,6 +152,8 @@ public:
     // The Sound Library window, on `packId` if one is given. Public so About
     // can open it on its credits.
     void openSoundLibrary (const juce::String& packId = {}) override;
+    void openVoiceLibrary();                        // its voicebanks only, for GeneratorController's voice targets
+    SoundLibraryWindow& showSoundLibraryWindow();
 
 private:
     void openPatternEditor();
@@ -207,6 +209,7 @@ private:
     void openUst();
     void openUstFiles (const juce::Array<juce::File>&);
     void finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>&);
+    void openUstAsNewSong (const std::shared_ptr<UstOpenThread::Outcome>&);
     void addUst (const UstOpenThread::Outcome&);
 
     // The button on an audio track with nothing on it.
@@ -404,6 +407,14 @@ private:
     PlaylistEmptyHint emptyHint;
     void updateEmptyHint();
     void showSampleSongMenu (juce::Rectangle<int> screenArea);
+
+    // The ways a picture gets into the song that start with drawing or a
+    // file, for an export with none to show.
+    void showPictureMenu (juce::Rectangle<int> screenArea);
+
+    // The row's first clip selected, its panel shown and the offset field
+    // open to type in: one step from a row that is out of time.
+    void editRowOffset (const juce::String& generatorId);
 
     // A shortcut's "nothing to do" and other passing news (TransientMessage.h).
     TransientMessage transientMessage;

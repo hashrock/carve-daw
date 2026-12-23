@@ -62,6 +62,9 @@ public:
     // rather than an edit.
     std::function<void (const juce::String& placementId)> onReloadAudioClip;
 
+    // The offset's field opened to type in, scrolled to where it can be seen.
+    void editOffset();
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

@@ -37,7 +37,7 @@ public:
         juce::Array<juce::File> files;
         model::ustsong::Reading reading;
         std::optional<model::ustsong::Prepared> prepared;   // only with parts to place
-        juce::File backing;                                 // none came along, or none could be unpacked
+        model::ustsong::BackingChoice backing;              // no file: none came along, or none could be read
         std::vector<model::ustsong::Voice> voices;          // a part's each
     };
 
@@ -64,9 +64,8 @@ private:
 
         if (! outcome.reading.parts.empty() && ! threadShouldExit())
         {
-            if (! outcome.reading.backings.empty())
-                outcome.backing = model::ustsong::unpack (outcome.reading.backings.front(), appfiles::unpackedBackings())
-                                      .value_or (juce::File());
+            outcome.backing = model::ustsong::chooseBacking (outcome.reading, appfiles::unpackedBackings(),
+                                                             [this] { return threadShouldExit(); });
 
             if (threadShouldExit())
                 return;

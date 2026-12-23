@@ -1027,6 +1027,23 @@ void PlaylistComponent::clearSelection()
     selectionChanged();
 }
 
+bool PlaylistComponent::selectFirstClipOf (const juce::String& generatorId)
+{
+    std::optional<model::PlaylistItem> first;
+
+    for (const auto& item : song.getPlaylist().getItems())
+        if (item.getGeneratorId() == generatorId && item.getKind() != model::PlaylistItem::Kind::visual
+            && (! first || item.getStart() < first->getStart()))
+            first = item;
+
+    if (! first)
+        return false;
+
+    selectedClips = { first->state };
+    selectionChanged();
+    return true;
+}
+
 void PlaylistComponent::pruneSelection()
 {
     // Clips deleted (by us, by undo, or by a song reload) leave detached trees

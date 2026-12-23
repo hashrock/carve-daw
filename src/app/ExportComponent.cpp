@@ -213,6 +213,17 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
 
     addChildComponent (masteringNoteLabel);
 
+    styleLabel (videoNoteLabel, dimTextColour, fonts::small);
+    videoNoteLabel.setJustificationType (juce::Justification::topLeft);
+    videoNoteLabel.setText (TRANS ("A video (MP4) needs a picture in the song: open a Flipbook and press Place in Song."), juce::dontSendNotification);
+    addPicturesButton.onClick = [this]
+    {
+        if (onAddPictures)
+            onAddPictures (addPicturesButton.getScreenBounds());
+    };
+    addChildComponent (videoNoteLabel);
+    addChildComponent (addPicturesButton);
+
     addChildComponent (qualityBox);
     addChildComponent (frameBox);
     song.state.addListener (this);
@@ -263,6 +274,18 @@ void ExportComponent::valueTreePropertyChanged (juce::ValueTree& tree, const juc
     }
 }
 
+void ExportComponent::setOnAddPictures (std::function<void (juce::Rectangle<int>)> callback)
+{
+    onAddPictures = std::move (callback);
+    refreshOptions();
+}
+
+void ExportComponent::picturesChanged (const juce::ValueTree& child)
+{
+    if (child.hasType (model::ids::VISUALCLIP))
+        refreshOptions();
+}
+
 void ExportComponent::refreshOptions()
 {
     const bool rendering = isRendering();
@@ -280,12 +303,19 @@ void ExportComponent::refreshOptions()
 
     fillQualityBox();
 
-    // A video needs a video track to show, is one file, and its AAC goes no
+    // A video needs a picture to show, is one file, and its AAC goes no
     // higher than 48 kHz.
     formatBox.setItemEnabled ((int) Format::mp4, songHasVideo() && canEncodeVideo());
 
     if (isMp4Export() && ! (songHasVideo() && canEncodeVideo()))
         formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
+
+    const bool needsPicture = canEncodeVideo() && ! songHasVideo() && onAddPictures != nullptr;
+    videoNoteLabel.setVisible (needsPicture);
+    addPicturesButton.setVisible (needsPicture);
+    addPicturesButton.setEnabled (! rendering);
+    setSize (preferredWidth, preferredHeight + (needsPicture ? videoNoteHeight : 0));
+    resized();
 
     const bool mp4 = isMp4Export();
     contentBox.setItemEnabled ((int) Content::stems, ! mp4);
@@ -478,11 +508,8 @@ void ExportComponent::fillQualityBox()
 
 bool ExportComponent::songHasVideo() const
 {
-    for (const auto& generator : song.getGenerators())
-        if (generator.isVisualSampler())
-            return true;
-
-    return false;
+    // A video track with nothing on it is a black video.
+    return ! song.getPlaylist().getVisualClips().empty();
 }
 
 bool ExportComponent::isGameLoopExport() const
@@ -1112,6 +1139,14 @@ void ExportComponent::resized()
 
     layoutRow (contentLabel, contentBox);
     layoutRow (formatLabel, formatBox);
+
+    if (videoNoteLabel.isVisible())
+    {
+        auto note = area.removeFromTop (videoNoteHeight).withTrimmedLeft (labelColumnWidth);
+        videoNoteLabel.setBounds (note.removeFromTop (34));
+        addPicturesButton.setBounds (note.removeFromTop (24));
+    }
+
     layoutRow (rangeLabel, rangeBox);
     layoutRow (sampleRateLabel, sampleRateBox);
     layoutRow (bitDepthLabel, bitDepthBox);

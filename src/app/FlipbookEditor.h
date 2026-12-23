@@ -116,7 +116,7 @@ private:
 //            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
 //   bottom   play, the frames, and what is done to them: the onion skin,
-//            duplicate, delete
+//            duplicate, delete, and Place in Song
 //
 // A frame or a layer dragged along its list moves there; a swatch
 // double-clicked (or held) opens a picker to change the colour, everywhere it
@@ -154,10 +154,10 @@ public:
     // while the editor is open.
     std::function<std::optional<double>()> getClipFrameSeconds;
 
-    // Place in Song, in the settings menu while this is set: called with the
+    // Place in Song, a button in the bar once this is set: called with the
     // file saved as it is drawn. Gives back what to tell the user, for the
     // bar to show a moment.
-    std::function<juce::String (const juce::File&)> onPlaceInSong;
+    void setPlaceInSong (std::function<juce::String (const juce::File&)>);
 
     // The onion skin: the frames either side of this one, faintly over it, to
     // draw against. The one before is reddish and the one after bluish, and
@@ -696,7 +696,8 @@ private:
     IconButton thinnerButton { "", Icon::minus }, thickerButton { "", Icon::plus };
     IconButton addLayerButton { "", Icon::plus }, duplicateLayerButton { "", Icon::duplicate },
                deleteLayerButton { "", Icon::trash };
-    juce::TextButton speedButton;
+    juce::TextButton speedButton, placeButton { TRANS ("Place in Song") };
+    std::function<juce::String (const juce::File&)> onPlaceInSong;
     IconButton duplicateFrameButton { "", Icon::duplicate }, deleteFrameButton { "", Icon::trash };
 
     // Where the rail's line between the tools and undo goes.

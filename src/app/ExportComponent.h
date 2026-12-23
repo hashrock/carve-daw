@@ -46,6 +46,12 @@ public:
     static constexpr int masteringNoteHeight = 30;
     static constexpr int preferredHeight = 368 + 30 + 26 + masteringNoteHeight;
 
+    // Under the format while the song has no picture for a video to show: why
+    // MP4 cannot be chosen, and a button for what would change that. The
+    // dialog is this much taller then.
+    static constexpr int videoNoteHeight = 34 + 24 + 8;
+    void setOnAddPictures (std::function<void (juce::Rectangle<int> screenArea)>);
+
     // The song is what is rendered, and where the loop range and the
     // default file name come from.
     void setSong (model::Song);
@@ -203,6 +209,16 @@ private:
     // The frame box follows the song's shape however it changes: from the
     // Video window, or an undo.
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
+
+    // A picture put on the playlist while the dialog is open makes a video of
+    // it possible; the last one taken off, not.
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& child) override         { picturesChanged (child); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& child, int) override  { picturesChanged (child); }
+    void picturesChanged (const juce::ValueTree& child);
+
+    juce::Label videoNoteLabel;
+    juce::TextButton addPicturesButton { TRANS ("Draw or Open a GIF...") };
+    std::function<void (juce::Rectangle<int>)> onAddPictures;
 
     // The batch's overall progress, which the timer works out from the
     // render's. Declared before the bar: ProgressBar reads the value it is

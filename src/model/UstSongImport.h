@@ -76,6 +76,17 @@ Reading read (const juce::Array<juce::File>& files);
 // however often the same zip is opened. Nothing when it could not be.
 std::optional<juce::File> unpack (const Backing&, const juce::File& folder);
 
+// The likeliest of what came along that can be played, on disk; the ones
+// before it that could not be unpacked or read as audio are named. On any
+// thread; gives up between files once `shouldStop` says so.
+struct BackingChoice
+{
+    juce::File file;
+    juce::StringArray unreadable;
+};
+
+BackingChoice chooseBacking (const Reading&, const juce::File& folder, const std::function<bool()>& shouldStop = {});
+
 // What a part is sung with. No folder for none at hand.
 struct Voice
 {
@@ -109,12 +120,19 @@ struct Result
 {
     std::vector<Generator> singers;
     std::optional<Generator> backingTrack;
+    bool backingPlaced = false;
+    bool backingKept = false;          // the song had one already, so the one given was left out
 };
 
-// On the message thread, into a new song or one that takesParts: its tempo
-// and signatures become the UST's, the singers go above its backing track (a
-// new one called `backingName` if it has none), and `backing`, if that is a
-// file, onto the track unless it holds one already.
+// Whether commit changes what tempo or signature `song` is in.
+bool changesTempo (const Prepared&, const Song&);
+
+// On the message thread, into a new song, one that takesParts, or one the
+// user asked to have it added to: its tempo and signatures become the UST's
+// (notes and pictures keep their beats, audio its seconds), the singers go
+// above its backing track (a new one called `backingName` if it has no audio
+// track), and `backing`, if that is a file, onto the track unless one of the
+// song's audio tracks holds something already.
 Result commit (const Prepared&, Song& target, const juce::File& backing, const juce::String& backingName,
                juce::UndoManager*);
 
