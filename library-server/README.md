@@ -26,6 +26,12 @@ version is a new path, and `library.json` (cached 5 minutes) points at it.
 | `emilyguitar-lite` | Emilyguitar, lightened (SFZ) | Karoryfer Lecolds | CC0 |
 | `fashionbass-lite` | Fashionbass, lightened (SFZ) | Karoryfer Lecolds | CC0 |
 | `virtuosity-drums-lite` | Virtuosity Drums, lightened (SFZ) | Versilian Studios / Virtuosity Musical Instruments | CC0 |
+| `osiris-piano-lite` | Osiris Piano 0.925, lightened (SFZ) | Versilian Studios / Karoryfer Lecolds | CC0 |
+| `vsco-upright-piano-lite` | VSCO 2 CE Upright Piano, lightened (SFZ) | Versilian Studios, recorded by Simon Dalzell / Ivy Audio | CC0; the authors ask for credit, and that the samples not be sold |
+| `shinyguitar-lite` | Shinyguitar, lightened (SFZ) | Karoryfer Lecolds | CC0 |
+| `meatbass-lite` | Meatbass, lightened (SFZ) | Karoryfer Lecolds | CC0 |
+| `gogodze-phu-vol-ii-lite` | Gogodze Phu Vol II, lightened (SFZ) | Karoryfer Lecolds | CC0 |
+| `big-rusty-drums-lite` | Big Rusty Drums, lightened (SFZ) | Karoryfer Lecolds | CC0 |
 
 `kind` is `voicebank` (the entry is the voicebank folder), `soundfont` (an
 `.sf2`) or `sfz` (an `.sfz`, its samples in the folders it names beside it).
@@ -64,7 +70,7 @@ The zips are deterministic: the same sources give the same SHA-256.
 
 ## Light SFZ instruments
 
-Three CC0 SFZ instruments are offered as light copies rather than the authors'
+Nine CC0 SFZ instruments are offered as light copies rather than the authors'
 full distributions, which are 0.2 to 1.4 GB each. `sfz-lite.json` says, for
 each, which mapping to start from and how much to keep;
 `scripts/make-lite-sfz.py` reads it, thins the mapping (velocity layers, round
@@ -76,11 +82,26 @@ samples as 16-bit FLAC.
 | `emilyguitar` | Emilyguitar (Karoryfer) | `emily_basic.sfz` | 4 velocities, 3 round robins, pitches a minor third apart | 14 MB |
 | `fashionbass` | Fashionbass (Karoryfer) | `fashionbass.sfz` | 4 of 5 velocities, 2 of 3 round robins, minor thirds | 21 MB |
 | `virtuosity-drums` | Virtuosity Drums | `Programs/06-mid-mic.sfz` | the stereo mid mic, 5 velocities × 2 hits, no snares-off or Epic layers, 44.1 kHz | 32 MB |
+| `osiris-piano` | Osiris Piano | `Programs/01-natural.sfz` | mic B, pedal up, noise reduced; both velocities | 29 MB |
+| `vsco-upright-piano` | VSCO 2 CE Upright Piano | `UprightPiano.sfz` (`SFZ` branch) | every region; its volumes put into the samples | 35 MB |
+| `shinyguitar` | Shinyguitar | `Programs/main.sfz` | pickup and mic with their Blend, one voice, 4 velocities × 3, minor thirds | 42 MB |
+| `meatbass` | Meatbass | `Programs/04_pizz.sfz` and `02_arco_3vel.sfz` | pizzicato and looped arco on keyswitches (10, 11), one voice | 28 MB |
+| `gogodze-phu-vol-ii` | Gogodze Phu Vol II | `Programs/Kit.sfz` | five of seven mics, 4 velocities × 3 hits | 20 MB |
+| `big-rusty-drums` | Big Rusty Drums | `Programs/02-basic.sfz` | the basic kit (sticks), 5 velocities × 3 hits | 63 MB |
+
+The packs are downloaded by apps from before the SFZ Player read controllers
+(1.2.0) as well. A mapping that leans on them is therefore written so that it
+plays as its author starts it without them (`rebase`, `fix`); such an app plays
+its softer velocity layers quieter than they should be (`amp_velcurve_N`), as it
+does the first three packs'.
 
     git clone --depth 1 https://github.com/sfzinstruments/karoryfer.emilyguitar ~/sfz/karoryfer.emilyguitar
     git clone --depth 1 https://github.com/sfzinstruments/karoryfer.fashionbass ~/sfz/karoryfer.fashionbass
     git clone --depth 1 https://github.com/sfzinstruments/virtuosity_drums ~/sfz/virtuosity_drums
-    scripts/make-lite-sfz.py                    # into build-sfz-lite/, about 66 MB in all
+    for r in Osiris_Piano karoryfer.shinyguitar karoryfer.meatbass karoryfer.gogodze-phu-vol-ii karoryfer.big-rusty-drums; do
+        git clone --depth 1 https://github.com/sfzinstruments/$r ~/sfz/$r; done
+    git clone --depth 1 --branch SFZ https://github.com/sgossner/VSCO-2-CE ~/sfz/VSCO-2-CE
+    scripts/make-lite-sfz.py                    # into build-sfz-lite/, about 280 MB in all
     scripts/make-lite-sfz.py --dry-run          # only count what would be kept
 
 Each output folder is a pack in `packs.json` (kind `sfz`, id with `-lite` after
