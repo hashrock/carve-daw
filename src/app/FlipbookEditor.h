@@ -83,11 +83,14 @@ private:
 // control is down one side (the left unless the user moves it) and along the
 // bottom, so the canvas is one unbroken area to draw on:
 //
-//   side     the tools (pen, eraser, fill, rectangle and lasso
-//            selection), the brush (its size, then
+//   rail     down the window's edge, icons alone: the tools (pen, eraser,
+//            fill, rectangle and lasso selection), undo and redo, and at the
+//            foot full screen and the settings
+//   column   beside it, what the tools draw with: the brush (its size, then
 //            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
-//   bottom   play, the frames, and the onion skin
+//   bottom   play, the frames, and what is done to them: the onion skin,
+//            duplicate, delete
 //
 // A frame or a layer dragged along its list moves there; a swatch
 // double-clicked (or held) opens a picker to change the colour, everywhere it
@@ -182,11 +185,13 @@ private:
     // a floating one, or its handles.
     enum class DragKind { none, stroke, layer, frames, frame, pan, pinch, select, moveSelection, scaleSelection };
 
-    static constexpr int panelWidth = 200, barHeight = 76;
+    // The panel is the rail and the column.
+    static constexpr int railWidth = 48, columnWidth = 184, barHeight = 76;
+    static constexpr int panelWidth = railWidth + columnWidth;
     static constexpr int brushRowHeight = 24, brushRowGap = 6;
-    static constexpr int sizeRowHeight = isTouchUi ? 36 : brushRowHeight;
-    static constexpr int swatchSize = 30, swatchGap = 6;
-    static constexpr int layerHeaderHeight = 26;
+    static constexpr int sizeRowHeight = isTouchUi ? 40 : 28;
+    static constexpr int swatchSize = 28, swatchGap = 6;
+    static constexpr int layerHeaderHeight = isTouchUi ? 30 : 28;
 
     // As tall as there is room for, so eight layers and the paper fit in
     // whatever height the window has: forty pixels while they fit.
@@ -207,8 +212,9 @@ private:
     void updateToolButtons();
 
     // The size in one row, the five tones under them: a tone wants room
-    // enough to show its dots. The size is the one in use, with its dot; a
-    // press opens the rest (showSizePicker), and [ and ] step through them.
+    // enough to show its dots. The size is the one in use, with its dot,
+    // between a button to thin it and one to thicken it (as [ and ] do); a
+    // press on it opens them all (showSizePicker).
     static constexpr int numBrushCells = 1 + Flipbook::numTones;
 
     juce::Rectangle<int> brushRowCell (int index) const;
@@ -222,6 +228,11 @@ private:
     void showSizePicker();
 
     void setBrushSize (int size);
+
+    // To the next size up or down.
+    void stepBrushSize (int steps);
+
+    void updateSizeButtons();
 
     //==============================================================================
     // Palette
@@ -239,10 +250,10 @@ private:
     void showColourPicker (std::uint8_t index);
 
     //==============================================================================
-    // Layers: a header ("Layers 2 / 8 +"), the layers top first, the paper.
+    // Layers: a header ("Layers 2 / 8", and buttons to duplicate, delete and
+    // add), the layers top first, the paper.
 
     juce::Rectangle<int> layerHeaderBounds() const  { return layersBounds.withHeight (layerHeaderHeight); }
-    juce::Rectangle<int> addLayerBounds() const     { return layerHeaderBounds().removeFromRight (layerHeaderHeight); }
 
     juce::Rectangle<int> paperRowBounds() const;
 
@@ -274,6 +285,12 @@ private:
     void clickLayers (const juce::MouseEvent& e);
 
     void showLayerMenu (int layer);
+
+    void addLayer();
+    void duplicateLayer (int layer);
+    void deleteLayer (int layer);
+
+    void updateLayerButtons();
 
     //==============================================================================
     // The settings menu: the panel's side.
@@ -400,7 +417,11 @@ private:
     {
         SelectionBar();
 
-        juce::TextButton copyButton, cutButton, pasteButton, deleteButton, doneButton, cancelButton;
+        // The edits by their icons; putting down and putting back, which
+        // only this bar has, with their words too.
+        IconButton copyButton { "", Icon::clone }, cutButton { "", Icon::cut },
+                   pasteButton { "", Icon::paste }, deleteButton { "", Icon::trash };
+        IconButton doneButton { TRANS ("Done"), Icon::check }, cancelButton { TRANS ("Cancel"), Icon::close };
 
         // Laid out for what is shown; its width is what that needs.
         void layOut (int height);
@@ -452,6 +473,8 @@ private:
 
     // Pasted over the current frame, as a picture pasted over a selection.
     void pasteFrame();
+
+    void duplicateFrame (int frame);
 
     void deleteFrame();
 
@@ -563,7 +586,7 @@ private:
     std::map<int, juce::Image> frameThumbnails;
     int framesScroll = 0, framesScrollAtPress = 0;
 
-    juce::Rectangle<int> panelBounds, barBounds, canvasBounds, brushRowBounds, paletteBounds,
+    juce::Rectangle<int> panelBounds, railBounds, barBounds, canvasBounds, brushRowBounds, paletteBounds,
                          layersBounds, framesBounds, statusBounds;
 
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
@@ -571,6 +594,13 @@ private:
     IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
     IconButton fullScreenButton { "", Icon::fullScreen }, settingsButton { "", Icon::settings };
+    IconButton thinnerButton { "", Icon::minus }, thickerButton { "", Icon::plus };
+    IconButton addLayerButton { "", Icon::plus }, duplicateLayerButton { "", Icon::duplicate },
+               deleteLayerButton { "", Icon::trash };
+    IconButton duplicateFrameButton { "", Icon::duplicate }, deleteFrameButton { "", Icon::trash };
+
+    // Where the rail's line between the tools and undo goes.
+    int railDividerY = 0;
 
     View view;
 

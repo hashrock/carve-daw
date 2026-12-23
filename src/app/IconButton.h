@@ -1,19 +1,23 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
-#include <tuple>
+#include <map>
+#include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "IconoirPaths.h"
 #include "Palette.h"
 #include "TouchUi.h"
 
 namespace carve::app
 {
 
-// The symbols the app's buttons carry. Drawn from geometry rather than loaded
-// from files, so they take the button's text colour, scale with it, and cost
-// nothing to add to a new button.
+// The symbols the app's buttons carry, from Iconoir (https://iconoir.com).
+// Compiled in as path data rather than loaded from files, so they take the
+// button's text colour and scale with it. To add one, see
+// scripts/generate-iconoir.py, then glyphFor below.
 enum class Icon
 {
     play, pause, stop, record, loop, rewind, fastForward,
@@ -31,600 +35,219 @@ enum class Icon
     fullScreen, sidePanel,
     paste, settings,
     selectRectangle, lasso,
-    followPlayhead
+    followPlayhead,
+    minus, cut, check, close,
+    move, stretch, duplicate, openWindow
 };
 
 namespace icons
 {
-    // Every shape is drawn in a unit square and scaled to `bounds` at the end,
-    // so the proportions below are the whole design.
-    namespace detail
+    // What Iconoir has no picture of, drawn here to its rules: a 24 x 24 grid,
+    // lines of 1.5 with round ends.
+    namespace drawn
     {
-        inline juce::Path stroked (const juce::Path& centreLine, float width)
+        // A stretch of keyboard: the frame, two black keys, and the gaps
+        // between the white ones under them.
+        inline constexpr iconoir::Glyph pianoRoll
         {
-            juce::Path out;
-            juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
-                .createStrokedPath (out, centreLine);
-            return out;
-        }
+            "M3.6 4H20.4C20.7314 4 21 4.26863 21 4.6V19.4C21 19.7314 20.7314 20 20.4 20H3.6"
+            "C3.26863 20 3 19.7314 3 19.4V4.6C3 4.26863 3.26863 4 3.6 4Z M9 13V20 M15 13V20",
+            "M8.25 4H9.75V12.5H8.25Z M14.25 4H15.75V12.5H14.25Z"
+        };
 
-        // Degrees clockwise from twelve o'clock, either direction, as a
-        // polyline: Path::addCentredArc is fine but this keeps the end points
-        // in hand for the arrowheads.
-        inline juce::Path arc (juce::Point<float> centre, float radius, float fromDeg, float toDeg,
-                               juce::Point<float>* endPoint = nullptr,
-                               juce::Point<float>* endDirection = nullptr)
+        // The record dot, framed by the corners of a viewfinder: what was
+        // played, grabbed after the fact.
+        inline constexpr iconoir::Glyph capture
         {
-            juce::Path p;
-            constexpr int steps = 28;
-            juce::Point<float> previous;
+            "M7 3H3V7 M17 3H21V7 M7 21H3V17 M17 21H21V17",
+            "M12 15.5C13.933 15.5 15.5 13.933 15.5 12C15.5 10.067 13.933 8.5 12 8.5"
+            "C10.067 8.5 8.5 10.067 8.5 12C8.5 13.933 10.067 15.5 12 15.5Z"
+        };
 
-            for (int i = 0; i <= steps; ++i)
-            {
-                const auto a = juce::degreesToRadians (fromDeg + (toDeg - fromDeg) * (float) i / (float) steps);
-                const juce::Point<float> pt (centre.x + radius * std::sin (a), centre.y - radius * std::cos (a));
-
-                if (i == 0)
-                    p.startNewSubPath (pt);
-                else
-                    p.lineTo (pt);
-
-                if (i == steps)
-                {
-                    if (endPoint != nullptr)
-                        *endPoint = pt;
-
-                    if (endDirection != nullptr)
-                        *endDirection = (pt - previous) / (pt - previous).getDistanceFromOrigin();
-                }
-
-                previous = pt;
-            }
-
-            return p;
-        }
-
-        inline void addArrowHead (juce::Path& into, juce::Point<float> at, juce::Point<float> dir, float size)
+        // A computer keyboard: the case, two rows of keys and a space bar.
+        inline constexpr iconoir::Glyph keyboard
         {
-            const juce::Point<float> n (-dir.y, dir.x);
-            const auto tip = at + dir * (size * 0.6f);
-            const auto base = at - dir * (size * 0.4f);
-            into.addTriangle (tip, base + n * (size * 0.5f), base - n * (size * 0.5f));
-        }
-    } // namespace detail
+            "M2.6 5H21.4C21.7314 5 22 5.26863 22 5.6V18.4C22 18.7314 21.7314 19 21.4 19H2.6"
+            "C2.26863 19 2 18.7314 2 18.4V5.6C2 5.26863 2.26863 5 2.6 5Z "
+            "M6 8.8H6.01 M10 8.8H10.01 M14 8.8H14.01 M18 8.8H18.01 "
+            "M6 12H6.01 M10 12H10.01 M14 12H14.01 M18 12H18.01 M8.5 15.3H15.5",
+            ""
+        };
 
-    inline juce::Path make (Icon icon, juce::Rectangle<float> bounds)
+        // A loop of rope, its knot and its tail.
+        inline constexpr iconoir::Glyph lasso
+        {
+            "M9.2 15.7C10.1 15.9 11 16 12 16C16.97 16 21 13.31 21 9.5C21 5.69 16.97 3 12 3"
+            "C7.03 3 3 5.69 3 9.5C3 11.6 4 13.4 5.4 14.6 "
+            "M7 18.5C8.1 18.5 9 17.6 9 16.5C9 15.4 8.1 14.5 7 14.5C5.9 14.5 5 15.4 5 16.5C5 17.6 5.9 18.5 7 18.5Z "
+            "M7 18.5C7 20 6.2 21 4.5 21.5",
+            ""
+        };
+
+        // The playhead, and the arrow of the view going after it.
+        inline constexpr iconoir::Glyph followPlayhead
+        {
+            "M4 4V20 M9 12H20.5 M15.5 7L20.5 12L15.5 17",
+            ""
+        };
+
+        // An arrow each way. Iconoir's own four arrows point at the corners,
+        // which is the picture on the full screen button.
+        inline constexpr iconoir::Glyph move
+        {
+            "M12 2.5V21.5 M2.5 12H21.5 M9 5.5L12 2.5L15 5.5 M9 18.5L12 21.5L15 18.5 "
+            "M5.5 9L2.5 12L5.5 15 M18.5 9L21.5 12L18.5 15",
+            ""
+        };
+    } // namespace drawn
+
+    inline const iconoir::Glyph& glyphFor (Icon icon)
     {
-        using namespace detail;
-        juce::Path p;
-
         switch (icon)
         {
-            case Icon::play:
-                p.addTriangle (0.08f, 0.0f, 0.08f, 1.0f, 0.98f, 0.5f);
-                break;
-
-            case Icon::pause:
-                p.addRectangle (0.06f, 0.0f, 0.32f, 1.0f);
-                p.addRectangle (0.62f, 0.0f, 0.32f, 1.0f);
-                break;
-
-            case Icon::stop:
-                p.addRectangle (0.08f, 0.08f, 0.84f, 0.84f);
-                break;
-
-            case Icon::record:
-                p.addEllipse (0.06f, 0.06f, 0.88f, 0.88f);
-                break;
-
-            case Icon::fastForward:
-            case Icon::rewind:
-                // Two triangles nose to tail; rewind is the mirror image.
-                p.addTriangle (0.0f, 0.12f, 0.0f, 0.88f, 0.5f, 0.5f);
-                p.addTriangle (0.5f, 0.12f, 0.5f, 0.88f, 1.0f, 0.5f);
-                if (icon == Icon::rewind)
-                    p.applyTransform (juce::AffineTransform::scale (-1.0f, 1.0f).translated (1.0f, 0.0f));
-                break;
-
-            case Icon::loop:
-            {
-                juce::Point<float> end, dir;
-                p = stroked (arc ({ 0.5f, 0.5f }, 0.36f, 45.0f, 335.0f, &end, &dir), 0.14f);
-                addArrowHead (p, end, dir, 0.42f);
-                break;
-            }
-
-            case Icon::mixer:
-            {
-                // Three faders: the lines are the slots, the blocks the caps.
-                juce::Path slots;
-                for (float x : { 0.18f, 0.5f, 0.82f })
-                {
-                    slots.startNewSubPath (x, 0.06f);
-                    slots.lineTo (x, 0.94f);
-                }
-                p = stroked (slots, 0.1f);
-                p.addRoundedRectangle (0.02f, 0.5f, 0.32f, 0.2f, 0.04f);
-                p.addRoundedRectangle (0.34f, 0.22f, 0.32f, 0.2f, 0.04f);
-                p.addRoundedRectangle (0.66f, 0.6f, 0.32f, 0.2f, 0.04f);
-                break;
-            }
-
-            case Icon::eraser:
-            {
-                // A block tipped on its corner, its rubbing end marked off.
-                p.addRoundedRectangle (0.12f, 0.32f, 0.76f, 0.36f, 0.06f);
-                p.applyTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::pi / 4.0f, 0.5f, 0.5f));
-                juce::Path band;
-                band.startNewSubPath (0.38f, 0.38f);
-                band.lineTo (0.62f, 0.62f);
-                band.applyTransform (juce::AffineTransform::translation (-0.12f, 0.12f));
-                p = stroked (p, 0.09f);
-                p.addPath (stroked (band, 0.09f));
-                break;
-            }
-
-            case Icon::fill:
-            {
-                // A tipped bucket and the drop leaving it.
-                juce::Path bucket;
-                bucket.startNewSubPath (0.18f, 0.36f);
-                bucket.lineTo (0.5f, 0.08f);
-                bucket.lineTo (0.82f, 0.4f);
-                bucket.lineTo (0.5f, 0.72f);
-                bucket.closeSubPath();
-                p = stroked (bucket, 0.09f);
-                p.addEllipse (0.72f, 0.62f, 0.2f, 0.28f);
-                break;
-            }
-
-            case Icon::onionSkin:
-            {
-                // Two sheets, the one behind shown through the one in front
-                // as a dashed ghost -- the previous frame. Solid, the pair was
-                // the same picture as the action bar's Duplicate.
-                juce::Path behind, front;
-                behind.addRoundedRectangle (0.06f, 0.1f, 0.58f, 0.58f, 0.06f);
-                front.addRoundedRectangle (0.36f, 0.32f, 0.58f, 0.58f, 0.06f);
-
-                const float dashes[] = { 0.09f, 0.07f };
-                juce::PathStrokeType (0.08f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt)
-                    .createDashedStroke (p, behind, dashes, 2);
-                p.addPath (stroked (front, 0.1f));
-                break;
-            }
-
-            case Icon::eye:
-            case Icon::eyeClosed:
-            {
-                juce::Path lid;
-                lid.startNewSubPath (0.04f, 0.5f);
-                lid.quadraticTo (0.5f, 0.06f, 0.96f, 0.5f);
-                lid.quadraticTo (0.5f, 0.94f, 0.04f, 0.5f);
-                p = stroked (lid, 0.08f);
-
-                if (icon == Icon::eye)
-                {
-                    p.addEllipse (0.36f, 0.36f, 0.28f, 0.28f);
-                }
-                else
-                {
-                    juce::Path slash;
-                    slash.startNewSubPath (0.12f, 0.88f);
-                    slash.lineTo (0.88f, 0.12f);
-                    p.addPath (stroked (slash, 0.08f));
-                }
-                break;
-            }
-
-            case Icon::fullScreen:
-            {
-                // Four corners, pointing out.
-                juce::Path corners;
-                for (const auto& [x, y, dx, dy] : { std::array<float, 4> { 0.1f, 0.1f, 1.0f, 1.0f },
-                                                    std::array<float, 4> { 0.9f, 0.1f, -1.0f, 1.0f },
-                                                    std::array<float, 4> { 0.1f, 0.9f, 1.0f, -1.0f },
-                                                    std::array<float, 4> { 0.9f, 0.9f, -1.0f, -1.0f } })
-                {
-                    corners.startNewSubPath (x, y + dy * 0.3f);
-                    corners.lineTo (x, y);
-                    corners.lineTo (x + dx * 0.3f, y);
-                }
-                p = stroked (corners, 0.1f);
-                break;
-            }
-
-            case Icon::video:
-            {
-                // A screen with a play triangle on it.
-                juce::Path frame;
-                frame.addRoundedRectangle (0.06f, 0.16f, 0.88f, 0.68f, 0.1f);
-                p = stroked (frame, 0.1f);
-                p.addTriangle (0.4f, 0.34f, 0.4f, 0.66f, 0.68f, 0.5f);
-                break;
-            }
-
-            case Icon::exportFile:
-            {
-                // An arrow up and out of a tray.
-                juce::Path tray;
-                tray.startNewSubPath (0.1f, 0.56f);
-                tray.lineTo (0.1f, 0.94f);
-                tray.lineTo (0.9f, 0.94f);
-                tray.lineTo (0.9f, 0.56f);
-                p = stroked (tray, 0.13f);
-                p.addRectangle (0.42f, 0.24f, 0.16f, 0.46f);
-                p.addTriangle (0.5f, 0.0f, 0.2f, 0.34f, 0.8f, 0.34f);
-                break;
-            }
-
-            case Icon::undo:
-            case Icon::redo:
-            {
-                // A curl over the top, ending on the left with the head
-                // pointing down; redo is the same thing mirrored.
-                juce::Point<float> end, dir;
-                p = stroked (arc ({ 0.5f, 0.54f }, 0.34f, 118.0f, -98.0f, &end, &dir), 0.14f);
-                addArrowHead (p, end, dir, 0.44f);
-
-                if (icon == Icon::redo)
-                    p.applyTransform (juce::AffineTransform::scale (-1.0f, 1.0f).translated (1.0f, 0.0f));
-                break;
-            }
-
-            case Icon::save:
-                // The floppy, with the label slot and the shutter cut out of
-                // it -- even-odd winding makes the inner rectangles holes.
-                p.addRoundedRectangle (0.04f, 0.04f, 0.92f, 0.92f, 0.12f);
-                p.addRectangle (0.26f, 0.04f, 0.42f, 0.28f);
-                p.addRectangle (0.22f, 0.58f, 0.56f, 0.38f);
-                p.setUsingNonZeroWinding (false);
-                break;
-
-            case Icon::open:
-                // A folder, tab and all, as one silhouette.
-                p.startNewSubPath (0.04f, 0.14f);
-                p.lineTo (0.4f, 0.14f);
-                p.lineTo (0.5f, 0.28f);
-                p.lineTo (0.96f, 0.28f);
-                p.lineTo (0.96f, 0.86f);
-                p.lineTo (0.04f, 0.86f);
-                p.closeSubPath();
-                break;
-
-            case Icon::instrument:
-            {
-                // One cycle of a sine: the signal a synth makes.
-                juce::Path wave;
-                constexpr int steps = 32;
-                for (int i = 0; i <= steps; ++i)
-                {
-                    const auto x = (float) i / (float) steps;
-                    const auto y = 0.5f - 0.34f * std::sin (x * juce::MathConstants<float>::twoPi);
-                    if (i == 0) wave.startNewSubPath (0.02f + x * 0.96f, y);
-                    else        wave.lineTo (0.02f + x * 0.96f, y);
-                }
-                p = stroked (wave, 0.14f);
-                break;
-            }
-
-            case Icon::pianoRoll:
-            {
-                // A stretch of keyboard: the frame, and three black keys.
-                juce::Path frame;
-                frame.addRectangle (0.06f, 0.1f, 0.88f, 0.8f);
-                p = stroked (frame, 0.1f);
-                for (float x : { 0.22f, 0.44f, 0.66f })
-                    p.addRectangle (x, 0.1f, 0.12f, 0.44f);
-                break;
-            }
-
-            case Icon::plus:
-                p.addRectangle (0.42f, 0.04f, 0.16f, 0.92f);
-                p.addRectangle (0.04f, 0.42f, 0.92f, 0.16f);
-                break;
-
-            case Icon::clone:
-            {
-                // Two cards: the one behind is an outline, the one in front is
-                // solid, which is what says "and now there are two".
-                juce::Path back;
-                back.addRectangle (0.34f, 0.04f, 0.62f, 0.62f);
-                p = stroked (back, 0.1f);
-                p.addRectangle (0.04f, 0.34f, 0.62f, 0.62f);
-                break;
-            }
-
-            case Icon::settings:
-            {
-                // A gear: eight square-cut teeth round a ring, the hole in
-                // the middle left by even-odd winding.
-                const juce::Point<float> c (0.5f, 0.5f);
-                constexpr float inner = 0.33f, outer = 0.47f;
-                const auto at = [c] (float degrees, float radius)
-                {
-                    const auto a = juce::degreesToRadians (degrees);
-                    return juce::Point<float> (c.x + radius * std::sin (a), c.y - radius * std::cos (a));
-                };
-
-                for (int tooth = 0; tooth < 8; ++tooth)
-                {
-                    const auto mid = 45.0f * (float) tooth;
-
-                    if (tooth == 0)
-                        p.startNewSubPath (at (mid - 14.0f, inner));
-                    else
-                        p.lineTo (at (mid - 14.0f, inner));
-
-                    p.lineTo (at (mid - 9.0f, outer));
-                    p.lineTo (at (mid + 9.0f, outer));
-                    p.lineTo (at (mid + 14.0f, inner));
-                }
-
-                p.closeSubPath();
-                p.addEllipse (c.x - 0.14f, c.y - 0.14f, 0.28f, 0.28f);
-                p.setUsingNonZeroWinding (false);
-                break;
-            }
-
-            case Icon::selectRectangle:
-            {
-                // A dashed square: the marching ants round a selection.
-                juce::Path square;
-                square.addRectangle (0.1f, 0.1f, 0.8f, 0.8f);
-                const float dashes[] { 0.16f, 0.1f };
-                juce::PathStrokeType (0.1f).createDashedStroke (p, square, dashes, 2);
-                break;
-            }
-
-            case Icon::lasso:
-            {
-                // A loop of rope, dashed like a selection, its tail hanging
-                // down to the left.
-                juce::Path loop;
-                loop.addEllipse (0.12f, 0.08f, 0.8f, 0.56f);
-                const float dashes[] { 0.14f, 0.09f };
-                juce::PathStrokeType (0.1f).createDashedStroke (p, loop, dashes, 2);
-
-                juce::Path tail;
-                tail.startNewSubPath (0.3f, 0.6f);
-                tail.quadraticTo (0.36f, 0.82f, 0.16f, 0.94f);
-                p.addPath (stroked (tail, 0.1f));
-                break;
-            }
-
-            case Icon::paste:
-            {
-                // A clipboard: the board outlined, the clip across its top
-                // solid, and a sheet's lines on it.
-                juce::Path board;
-                board.addRoundedRectangle (0.14f, 0.12f, 0.72f, 0.84f, 0.08f);
-                juce::Path lines;
-                lines.startNewSubPath (0.32f, 0.48f);   lines.lineTo (0.68f, 0.48f);
-                lines.startNewSubPath (0.32f, 0.68f);   lines.lineTo (0.6f, 0.68f);
-                p = stroked (board, 0.1f);
-                p.addPath (stroked (lines, 0.09f));
-                p.addRoundedRectangle (0.32f, 0.02f, 0.36f, 0.2f, 0.05f);
-                break;
-            }
-
-            case Icon::sidePanel:
-            {
-                // A window with its right-hand column filled: the panel that
-                // slides out from that side.
-                juce::Path frame;
-                frame.addRoundedRectangle (0.06f, 0.14f, 0.88f, 0.72f, 0.08f);
-                p = stroked (frame, 0.1f);
-                p.addRectangle (0.58f, 0.14f, 0.36f, 0.72f);
-                break;
-            }
-
-            case Icon::menu:
-                for (float x : { 0.16f, 0.5f, 0.84f })
-                    p.addEllipse (x - 0.11f, 0.39f, 0.22f, 0.22f);
-                break;
-
-            case Icon::pencil:
-                // Built lying flat, then tipped to point down-left.
-                p.addRectangle (0.16f, 0.39f, 0.58f, 0.22f);       // body
-                p.addTriangle (0.16f, 0.39f, 0.16f, 0.61f, 0.0f, 0.5f);   // tip
-                p.addRectangle (0.8f, 0.39f, 0.16f, 0.22f);        // cap
-                p.applyTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::pi / 4.0f, 0.5f, 0.5f));
-                break;
-
-            case Icon::select:
-                // The pointer itself.
-                p.startNewSubPath (0.18f, 0.04f);
-                p.lineTo (0.18f, 0.8f);
-                p.lineTo (0.38f, 0.62f);
-                p.lineTo (0.52f, 0.96f);
-                p.lineTo (0.66f, 0.9f);
-                p.lineTo (0.52f, 0.58f);
-                p.lineTo (0.78f, 0.58f);
-                p.closeSubPath();
-                break;
-
-            case Icon::folder:
-                // The same silhouette as `open`, kept as its own name so the
-                // browser's rows and the file menu can part ways later.
-                p = make (Icon::open, { 0.0f, 0.0f, 1.0f, 1.0f });
-                break;
-
-            case Icon::audioFile:
-                // A handful of waveform bars: the shape a sample has in every
-                // editor, at a size where a real waveform would be noise.
-                for (auto [x, h] : { std::pair { 0.08f, 0.36f }, std::pair { 0.3f, 0.86f },
-                                     std::pair { 0.52f, 0.6f }, std::pair { 0.74f, 0.96f } })
-                    p.addRoundedRectangle (x, 0.5f - h * 0.5f, 0.18f, h, 0.05f);
-                break;
-
-            case Icon::star:
-            {
-                // Five points, the outer radius on the unit square's edge.
-                constexpr float outer = 0.5f, inner = 0.2f;
-                for (int i = 0; i < 10; ++i)
-                {
-                    const auto a = juce::MathConstants<float>::pi * (float) i / 5.0f;
-                    const auto r = (i % 2 == 0) ? outer : inner;
-                    const juce::Point<float> pt (0.5f + r * std::sin (a), 0.52f - r * std::cos (a));
-                    if (i == 0) p.startNewSubPath (pt);
-                    else        p.lineTo (pt);
-                }
-                p.closeSubPath();
-                break;
-            }
-
-            case Icon::arrowUp:
-                // Out of the folder and up a level: a stem with a head on top.
-                p.addRectangle (0.42f, 0.36f, 0.16f, 0.6f);
-                p.addTriangle (0.5f, 0.02f, 0.14f, 0.44f, 0.86f, 0.44f);
-                break;
-
-            case Icon::speaker:
-            {
-                // A cone, and one sound wave in front of it.
-                p.addRectangle (0.04f, 0.34f, 0.2f, 0.32f);
-                p.addQuadrilateral (0.2f, 0.34f, 0.5f, 0.08f, 0.5f, 0.92f, 0.2f, 0.66f);
-                p.addPath (stroked (arc ({ 0.5f, 0.5f }, 0.34f, 40.0f, 140.0f), 0.12f));
-                break;
-            }
-
-            case Icon::capture:
-            {
-                // The record dot, framed by the corners of a viewfinder: what
-                // was played, grabbed after the fact.
-                juce::Path corners;
-                for (auto [x, y, dx, dy] : { std::tuple (0.06f, 0.06f, 1.0f, 1.0f), std::tuple (0.94f, 0.06f, -1.0f, 1.0f),
-                                             std::tuple (0.06f, 0.94f, 1.0f, -1.0f), std::tuple (0.94f, 0.94f, -1.0f, -1.0f) })
-                {
-                    corners.startNewSubPath (x, y + dy * 0.26f);
-                    corners.lineTo (x, y);
-                    corners.lineTo (x + dx * 0.26f, y);
-                }
-                p = stroked (corners, 0.1f);
-                p.addEllipse (0.3f, 0.3f, 0.4f, 0.4f);
-                break;
-            }
-
-            case Icon::followPlayhead:
-            {
-                // The playhead, and the arrow of the view going after it.
-                p.addRectangle (0.1f, 0.04f, 0.11f, 0.92f);
-                juce::Path shaft;
-                shaft.startNewSubPath (0.36f, 0.5f);
-                shaft.lineTo (0.7f, 0.5f);
-                p.addPath (stroked (shaft, 0.11f));
-                p.addTriangle (0.64f, 0.24f, 0.98f, 0.5f, 0.64f, 0.76f);
-                break;
-            }
-
-            case Icon::keyboard:
-            {
-                // A computer keyboard: the case, two rows of keys and a space bar.
-                juce::Path frame;
-                frame.addRoundedRectangle (0.04f, 0.2f, 0.92f, 0.6f, 0.08f);
-                p = stroked (frame, 0.08f);
-
-                for (int row = 0; row < 2; ++row)
-                    for (int key = 0; key < 5; ++key)
-                        p.addRectangle (0.17f + (float) key * 0.14f, 0.32f + (float) row * 0.14f, 0.09f, 0.08f);
-
-                p.addRectangle (0.3f, 0.62f, 0.4f, 0.07f);
-                break;
-            }
-
-            case Icon::trash:
-                // A bin with its lid lifted a little, the handle on the lid,
-                // and two slots down the can so it reads as a can and not a
-                // box. Even-odd makes the slots holes.
-                p.addRectangle (0.36f, 0.02f, 0.28f, 0.1f);                // handle
-                p.addRoundedRectangle (0.06f, 0.1f, 0.88f, 0.12f, 0.04f);   // lid
-                p.startNewSubPath (0.14f, 0.28f);                          // can, narrowing down
-                p.lineTo (0.86f, 0.28f);
-                p.lineTo (0.79f, 0.98f);
-                p.lineTo (0.21f, 0.98f);
-                p.closeSubPath();
-                p.addRectangle (0.34f, 0.40f, 0.09f, 0.46f);
-                p.addRectangle (0.57f, 0.40f, 0.09f, 0.46f);
-                p.setUsingNonZeroWinding (false);
-                break;
-
-            case Icon::rowsTaller:
-            case Icon::rowsShorter:
-                // Vertical zoom: two rules, and arrows pushing them apart or
-                // drawing them together -- the magnifier is the other axis.
-                p.addRectangle (0.06f, 0.0f, 0.88f, 0.1f);
-                p.addRectangle (0.06f, 0.9f, 0.88f, 0.1f);
-
-                if (icon == Icon::rowsTaller)
-                {
-                    p.addRectangle (0.44f, 0.34f, 0.12f, 0.32f);
-                    p.addTriangle (0.5f, 0.18f, 0.26f, 0.4f, 0.74f, 0.4f);
-                    p.addTriangle (0.5f, 0.82f, 0.26f, 0.6f, 0.74f, 0.6f);
-                }
-                else
-                {
-                    p.addRectangle (0.06f, 0.46f, 0.88f, 0.08f);
-                    p.addTriangle (0.5f, 0.4f, 0.28f, 0.18f, 0.72f, 0.18f);
-                    p.addTriangle (0.5f, 0.6f, 0.28f, 0.82f, 0.72f, 0.82f);
-                }
-                break;
-
-            case Icon::pitchCurve:
-            {
-                // A sung line: a scoop up into a held note that wavers.
-                juce::Path line;
-                line.startNewSubPath (0.04f, 0.86f);
-                line.cubicTo (0.22f, 0.86f, 0.24f, 0.42f, 0.4f, 0.42f);
-
-                for (int i = 0; i < 3; ++i)
-                {
-                    const auto x = 0.4f + (float) i * 0.18f;
-                    line.quadraticTo (x + 0.045f, 0.28f, x + 0.09f, 0.42f);
-                    line.quadraticTo (x + 0.135f, 0.56f, x + 0.18f, 0.42f);
-                }
-
-                p = stroked (line, 0.12f);
-                break;
-            }
-
-            case Icon::magnet:
-            {
-                // A horseshoe, open at the top, with its two poles marked off.
-                juce::Path shoe;
-                shoe.startNewSubPath (0.2f, 0.36f);
-                shoe.lineTo (0.2f, 0.54f);
-                shoe.cubicTo (0.2f, 1.0f, 0.8f, 1.0f, 0.8f, 0.54f);
-                shoe.lineTo (0.8f, 0.36f);
-                p = stroked (shoe, 0.26f);
-                p.addRectangle (0.07f, 0.04f, 0.26f, 0.24f);
-                p.addRectangle (0.67f, 0.04f, 0.26f, 0.24f);
-                break;
-            }
-
-            case Icon::zoomIn:
-            case Icon::zoomOut:
-            {
-                // A magnifier: the lens is a stroked circle, so it stays a ring
-                // without needing even-odd, and the handle starts at its rim.
-                juce::Path lens;
-                lens.addEllipse (0.06f, 0.06f, 0.66f, 0.66f);
-                p = stroked (lens, 0.12f);
-
-                juce::Path handle;
-                handle.startNewSubPath (0.62f, 0.62f);
-                handle.lineTo (0.94f, 0.94f);
-                p.addPath (stroked (handle, 0.16f));
-
-                p.addRectangle (0.24f, 0.35f, 0.3f, 0.09f);
-                if (icon == Icon::zoomIn)
-                    p.addRectangle (0.345f, 0.245f, 0.09f, 0.3f);
-                break;
-            }
+            case Icon::play:             return iconoir::play;
+            case Icon::pause:            return iconoir::pause;
+            case Icon::stop:             return iconoir::square;
+            case Icon::record:           return iconoir::circle;
+            case Icon::loop:             return iconoir::repeat;
+            case Icon::rewind:           return iconoir::rewind;
+            case Icon::fastForward:      return iconoir::forward;
+            case Icon::mixer:            return iconoir::candlestickChart;
+            case Icon::exportFile:       return iconoir::shareIos;
+            case Icon::undo:             return iconoir::undo;
+            case Icon::redo:             return iconoir::redo;
+            case Icon::save:             return iconoir::floppyDisk;
+            case Icon::open:             return iconoir::folder;
+            case Icon::instrument:       return iconoir::sineWave;
+            case Icon::pianoRoll:        return drawn::pianoRoll;
+            case Icon::plus:             return iconoir::plus;
+            case Icon::clone:            return iconoir::copy;
+            case Icon::menu:             return iconoir::moreHoriz;
+            case Icon::pencil:           return iconoir::editPencil;
+            case Icon::select:           return iconoir::cursorPointer;
+            case Icon::zoomIn:           return iconoir::zoomIn;
+            case Icon::zoomOut:          return iconoir::zoomOut;
+            case Icon::rowsTaller:       return iconoir::expandLines;
+            case Icon::rowsShorter:      return iconoir::compressLines;
+            case Icon::folder:           return iconoir::folder;
+            case Icon::audioFile:        return iconoir::voice;
+            case Icon::star:             return iconoir::star;
+            case Icon::arrowUp:          return iconoir::arrowUp;
+            case Icon::speaker:          return iconoir::soundHigh;
+            case Icon::capture:          return drawn::capture;
+            case Icon::keyboard:         return drawn::keyboard;
+            case Icon::trash:            return iconoir::trash;
+            case Icon::magnet:           return iconoir::magnet;
+            case Icon::pitchCurve:       return iconoir::easeCurveControlPoints;
+            case Icon::video:            return iconoir::mediaVideo;
+            case Icon::eraser:           return iconoir::erase;
+            case Icon::fill:             return iconoir::fillColor;
+            case Icon::onionSkin:        return iconoir::intersect;
+            case Icon::eye:              return iconoir::eye;
+            case Icon::eyeClosed:        return iconoir::eyeClosed;
+            case Icon::fullScreen:       return iconoir::expand;
+            case Icon::sidePanel:        return iconoir::layoutRight;
+            case Icon::paste:            return iconoir::pasteClipboard;
+            case Icon::settings:         return iconoir::settings;
+            case Icon::selectRectangle:  return iconoir::squareDashed;
+            case Icon::lasso:            return drawn::lasso;
+            case Icon::followPlayhead:   return drawn::followPlayhead;
+            case Icon::minus:            return iconoir::minus;
+            case Icon::cut:              return iconoir::scissor;
+            case Icon::check:            return iconoir::check;
+            case Icon::close:            return iconoir::xmark;
+            case Icon::move:             return drawn::move;
+            case Icon::stretch:          return iconoir::horizontalSplit;
+            case Icon::duplicate:        return iconoir::multiplePagesPlus;
+            case Icon::openWindow:       return iconoir::openNewWindow;
         }
 
-        p.applyTransform (juce::AffineTransform::scale (bounds.getWidth(), bounds.getHeight())
-                              .translated (bounds.getX(), bounds.getY()));
+        jassertfalse;
+        return iconoir::square;
+    }
+
+    // `shape` with every outline running clockwise. The stroke of a closed
+    // shape is two outlines, one inside the other and running opposite ways,
+    // which is what leaves the middle empty; running the same way, they fill
+    // it (by the non-zero rule).
+    inline juce::Path clockwise (const juce::Path& shape)
+    {
+        juce::Path out;
+        std::vector<juce::Point<float>> points;
+
+        const auto addOutline = [&]
+        {
+            if (points.empty())
+                return;
+
+            auto area = 0.0f;
+
+            for (size_t i = 0; i < points.size(); ++i)
+            {
+                const auto a = points[i], b = points[(i + 1) % points.size()];
+                area += a.x * b.y - b.x * a.y;
+            }
+
+            if (area < 0.0f)
+                std::reverse (points.begin(), points.end());
+
+            for (size_t i = 0; i < points.size(); ++i)
+                i == 0 ? out.startNewSubPath (points[i]) : out.lineTo (points[i]);
+
+            out.closeSubPath();
+            points.clear();
+        };
+
+        for (juce::PathFlatteningIterator it (shape, {}, 0.02f); it.next();)
+        {
+            if (it.subPathIndex == 0)   // a line's place in its outline: the first
+            {
+                addOutline();
+                points.push_back ({ it.x1, it.y1 });
+            }
+
+            points.push_back ({ it.x2, it.y2 });
+        }
+
+        addOutline();
+        return out;
+    }
+
+    // The icon to fill, in the largest square that fits in the middle of
+    // `bounds`.
+    inline juce::Path make (Icon icon, juce::Rectangle<float> bounds)
+    {
+        struct Shape { juce::Path stroke, fill; };
+
+        // Parsed once each. Only ever drawn from the message thread.
+        static std::map<Icon, Shape> parsed;
+        auto found = parsed.find (icon);
+
+        if (found == parsed.end())
+        {
+            const auto& glyph = glyphFor (icon);
+            found = parsed.emplace (icon, Shape { juce::Drawable::parseSVGPath (glyph.stroke),
+                                                  juce::Drawable::parseSVGPath (glyph.fill) }).first;
+        }
+
+        // Iconoir leaves a margin round every icon, for setting them in text.
+        // Here the layout leaves its own, so that one is cut off: the widest
+        // icons reach 1.25 to 22.75.
+        constexpr float grid = 24.0f, used = 21.5f;
+        const auto scale = juce::jmin (bounds.getWidth(), bounds.getHeight()) / used;
+        const auto transform = juce::AffineTransform::translation (-grid * 0.5f, -grid * 0.5f)
+                                   .scaled (scale)
+                                   .translated (bounds.getCentre());
+
+        // Iconoir's own weight, but never so thin that a small one fades.
+        const auto lineWidth = juce::jmax (1.5f * scale, 1.2f);
+
+        const juce::PathStrokeType pen (lineWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+
+        juce::Path p, solid;
+        pen.createStrokedPath (p, found->second.stroke, transform, 4.0f);
+        pen.createStrokedPath (solid, found->second.fill, transform, 4.0f);
+        p.addPath (clockwise (solid));
         return p;
     }
 } // namespace icons
@@ -691,7 +314,7 @@ public:
     {
         const auto font = getLookAndFeel().getTextButtonFont (*this, height);
         const auto label = getButtonText();
-        const auto iconSize = fixedIconSize > 0.0f ? fixedIconSize : juce::jlimit (9.0f, 13.0f, (float) height * 0.42f);
+        const auto iconSize = fixedIconSize > 0.0f ? fixedIconSize : sizeFor (height);
         const auto textWidth = label.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (font, label) + iconGap;
         return (int) std::ceil (iconSize + textWidth) + 2 * padding;
     }
@@ -732,7 +355,7 @@ public:
         // The symbol is sized from the button, so a toolbar button and a
         // transport button each get one in proportion.
         const auto iconSize = fixedIconSize > 0.0f ? fixedIconSize
-                                                   : juce::jlimit (9.0f, 13.0f, (float) getHeight() * 0.42f);
+                                                   : sizeFor (getHeight());
         const auto gap = label.isEmpty() ? 0.0f : iconGap;
 
         // Icon and word are centred as one block, so a button whose word
@@ -763,6 +386,9 @@ public:
 
 private:
     static constexpr float iconGap = 5.0f;
+
+    // An outline needs more room than a solid shape did to be read.
+    static float sizeFor (int buttonHeight)  { return juce::jlimit (11.0f, 16.0f, (float) buttonHeight * 0.54f); }
 
     Icon icon;
     bool flat = false;

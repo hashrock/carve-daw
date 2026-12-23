@@ -103,104 +103,35 @@ public:
             g.fillRoundedRectangle (area, 6.0f);
         }
 
-        const auto r = area.withSizeKeepingCentre (18.0f, 18.0f);
-        const auto c = r.getCentre();
-        juce::Path p;
-
-        switch (glyph)
-        {
-            case Glyph::move:
-            {
-                p.startNewSubPath (r.getX(), c.y);      p.lineTo (r.getRight(), c.y);
-                p.startNewSubPath (c.x, r.getY());      p.lineTo (c.x, r.getBottom());
-
-                auto head = [&p] (juce::Point<float> tip, juce::Point<float> back)
-                {
-                    const auto side = juce::Point<float> (back.y - tip.y, tip.x - back.x) * 0.8f;
-                    p.startNewSubPath (back + side);
-                    p.lineTo (tip);
-                    p.lineTo (back - side);
-                };
-
-                head ({ r.getX(), c.y }, { r.getX() + 4.0f, c.y });
-                head ({ r.getRight(), c.y }, { r.getRight() - 4.0f, c.y });
-                head ({ c.x, r.getY() }, { c.x, r.getY() + 4.0f });
-                head ({ c.x, r.getBottom() }, { c.x, r.getBottom() - 4.0f });
-                break;
-            }
-
-            case Glyph::stretch:
-                // An edge with an arrow off each side, as the resize cursor
-                // a mouse gets on the same edge: drag it either way. A bar
-                // with one arrow read as "to the start" or a tab.
-                p.startNewSubPath (c.x, r.getY() + 1.0f);           p.lineTo (c.x, r.getBottom() - 1.0f);
-                p.startNewSubPath (c.x - 3.5f, c.y);                p.lineTo (r.getX(), c.y);
-                p.startNewSubPath (r.getX() + 4.0f, c.y - 4.0f);    p.lineTo (r.getX(), c.y);
-                p.lineTo (r.getX() + 4.0f, c.y + 4.0f);
-                p.startNewSubPath (c.x + 3.5f, c.y);                p.lineTo (r.getRight(), c.y);
-                p.startNewSubPath (r.getRight() - 4.0f, c.y - 4.0f); p.lineTo (r.getRight(), c.y);
-                p.lineTo (r.getRight() - 4.0f, c.y + 4.0f);
-                break;
-
-            case Glyph::duplicate:
-                // Two squares and a plus in the front one: one more of these,
-                // here. The plus is what tells it from copy beside it, which
-                // is the same two sheets without one.
-                p.addRoundedRectangle (r.getX(), r.getY() + 5.0f, 12.0f, 12.0f, 2.0f);
-                p.addRoundedRectangle (r.getX() + 6.0f, r.getY(), 12.0f, 12.0f, 2.0f);
-                p.startNewSubPath (r.getX() + 6.0f, r.getY() + 8.0f);   p.lineTo (r.getX() + 6.0f, r.getY() + 14.0f);
-                p.startNewSubPath (r.getX() + 3.0f, r.getY() + 11.0f);  p.lineTo (r.getX() + 9.0f, r.getY() + 11.0f);
-                break;
-
-            case Glyph::copy:
-                // Two sheets, taller than wide, the front one lined like a
-                // page: onto the clipboard, to paste somewhere else.
-                p.addRoundedRectangle (r.getX() + 2.0f, r.getY() + 4.0f, 10.0f, 14.0f, 1.5f);
-                p.startNewSubPath (r.getX() + 6.0f, r.getY() + 1.0f);
-                p.lineTo (r.getRight() - 2.0f, r.getY() + 1.0f);
-                p.lineTo (r.getRight() - 2.0f, r.getBottom() - 4.0f);
-                p.startNewSubPath (r.getX() + 4.5f, r.getY() + 9.0f);   p.lineTo (r.getX() + 9.5f, r.getY() + 9.0f);
-                p.startNewSubPath (r.getX() + 4.5f, r.getY() + 12.5f);  p.lineTo (r.getX() + 9.5f, r.getY() + 12.5f);
-                break;
-
-            case Glyph::cut:
-                // Scissors, blades up.
-                p.addEllipse (r.getX() + 1.0f, r.getBottom() - 6.5f, 6.0f, 6.0f);
-                p.addEllipse (r.getRight() - 7.0f, r.getBottom() - 6.5f, 6.0f, 6.0f);
-                p.startNewSubPath (r.getX() + 6.0f, r.getBottom() - 5.5f);   p.lineTo (r.getRight() - 4.0f, r.getY() + 1.0f);
-                p.startNewSubPath (r.getRight() - 6.0f, r.getBottom() - 5.5f); p.lineTo (r.getX() + 4.0f, r.getY() + 1.0f);
-                break;
-
-            case Glyph::remove:
-                p.startNewSubPath (r.getX() + 2.0f, r.getY() + 2.0f);       p.lineTo (r.getRight() - 2.0f, r.getBottom() - 2.0f);
-                p.startNewSubPath (r.getRight() - 2.0f, r.getY() + 2.0f);   p.lineTo (r.getX() + 2.0f, r.getBottom() - 2.0f);
-                break;
-
-            case Glyph::done:   // a tick: finished with these, let them go
-                p.startNewSubPath (r.getX() + 1.0f, c.y + 1.0f);
-                p.lineTo (r.getX() + 6.5f, r.getBottom() - 2.0f);
-                p.lineTo (r.getRight() - 1.0f, r.getY() + 3.0f);
-                break;
-
-            case Glyph::open:   // a box with an arrow out of it: open this in its editor
-                p.startNewSubPath (r.getX() + 8.0f, r.getY() + 2.0f);
-                p.lineTo (r.getX() + 2.0f, r.getY() + 2.0f);
-                p.lineTo (r.getX() + 2.0f, r.getBottom() - 2.0f);
-                p.lineTo (r.getRight() - 2.0f, r.getBottom() - 2.0f);
-                p.lineTo (r.getRight() - 2.0f, r.getY() + 10.0f);
-                p.startNewSubPath (r.getX() + 8.0f, r.getY() + 10.0f);
-                p.lineTo (r.getRight() - 1.0f, r.getY() + 1.0f);
-                p.startNewSubPath (r.getRight() - 8.0f, r.getY() + 1.0f);
-                p.lineTo (r.getRight() - 1.0f, r.getY() + 1.0f);
-                p.lineTo (r.getRight() - 1.0f, r.getY() + 8.0f);
-                break;
-        }
-
         g.setColour (colour.withMultipliedAlpha (isEnabled() ? 1.0f : 0.3f));
-        g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.fillPath (icons::make (iconFor (glyph), area.withSizeKeepingCentre (20.0f, 20.0f)));
     }
 
 private:
+    static Icon iconFor (Glyph g)
+    {
+        switch (g)
+        {
+            case Glyph::move:      return Icon::move;
+
+            // An edge with an arrow off each side, as the resize cursor a
+            // mouse gets on the same edge: drag it either way.
+            case Glyph::stretch:   return Icon::stretch;
+
+            // The plus is what tells it from copy beside it: one more of
+            // these, here, not onto the clipboard.
+            case Glyph::duplicate: return Icon::duplicate;
+            case Glyph::copy:      return Icon::clone;
+            case Glyph::cut:       return Icon::cut;
+            case Glyph::remove:    return Icon::close;
+            case Glyph::done:      return Icon::check;        // finished with these, let them go
+            case Glyph::open:      return Icon::openWindow;   // in its editor
+        }
+
+        jassertfalse;
+        return Icon::close;
+    }
+
     Glyph glyph;
     juce::Colour colour;
     bool pressed = false, dragging = false;

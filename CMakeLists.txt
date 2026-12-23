@@ -1281,6 +1281,7 @@ target_sources(carve PRIVATE
     src/app/DrumPadGrid.cpp
     src/app/SlateEditor.h
     src/app/SlateEditor.cpp
+    src/app/SoundButton.h
     src/app/SoundFontEditor.h
     src/app/SfzEditor.h
     src/app/UtauEditor.h
@@ -1372,6 +1373,7 @@ target_sources(carve PRIVATE
     src/app/BreakEditor.cpp
     src/app/UtauEditor.cpp
     src/app/WavetableEditor.cpp
+    src/app/SoundButton.cpp
     src/app/SoundFontEditor.cpp
     src/app/SfzEditor.cpp
     src/app/DrumSynthEditor.cpp

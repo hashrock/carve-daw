@@ -479,7 +479,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton })
         b->setIconSize (13.5f);
 
-    playButton.setIconSize (15.0f);
+    playButton.setIconSize (17.0f);
 
     captureButton.setEnabled (false);
 
