@@ -1,546 +1,13 @@
 #include "MixerComponent.h"
-#include "AppSettings.h"
-#include "KeyNames.h"
-#include "FaderTaper.h"
-
-#include <map>
 
 #include "Fonts.h"
 #include "IconButton.h"
-
-#include "LevelMeterView.h"
-#include "plugins/EffectTypes.h"
-#include "EffectPreviewSource.h"
-#include "plugins/HostedInstance.h"
-#include "plugins/LiveShared.h"
-
-#include "sync/SongPlugins.h"
-#include "sync/TempoMap.h"
+#include "KeyNames.h"
 
 namespace carve::app
 {
 
-namespace
-{
-    // A strip's effect list scrolls under a dragging finger already, and the
-    // strip is narrow enough that the full touch width would take a fifth of
-    // it from the slot names. So on the iPad the bar is doubled, not more.
-    constexpr int mixerSlotScrollBarThickness = isTouchUi ? 12 : 6;
-
-    // A strip's rows, as tall as a finger needs on a touch screen: mute and
-    // solo, the group picker, a send's slider, the pan.
-    constexpr int keyRowHeight = forTouch (22, 36);
-    constexpr int groupRowHeight = forTouch (16, touchTarget::smallRow);
-    constexpr int sendRowHeight = forTouch (14, touchTarget::smallRow);
-    constexpr int panRowHeight = forTouch (18, touchTarget::smallRow);
-
-    // The name of the group a generator feeds, or nothing. One place, because
-    // three of them want it and a group renamed under a strip must not leave
-    // one of them showing the old name.
-    juce::String groupNameFor (const model::Song& song, const model::Generator& generator)
-    {
-        if (const auto group = song.findGroup (generator.getGroupId()))
-            return group->getName();
-
-        return {};
-    }
-
-    // The bin on a bus strip: a key like the M and S beside it, its symbol
-    // in their grey.
-    void styleRemoveKey (juce::TextButton& button)
-    {
-        FaderLookAndFeel::setKeyKind (button, FaderLookAndFeel::KeyKind::remove);
-        button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
-    }
-
-    juce::String formatDb (float db)
-    {
-        if (db <= -100.0f)
-            return "-inf";
-        return juce::String (db, 1);
-    }
-
-    // The dB readout under a fader, made a field the level can be typed into:
-    // a click opens it, Return sets the fader, Esc leaves it. Through the
-    // fader rather than the model, so each strip's own write -- and its undo
-    // -- is the one used, and the value is clamped to the fader's range.
-    void makeLevelTypeable (juce::Label& label, juce::Slider& fader, juce::UndoManager& undoManager)
-    {
-        label.setEditable (true, true, false);
-        label.setTooltip (TRANS ("Click to type a level in dB"));
-
-        label.onEditorShow = [&label]
-        {
-            if (auto* editor = label.getCurrentTextEditor())
-            {
-                editor->setJustification (juce::Justification::centred);
-                editor->setText (label.getText().upToFirstOccurrenceOf (" dB", false, false), false);
-                editor->selectAll();
-            }
-        };
-
-        label.onTextChange = [&label, &fader, &undoManager]
-        {
-            const auto text = label.getText().trim();
-            const bool silent = text.startsWithIgnoreCase ("-inf");
-
-            if (silent || text.containsAnyOf ("0123456789"))
-            {
-                const auto db = silent ? -100.0f : text.retainCharacters ("0123456789.,-+").replaceCharacter (',', '.').getFloatValue();
-                undoManager.beginNewTransaction();
-                fader.setValue (dbToFaderPosition (db), juce::sendNotificationSync);
-            }
-
-            // Whatever was typed, the readout says what the fader is at now.
-            label.setText (formatDb (faderPositionToDb ((float) fader.getValue())) + " dB",
-                           juce::dontSendNotification);
-        };
-    }
-
-    // The readout follows the level, except while it is being typed into.
-    void showLevel (juce::Label& label, float db)
-    {
-        if (! label.isBeingEdited())
-            label.setText (formatDb (db) + " dB", juce::dontSendNotification);
-    }
-} // namespace
-
-//==============================================================================
-// A label that passes its double clicks on. juce::Label handles them itself --
-// to start editing, which a non-editable one cannot do -- so they otherwise go
-// nowhere.
-class DoubleClickLabel : public juce::Label
-{
-public:
-    std::function<void()> onDoubleClick;
-
-    void mouseDoubleClick (const juce::MouseEvent& e) override
-    {
-        if (! e.mods.isPopupMenu() && onDoubleClick != nullptr)
-        {
-            onDoubleClick();
-            return;
-        }
-
-        juce::Label::mouseDoubleClick (e);
-    }
-};
-
-//==============================================================================
-// What every strip has: an insert chain in a scrolling Viewport above a fader,
-// the fader's typeable dB readout, and the undo and refresh rules its controls
-// follow. Each control is wired here once -- the guard that keeps refresh()
-// from writing back into the model, the undo step a drag or a click opens --
-// so a strip only says which model setter a control feeds, and a fifth kind of
-// strip gets the same rules without copying them.
-//
-// The controls are made and wired here but shown and placed by each strip:
-// which of them a strip carries, their order (and so which paints on top) and
-// their layout are its own.
-class MixerComponent::Strip : public juce::Component
-{
-public:
-    // ownerId is what the chain's EFFECTS node hangs off: a generator's,
-    // group's or return's id, or nothing for the master.
-    Strip (juce::String ownerIdToUse, model::EffectChain chain, juce::UndoManager& um)
-        : undoManager (um),
-          effectSlots (std::move (chain), um),
-          ownerId (std::move (ownerIdToUse))
-    {
-        dbLabel.setJustificationType (juce::Justification::centred);
-        dbLabel.setFont (uiFont (fonts::small));
-        dbLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
-        makeLevelTypeable (dbLabel, volumeSlider, undoManager);
-
-        showInViewport (effectSlots, effectViewport);
-    }
-
-    const juce::String& getOwnerId() const  { return ownerId; }
-
-    EffectSlotList& getEffectSlots()  { return effectSlots; }
-
-    // Only the chain: kept apart from refresh() because mixer moves arrive
-    // continuously while a fader is dragged and must not touch the slots.
-    void refreshEffects()  { effectSlots.refreshFromChain(); }
-
-protected:
-    // Below this the fader stops being aimable, so the slots scroll instead.
-    static constexpr int minFaderHeight = 110;
-
-    // The slot list is as tall as its chain; the viewport gives it whatever
-    // the strip can spare, and a new row re-runs the strip's layout.
-    void showInViewport (EffectSlotList& slots, juce::Viewport& viewport)
-    {
-        slots.onPreferredHeightChanged = [this] { resized(); };
-        viewport.setViewedComponent (&slots, false);
-        viewport.setScrollBarsShown (true, false);
-        viewport.setScrollBarThickness (mixerSlotScrollBarThickness);
-    }
-
-    // A chain taken off the top of area, given height -- or hidden when it
-    // gets none.
-    static void placeSlots (juce::Rectangle<int>& area, juce::Viewport& viewport,
-                            EffectSlotList& slots, int height)
-    {
-        if (height > 0)
-        {
-            viewport.setVisible (true);
-            viewport.setBounds (area.removeFromTop (height));
-            slots.setSize (viewport.getMaximumVisibleWidth(), slots.getPreferredHeight());
-        }
-        else
-        {
-            viewport.setVisible (false);
-        }
-    }
-
-    // The return and group strips' chain, over the fader. Unlike
-    // placeSlots it leaves the viewport as it was when there is no room,
-    // and allows a fixed 6 px for the scroll bar rather than asking the
-    // viewport; kept as it was, so those strips look as they did.
-    void placeBusSlots (juce::Rectangle<int>& area)
-    {
-        const auto slotHeight = juce::jmin (area.getHeight() - minFaderHeight,
-                                            effectSlots.getPreferredHeight());
-        if (slotHeight > 0)
-        {
-            auto slotArea = area.removeFromTop (slotHeight);
-            effectViewport.setBounds (slotArea);
-            effectSlots.setSize (slotArea.getWidth() - (effectSlots.getPreferredHeight() > slotHeight ? 6 : 0),
-                                 effectSlots.getPreferredHeight());
-            area.removeFromTop (4);
-        }
-    }
-
-    // The fader works in tracktion's fader-position space (0..1) so it gets
-    // the engine's own taper; the model stores the resulting dB, which
-    // write is handed.
-    void setUpFader (FaderLookAndFeel::FaderKind kind, float defaultDb, std::function<void (float db)> write)
-    {
-        volumeSlider.setSliderStyle (juce::Slider::LinearVertical);
-        volumeSlider.setSliderSnapsToMousePosition (false);   // see ChannelStrip's sends
-        FaderLookAndFeel::setKind (volumeSlider, kind);
-        volumeSlider.setRange (0.0, 1.0);
-        volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        volumeSlider.setDoubleClickReturnValue (true, dbToFaderPosition (defaultDb));
-        volumeSlider.onDragStart = [this] { undoManager.beginNewTransaction(); };
-        volumeSlider.onValueChange = [this, write]
-        {
-            if (! isRefreshing)
-                write (faderPositionToDb ((float) volumeSlider.getValue()));
-        };
-    }
-
-    void setUpPan (juce::Slider& pan, std::function<void (float)> write)
-    {
-        pan.setSliderStyle (juce::Slider::LinearHorizontal);
-        pan.setSliderSnapsToMousePosition (false);   // see ChannelStrip's sends
-        pan.setRange (-1.0, 1.0);
-        pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        pan.setDoubleClickReturnValue (true, 0.0);
-        pan.onDragStart = [this] { undoManager.beginNewTransaction(); };
-        pan.onValueChange = [this, &pan, write]
-        {
-            if (! isRefreshing)
-                write ((float) pan.getValue());
-        };
-    }
-
-    // A mute is an edit: one click, one undo step.
-    void setUpMute (juce::Button& mute, std::function<void (bool)> write)
-    {
-        mute.setClickingTogglesState (true);
-        FaderLookAndFeel::setKeyKind (mute, FaderLookAndFeel::KeyKind::mute);
-        mute.onClick = [this, &mute, write]
-        {
-            if (isRefreshing)
-                return;
-
-            undoManager.beginNewTransaction();
-            write (mute.getToggleState());
-        };
-    }
-
-    // A solo is not an edit (see Generator::setSoloed), so it opens no
-    // undo step.
-    void setUpSolo (juce::Button& solo, std::function<void (bool)> write)
-    {
-        solo.setClickingTogglesState (true);
-        FaderLookAndFeel::setKeyKind (solo, FaderLookAndFeel::KeyKind::solo);
-        solo.onClick = [this, &solo, write]
-        {
-            if (! isRefreshing)
-                write (solo.getToggleState());
-        };
-    }
-
-    juce::UndoManager& undoManager;
-
-    juce::Label dbLabel;
-    juce::Slider volumeSlider;
-    juce::Viewport effectViewport;
-    EffectSlotList effectSlots;
-
-    // Set while refresh() pulls the model into the controls, so none of
-    // their callbacks writes it straight back.
-    bool isRefreshing = false;
-
-private:
-    juce::String ownerId;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Strip)
-};
-
-//==============================================================================
-// One generator's strip.
-//
-// The insert slots sit above the fader, in a Viewport: a long chain scrolls
-// rather than squeezing the fader down to nothing.
-class MixerComponent::ChannelStrip : public Strip
-{
-public:
-    ChannelStrip (model::Generator generatorToShow, juce::UndoManager& um,
-                  const std::vector<model::Return>& returns)
-        : Strip (generatorToShow.getId(), generatorToShow.getEffectChain(), um),
-          generator (generatorToShow)
-    {
-        // One small send knob per return bus. All the way down reads as "off"
-        // and removes the SEND node, so an untouched send stays out of the
-        // file.
-        for (const auto& ret : returns)
-        {
-            auto row = std::make_unique<SendRow>();
-            row->returnId = ret.getId();
-
-            row->label.setText (ret.getName(), juce::dontSendNotification);
-            row->label.setFont (uiFont (fonts::small));
-            row->label.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
-            row->label.setInterceptsMouseClicks (false, false);
-
-            auto& slider = row->slider;
-            slider.setSliderStyle (juce::Slider::LinearHorizontal);
-            // A fader is grabbed where it is and moved from there, as on a desk and
-            // in every DAW: a click that jumped the level to the pointer was a
-            // sudden +10 dB on the way to fine-tuning it. Every linear slider in the
-            // mixer works this way.
-            slider.setSliderSnapsToMousePosition (false);
-            slider.setRange (sendOffDb, 6.0);
-            slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-            slider.setDoubleClickReturnValue (true, sendOffDb);
-
-            const auto returnId = ret.getId();
-            slider.onDragStart = [this] { undoManager.beginNewTransaction(); };
-            slider.onValueChange = [this, returnId, sliderPtr = &slider]
-            {
-                if (isRefreshing)
-                    return;
-
-                const auto db = (float) sliderPtr->getValue();
-
-                if (db <= sendOffDb + 0.5)
-                    generator.removeSend (returnId, &undoManager);
-                else
-                    generator.setSendGain (returnId, db, &undoManager);
-            };
-
-            addAndMakeVisible (row->label);
-            addAndMakeVisible (slider);
-            sendRows.push_back (std::move (row));
-        }
-
-        nameLabel.setJustificationType (juce::Justification::centred);
-        nameLabel.setFont (uiFont (fonts::normal));
-        nameLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8dc));
-
-        // Nothing on the strip says the name is a door, so the cursor does --
-        // there is no tooltip window over the mixer, and the window's help bar
-        // names the gesture instead.
-        nameLabel.setMouseCursor (juce::MouseCursor::PointingHandCursor);
-        nameLabel.onDoubleClick = [this]
-        {
-            if (onOpenGenerator)
-                onOpenGenerator();
-        };
-
-        setUpFader (FaderLookAndFeel::FaderKind::track, model::Generator::defaultVolumeDb,
-                    [this] (float db) { generator.setVolumeDb (db, &undoManager); });
-        setUpPan (panSlider, [this] (float pan) { generator.setPan (pan, &undoManager); });
-        setUpMute (muteButton, [this] (bool muted) { generator.setMuted (muted, &undoManager); });
-        setUpSolo (soloButton, [this] (bool soloed) { generator.setSoloed (soloed); });
-
-        groupButton.setButtonText (TRANS ("- group -"));
-        groupButton.onClick = [this]
-        {
-            if (onChooseGroup != nullptr)
-                onChooseGroup (groupButton.getScreenBounds());
-        };
-        groupButton.setTooltip (TRANS ("Which group bus this track plays through"));
-        FaderLookAndFeel::setKeyKind (groupButton, FaderLookAndFeel::KeyKind::plain);
-
-        for (auto* c : std::initializer_list<juce::Component*> {
-                 &nameLabel, &panSlider, &effectViewport, &meter, &volumeSlider, &dbLabel,
-                 &groupButton, &muteButton, &soloButton })
-            addAndMakeVisible (c);
-
-        // A reference track is never in the mix: no effects, sends, group,
-        // pan or mute. Its solo is what plays it, and its fader is a trim on
-        // it (on top of the loudness match).
-        if (generator.isReference())
-        {
-            for (auto* c : std::initializer_list<juce::Component*> { &panSlider, &effectViewport, &groupButton, &muteButton })
-                c->setVisible (false);
-
-            for (auto& row : sendRows)
-            {
-                row->label.setVisible (false);
-                row->slider.setVisible (false);
-            }
-
-            soloButton.setTooltip (TRANS ("Hear this reference instead of the mix (backslash)"));
-            volumeSlider.setTooltip (TRANS ("Trim on the reference, on top of the loudness match"));
-        }
-
-        refresh();
-    }
-
-    juce::String getGeneratorId() const  { return generator.getId(); }
-
-    // The group this track feeds, as the button shows it. The strip has the
-    // generator but not the song, so the name comes from the mixer.
-    void setGroupLabel (const juce::String& groupName)
-    {
-        groupButton.setButtonText (groupName.isNotEmpty() ? groupName : juce::String ("- group -"));
-        groupButton.setColour (juce::TextButton::textColourOffId,
-                               groupName.isNotEmpty() ? juce::Colour (0xffc9a76f)
-                                                      : juce::Colour (0xff7a7a84));
-    }
-
-    // Pressed, with the button's place on screen for the menu to drop from.
-    std::function<void (juce::Rectangle<int> screenArea)> onChooseGroup;
-
-    // Pulls the model back into the controls. Never fires the callbacks above,
-    // so a change made elsewhere (undo, another view) cannot bounce back into
-    // the model.
-    void refresh()
-    {
-        const juce::ScopedValueSetter<bool> svs (isRefreshing, true);
-
-        nameLabel.setText (generator.getName(), juce::dontSendNotification);
-        volumeSlider.setValue (dbToFaderPosition (generator.getVolumeDb()),
-                               juce::dontSendNotification);
-        panSlider.setValue (generator.getPan(), juce::dontSendNotification);
-        muteButton.setToggleState (generator.isMuted(), juce::dontSendNotification);
-        soloButton.setToggleState (generator.isSoloed(), juce::dontSendNotification);
-
-        for (auto& row : sendRows)
-        {
-            const auto send = generator.findSend (row->returnId);
-
-            if (! row->slider.isMouseButtonDown())
-                row->slider.setValue (send ? send->getGainDb() : sendOffDb,
-                                      juce::dontSendNotification);
-        }
-
-        showLevel (dbLabel, generator.getVolumeDb());
-    }
-
-    // Called every tick: the track's level after its fader, as carve-core
-    // played it.
-    void updateMeter (const PeakSource& peaks)
-    {
-        meter.update (peaks, generator.getId());
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        g.fillAll (juce::Colour (0xff2b2b30));
-        g.setColour (juce::Colour (0xff3a3a40));
-        g.drawVerticalLine (getWidth() - 1, 0.0f, (float) getHeight());
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (4, 4);
-
-        nameLabel.setBounds (area.removeFromTop (18));
-        area.removeFromTop (2);
-        panSlider.setBounds (area.removeFromTop (panRowHeight));
-        area.removeFromTop (4);
-
-        auto buttons = area.removeFromBottom (keyRowHeight);
-
-        if (generator.isReference())
-        {
-            // Solo alone, the whole width: it is the A/B switch.
-            soloButton.setBounds (buttons);
-            area.removeFromBottom (3);
-            dbLabel.setBounds (area.removeFromBottom (16));
-            area.removeFromBottom (4);
-            meter.setBounds (area.removeFromLeft (12));
-            area.removeFromLeft (4);
-            volumeSlider.setBounds (area);
-            return;
-        }
-
-        muteButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 2));
-        buttons.removeFromLeft (4);
-        soloButton.setBounds (buttons);
-
-        area.removeFromBottom (3);
-        groupButton.setBounds (area.removeFromBottom (groupRowHeight));
-        area.removeFromBottom (3);
-
-        for (auto it = sendRows.rbegin(); it != sendRows.rend(); ++it)
-        {
-            auto row = area.removeFromBottom (sendRowHeight);
-            (*it)->label.setBounds (row.removeFromLeft (30));
-            (*it)->slider.setBounds (row);
-        }
-
-        dbLabel.setBounds (area.removeFromBottom (16));
-        area.removeFromBottom (4);
-
-        // The chain gets the height it asks for, but never at the price of a
-        // fader too short to aim at: past that the slot list scrolls.
-        const auto slotsHeight = juce::jlimit (0,
-                                               juce::jmax (0, area.getHeight() - minFaderHeight),
-                                               effectSlots.getPreferredHeight());
-        placeSlots (area, effectViewport, effectSlots, slotsHeight);
-
-        if (slotsHeight > 0)
-            area.removeFromTop (4);
-
-        // meter on the left, fader on the right
-        meter.setBounds (area.removeFromLeft (12));
-        area.removeFromLeft (4);
-        volumeSlider.setBounds (area);
-    }
-
-    // Set by the mixer, which is the one that knows what opening a generator
-    // means; the strip only knows its name was double-clicked.
-    std::function<void()> onOpenGenerator;
-
-private:
-    model::Generator generator;
-
-    DoubleClickLabel nameLabel;
-    juce::Slider panSlider;
-    juce::TextButton muteButton { "M" }, soloButton { "S" }, groupButton { TRANS ("- group -") };
-
-    static constexpr double sendOffDb = -60.0;
-
-    struct SendRow
-    {
-        juce::String returnId;
-        juce::Label label;
-        juce::Slider slider;
-    };
-
-    std::vector<std::unique_ptr<SendRow>> sendRows;
-    LevelMeterView meter;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelStrip)
-};
+using namespace mixerstrip;
 
 //==============================================================================
 // The master bus: the master fader, the level at the very end of the graph,
@@ -550,14 +17,14 @@ private:
 // Like every other strip it edits the song model -- the MASTER node's level
 // and its EFFECTS, the same EFFECT nodes a generator carries -- so master
 // moves undo and save, and carve-core plays them from there.
-class MixerComponent::MasterStrip : public Strip,
+class MixerComponent::MasterStrip : public MixerStrip,
                                     private juce::ValueTree::Listener
 {
 public:
     // The master's own chain belongs to no generator, so its owner id is
     // empty -- what the song's automation targets take to mean the master.
     MasterStrip (model::MasterBus busToShow, juce::UndoManager& um)
-        : Strip ({}, busToShow.getEffectChain(), um),
+        : MixerStrip ({}, busToShow.getEffectChain(), um),
           bus (std::move (busToShow)),
           masterPluginsState (bus.state),
           masteringSlots (model::MasteringChain (bus.state).getEffectChain(), um)
@@ -736,11 +203,11 @@ private:
 // One return bus: its shared effects, its fader, and mute. Meterless -- the
 // return's level is audible in the master meter, and a per-return meter would
 // need a meter plugin on a track the model deliberately keeps minimal.
-class MixerComponent::ReturnStrip : public Strip
+class MixerComponent::ReturnStrip : public MixerStrip
 {
 public:
     ReturnStrip (model::Return returnToShow, juce::UndoManager& um)
-        : Strip (returnToShow.getId(), returnToShow.getEffectChain(), um),
+        : MixerStrip (returnToShow.getId(), returnToShow.getEffectChain(), um),
           ret (std::move (returnToShow))
     {
         nameLabel.setJustificationType (juce::Justification::centred);
@@ -834,11 +301,11 @@ private:
 // instrument to open, no sends (a group feeding a reverb is a thing, but a
 // bus of a bus is where this stops), and a name that is editable in place
 // because a group has no other window to be renamed from.
-class MixerComponent::GroupStrip : public Strip
+class MixerComponent::GroupStrip : public MixerStrip
 {
 public:
     GroupStrip (model::Group groupToShow, juce::UndoManager& um)
-        : Strip (groupToShow.getId(), groupToShow.getEffectChain(), um),
+        : MixerStrip (groupToShow.getId(), groupToShow.getEffectChain(), um),
           group (std::move (groupToShow))
     {
         nameLabel.setJustificationType (juce::Justification::centred);
@@ -947,8 +414,8 @@ private:
 };
 
 //==============================================================================
-MixerComponent::MixerComponent (juce::UndoManager& um)
-    : undoManager (um)
+MixerComponent::MixerComponent (juce::UndoManager& um, EffectWindows& windows)
+    : undoManager (um), effectWindows (windows)
 {
     // The strips inherit it, so every fader, pan and send is a hardware one.
     setLookAndFeel (&faderLookAndFeel);
@@ -976,9 +443,6 @@ MixerComponent::~MixerComponent()
 
 void MixerComponent::setSong (model::Song newSong)
 {
-    // The plugins these were editing belong to the song being replaced.
-    effectWindows.clear();
-
     song.state.removeListener (this);
     song = std::move (newSong);
     song.state.addListener (this);
@@ -1115,9 +579,9 @@ void MixerComponent::effectListChanged (const juce::ValueTree& parent)
             strip->refreshEffects();
 }
 
-std::vector<MixerComponent::Strip*> MixerComponent::getChainStrips() const
+std::vector<MixerStrip*> MixerComponent::getChainStrips() const
 {
-    std::vector<Strip*> all;
+    std::vector<MixerStrip*> all;
 
     for (auto& strip : strips)
         all.push_back (strip.get());
@@ -1131,26 +595,6 @@ std::vector<MixerComponent::Strip*> MixerComponent::getChainStrips() const
     return all;
 }
 
-void MixerComponent::wireEffectSlots (Strip& strip)
-{
-    wireEffectSlots (strip.getEffectSlots(), strip.getOwnerId());
-}
-
-// The slot list knows nothing about tracks or where its plugins live, so the
-// mixer -- which does -- hands it the things that need to know. Every chain on
-// every strip comes through here, so a new slot callback is wired once.
-void MixerComponent::wireEffectSlots (EffectSlotList& slots, const juce::String& ownerId)
-{
-    slots.onOpenEffectEditor = [this, ownerId] (const juce::String& effectId)
-    {
-        openEffectEditor (ownerId, effectId);
-    };
-    slots.onEffectAboutToBeRemoved = [this] (const juce::String& effectId)
-    {
-        closeEffectWindow (effectId);
-    };
-}
-
 void MixerComponent::rebuildStrips()
 {
     cancelPendingUpdate();
@@ -1162,8 +606,8 @@ void MixerComponent::rebuildStrips()
     // saw, which is why it used to do nothing.
     masterStrip = std::make_unique<MasterStrip> (song.getMasterBus(), undoManager);
 
-    wireEffectSlots (*masterStrip);
-    wireEffectSlots (masterStrip->getMasteringSlots(), model::MasteringChain::ownerId);
+    effectWindows.wire (masterStrip->getEffectSlots(), masterStrip->getOwnerId());
+    effectWindows.wire (masterStrip->getMasteringSlots(), model::MasteringChain::ownerId);
 
     masterStrip->setMasteringMode (masteringMode);
     masterStrip->onMasteringModeChanged = [this] (bool on)
@@ -1183,7 +627,7 @@ void MixerComponent::rebuildStrips()
         auto strip = std::make_unique<ChannelStrip> (generator, undoManager,
                                                      song.getReturns());
         const auto generatorId = generator.getId();
-        wireEffectSlots (*strip);
+        effectWindows.wire (strip->getEffectSlots(), strip->getOwnerId());
 
         strip->onOpenGenerator = [this, generatorId]
         {
@@ -1193,7 +637,7 @@ void MixerComponent::rebuildStrips()
 
         strip->onChooseGroup = [this, generatorId] (juce::Rectangle<int> screenArea)
         {
-            showGroupMenu (generatorId, screenArea);
+            showGroupMenu (*this, song, undoManager, generatorId, screenArea);
         };
 
         strip->setGroupLabel (groupNameFor (song, generator));
@@ -1208,7 +652,7 @@ void MixerComponent::rebuildStrips()
     {
         auto strip = std::make_unique<GroupStrip> (group, undoManager);
         const auto groupId = group.getId();
-        wireEffectSlots (*strip);
+        effectWindows.wire (strip->getEffectSlots(), strip->getOwnerId());
 
         strip->onRemove = [this, groupId]
         {
@@ -1229,7 +673,7 @@ void MixerComponent::rebuildStrips()
     {
         auto strip = std::make_unique<ReturnStrip> (ret, undoManager);
         const auto returnId = ret.getId();
-        wireEffectSlots (*strip);
+        effectWindows.wire (strip->getEffectSlots(), strip->getOwnerId());
 
         strip->onRemove = [this, returnId]
         {
@@ -1257,76 +701,6 @@ void MixerComponent::rebuildStrips()
         onContentWidthChanged();
 }
 
-
-
-void MixerComponent::showGroupMenu (const juce::String& generatorId, juce::Rectangle<int> screenArea)
-{
-    const auto generator = song.findGenerator (generatorId);
-
-    if (! generator)
-        return;
-
-    const auto groups = song.getGroups();
-    const auto current = generator->getGroupId();
-
-    enum { noneId = 1, newGroupId = 2, firstGroupId = 100 };
-
-    juce::PopupMenu menu;
-    menu.addItem (noneId, TRANS ("No group (straight to the master)"), true, current.isEmpty());
-    menu.addSeparator();
-
-    for (int i = 0; i < (int) groups.size(); ++i)
-        menu.addItem (firstGroupId + i, groups[(size_t) i].getName(), true,
-                      groups[(size_t) i].getId() == current);
-
-    menu.addSeparator();
-    menu.addItem (newGroupId, TRANS ("New Group..."));
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
-                        [safe = juce::Component::SafePointer (this), generatorId, groups] (int result)
-    {
-        if (safe == nullptr || result == 0)
-            return;
-
-        if (result == noneId)
-        {
-            safe->assignToGroup (generatorId, {});
-            return;
-        }
-
-        if (result == newGroupId)
-        {
-            safe->undoManager.beginNewTransaction();
-
-            // Made and joined in one transaction: a group is what putting a
-            // track in one produces, so undo has to take both back.
-            auto group = safe->song.addGroup ("Group " + juce::String ((int) safe->song.getGroups().size() + 1),
-                                              &safe->undoManager);
-
-            if (auto joining = safe->song.findGenerator (generatorId))
-                joining->setGroupId (group.getId(), &safe->undoManager);
-
-            return;
-        }
-
-        const auto index = (size_t) (result - firstGroupId);
-
-        if (index < groups.size())
-            safe->assignToGroup (generatorId, groups[index].getId());
-    });
-}
-
-void MixerComponent::assignToGroup (const juce::String& generatorId, const juce::String& groupId)
-{
-    auto generator = song.findGenerator (generatorId);
-
-    if (! generator || generator->getGroupId() == groupId)
-        return;
-
-    undoManager.beginNewTransaction();
-    generator->setGroupId (groupId, &undoManager);
-}
-
 void MixerComponent::setMasteringMode (bool on)
 {
     masteringMode = on;
@@ -1335,227 +709,8 @@ void MixerComponent::setMasteringMode (bool on)
         masterStrip->setMasteringMode (on);
 }
 
-std::optional<model::Effect> MixerComponent::findEffect (const juce::String& effectId) const
-{
-    std::optional<model::Effect> found;
-    sync::forEachEffect (song, [&found, &effectId] (model::Effect effect)
-    {
-        if (! found && effect.getId() == effectId)
-            found = std::move (effect);
-    });
-    return found;
-}
-
-// What only the mixer knows of an effect its window draws: whether it plays
-// (enabled, and for the mastering chain's, in mastering mode -- the chain is
-// bypassed otherwise), the Ducker's kick, and the tempo at the playhead.
-EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId, const juce::String& effectId)
-{
-    EffectGraphContext context;
-
-    context.isActive = [this, ownerId, effectId]
-    {
-        const auto effect = findEffect (effectId);
-        return effect && effect->isEnabled() && (ownerId != model::MasteringChain::ownerId || masteringMode);
-    };
-
-    context.triggerName = [this, effectId]
-    {
-        if (const auto effect = findEffect (effectId))
-            if (const auto kick = song.findDuckerTrigger (*effect))
-                return kick->getName();
-
-        return juce::String();
-    };
-
-    context.secondsPerBeat = [this]
-    {
-        const sync::TempoMap tempo (song);
-        const auto seconds = playheadSeconds != nullptr ? playheadSeconds() : 0.0;
-        return 60.0 / juce::jmax (1.0, tempo.bpmAt (tempo.beatAt (juce::jmax (0.0, seconds))));
-    };
-
-    // What it would do to what is ahead, for a type that draws that. No
-    // track beside it at first; a sidechain's source is drawn regardless.
-    if (const auto effect = findEffect (effectId))
-        if (const auto* row = plugins::findEffectDescriptor (effect->getType());
-            row != nullptr && row->preview != plugins::EffectPreviewKind::none)
-            context.preview = std::make_shared<EffectPreviewSource> (EffectPreviewSource::Setup {
-                song.state, [this] { return playheadSeconds != nullptr ? playheadSeconds() : 0.0; },
-                effectId, juce::String(), row->preview,
-                [this] { return loopSeconds != nullptr ? loopSeconds() : juce::Range<double>(); },
-                [this] { return auditionSource != nullptr ? auditionSource() : std::nullopt; },
-                row->picksSidechainOnPicture() && song.findGenerator (ownerId)
-                    ? [this, ownerId, effectId] (const juce::String& sourceId, bool ownUndoStep)
-                      {
-                          auto e = findEffect (effectId);
-                          const auto heard = song.findGenerator (sourceId);
-                          if (! e || (sourceId.isNotEmpty() && (sourceId == ownerId || ! heard || ! heard->makesSound())))
-                              return false;
-                          if (ownUndoStep)
-                              undoManager.beginNewTransaction();
-                          e->setDuckSourceId (sourceId, &undoManager);
-                          return true;
-                      }
-                    : std::function<bool (const juce::String&, bool)>() });
-
-    // As it was last turned in any effect's window.
-    constexpr auto foresightKey = "effectForesight";
-    context.foresight = AppSettings::get().getBoolValue (foresightKey, true);
-    context.keepForesight = [foresightKey] (bool on) { AppSettings::get().setValue (foresightKey, on); };
-
-    return context;
-}
-
-void MixerComponent::openEffectEditor (const juce::String& ownerId, const juce::String& effectId)
-{
-    if (auto existing = effectWindows.find (effectId); existing != effectWindows.end())
-    {
-        existing->second.window->toFront (true);
-        return;
-    }
-
-    const auto effect = findEffect (effectId);
-
-    if (! effect)
-        return;
-
-    // destruction is deferred: the close callback runs inside the window's own
-    // member function
-    auto onClose = [safe = juce::Component::SafePointer (this), effectId]
-    {
-        juce::MessageManager::callAsync ([safe, effectId]
-        {
-            if (safe != nullptr)
-                safe->effectWindows.erase (effectId);
-        });
-    };
-
-    OpenEffectWindow open;
-
-    // An external effect (no row in the effect table) brings its own UI, from
-    // the instance the sync keeps for the effect's model id; one of Carve's
-    // gets its knobs, on the effect's tree in the song.
-    const auto* row = plugins::findEffectDescriptor (effect->getType());
-
-    if (row == nullptr)
-    {
-        open.hosted = plugins::LiveShared::findObject<plugins::HostedInstance> (plugins::LiveShared::effectKey (effectId));
-
-        if (open.hosted != nullptr && open.hosted->getPlugin() != nullptr)
-            open.window = std::make_unique<PluginEditorWindow> (open.hosted, std::move (onClose));
-    }
-    else
-    {
-        open.state = effect->getInternalState();
-
-        if (! open.state.isValid())
-            return;   // the sync has not stored this one's settings yet
-
-        // The compressor has a sidechain input; the picker lets the user feed
-        // another generator into it. The choice is written to the model, so it
-        // saves and undoes like everything else; the engine routes the audio.
-        EffectWindowSource source { { plugins::LiveShared::effectKey (effectId), open.state, &undoManager },
-                                    makeGraphContext (ownerId, effectId), std::nullopt };
-        const auto sidechain = row->sidechain;
-
-        if (sidechain == plugins::EffectSidechain::audio && ! row->picksSidechainOnPicture())
-        {
-            if (auto generator = song.findGenerator (ownerId))
-            {
-                SidechainPicker built;
-                built.currentSourceId = effect->getSidechainSourceId();
-
-                // Every generator but the one this compressor sits on: a
-                // track feeding its own compressor's trigger is just
-                // ordinary compression with extra steps.
-                for (const auto& sidechainSource : song.getSoundingGenerators())
-                    if (sidechainSource.getId() != ownerId)
-                        built.sources.push_back ({ sidechainSource.getId(), sidechainSource.getName() });
-
-                built.onSourceChanged = [this, effectId] (const juce::String& sourceId)
-                {
-                    if (auto e = findEffect (effectId))
-                    {
-                        undoManager.beginNewTransaction();
-                        e->setSidechainSourceId (sourceId, &undoManager);
-                    }
-                };
-
-                source.sidechainPicker = std::move (built);
-            }
-        }
-
-        if (sidechain == plugins::EffectSidechain::kickTrigger)
-            source.sidechainPicker = makeDuckerTriggerPicker (ownerId, effectId);
-
-        open.window = std::make_unique<EffectParameterWindow> (std::move (source), std::move (onClose));
-    }
-
-    if (open.window != nullptr)
-        effectWindows[effectId] = std::move (open);
-}
-
-// The Ducker's trigger: only Kick Designers, and only the ones the model
-// allows for this chain (see Song::getDuckerTriggerCandidates). Any chain can
-// carry one -- a generator, a group, a return -- so the effect is found
-// through the chain site rather than as a generator's.
-SidechainPicker MixerComponent::makeDuckerTriggerPicker (const juce::String& ownerId, const juce::String& effectId)
-{
-    SidechainPicker built;
-    built.prefix = TRANS ("Trigger: ");
-    built.noneText = TRANS ("Trigger: none (no ducking)");
-
-    if (auto effect = findEffect (effectId))
-        if (auto kick = song.findDuckerTrigger (*effect))
-            built.currentSourceId = kick->getId();
-
-    for (const auto& kick : song.getDuckerTriggerCandidates (ownerId))
-        built.sources.push_back ({ kick.getId(), kick.getName() });
-
-    built.onSourceChanged = [this, effectId] (const juce::String& kickId)
-    {
-        if (auto effect = findEffect (effectId))
-        {
-            undoManager.beginNewTransaction();
-            song.setDuckerTrigger (*effect, kickId, &undoManager);
-        }
-    };
-
-    return built;
-}
-
-void MixerComponent::closeEffectWindow (const juce::String& effectId)
-{
-    effectWindows.erase (effectId);
-}
-
-void MixerComponent::closeStaleEffectWindows()
-{
-    if (effectWindows.empty())
-        return;
-
-    juce::StringArray stale;
-
-    for (const auto& [effectId, open] : effectWindows)
-    {
-        const auto effect = findEffect (effectId);
-        const bool same = effect && (open.hosted != nullptr
-                                         ? plugins::LiveShared::findObject<plugins::HostedInstance> (plugins::LiveShared::effectKey (effectId)) == open.hosted
-                                         : effect->getInternalState() == open.state);
-        if (! same)
-            stale.add (effectId);
-    }
-
-    // Erasing inside the loop above would invalidate it.
-    for (const auto& effectId : stale)
-        effectWindows.erase (effectId);
-}
-
 void MixerComponent::timerCallback()
 {
-    closeStaleEffectWindows();
-
     for (auto& strip : strips)
         strip->updateMeter (peakSource);
 

@@ -391,6 +391,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     // chose it ("corePlayback" in the settings) is gone; a stored value is
     // ignored.
     startCorePlayback();
+    wireEffectWindows();
 
     // An empty song, not the demo: the app opens on the user's next piece,
     // and the demo is a menu item away for anyone who wants to see one.
@@ -443,6 +444,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
     generatorWindow.reset();
     mixerWindow.reset();
+    effectWindows.closeAll();
     videoWindow.reset();
     exportWindow.reset();
     missingMediaWindow.reset();   // it was about the song that just went away
@@ -512,6 +514,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     transportBar->setSong (song);
     playlist.setSong (song);
     clipProperties.setSong (song);
+    effectWindows.setSong (song);
     generatorController->setSong (song);   // fires onSelectionChanged -> updates piano roll
 
     // Last, because handing the song to the views can write to the tree and a

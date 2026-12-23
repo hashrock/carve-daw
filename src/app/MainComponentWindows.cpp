@@ -246,6 +246,28 @@ void MainComponent::videoChanged()
                                                   [] (const model::Generator& g) { return g.isVisualSampler(); }));
 }
 
+void MainComponent::wireEffectWindows()
+{
+    // An effect's window draws in the tempo at the playhead (the Ducker's
+    // beat): the app's transport, which carve-core plays from.
+    effectWindows.setPlayheadSource ([safe = juce::Component::SafePointer (this)]
+    {
+        return safe != nullptr && safe->transportBar != nullptr ? safe->transportBar->getTransport().getPosition() : 0.0;
+    });
+    effectWindows.setLoopSource ([safe = juce::Component::SafePointer (this)]
+    {
+        if (safe == nullptr || safe->transportBar == nullptr || ! safe->transportBar->getTransport().isLooping())
+            return juce::Range<double>();
+        return safe->transportBar->getTransport().getLoopRange();
+    });
+    // The one playback is playing (coreSongChanged loads it), so the preview
+    // and what is heard never disagree about Pattern mode.
+    effectWindows.setAuditionSource ([safe = juce::Component::SafePointer (this)]
+    {
+        return safe != nullptr && safe->liveSync != nullptr ? safe->liveSync->getAudition() : std::nullopt;
+    });
+}
+
 void MainComponent::openMixer()
 {
     if (mixerWindow != nullptr)
@@ -266,26 +288,7 @@ void MainComponent::openMixer()
     {
         return safe != nullptr && safe->handleGlobalKey (key);
     };
-    mixerWindow = std::make_unique<MixerWindow> (undoManager, std::move (onClose), std::move (keyHandler));
-
-    // An effect's window draws in the tempo at the playhead (the Ducker's
-    // beat): the app's transport, which carve-core plays from.
-    mixerWindow->setPlayheadSource ([safe = juce::Component::SafePointer (this)]
-    {
-        return safe != nullptr && safe->transportBar != nullptr ? safe->transportBar->getTransport().getPosition() : 0.0;
-    });
-    mixerWindow->setLoopSource ([safe = juce::Component::SafePointer (this)]
-    {
-        if (safe == nullptr || safe->transportBar == nullptr || ! safe->transportBar->getTransport().isLooping())
-            return juce::Range<double>();
-        return safe->transportBar->getTransport().getLoopRange();
-    });
-    // The one playback is playing (coreSongChanged loads it), so the preview
-    // and what is heard never disagree about Pattern mode.
-    mixerWindow->setAuditionSource ([safe = juce::Component::SafePointer (this)]
-    {
-        return safe != nullptr && safe->liveSync != nullptr ? safe->liveSync->getAudition() : std::nullopt;
-    });
+    mixerWindow = std::make_unique<MixerWindow> (undoManager, effectWindows, std::move (onClose), std::move (keyHandler));
 
     // The same door the playlist's row label is, so the mixer needs no way of
     // its own to get at a generator's editor.
@@ -338,6 +341,7 @@ void MainComponent::updatePeakSources()
 void MainComponent::setMasteringMode (bool on)
 {
     masteringMode = on;
+    effectWindows.setMasteringMode (on);
 
     // Heard at once: playback takes the song again, through the chain or
     // past it. (An export asks for its own, CoreExportRequest.)

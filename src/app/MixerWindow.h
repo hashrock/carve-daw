@@ -21,7 +21,7 @@ namespace carve::app
 class MixerWindow : public juce::DocumentWindow
 {
 public:
-    MixerWindow (juce::UndoManager& um,
+    MixerWindow (juce::UndoManager& um, EffectWindows& effectWindows,
                  std::function<void()> onCloseCallback,
                  std::function<bool (const juce::KeyPress&)> keyHandler)
         : juce::DocumentWindow ("Mixer",
@@ -30,7 +30,7 @@ public:
           onClose (std::move (onCloseCallback)),
           onKey (std::move (keyHandler)),
           settings (createSettingsFile()),
-          mixer (um)
+          mixer (um, effectWindows)
     {
         viewport.setViewedComponent (&mixer, false);
         viewport.setScrollBarsShown (false, true);
@@ -77,12 +77,6 @@ public:
     // to change it.
     void setMasteringMode (bool on)  { mixer.setMasteringMode (on); }
     void setPeakSource (PeakSource source)  { mixer.setPeakSource (std::move (source)); }
-    void setPlayheadSource (std::function<double()> source)  { mixer.setPlayheadSource (std::move (source)); }
-    void setLoopSource (std::function<juce::Range<double>()> source)  { mixer.setLoopSource (std::move (source)); }
-    void setAuditionSource (std::function<std::optional<sync::Audition>()> source)
-    {
-        mixer.setAuditionSource (std::move (source));
-    }
 
     void setMasteringModeHandler (std::function<void (bool)> handler)
     {

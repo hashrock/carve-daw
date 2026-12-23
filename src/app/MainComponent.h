@@ -5,6 +5,7 @@
 #include "AudioDevices.h"
 #include "GeneratorController.h"
 #include "GeneratorWindow.h"
+#include "EffectWindows.h"
 #include "MixerWindow.h"
 #include "VideoWindow.h"
 #include "ClipPropertiesPanel.h"
@@ -416,6 +417,10 @@ private:
     std::shared_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<PluginScanWindow> pluginScanWindow;
     std::unique_ptr<GeneratorWindow> generatorWindow;
+    // The insert effects' editors, opened from the mixer or the track panel;
+    // before both, which wire their slots to it.
+    EffectWindows effectWindows { undoManager };
+    void wireEffectWindows();
     std::unique_ptr<MixerWindow> mixerWindow;
     std::unique_ptr<VideoWindow> videoWindow;
     visual::VisualScene visualScene;

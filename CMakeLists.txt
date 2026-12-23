@@ -1310,6 +1310,10 @@ target_sources(carve PRIVATE
     src/app/AudioDevices.cpp
     src/app/AppSettings.h
     src/app/AppSettings.cpp
+    src/app/ChannelStrip.h
+    src/app/ChannelStrip.cpp
+    src/app/EffectWindows.h
+    src/app/EffectWindows.cpp
     src/app/MixerComponent.h
     src/app/MixerComponent.cpp
     src/app/MixerWindow.h
