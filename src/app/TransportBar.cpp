@@ -25,7 +25,6 @@ namespace
     const juce::Colour fieldFill (0xff141417);
     const juce::Colour fieldText (0xffe2e2e6);
     const juce::Colour divider (juce::Colours::white.withAlpha (0.08f));
-    const juce::Colour accent (0xffe08a3c);
 
     juce::Font lcdFont()
     {
@@ -69,8 +68,8 @@ NumberDisplay::NumberDisplay (int digits)
     value.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     value.setColour (juce::Label::textWhenEditingColourId, juce::Colours::white);
     value.setColour (juce::TextEditor::backgroundColourId, fieldFill);
-    value.setColour (juce::Label::outlineWhenEditingColourId, accent);
-    value.setColour (juce::TextEditor::highlightColourId, accent.withAlpha (0.5f));
+    setAccentColour (value, juce::Label::outlineWhenEditingColourId, palette::strongAccent);
+    setAccentColour (value, juce::TextEditor::highlightColourId, [] { return palette::strongAccent().withAlpha (0.5f); });
     value.setJustificationType (juce::Justification::centredRight);
     value.setEditable (false, true, false);
     value.setBorderSize ({ 0, 3, 0, 3 });
@@ -329,7 +328,7 @@ void PlayModeSwitch::paint (juce::Graphics& g)
 
     // The lit half is a filled segment, as a tool that is chosen is.
     const auto lit = patternMode ? area.withWidth (half) : area.withTrimmedLeft (half);
-    g.setColour (accent);
+    g.setColour (palette::strongAccent());
     g.fillRoundedRectangle (lit, 5.0f);
 
     g.setColour (panelEdge.brighter (0.2f));
@@ -337,7 +336,7 @@ void PlayModeSwitch::paint (juce::Graphics& g)
 
     auto drawHalf = [&] (juce::Rectangle<float> r, const juce::String& text, bool on)
     {
-        g.setColour (on ? juce::Colours::black : juce::Colour (0xffb8b8c0));
+        g.setColour (on ? palette::onStrongAccent() : juce::Colour (0xffb8b8c0));
         g.setFont (playModeFont());
         g.drawText (text, r, juce::Justification::centred, false);
     };
@@ -446,8 +445,8 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
 
     masteringButton.setClickingTogglesState (false);   // MainComponent sets the state
     masteringButton.setToggleState (true, juce::dontSendNotification);
-    masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (palette::accent));
-    masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (palette::onAccent));
+    setAccentColour (masteringButton, juce::TextButton::buttonOnColourId, palette::accent);
+    setAccentColour (masteringButton, juce::TextButton::textColourOnId, palette::onAccent);
     masteringButton.setTooltip (TRANS ("Mastering mode is on: you are hearing the mastering chain. Click to turn it off (Shift+Cmd+M)"));
     masteringButton.onClick = [this] { if (onToggleMastering) onToggleMastering(); };
     addChildComponent (masteringButton);
@@ -456,7 +455,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     followButton.setToggleState (AppSettings::get().getBoolValue (followPlayheadKey, true), juce::dontSendNotification);
     followButton.setTooltip (TRANS ("Scroll along with the playhead while playing"));
     followButton.setTitle (TRANS ("Follow the playhead"));
-    followButton.setColour (juce::TextButton::textColourOnId, accent);
+    setAccentColour (followButton, juce::TextButton::textColourOnId, palette::strongAccent);
     followButton.onClick = [this] { AppSettings::get().setValue (followPlayheadKey, followButton.getToggleState()); };
 
     rewindButton.setTooltip (TRANS ("Back a bar"));
@@ -485,7 +484,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     captureButton.setEnabled (false);
 
     // Play is lit while the song runs, the way the pattern lamp is.
-    playButton.setColour (juce::TextButton::textColourOnId, accent);
+    setAccentColour (playButton, juce::TextButton::textColourOnId, palette::strongAccent);
 
     // Red rather than the app's accent: the one control whose colour is a
     // convention older than any of this.
@@ -1011,7 +1010,7 @@ void TransportBar::paint (juce::Graphics& g)
         // sitting together, and the bar has edges enough.
         const auto lamp = juce::Rectangle<float> (8.0f, 8.0f)
                               .withCentre ({ (float) documentPanel.getX() + 12.0f, (float) documentPanel.getCentreY() });
-        g.setColour (unsaved ? accent : juce::Colour (0xff3a3a40));
+        g.setColour (unsaved ? palette::strongAccent() : juce::Colour (0xff3a3a40));
         g.fillEllipse (lamp);
     }
 

@@ -2,6 +2,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "AccentColour.h"
+
 namespace carve::app
 {
 
@@ -26,10 +28,11 @@ namespace carve::app
 // And a value is lit on the side that has been filled: a slider's track and a
 // progress bar's bar are amber over a dark groove, as a knob's swept arc is.
 // JUCE's default draws the filled side darker than the empty one.
+//
+// Amber is the accent as it starts: the user can pick another, so it is not
+// among the constants here but in AccentColour.h.
 namespace palette
 {
-    constexpr juce::uint32 accent = 0xffe0a24f;       // the app's orange
-    constexpr juce::uint32 onAccent = 0xff1c1c20;     // ink on an amber fill
     constexpr juce::uint32 danger = 0xffe0604f;       // a button that deletes
 
     constexpr juce::uint32 buttonFill = 0xff3a3a42;   // an ordinary button
@@ -73,11 +76,14 @@ inline void setButtonRole (juce::Button& button, ButtonRole role)
 {
     button.getProperties().set (detail::buttonRoleProperty, (int) role);
 
+    clearAccentColour (button, juce::TextButton::buttonColourId);
+    clearAccentColour (button, juce::TextButton::textColourOffId);
+
     switch (role)
     {
         case ButtonRole::primary:
-            button.setColour (juce::TextButton::buttonColourId, juce::Colour (palette::accent));
-            button.setColour (juce::TextButton::textColourOffId, juce::Colour (palette::onAccent));
+            setAccentColour (button, juce::TextButton::buttonColourId, palette::accent);
+            setAccentColour (button, juce::TextButton::textColourOffId, palette::onAccent);
             break;
 
         case ButtonRole::destructive:

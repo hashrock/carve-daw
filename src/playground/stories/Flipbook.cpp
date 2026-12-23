@@ -348,12 +348,12 @@ CARVE_STORY ("Flipbook", "FlipbookSizePicker")
 {
     story.add ("Pen's size", []
     {
-        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::thinBrush, juce::Colour (0xffe0a24f));
+        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::thinBrush);
     });
 
     story.add ("Thickest", []
     {
-        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::brushSizes.back(), juce::Colour (0xffe0a24f));
+        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::brushSizes.back());
     });
 }
 

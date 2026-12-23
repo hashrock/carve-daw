@@ -33,8 +33,8 @@ ElectricBassEditor::ElectricBassEditor (plugins::PluginRef ref)
         b.setButtonText (Plugin::getTechniqueName ((Technique) i));
         b.setClickingTogglesState (true);
         b.setRadioGroupId (1);
-        b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (graphs::colours::accent));
-        b.setColour (juce::TextButton::textColourOnId, juce::Colour (graphs::colours::background));
+        setAccentColour (b, juce::TextButton::buttonOnColourId, palette::accent);
+        setAccentColour (b, juce::TextButton::textColourOnId, palette::onAccent);
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
                              | (i < Plugin::numTechniques - 1 ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i]
@@ -361,7 +361,7 @@ void ElectricBassEditor::StringGraph::paintPlot (juce::Graphics& g, juce::Rectan
         const auto h = comb.getHeight() * weight * std::pow (10.0f, -mutedDb / 40.0f);
         const auto bar = juce::Rectangle<float> (barWidth * 0.55f, h)
                              .withPosition (comb.getX() + barWidth * ((float) k - 1.0f + 0.22f), comb.getBottom() - h);
-        g.setColour (juce::Colour (graphs::colours::accent).withAlpha (asRecorded ? 0.35f : 0.85f));
+        g.setColour (palette::accent().withAlpha (asRecorded ? 0.35f : 0.85f));
         g.fillRect (bar);
     }
 }
@@ -378,7 +378,7 @@ std::vector<ElectricBassEditor::StringGraph::Handle> ElectricBassEditor::StringG
     const bool asRecorded = pick < 0.03f;
     const auto y = stringY();
 
-    return { { { xFor (asRecorded ? 0.1f : pick), y - (asRecorded ? 0.0f : 9.0f) }, juce::Colour (graphs::colours::accent),
+    return { { { xFor (asRecorded ? 0.1f : pick), y - (asRecorded ? 0.0f : 9.0f) }, palette::accent(),
                "Pluck", p->pick->getCurrentValueAsStringWithLabel(), asRecorded },
              { { xFor (0.012f + mute * muteWidth), y - 22.0f }, juce::Colour (graphs::colours::teal),
                "Palm Mute", p->mute->getCurrentValueAsStringWithLabel(), mute <= 0.0f } };
@@ -665,9 +665,9 @@ void ElectricBassEditor::EnvelopeGraph::paintPlot (juce::Graphics& g, juce::Rect
     area.lineTo (area.getCurrentPosition().x, plot.getBottom());
     area.lineTo (plot.getX(), plot.getBottom());
     area.closeSubPath();
-    g.setColour (juce::Colour (graphs::colours::accent).withAlpha (0.15f));
+    g.setColour (palette::accent().withAlpha (0.15f));
     g.fillPath (area);
-    g.setColour (juce::Colour (graphs::colours::accent));
+    g.setColour (palette::accent());
     g.strokePath (mine, juce::PathStrokeType (1.6f));
 }
 
@@ -693,7 +693,7 @@ std::vector<ElectricBassEditor::EnvelopeGraph::Handle> ElectricBassEditor::Envel
     const auto ref = reference();
     const auto value = p->sustain->getCurrentValue();
     return { { { xFor (t), yFor (20.0 * std::log10 (juce::jmax (1.0e-9, editor.current.levelAt (t))) - ref) },
-               juce::Colour (graphs::colours::accent), "Sustain", p->sustain->getCurrentValueAsStringWithLabel(),
+               palette::accent(), "Sustain", p->sustain->getCurrentValueAsStringWithLabel(),
                std::abs (value - 1.0f) < 1.0e-3f } };
 }
 
@@ -794,7 +794,7 @@ void ElectricBassEditor::LegatoGraph::paintPlot (juce::Graphics& g, juce::Rectan
     pitch.lineTo (xFor (changeAt + (tech == Technique::slide ? glide : 0.0)), highY());
     pitch.lineTo (xFor (axisSeconds), highY());
 
-    g.setColour (juce::Colour (graphs::colours::accent));
+    g.setColour (palette::accent());
     g.strokePath (pitch, juce::PathStrokeType (2.0f));
 
     if (tech == Technique::slide)
@@ -843,7 +843,7 @@ std::vector<ElectricBassEditor::LegatoGraph::Handle> ElectricBassEditor::LegatoG
     if (p->getTechnique() == Technique::slide)
     {
         const auto end = xFor (changeAt + p->slideTime->getCurrentValue());
-        return { { { end, highY() }, juce::Colour (graphs::colours::accent),
+        return { { { end, highY() }, palette::accent(),
                    "Slide Time", p->slideTime->getCurrentValueAsStringWithLabel() },
                  { { end, levelY (slideDropDb * (1.0f - p->slideHold->getCurrentValue())) }, juce::Colour (graphs::colours::teal),
                    "Slide Hold", p->slideHold->getCurrentValueAsStringWithLabel() } };

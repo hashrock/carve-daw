@@ -65,7 +65,8 @@ inline juce::Font atLeastMinimumHeight (juce::Font font)
 // buttons in three kinds, on as amber, disabled as the whole control faded,
 // sliders and progress bars lit on the filled side, quiet scroll bars.
 // Everything not named here is JUCE's default look.
-class CarveLookAndFeel : public juce::LookAndFeel_V4
+class CarveLookAndFeel : public juce::LookAndFeel_V4,
+                         private AccentListener
 {
 public:
     CarveLookAndFeel()
@@ -73,9 +74,7 @@ public:
         using juce::Colour;
 
         setColour (juce::TextButton::buttonColourId, Colour (palette::buttonFill));
-        setColour (juce::TextButton::buttonOnColourId, Colour (palette::accent));
         setColour (juce::TextButton::textColourOffId, Colour (palette::buttonText));
-        setColour (juce::TextButton::textColourOnId, Colour (palette::onAccent));
 
         // Combo boxes and typed-in values: a dark well with a faint edge,
         // rather than JUCE's blue-green box with a blue-grey one.
@@ -85,21 +84,22 @@ public:
         setColour (juce::ComboBox::buttonColourId, Colour (palette::fieldEdge));
         setColour (juce::TextEditor::backgroundColourId, Colour (palette::field));
         setColour (juce::TextEditor::outlineColourId, Colour (palette::fieldEdge));
-        setColour (juce::TextEditor::focusedOutlineColourId, Colour (palette::accent).withAlpha (0.6f));
 
         setColour (juce::Slider::backgroundColourId, Colour (palette::groove));
-        setColour (juce::Slider::trackColourId, Colour (palette::accent));
         setColour (juce::Slider::thumbColourId, Colour (palette::thumb));
-        setColour (juce::Slider::rotarySliderFillColourId, Colour (palette::accent));
         setColour (juce::Slider::rotarySliderOutlineColourId, Colour (palette::groove));
         setColour (juce::Slider::textBoxBackgroundColourId, Colour (palette::field));
         setColour (juce::Slider::textBoxOutlineColourId, Colour (palette::fieldEdge));
 
         setColour (juce::ProgressBar::backgroundColourId, Colour (palette::groove));
-        setColour (juce::ProgressBar::foregroundColourId, Colour (palette::accent));
 
         setColour (juce::ScrollBar::thumbColourId, Colour (palette::scrollThumb));
+
+        setAccentColours();
+        detail::accentListeners().add (this);
     }
+
+    ~CarveLookAndFeel() override  { detail::accentListeners().remove (this); }
 
     //==============================================================================
     // A button's box. Ordinary buttons get a faint edge; a switch that is on
@@ -304,7 +304,7 @@ public:
         {
             juce::Graphics::ScopedSaveState state (g);
             g.reduceClipRegion (filled.getSmallestIntegerContainer());
-            g.setColour (juce::Colour (palette::onAccent));
+            g.setColour (palette::onAccent());
             g.drawText (textToShow, 0, 0, width, height, juce::Justification::centred, false);
         }
     }
@@ -491,6 +491,19 @@ private:
             g.drawLine ({ cross.getTopRight(), cross.getBottomLeft() }, 2.2f);
         }
     };
+
+private:
+    void accentChanged() override  { setAccentColours(); }
+
+    void setAccentColours()
+    {
+        setColour (juce::TextButton::buttonOnColourId, palette::accent());
+        setColour (juce::TextButton::textColourOnId, palette::onAccent());
+        setColour (juce::TextEditor::focusedOutlineColourId, palette::accent().withAlpha (0.6f));
+        setColour (juce::Slider::trackColourId, palette::accent());
+        setColour (juce::Slider::rotarySliderFillColourId, palette::accent());
+        setColour (juce::ProgressBar::foregroundColourId, palette::accent());
+    }
 };
 
 } // namespace carve::app

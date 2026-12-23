@@ -31,7 +31,7 @@ public:
         keys.setScrollButtonsVisible (false);
         keys.setWantsKeyboardFocus (false);
         keys.setKeyWidth (keyWidth);
-        keys.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, juce::Colour (0xffe08a3c));
+        setAccentColour (keys, juce::MidiKeyboardComponent::keyDownOverlayColourId, palette::strongAccent);
         keys.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, juce::Colours::transparentBlack);
 
         // A key held is a note held: the app-wide long press must not end it

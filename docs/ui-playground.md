@@ -39,6 +39,7 @@ $PG --story SingBar --lang ja --scale 1 --snapshot s.png
 | `--chrome` | スナップショットにリスト・バー込みの Playground 全体（1280x800）を写す |
 | `--scale <n>` | スナップショットの倍率（既定 2 = Retina 相当） |
 | `--lang en\|ja` | `TRANS()` の言語。既定は英語（誰のマシンで撮っても同じ絵になるように）。`CARVE_LANG` も見る。`--snapshot-all` では `en,ja` のように複数指定でき、各バリエーションを言語ごとに `Name.en.png` / `Name.ja.png` として書く |
+| `--accent rrggbb` | 設定 > アクセントカラーで選んだ色として使う（既定はアプリのオレンジ）。直書きのオレンジが残っていないか、暗い色や無彩色でも読めるかを見るのに使う |
 
 スナップショットは成功したものを 1 行ずつ `Group/Name<TAB>WxH<TAB>絶対パス` で出す。
 ストーリー・バリエーションが見つからない、書き込めないときは終了コード 1。
@@ -215,7 +216,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
 | Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
-| Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下の Generator ウィンドウの欄。`GeneratorWindowSettings`） |
+| Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下のアクセントカラー・Generator ウィンドウの欄。`AccentSettings`、`GeneratorWindowSettings`。色を選ぶと Playground 全体の色が変わる） |
 | Windows/SoundLibrary | Two installed / Nothing installed / Selected (installed) / Offline / Empty list（一時フォルダに library.json と pack.json を置く。ネットワークには出ない） |
 
 「日本語 UI」は `--lang ja`（ウィンドウでは右上）で全ストーリーに効くので、バリエーションに
@@ -244,7 +245,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `LegalNotices.h`（`AboutContent`, `NoticesContent`） | 載せた。ウィンドウではなく中身を表示する |
 | `BounceProgressWindow.h` | 載せた（`Content` を public に） |
 | `LanguageSettings.h` | 載せた（Windows/SettingsLanguage。設定画面の背景と幅で包んでいる） |
-| `GeneratorWindowSettings.h` | 載せた（Windows/SettingsGeneratorWindow） |
+| `GeneratorWindowSettings.h`、`AccentSettings.h` | 載せた（Windows/SettingsGeneratorWindow） |
 | `InstrumentGraphs.h`（`HandleGraph`） | 載せた。ストーリーで封筒形の派生を作っている |
 | `PlayModeGlyphs.h`（`GlyphButton`, `drawGlyph`） | 載せた |
 | `LongPress.h`, `TouchUi.h`, `RecentMediaList.h`, `TimelineView.h`, `NoteLanes.h`, `TimeSigSupport.h` | 表示部品ではない（ヘルパ・定数・モデルの読み書き）。NoteLanes はベロシティレーンと SingBar、TimeSigSupport はロールとクリップパネルの中で使われていて、そこで見える |

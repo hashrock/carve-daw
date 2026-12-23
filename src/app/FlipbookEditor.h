@@ -57,7 +57,7 @@ private:
 class FlipbookSizePicker final : public juce::Component
 {
 public:
-    FlipbookSizePicker (int current, juce::Colour accent);
+    explicit FlipbookSizePicker (int current);
 
     std::function<void (int)> onChoose;
 
@@ -74,7 +74,6 @@ private:
     juce::Rectangle<int> cellBounds (int index) const;
 
     int current;
-    juce::Colour accent;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FlipbookSizePicker)
 };
@@ -186,7 +185,6 @@ private:
     static constexpr int panelWidth = 200, barHeight = 76;
     static constexpr int brushRowHeight = 24, brushRowGap = 6;
     static constexpr int sizeRowHeight = isTouchUi ? 36 : brushRowHeight;
-    static inline const juce::Colour accent { 0xffe0a24f };
     static constexpr int swatchSize = 30, swatchGap = 6;
     static constexpr int layerHeaderHeight = 26;
 

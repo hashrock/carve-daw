@@ -42,8 +42,8 @@ void FlipbookColourPicker::changeListenerCallback (juce::ChangeBroadcaster*)
 }
 
 //==============================================================================
-FlipbookSizePicker::FlipbookSizePicker (int currentSize, juce::Colour accentColour)
-    : current (currentSize), accent (accentColour)
+FlipbookSizePicker::FlipbookSizePicker (int currentSize)
+    : current (currentSize)
 {
     constexpr int rows = ((int) visual::Flipbook::brushSizes.size() + columns - 1) / columns;
     setSize (2 * margin + columns * cellSize, 2 * margin + rows * cellSize);
@@ -72,16 +72,16 @@ void FlipbookSizePicker::paint (juce::Graphics& g)
         const bool chosen = size == current;
 
         // As in the panel: what is chosen is in the accent, on a tint.
-        g.setColour (chosen ? accent.withAlpha (0.18f) : juce::Colours::transparentBlack);
+        g.setColour (chosen ? palette::accent().withAlpha (0.18f) : juce::Colours::transparentBlack);
         g.fillRoundedRectangle (cell.toFloat(), 4.0f);
 
         auto area = cell;
         const auto label = area.removeFromBottom (14);
         const auto d = dotDiameter (size, (float) area.getHeight() - 4.0f);
-        g.setColour (chosen ? accent : juce::Colour (0xffe8e8ec));
+        g.setColour (chosen ? palette::accent() : juce::Colour (0xffe8e8ec));
         g.fillEllipse (area.toFloat().withSizeKeepingCentre (d, d));
 
-        g.setColour (chosen ? accent : juce::Colour (0xff9a9aa4));
+        g.setColour (chosen ? palette::accent() : juce::Colour (0xff9a9aa4));
         g.drawText (juce::String (size), label, juce::Justification::centred);
     }
 }
@@ -127,10 +127,11 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
         button->setFlat (true);
         button->setIconSize (18.0f);
         button->setColour (juce::TextButton::textColourOffId, juce::Colour (0xffb8b8c0));
-        button->setColour (juce::TextButton::textColourOnId, accent);
+        setAccentColour (*button, juce::TextButton::textColourOnId, palette::accent);
         addAndMakeVisible (*button);
     }
 
+    clearAccentColour (playButton, juce::TextButton::textColourOnId);   // the loop above's
     playButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xffe8e8ec));
 
     penButton.setTooltip (TRANS ("Pen"));
@@ -667,7 +668,7 @@ void FlipbookEditor::paintBrushRow (juce::Graphics& g)
     // that there are more under it.
     {
         auto cell = brushRowCell (0).reduced (2);
-        g.setColour (accent.withAlpha (0.18f));
+        g.setColour (palette::accent().withAlpha (0.18f));
         g.fillRoundedRectangle (cell.toFloat(), 4.0f);
 
         const auto chevron = cell.removeFromRight (20).toFloat().withSizeKeepingCentre (8.0f, 4.0f);
@@ -678,7 +679,7 @@ void FlipbookEditor::paintBrushRow (juce::Graphics& g)
 
         const auto d = FlipbookSizePicker::dotDiameter (brush.size, (float) cell.getHeight() - 4.0f);
         const auto dot = cell.removeFromLeft (cell.getHeight() + 8);
-        g.setColour (accent);
+        g.setColour (palette::accent());
         g.fillEllipse (dot.toFloat().withSizeKeepingCentre (d, d));
 
         g.setFont (uiFont (fonts::small, juce::Font::bold));
@@ -706,7 +707,7 @@ void FlipbookEditor::paintBrushRow (juce::Graphics& g)
         // the ring shows on the solid (white) tone as well as on the dots.
         if (chosen)
         {
-            g.setColour (accent);
+            g.setColour (palette::accent());
             g.drawRect (cell.expanded (3), 2);
         }
         else
@@ -750,7 +751,7 @@ juce::String FlipbookEditor::getBrushRowTip (juce::Point<int> pos) const
 
 void FlipbookEditor::showSizePicker()
 {
-    auto picker = std::make_unique<FlipbookSizePicker> (brush.size, accent);
+    auto picker = std::make_unique<FlipbookSizePicker> (brush.size);
     picker->onChoose = [safe = juce::Component::SafePointer (this)] (int size)
     {
         if (safe != nullptr)
@@ -791,7 +792,7 @@ void FlipbookEditor::paintPalette (juce::Graphics& g)
         // it, a white ring vanished on the white swatch.
         if (brush.colour == i + 1)
         {
-            g.setColour (accent);
+            g.setColour (palette::accent());
             g.drawRoundedRectangle (r.expanded (2.0f), 6.0f, 2.0f);
         }
     }
@@ -968,7 +969,7 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
 
         if (selected)
         {
-            g.setColour (accent);
+            g.setColour (palette::accent());
             g.drawRoundedRectangle (row.toFloat().reduced (0.75f), 4.0f, 1.5f);
         }
 
@@ -1021,7 +1022,7 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
 
         if (view.backdrop == backdrop)
         {
-            g.setColour (accent);
+            g.setColour (palette::accent());
             g.drawRect (button.expanded (2), 2);
         }
         else
@@ -1882,7 +1883,7 @@ void FlipbookEditor::paintSelection (juce::Graphics& g)
     }
 
     dashPiece();
-    g.setColour (floating ? accent : juce::Colours::black);
+    g.setColour (floating ? palette::accent() : juce::Colours::black);
     g.fillPath (dashes);
 
     if (dragKind == DragKind::select || playing)
@@ -1893,7 +1894,7 @@ void FlipbookEditor::paintSelection (juce::Graphics& g)
         const auto handle = handleBounds (i);
         g.setColour (juce::Colours::white);
         g.fillRect (handle);
-        g.setColour (floating ? accent : juce::Colour (0xff1a1a1e));
+        g.setColour (floating ? palette::accent() : juce::Colour (0xff1a1a1e));
         g.drawRect (handle, 1.0f);
     }
 }
@@ -1906,8 +1907,8 @@ FlipbookEditor::SelectionBar::SelectionBar()
     deleteButton.setButtonText (TRANS ("Delete"));
     doneButton.setButtonText (TRANS ("Done"));
     cancelButton.setButtonText (TRANS ("Cancel"));
-    doneButton.setColour (juce::TextButton::buttonColourId, accent);
-    doneButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff1a1a1e));
+    setAccentColour (doneButton, juce::TextButton::buttonColourId, palette::accent);
+    setAccentColour (doneButton, juce::TextButton::textColourOffId, palette::onAccent);
 
     for (auto* button : { &copyButton, &cutButton, &pasteButton, &deleteButton, &doneButton, &cancelButton })
     {
@@ -2111,7 +2112,7 @@ void FlipbookEditor::paintFrames (juce::Graphics& g)
         g.drawText (juce::String (i + 1), number, juce::Justification::centred);
 
         const bool current = i == currentFrame;
-        g.setColour (current ? accent : juce::Colour (0xff4a4a52));
+        g.setColour (current ? palette::accent() : juce::Colour (0xff4a4a52));
         g.drawRect (cell.expanded (current ? 2 : 1), current ? 2 : 1);
     }
     }

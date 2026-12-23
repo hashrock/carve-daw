@@ -4,6 +4,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "AccentColour.h"
+
 // What the roll, its ruler and its lane draw alike: kept in one place so the
 // three cannot drift apart about where a bar line falls or what colour a note
 // is.
@@ -22,6 +24,6 @@ inline bool isMultipleOf (double beat, double unit)
 
 // The one note colour, at full velocity. Everything quieter is derived
 // from it by noteColourFor (in PianoRollComponent.cpp).
-inline const juce::Colour noteColour { 0xffe08a3c };
+inline juce::Colour noteColour()  { return palette::strongAccent(); }
 
 } // namespace carve::app::pianoroll

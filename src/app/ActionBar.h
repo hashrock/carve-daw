@@ -369,8 +369,8 @@ public:
         erase.setTitle (TRANS ("Eraser"));
         erase.setClickingTogglesState (true);
         erase.setWantsKeyboardFocus (false);
-        erase.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-        erase.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        setAccentColour (erase, juce::TextButton::buttonOnColourId, palette::strongAccent);
+        setAccentColour (erase, juce::TextButton::textColourOnId, palette::onStrongAccent);
         erase.onClick = [this]
         {
             if (onChanged)

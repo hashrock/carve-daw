@@ -746,7 +746,7 @@ public:
         // amber instead, unless it was given a colour of its own.
         const bool on = getToggleState();
         const auto ink = (on && flat && ! filledWhenOn && ! isColourSpecified (textColourOnId))
-                             ? juce::Colour (palette::accent)
+                             ? palette::accent()
                              : findColour (on ? textColourOnId : textColourOffId);
         g.setColour (ink.withMultipliedAlpha (isEnabled() ? 1.0f : palette::disabledAlpha));
 

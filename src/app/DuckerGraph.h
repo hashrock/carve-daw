@@ -97,7 +97,7 @@ protected:
                                b == 1 ? TRANS ("1 beat") : juce::String (b));
 
         const bool passing = s.depth <= 0.0 || source.triggerName().isEmpty();
-        const auto colour = juce::Colour (graphs::colours::accent).withAlpha (passing ? 0.45f : 1.0f);
+        const auto colour = palette::accent().withAlpha (passing ? 0.45f : 1.0f);
 
         juce::Path curve, reduction;
         reduction.startNewSubPath (plot.getX(), yFor (1.0));
@@ -173,7 +173,7 @@ protected:
         const auto releaseText = s.sync > 0 ? juce::String (plugins::ducker::releaseDivisions[s.sync].name)
                                             : milliseconds (s.releaseMs);
 
-        return { { { xFor (attack), yFor (1.0 - s.depth) }, juce::Colour (graphs::colours::accent),
+        return { { { xFor (attack), yFor (1.0 - s.depth) }, palette::accent(),
                    TRANS ("Depth / attack"), juce::String (juce::roundToInt (s.depth * 100.0)) + "%  " + milliseconds (s.attackMs) },
                  { { xFor (attack + hold + release), yFor (1.0) }, juce::Colour (graphs::colours::teal),
                    TRANS ("Release time"), releaseText },

@@ -278,7 +278,7 @@ void DrumPadGrid::paint (juce::Graphics& g)
 
         if (lit && ! shown)
         {
-            g.setColour (juce::Colour (0xffe0a24f));
+            g.setColour (palette::accent());
             g.drawRoundedRectangle (bounds.reduced (0.75f), 3.0f, 1.5f);
         }
 
@@ -289,7 +289,7 @@ void DrumPadGrid::paint (juce::Graphics& g)
 
         if (filled)
         {
-            g.setColour (lit ? juce::Colour (0xffe0a24f) : juce::Colour (0xff8a8a94));
+            g.setColour (lit ? palette::accent() : juce::Colour (0xff8a8a94));
             g.fillEllipse (bounds.getRight() - 10.0f, bounds.getCentreY() - 2.0f, 4.0f, 4.0f);
         }
     }
@@ -304,7 +304,7 @@ void DrumPadGrid::paint (juce::Graphics& g)
         // A sounding pad goes bright, the way a drum machine's does: the face
         // rather than the outline, so it reads from across the room and does
         // not fight the pattern accent below.
-        g.setColour (state.lit ? juce::Colour (0xffe0a24f)
+        g.setColour (state.lit ? palette::accent()
                    : isFilled  ? juce::Colour (0xff3f4750) : juce::Colour (0xff2b2b30));
         g.fillRoundedRectangle (bounds.toFloat(), 3.0f);
 
@@ -312,7 +312,7 @@ void DrumPadGrid::paint (juce::Graphics& g)
         // grid uses for a slot with notes in it.
         if (state.info.usedByPattern)
         {
-            g.setColour (juce::Colour (0xffe08a3c));
+            g.setColour (palette::strongAccent());
             g.drawRoundedRectangle (bounds.toFloat().reduced (0.75f), 3.0f, 1.5f);
         }
 
@@ -327,14 +327,14 @@ void DrumPadGrid::paint (juce::Graphics& g)
         // On a lit face the grey note name would sink into the accent: dark,
         // as the sample name goes, but a little quieter than it.
         g.setFont (uiFont (fonts::small));
-        g.setColour (state.lit ? juce::Colour (0xff1b1b1f).withAlpha (0.65f) : juce::Colour (0xff8a8a94));
+        g.setColour (state.lit ? palette::inkOn (palette::accent(), juce::Colour (0xff1b1b1f)).withAlpha (0.65f) : juce::Colour (0xff8a8a94));
         g.drawText (drumkit::getNoteName (drumkit::getNoteForPad (pad)),
                     text.removeFromTop (15), juce::Justification::centredLeft);
 
         // An empty pad says what to do with it rather than showing nothing,
         // because a grid of blank squares doesn't look clickable.
         g.setFont (uiFont (fonts::small));
-        g.setColour (state.lit ? juce::Colour (0xff1b1b1f)
+        g.setColour (state.lit ? palette::inkOn (palette::accent(), juce::Colour (0xff1b1b1f))
                    : isFilled  ? juce::Colour (0xffd8d8de) : juce::Colour (0xff5e5e68));
         g.drawFittedText (isFilled ? withoutAudioExtension (state.info.sampleName) : juce::String ("+"),
                           text, juce::Justification::centred, 2, 0.7f);

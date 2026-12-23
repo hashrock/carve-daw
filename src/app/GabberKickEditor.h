@@ -53,7 +53,7 @@ private:
     using Shape = gabber::Shape;
 
     static constexpr juce::uint32 panelColour = 0xff2a2a31, dimText = 0xffb8b8c0,
-                                  startColour = 0xffe0a24f, endColour = 0xff9a86f0,
+                                  endColour = 0xff9a86f0,
                                   gridColour = 0xff3a3a44, plotColour = 0xff1d1d22;
 
     static constexpr int margin = 6, gap = 6, rowHeight = 24, titleHeight = 14,

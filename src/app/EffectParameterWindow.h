@@ -213,7 +213,7 @@ public:
         // 0dB sits at the right, so the bar reaches left as the compressor
         // bites -- the direction every hardware reduction meter swings.
         const auto proportion = juce::jlimit (0.0f, 1.0f, shownDb / rangeDb);
-        g.setColour (juce::Colour (0xffe0a24f));
+        g.setColour (palette::accent());
         g.fillRect (bar.removeFromRight (bar.getWidth() * proportion));
 
         // Ticks every 6dB above the bar, so a reading has a scale.

@@ -165,7 +165,7 @@ void EffectSlotList::paint (juce::Graphics& g)
 
     if (isDragging && dropIndex >= 0)
     {
-        g.setColour (juce::Colour (0xffe0a24f));
+        g.setColour (palette::accent());
         g.fillRect (0, juce::jmin (dropIndex * rowHeight, getHeight() - 2), getWidth(), 2);
     }
 }

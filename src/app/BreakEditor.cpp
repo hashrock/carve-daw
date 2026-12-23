@@ -1,4 +1,5 @@
 #include "BreakEditor.h"
+#include "AccentColour.h"
 #include "HelpLink.h"
 #include "KeyNames.h"
 #include "model/SongModel.h"
@@ -111,7 +112,7 @@ void BreakSliceView::paint (juce::Graphics& g)
     {
         const auto x = xFor (shown[(size_t) i]);
         const bool active = i == draggingCut || i == hoverCut;
-        g.setColour (active ? juce::Colours::white : juce::Colour (0xffe0a24f));
+        g.setColour (active ? juce::Colours::white : palette::accent());
         g.drawLine (x, 0.0f, x, (float) bounds.getBottom(), active ? 2.0f : 1.0f);
 
         // A handle at the top, so a cut reads as something to grab.
@@ -537,7 +538,7 @@ BreakEditor::BreakEditor (plugins::PluginRef ref)
     sensitivity.setRange (0.0, 1.0, 0.01);
     sensitivity.setValue (0.5, juce::dontSendNotification);
     sensitivity.setTooltip (TRANS ("How quiet a hit Detect still cuts at: left for only the big hits, right for every ghost note"));
-    sensitivity.setColour (juce::Slider::trackColourId, juce::Colour (0xffe0a24f));
+    setAccentColour (sensitivity, juce::Slider::trackColourId, palette::accent);
     addAndMakeVisible (sensitivity);
 
     zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (cmd-scroll or pinch on the waveform)")));

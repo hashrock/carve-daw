@@ -254,7 +254,7 @@ void AnalyzerComponent::paintHistory (juce::Graphics& g) const
     };
 
     line (historyMomentary, juce::Colour (faint), 1.0f);
-    line (historyShortTerm, juce::Colour (accent), 2.0f);
+    line (historyShortTerm, palette::accent(), 2.0f);
 
     g.setColour (juce::Colour (faint));
     g.drawText (TRANS ("last 60 s  -  short-term (orange), momentary (grey), target band (green)"),
@@ -376,9 +376,9 @@ void AnalyzerComponent::paintSpectrum (juce::Graphics& g)
     fill.lineTo (p.getRight(), p.getBottom());
     fill.lineTo (p.getX(), p.getBottom());
     fill.closeSubPath();
-    g.setColour (juce::Colour (accent).withAlpha (0.18f));
+    g.setColour (palette::accent().withAlpha (0.18f));
     g.fillPath (fill);
-    g.setColour (juce::Colour (accent));
+    g.setColour (palette::accent());
     g.strokePath (mix, juce::PathStrokeType (1.6f));
 
     if (holdToggle.getToggleState())
@@ -415,7 +415,7 @@ void AnalyzerComponent::paintStereo (juce::Graphics& g) const
     g.drawText ("R", scope.reduced (6.0f), juce::Justification::topRight);
 
     const auto half = scope.getWidth() * 0.48f;
-    g.setColour (juce::Colour (accent).withAlpha (0.35f));
+    g.setColour (palette::accent().withAlpha (0.35f));
 
     for (int i = 0; i < scopePoints; ++i)
     {
@@ -449,7 +449,7 @@ void AnalyzerComponent::paintStereo (juce::Graphics& g) const
     bar (area.removeFromTop (42), TRANS ("Correlation") + "  " + juce::String (r.correlation, 2), r.correlation,
          r.correlation < 0.0 ? juce::Colour (bad) : r.correlation < 0.3 ? juce::Colour (warn) : juce::Colour (good), "-1", "+1");
     area.removeFromTop (6);
-    bar (area.removeFromTop (42), TRANS ("Balance"), r.balance, juce::Colour (accent), "L", "R");
+    bar (area.removeFromTop (42), TRANS ("Balance"), r.balance, palette::accent(), "L", "R");
     area.removeFromTop (6);
 
     // The peaks, as two bars.

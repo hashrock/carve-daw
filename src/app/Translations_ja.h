@@ -959,6 +959,19 @@ R"ja(
 "What a keyboard plays goes to the selected generator, and to the record button." = "鍵盤で弾いた音は、選択中の Generator と録音ボタンに送られます。"
 "No MIDI inputs found" = "MIDI 入力が見つかりません"
 
+// AccentSettings.h
+"Accent colour" = "アクセントカラー"
+"Custom colour" = "カスタムカラー"
+"Custom..." = "カスタム..."
+"Orange" = "オレンジ"
+"Yellow" = "黄"
+"Green" = "緑"
+"Teal" = "青緑"
+"Blue" = "青"
+"Violet" = "紫"
+"Pink" = "ピンク"
+"Grey" = "グレー"
+
 // GeneratorWindowSettings.h / GeneratorSplit.h
 "Generator window" = "Generator ウィンドウ"
 "Show the instrument and the Piano Roll together" = "楽器と Piano Roll を並べて表示"

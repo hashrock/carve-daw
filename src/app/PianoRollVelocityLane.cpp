@@ -325,7 +325,7 @@ void PianoRollVelocityLane::paint (juce::Graphics& g)
 
         if (readout)
         {
-            g.setColour (juce::Colour (0xffe0a24f));
+            g.setColour (palette::accent());
             g.drawText (*readout, text.withTrimmedTop (height / 2.0f), juce::Justification::centredRight, false);
         }
     }
@@ -347,7 +347,7 @@ void PianoRollVelocityLane::paintBars (juce::Graphics& g, float origin)
         // does it.
         // Full strength whatever the value: the bar's height already says
         // the value here, and a washed-out bar would only be harder to grab.
-        auto colour = noteColour;
+        auto colour = noteColour();
 
         if (roll.isNoteSelected (note))
             colour = colour.brighter (0.4f);
@@ -398,10 +398,10 @@ void PianoRollVelocityLane::paintCurve (juce::Graphics& g, float origin)
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<int> ((int) juce::jmax (0.0f, origin), 0, getWidth(), getHeight()));
 
-    g.setColour (noteColour.withAlpha (0.25f));
+    g.setColour (noteColour().withAlpha (0.25f));
     g.fillPath (area);
 
-    g.setColour (noteColour.brighter (0.3f));
+    g.setColour (noteColour().brighter (0.3f));
     g.strokePath (line, juce::PathStrokeType (1.5f));
 
     g.restoreState();

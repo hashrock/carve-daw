@@ -40,7 +40,6 @@ namespace
     const juce::Colour background { 0xff1c1c20 };
     const juce::Colour grid { 0xff32323a };
     const juce::Colour gridZero { 0xff4a4a54 };
-    const juce::Colour curveColour { 0xffe0a24f };
     const juce::Colour duckColour { 0xffe0706a };   // what is taken off, as a gain reduction's
 
     // A colour per band, so a handle, its strip and the part of the curve it
@@ -410,7 +409,7 @@ void EqualiserGraph::paintCurve (juce::Graphics& g)
         juce::Path dashed;
         juce::PathStrokeType (1.2f).createDashedStroke (dashed, lowest, dashes, 2);
         g.fillPath (dashed);
-        g.setColour (curveColour.withAlpha (0.4f));
+        g.setColour (palette::accent().withAlpha (0.4f));
         g.strokePath (resting, juce::PathStrokeType (1.0f));
     }
 
@@ -420,9 +419,9 @@ void EqualiserGraph::paintCurve (juce::Graphics& g)
     filled.lineTo (area.getRight(), gainToY (0.0f));
     filled.lineTo (area.getX(), gainToY (0.0f));
     filled.closeSubPath();
-    g.setColour (curveColour.withAlpha (0.18f));
+    g.setColour (palette::accent().withAlpha (0.18f));
     g.fillPath (filled);
-    g.setColour (curveColour);
+    g.setColour (palette::accent());
     g.strokePath (path, juce::PathStrokeType (1.6f));
 
     const auto shown = dragged ? dragged : hovered;
