@@ -523,6 +523,7 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
         // An EQ's curve is there without what is ahead; a dynamics picture
         // is nothing else.
         auto* eq = dynamic_cast<EqualiserGraph*> (picture.get());
+        auto* dynamics = dynamic_cast<DynamicsPreviewGraph*> (picture.get());
         auto made = std::make_unique<PreviewedGraph> (std::move (picture), context.preview, effect->preview);
         auto* strip = made.get();
         if (eq != nullptr)
@@ -534,6 +535,13 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
         {
             strip->setHeights (height, 0);
         }
+        strip->onWorking = [eq, dynamics] (bool working)
+        {
+            if (eq != nullptr)
+                eq->setWorking (working);
+            if (dynamics != nullptr)
+                dynamics->setWorking (working);
+        };
         strip->setOn (context.foresight);
         strip->onTurned = context.keepForesight;
         return EffectGraph { std::move (made), strip->getWantedHeight(), std::move (owned), strip };

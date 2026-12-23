@@ -18,6 +18,7 @@
 #include "../plugins/EffectTargets.h"
 #include "../plugins/EffectTypes.h"
 #include "TouchUi.h"
+#include "WindowSeen.h"
 
 namespace carve::app
 {
@@ -440,6 +441,8 @@ private:
                 addAndMakeVisible (*graph.component);
 
             if (graph.previewed != nullptr)
+            {
+                graph.previewed->followWindow ([this] { return isWindowSeen (*this); });
                 graph.previewed->onTurned = [this, keep = std::move (graph.previewed->onTurned)] (bool on)
                 {
                     if (keep != nullptr)
@@ -448,6 +451,7 @@ private:
                     if (onWantsAnotherSize != nullptr)
                         onWantsAnotherSize();
                 };
+            }
 
             if (graph.beside != nullptr)
                 addAndMakeVisible (*graph.beside);

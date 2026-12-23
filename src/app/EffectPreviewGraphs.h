@@ -119,6 +119,10 @@ public:
     void setBands (std::vector<DynamicsBand>);
     void showBand (int index);
 
+    // Not while nobody can see it: then nothing here runs the effect, however
+    // its knobs or the playhead move. Back, it catches up at once.
+    void setWorking (bool);
+
     // The bands' buttons over the plot, besides preferredHeight.
     static constexpr int bandRowHeight = isTouchUi ? 40 : 28;
 
@@ -140,7 +144,11 @@ public:
 
 private:
     void timerCallback() override;
-    void changeListenerCallback (juce::ChangeBroadcaster*) override  { recompute(); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        if (isTimerRunning())
+            recompute();
+    }
     void recompute();
     void zoomLevelsAround (float db, float factor);
     void updateZoomButtons();
@@ -331,7 +339,8 @@ private:
 // show beside it, whether it is rendering, and the Foresight badge, which
 // turns it on and off. Off, the strip is the badge alone, with the effect's
 // own picture under it if it has one without what is ahead (an EQ's curve),
-// and nothing is rendered.
+// and nothing is rendered. Nor is it while its window cannot be seen
+// (followWindow).
 class PreviewedGraph : public juce::Component,
                        private juce::ChangeListener,
                        private juce::Timer
@@ -357,6 +366,14 @@ public:
     // more than what is drawn (what an EQ's bands duck under).
     std::function<bool()> needsTrack;
 
+    // Whether its window can be seen (WindowSeen.h), asked from now on: while
+    // it cannot, nothing is rendered or worked out, as while off. Without
+    // one it counts as seen.
+    void followWindow (std::function<bool()> isSeen);
+    // Tells the picture when it need not work anything out, and when it does
+    // again. Set before setOn.
+    std::function<void (bool)> onWorking;
+
     // Opens the badge's call-out: for the playground's pictures of it.
     void explainBadge()  { badge.explain(); }
 
@@ -365,13 +382,20 @@ public:
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override  { refresh(); }
-    void timerCallback() override  { showControls(); }
+    void timerCallback() override
+    {
+        showControls();
+        updateWorking();
+    }
+    void updateWorking();
     void refresh();
     void showControls();
 
     const plugins::EffectPreviewKind kind;
     int heightOn = 0, heightOff = 0;
     std::function<void (bool)> pictureFollows;
+    std::function<bool()> windowSeen;
+    std::optional<bool> working;   // as last told; empty before the first
     std::unique_ptr<juce::Component> graph;
     std::shared_ptr<EffectPreviewFeed> source;
     juce::Label overlayLabel;

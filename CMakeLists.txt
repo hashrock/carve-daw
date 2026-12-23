@@ -1263,6 +1263,7 @@ target_sources(carve PRIVATE
     src/app/EffectGraphs.h
     src/app/EffectGraphs.cpp
     src/app/EffectParameterWindow.h
+    src/app/WindowSeen.h
     src/app/EffectSlotList.h
     src/app/EffectSlotList.cpp
     src/app/ExportComponent.h
@@ -1397,7 +1398,7 @@ target_sources(carve PRIVATE
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
 # readable the same way (see claimChosen).
 if(APPLE)
-    target_sources(carve PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm)
+    target_sources(carve PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/WindowSeen.mm)
     # Restarting for a new language (see src/app/Relaunch.h): AppKit, the Mac only.
     if(NOT CARVE_IOS)
         target_sources(carve PRIVATE src/app/Relaunch.mm)
@@ -1769,6 +1770,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The EQ's picture on its own, dragged (EqualiserGraphTests.cpp).
         tests/EqualiserGraphTests.cpp tests/BusCompressorWindowTests.cpp
         tests/EqualiserDuckTests.cpp
+        # What Foresight does not work out while nobody looks.
+        tests/ForesightIdleTests.cpp
+        src/app/EffectPreviewSource.cpp
         tests/MultibandTests.cpp
         tests/PressHoldTests.cpp
         src/app/EqualiserGraph.cpp
