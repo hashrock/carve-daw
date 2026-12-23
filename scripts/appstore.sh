@@ -179,6 +179,7 @@ check_app()
     [[ $(plist "$res/PrivacyInfo.xcprivacy" NSPrivacyTracking) == false ]] || die "PrivacyInfo.xcprivacy does not say NSPrivacyTracking = false"
     [[ -s $res/THIRD_PARTY_NOTICES.txt ]] || die "THIRD_PARTY_NOTICES.txt is not in the bundle"
     [[ -s "$res/Content/Drums/Kick.wav" ]] || die "the factory drum kit is not in the bundle"
+    [[ -s "$res/Content/Loops/Drumloop DnB 1.wav" ]] || die "the factory loops are not in the bundle"
 
     # The App Store wording of About rather than the AGPL offer.
     # (Into a file first: grep -q on a pipe stops reading at the first match,

@@ -1827,6 +1827,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     # binary.
     target_compile_definitions(carve-sync-tests PRIVATE
         CARVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/traces"
+        # What ships in the app, which carve-core has to play.
+        CARVE_FACTORY_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/content"
         # The preview's pitch test plays TinySoundFont's example font.
         CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2")
     # Catch2 without its main(): this suite writes its own, so that the engine

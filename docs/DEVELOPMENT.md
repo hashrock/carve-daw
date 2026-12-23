@@ -63,7 +63,7 @@ Artifacts からダウンロードできる。`v*` タグの push では、そ�
 添付される (Windows の zip と同じリリース)。配布物には以下が含まれる:
 - `Carve DAW` (GUI アプリ)
 - `carve-render` (ヘッドレスレンダラ)
-- `Content/` (ファクトリードラムキット)
+- `Content/` (ファクトリードラムキットとドラムループ)
 - `THIRD_PARTY_NOTICES.txt`
 
 **Linux での既知の制限:**

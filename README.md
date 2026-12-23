@@ -46,7 +46,7 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
   イントロ付きループ (`LOOPSTART` / `LOOPLENGTH`) にも対応。ビデオトラックの
   ある曲は MP4 (H.264 / AAC、720p30。横長 16:9 か縦長 9:16 のショート動画) にも書き出せる。macOS / iPad / Windows は
   OS のエンコーダ、Linux はインストール済みの ffmpeg を使う
-- **付属**: サンプル曲 4 曲とドラムキット
+- **付属**: サンプル曲 4 曲、ドラムキット、ドラムループ 2 つ
 
 画面ごとの使い方と各機能の詳細は [docs/GUIDE.md](docs/GUIDE.md)。
 

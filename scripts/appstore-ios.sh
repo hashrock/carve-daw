@@ -146,6 +146,7 @@ check_app()
     [[ $(plist "$app/PrivacyInfo.xcprivacy" NSPrivacyTracking) == false ]] || die "PrivacyInfo.xcprivacy does not say NSPrivacyTracking = false"
     [[ -s $app/THIRD_PARTY_NOTICES.txt ]] || die "THIRD_PARTY_NOTICES.txt is not in the bundle"
     [[ -s "$app/Content/Drums/Kick.wav" ]] || die "the factory drum kit is not in the bundle"
+    [[ -s "$app/Content/Loops/Drumloop DnB 1.wav" ]] || die "the factory loops are not in the bundle"
 
     strings -a "$bin" > "$work/strings.txt"
     grep -q "is not offered under the GNU Affero General" "$work/strings.txt" || die "About is not the App Store text"

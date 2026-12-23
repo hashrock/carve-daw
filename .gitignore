@@ -5,6 +5,8 @@ build-*/
 # ...except the factory kit, which is content the app ships rather than
 # something a render left behind. Regenerate it with scripts/generate-drums.py.
 !content/Drums/*.wav
+# ...and the factory loops, recordings from Freesound (THIRD_PARTY_NOTICES.txt).
+!content/Loops/*.wav
 # Local Claude Code state (worktrees and the like), except the project's
 # skills, which are shared: .claude/skills/verify-*.
 .claude/*

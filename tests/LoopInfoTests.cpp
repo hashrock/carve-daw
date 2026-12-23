@@ -96,3 +96,21 @@ TEST_CASE ("An audio file is a loop or a note as tracktion's LoopInfo read it", 
         CHECK (carve::sync::saysItIsALoopOrANote (file, formats->readers) == tracktionSaid.at (name));
     }
 }
+
+// A loop that named its tempo, in a chunk or in its file's name, would be
+// left out of the song: the factory content must never be one.
+TEST_CASE ("Every sound that ships in the app is one carve-core plays", "[loopinfo]")
+{
+    const juce::SharedResourcePointer<carve::model::AudioFormats> formats;
+    const auto sounds = juce::File (CARVE_FACTORY_CONTENT_DIR).findChildFiles (juce::File::findFiles, true, "*.wav");
+    REQUIRE (sounds.size() >= 11);
+
+    for (const auto& file : sounds)
+    {
+        INFO (file.getFileName());
+        const std::unique_ptr<juce::AudioFormatReader> reader (formats->readers.createReaderFor (file));
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples > 0);
+        CHECK_FALSE (carve::sync::saysItIsALoopOrANote (file, formats->readers));
+    }
+}

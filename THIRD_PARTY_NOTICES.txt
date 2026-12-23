@@ -27,6 +27,19 @@ The factory drum kit under content/Drums is synthesised by
 scripts/generate-drums.py. It is not a third-party sample library.
 
 
+Factory loops
+-------------
+
+The drum loops under content/Loops are recordings by RutgerMuller, published
+on Freesound under CC0 1.0 (no rights reserved) and shipped unchanged. They
+are credited here as thanks rather than as a licence condition:
+
+    Drumloop DnB 1.wav, CC0 1.0.
+        https://freesound.org/people/RutgerMuller/sounds/50708/
+    Drumloop DnB 2.wav, CC0 1.0.
+        https://freesound.org/people/RutgerMuller/sounds/50709/
+
+
 Recordings behind Acoustic Drums and Electric Bass
 --------------------------------------------------
 

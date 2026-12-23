@@ -11,8 +11,8 @@
 namespace carve::app
 {
 
-// The content that ships with the app: the factory drum kit today, whatever
-// else earns its place later. It is copied in at build time (see the
+// The content that ships with the app: the factory drum kit and a few drum
+// loops, whatever else earns its place later. It is copied in at build time (see the
 // POST_BUILD command in CMakeLists.txt) rather than installed, so finding it
 // is a matter of looking in the two places the build puts it.
 inline juce::File factoryContentFolder()
