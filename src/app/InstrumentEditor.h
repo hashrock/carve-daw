@@ -54,6 +54,19 @@ public:
     {
         juce::ignoreUnused (area, scrollBarThickness);
     }
+
+protected:
+    // fitTo for an editor whose list takes whatever room there is: as big as
+    // the area, down to a size it can still be used at, past which the tab
+    // scrolls. Such an editor also says its getPreferredSize, which must not
+    // follow the size it was given.
+    void fill (juce::Rectangle<int> area, int scrollBarThickness, juce::Point<int> minimum)
+    {
+        const bool across = minimum.x > area.getWidth();
+        const bool down = minimum.y > area.getHeight() - (across ? scrollBarThickness : 0);
+        setSize (juce::jmax (minimum.x, area.getWidth() - (down ? scrollBarThickness : 0)),
+                 juce::jmax (minimum.y, area.getHeight() - (across ? scrollBarThickness : 0)));
+    }
 };
 
 } // namespace carve::app

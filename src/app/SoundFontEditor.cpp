@@ -18,10 +18,10 @@ namespace
 SoundFontEditor::SoundFontEditor (plugins::PluginRef ref)
     : InstrumentEditorBase (std::move (ref), Presets::none)
 {
-    setSize (560, 440);
+    setSize (560, 480);   // getPreferredSize, until the window lays it out
 
-    loadButton.onClick = [this] { if (onLoadSoundFont) onLoadSoundFont(); };
-    addAndMakeVisible (loadButton);
+    fontButton.onClick = [this] { showFontMenu(); };
+    addAndMakeVisible (fontButton);
 
     helpButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
     helpButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
@@ -80,12 +80,12 @@ void SoundFontEditor::resized()
 {
     auto area = getLocalBounds().reduced (12);
 
-    auto top = area.removeFromTop (26);
-    loadButton.setBounds (top.removeFromLeft (110));
-    helpButton.setBounds (top.removeFromRight (26));
+    auto top = area.removeFromTop (44);
+    helpButton.setBounds (top.removeFromRight (26).withSizeKeepingCentre (26, 26));
     top.removeFromRight (8);
-    top.removeFromLeft (10);
-    fileLabel.setBounds (top);
+    fontButton.setBounds (top);
+    area.removeFromTop (4);
+    fileLabel.setBounds (area.removeFromTop (18));
 
     area.removeFromTop (8);
     filter.setBounds (area.removeFromTop (24));
@@ -202,11 +202,13 @@ void SoundFontEditor::refreshFromPlugin (plugins::SoundFontTarget& sf)
         else if (file == juce::File())
             fileLabel.setText (TRANS ("No SF2 loaded"), juce::dontSendNotification);
         else
-            fileLabel.setText (file.getFileName() + "   (" + juce::String ((int) sf.getPresets().size())
-                                   + " presets)", juce::dontSendNotification);
+            fileLabel.setText (TRANS ("<count> presets").replace ("<count>", juce::String ((int) sf.getPresets().size())),
+                               juce::dontSendNotification);
+
+        showFontName();
 
         fileLabel.setColour (juce::Label::textColourId,
-                             juce::Colour (error.isNotEmpty() ? 0xffe0a060 : 0xffd8d8de));
+                             juce::Colour (error.isNotEmpty() ? 0xffe0a060 : 0xff9a9aa4));
 
         // Nothing to pick presets from: what to load instead.
         const bool empty = file == juce::File();
@@ -263,6 +265,26 @@ void SoundFontEditor::syncSelection (bool scroll)
         }
 
     list.deselectAllRows();
+}
+
+void SoundFontEditor::showRecentMedia (const EditorHost& host)
+{
+    setRecentItems (host.getRecentMedia (MediaKind::soundFont));
+    showFontName();   // the first poll was before getSoundFonts was set
+}
+
+void SoundFontEditor::showFontName()
+{
+    fontButton.setSoundName (SoundButton::nameFor (shownFile, getSoundFonts ? getSoundFonts()
+                                                                            : std::vector<RecentMediaList::Item>()));
+}
+
+void SoundFontEditor::showFontMenu()
+{
+    fontButton.showMenu (getSoundFonts ? getSoundFonts() : std::vector<RecentMediaList::Item>(), shownFile,
+                         { { TRANS ("Choose File..."),         [this] { if (onLoadSoundFont) onLoadSoundFont(); } },
+                           { TRANS ("Get More SoundFonts..."), [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); } } },
+                         [this] (const juce::File& file) { if (onRecentChosen) onRecentChosen (file); });
 }
 
 void SoundFontEditor::setDragOver (bool over)

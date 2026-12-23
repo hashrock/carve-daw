@@ -9,6 +9,7 @@
 #include "InstrumentEditorBase.h"
 #include "KnobPanel.h"
 #include "RecentMediaList.h"
+#include "SoundButton.h"
 #include "model/Singing.h"
 #include "voice/SungPitch.h"
 #include "plugins/InstrumentTargets.h"
@@ -99,16 +100,6 @@ private:
 
     bool sideBySide (int width) const;
 
-    // The singer's name, large, and a caret: the way to another singer.
-    struct SingerButton : juce::Button
-    {
-        SingerButton();
-
-        juce::String name;
-
-        void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
-    };
-
     void showSingerMenu();
 
     juce::File currentFolder() const;
@@ -168,7 +159,8 @@ private:
     OwnTooltips tooltips { *this };
     bool dragOver = false;
 
-    SingerButton singerButton;
+    SoundButton singerButton { "Singer", TRANS ("Choose a singer"),
+                               TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder") };
     // The singer's page in the interactive help (HelpLink.h).
     juce::TextButton helpButton { "?" };
     juce::Label statusLabel;

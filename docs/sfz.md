@@ -99,6 +99,7 @@ juce::Random ではなく xorshift32 (両方に同じものを書いた)。
 `LibraryKind::sfz` (library.json の `"kind": "sfz"`)。`entry` は `.sfz` のパスで、サンプルは
 その `.sfz` が指すとおりにパックのフォルダーに入れる。インストール済みのパックは追加メニューの
 Sound Library と、空の SFZ Player の Recent に並ぶ。
+読み込んだ後も、Inst タブの上の音源名のボタン (`SoundButton`。SF2 Player と UTAU の歌い手も同じ部品) から差し替えられる。
 
 載せているパック (どれも CC0 の軽量版):
 
