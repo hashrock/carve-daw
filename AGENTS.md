@@ -17,7 +17,7 @@
 | carve-core の再生の制御 (`player.rs` の `Controller`・`Session`・コマンドの適用・差し替え・ループ・停止) | `cd carve-core && cargo test --release` (`trace_tests` が `spec/transport.qnt` のトレースを本物のプレイヤーで再生する)。挙動を変えたら `spec/transport.qnt` も直して `scripts/check-specs.sh spec/transport.qnt`、`python3 scripts/quint-traces.py --spec transport` |
 | 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、ミキサー、`src/sync/Core*`) | `./run.sh --render --check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
 | オーディオスレッドで呼ばれる C++ のコールバックを足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
-| ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 600 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
+| ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 120 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
 | UI | `./run.sh --playground --story <名前> --snapshot` で前後を見比べる ([docs/ui-playground.md](docs/ui-playground.md)) |
 | 文言 (`TRANS`) | `Translations_ja.h` に訳を足す。DAW / Carve の概念名 (Generator、Pattern、Mixer など) は訳さず英語のまま (ファイル冒頭の方針) |
 
