@@ -33,7 +33,8 @@ inline juce::Rectangle<int> usableScreenArea()
 // events through one of these first. A finger's press is kept back for a
 // moment (see FirstFingerWait), so the first finger of two begins nothing;
 // when the second is later than that, the gesture the first one began is
-// called off. From there the two fingers
+// called off. A press that would draw waits until it is no long press either
+// (see startsDrawing). From there the two fingers
 // move the viewport until both are lifted: the point between them drags the
 // view, and -- if the editor gave an onPinch -- spreading or closing them
 // zooms it, each axis on its own, about that same point.
@@ -56,6 +57,11 @@ public:
     };
 
     std::function<void (const Pinch&)> onPinch;
+
+    // Whether a press here puts something new in the song. It is kept back
+    // until it lifts or moves off, a pencil's and a mouse's too: held still
+    // it becomes a long press (LongPressAsRightClick), which draws nothing.
+    std::function<bool (const juce::MouseEvent&)> startsDrawing;
 
     // Which finger an event is, and whether it is one to wait for another
     // after; nothing where there are no fingers to tell apart. A test, on a
@@ -126,10 +132,15 @@ public:
 
             // Not a right click, which is a long press that has waited
             // already.
-            if (! known->waits || e.mods.isPopupMenu())
+            if (e.mods.isPopupMenu())
                 return false;
 
-            firstFinger.hold (e);
+            const bool draws = startsDrawing && startsDrawing (e);
+
+            if (! known->waits && ! draws)
+                return false;
+
+            firstFinger.hold (e, draws);
             return true;
         }
 
@@ -240,6 +251,9 @@ public:
         swallowing = down[0] || down[1];
         return true;
     }
+
+    // The press being kept back was a long one: the right click is all it is.
+    void pressWasLong()  { firstFinger.drop(); }
 
     // What the editor shows is another song or pattern now. A finger still on
     // it pressed the one before: what is kept back of it is dropped, and so

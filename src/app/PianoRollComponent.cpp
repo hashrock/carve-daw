@@ -30,6 +30,7 @@ PianoRollComponent::PianoRollComponent (juce::UndoManager& um)
 
     // Two fingers spread or closed zoom about the point between them: apart
     // sideways stretches time, apart up and down makes the rows taller.
+    twoFingerScroll.startsDrawing = [this] (const juce::MouseEvent& e) { return startsDrawing (e); };
     twoFingerScroll.onPinch = [this] (const TwoFingerScroll::Pinch& pinch)
     {
         if (pinch.scaleX != 1.0)

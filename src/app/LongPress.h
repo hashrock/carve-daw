@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "AccentColour.h"
+#include "FirstFingerWait.h"
 #include "Haptics.h"
 
 namespace carve::app
@@ -34,6 +35,14 @@ inline bool wantsLongPress (const juce::Component* component)
 
     return true;
 }
+
+// A component that keeps a press back while it may still be a long one, to be
+// told that it is: the press comes to nothing, and the right click follows.
+struct KeepsPressesBack
+{
+    virtual ~KeepsPressesBack() = default;
+    virtual void pressWasLong() = 0;
+};
 
 // A long press, delivered as a right click.
 //
@@ -124,7 +133,7 @@ public:
 
 private:
     static constexpr int holdMs = 500;
-    static constexpr int slopPixels = 10;
+    static constexpr int slopPixels = FirstFingerWait::slopPixels;
     static constexpr int tickMs = 16;
 
     // The ring stays hidden for the first part of the hold, so a tap -- far
@@ -233,6 +242,9 @@ private:
         // band -- still under way. That is ended first, so the right click
         // arrives at a component that is at rest, as it would from a mouse.
         // Each call may have deleted the component, hence the checks.
+        if (auto* keeper = dynamic_cast<KeepsPressesBack*> (target.getComponent()))
+            keeper->pressWasLong();
+
         target->mouseUp (event (keys.withFlags (juce::ModifierKeys::leftButtonModifier)));
 
         if (target != nullptr)

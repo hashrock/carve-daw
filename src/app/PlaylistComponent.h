@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "PlayheadFollower.h"
+#include "LongPress.h"
 #include "TouchUi.h"
 #include "ActionBar.h"
 #include "IconButton.h"
@@ -78,11 +79,13 @@ namespace carve::app
 // right of the labels and nothing else.
 class PlaylistComponent : public juce::Component,
                           public juce::FileDragAndDropTarget,
+                          public KeepsPressesBack,
                           private juce::ValueTree::Listener
 {
 public:
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
+    void pressWasLong() override  { twoFingerScroll.pressWasLong(); }
 
     void invalidateWaveforms() { peakCache.clear(); repaint(); }
 
@@ -663,6 +666,7 @@ private:
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
+    bool startsDrawing (const juce::MouseEvent&) const;   // see TwoFingerScroll
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
     std::vector<juce::ValueTree> selectionAtPress;   // for it to put back

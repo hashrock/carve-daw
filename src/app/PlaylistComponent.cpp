@@ -61,6 +61,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
 
     // Two fingers spread or closed sideways zoom the timeline about the point
     // between them. The rack fits its loop to the width and has no zoom.
+    twoFingerScroll.startsDrawing = [this] (const juce::MouseEvent& e) { return startsDrawing (e); };
     twoFingerScroll.onPinch = [this] (const TwoFingerScroll::Pinch& pinch)
     {
         if (! rackMode && pinch.scaleX != 1.0)

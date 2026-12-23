@@ -595,6 +595,23 @@ void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
     updateShortcutHelp();
 }
 
+// The same questions mouseDown asks, in its order: a clip or a flipbook on
+// empty ground, or a point in an automation lane.
+bool PlaylistComponent::startsDrawing (const juce::MouseEvent& e) const
+{
+    if (rackMode || selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
+        || inLabelBand (e.position) || backingButtonAt (e.position) >= 0)
+        return false;
+
+    if (const int laneRow = laneRowAt (e.position.y); laneRow >= 0)
+        return ! laneSelectorBounds (laneRow).contains (e.position) && ! autoPointAt (laneRow, e.position)
+               && ! isNearCurveSegment (laneRow, e.position);
+
+    const int row = clipRowAt (e.position.y);
+    return row >= 0 && row < song.getNumGenerators() && getEffectiveTool (e.mods) == Tool::paint
+           && ! placementAt (song.getGenerator (row), xToBeat (e.position.x));
+}
+
 void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);

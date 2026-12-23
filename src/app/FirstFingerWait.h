@@ -18,8 +18,9 @@ namespace carve::app
 // it has lifted, or waitMs has gone by -- and is then played back in order.
 // If a second finger comes first, it is dropped: the editor never knew.
 //
-// Only for fingers. A mouse has no second one to wait for, and neither does
-// a pencil, whose line should start under its tip.
+// One that would draw is held for longer: until it lifts or moves off. Held
+// still it may yet be a long press, and what is drawn first and taken away
+// again has cost whatever there was to redo, and leaves itself there.
 class FirstFingerWait : private juce::Timer
 {
 public:
@@ -28,21 +29,38 @@ public:
     // is over sooner, and is acted on as it lifts.
     static constexpr int waitMs = 80;
 
+    // A press that has moved further is a drag, and no long press
+    // (LongPressAsRightClick).
+    static constexpr int slopPixels = 10;
+
     enum class Step { press, move, lift };
 
     std::function<void (Step, const juce::MouseEvent&)> play;
 
     bool isHolding() const  { return ! steps.empty(); }
 
-    void hold (const juce::MouseEvent& press)
+    void hold (const juce::MouseEvent& press, bool untilItMoves = false)
     {
+        waitsForMove = untilItMoves;
+        waitIsOver = false;
         steps.clear();
         steps.emplace_back (Step::press, press);
         heldAt = juce::Time::getMillisecondCounter();
         startTimer (waitMs);
     }
 
-    void add (Step step, const juce::MouseEvent& e)  { steps.emplace_back (step, e); }
+    void add (Step step, const juce::MouseEvent& e)
+    {
+        steps.emplace_back (step, e);
+
+        if (step == Step::move && e.getDistanceFromDragStart() > slopPixels)
+        {
+            waitsForMove = false;
+
+            if (waitIsOver)
+                release();
+        }
+    }
 
     // It is alone: everything it did, now.
     void release()
@@ -69,13 +87,21 @@ private:
         const auto left = waitMs - (int) (juce::Time::getMillisecondCounter() - heldAt);
 
         if (left > 0)
+        {
             startTimer (left);
-        else
+            return;
+        }
+
+        stopTimer();
+        waitIsOver = true;
+
+        if (! waitsForMove)
             release();
     }
 
     std::vector<std::pair<Step, juce::MouseEvent>> steps;
     juce::uint32 heldAt = 0;
+    bool waitsForMove = false, waitIsOver = false;
 };
 
 } // namespace carve::app

@@ -106,6 +106,22 @@ void PianoRollComponent::playKeyAt (float y)
     previewNote (pitch, defaultNoteVelocity);
 }
 
+// The same questions mouseDown asks, in its order: a note on empty grid, or
+// the sung line wherever the pitch tool is.
+bool PianoRollComponent::startsDrawing (const juce::MouseEvent& e) const
+{
+    if (! pattern || e.position.x < (float) getKeyboardWidth() || isEraseGesture (e.mods))
+        return false;
+
+    const auto toolNow = getEffectiveTool (e.mods);
+
+    if (singsPitch() && toolNow == Tool::pitch)
+        return true;
+
+    // Letting go of the selection comes first (mouseDown).
+    return toolNow != Tool::select && ! noteAt (e.position) && (selectedNotes.empty() || selectionIsJustDrawn);
+}
+
 void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);

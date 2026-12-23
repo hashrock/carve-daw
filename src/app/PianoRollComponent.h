@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "LongPress.h"
 #include "TouchUi.h"
 #include "SelectionModifiers.h"
 #include "TimeSigSupport.h"
@@ -48,12 +49,14 @@ namespace carve::app
 // Selection is pure UI state: it lives here and never reaches the model, so
 // selecting never dirties the document or triggers a resync.
 class PianoRollComponent : public juce::Component,
+                           public KeepsPressesBack,
                            private juce::ValueTree::Listener,
                            private juce::AsyncUpdater
 {
 public:
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
+    void pressWasLong() override  { twoFingerScroll.pressWasLong(); }
 
     enum class Tool
     {
@@ -604,6 +607,7 @@ private:
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
+    bool startsDrawing (const juce::MouseEvent&) const;   // see TwoFingerScroll
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
 

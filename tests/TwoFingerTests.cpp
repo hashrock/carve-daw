@@ -60,6 +60,13 @@ struct Fingers
     juce::Point<float> pressed[2];
 };
 
+juce::MouseEvent rightClick (juce::Component& on, juce::Point<float> at)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::rightButtonModifier,
+             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &on, &on, now, at, now, 1, false };
+}
+
 struct Roll
 {
     Roll()
@@ -121,7 +128,7 @@ TEST_CASE ("The first finger of two draws no note, plays none and leaves nothing
     CHECK (r.pattern.getNumNotes() == 1);
 }
 
-TEST_CASE ("One finger still draws: at once on a tap, after the wait when held", "[two-finger]")
+TEST_CASE ("One finger still draws: at once on a tap, after the wait when moving", "[two-finger]")
 {
     Roll r;
     r.fingers.down (0, r.at (1.0, 0));
@@ -147,14 +154,118 @@ TEST_CASE ("One finger still draws: at once on a tap, after the wait when held",
     CHECK (r.pattern.getNumNotes() == 1);
 }
 
-TEST_CASE ("A pencil and a mouse are not waited for", "[two-finger]")
+TEST_CASE ("A finger held still draws once it lifts or moves off", "[two-finger]")
+{
+    Roll r;
+    r.fingers.down (0, r.at (1.0, 0));
+    r.fingers.move (0, r.at (1.0, 0).translated (3.0f, 0.0f));   // never quite still
+    waitFor (late);
+    CHECK (r.pattern.getNumNotes() == 0);   // it may be a long press yet
+    r.fingers.up (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+    CHECK (r.heard == 1);
+
+    r.fingers.down (0, r.at (4.0, 0));
+    waitFor (late);
+    r.fingers.move (0, r.at (6.0, 0));
+    REQUIRE (r.pattern.getNumNotes() == 2);
+    CHECK (r.pattern.getNote (1).getStart() == 6.0);
+    r.fingers.up (0, r.at (6.0, 0));
+    r.undo.undo();
+    CHECK (r.pattern.getNumNotes() == 1);
+}
+
+TEST_CASE ("A pencil and a mouse are not waited for, but where they would draw", "[two-finger]")
 {
     Roll r;
     r.fingers.isFinger = false;
     r.fingers.down (0, r.at (1.0, 0));
-    CHECK (r.pattern.getNumNotes() == 1);
-    CHECK (r.heard == 1);
+    CHECK (r.pattern.getNumNotes() == 0);   // held still, a long press too
     r.fingers.up (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+
+    // On the note there is: at once.
+    r.fingers.down (0, r.at (1.0, 0));
+    CHECK (r.heard == 2);
+    r.fingers.up (0, r.at (1.0, 0));
+}
+
+TEST_CASE ("A long press where it would draw leaves nothing, and what there was to redo", "[two-finger]")
+{
+    // As LongPressAsRightClick ends one.
+    const auto longPress = [] (auto& editor, Fingers& fingers, juce::Point<float> at)
+    {
+        fingers.down (0, at);
+        waitFor (late);
+        editor.pressWasLong();
+        fingers.up (0, at);
+        editor.mouseDown (rightClick (editor, at));
+        editor.mouseUp (rightClick (editor, at));
+        waitFor (late);
+    };
+
+    SECTION ("the piano roll")
+    {
+        Roll r;
+        r.undo.beginNewTransaction();
+        r.pattern.addNote (8.0, 1.0, 40, 100, &r.undo);
+        r.undo.undo();
+
+        for (const bool finger : { true, false })
+        {
+            r.fingers.isFinger = finger;
+            longPress (r.roll, r.fingers, r.at (1.0, 0));
+            CHECK (r.pattern.getNumNotes() == 0);
+            CHECK (r.heard == 0);
+            CHECK (! r.undo.canUndo());
+            CHECK (r.undo.canRedo());
+        }
+
+        // And the next tap draws.
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.up (0, r.at (1.0, 0));
+        CHECK (r.pattern.getNumNotes() == 1);
+    }
+
+    SECTION ("the playlist")
+    {
+        juce::UndoManager undo;
+        auto song = model::Song::create ("Test");
+        auto synth = song.addGenerator ("Synth", model::Generator::synthType, nullptr);
+        auto pattern = synth.addPattern ("A", 4.0, nullptr);
+        auto pictures = song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+        app::PlaylistComponent playlist { undo };
+        juce::Viewport viewport;
+        playlist.setSong (song);
+        playlist.setSelection (synth.getId(), pattern.getId());
+        playlist.setTool (app::PlaylistComponent::Tool::paint);
+        int flipbooks = 0;
+        playlist.onNewFlipbook = [&flipbooks] (const juce::String&, double, double) { ++flipbooks; };
+        viewport.setViewedComponent (&playlist, false);
+        viewport.setSize (900, 400);
+        playlist.hostViewportResized();
+        Fingers fingers { playlist, playlist.getTwoFingerScroll() };
+
+        undo.beginNewTransaction();
+        song.getPlaylist().addClip (synth, pattern, 32.0, &undo);
+        undo.undo();
+
+        const auto x = (float) app::PlaylistComponent::labelWidth + 20.0f, y = (float) app::PlaylistComponent::fullHeaderHeight + 22.0f;
+        longPress (playlist, fingers, { x, y });
+        CHECK (song.getPlaylist().getClips().empty());
+        CHECK (! undo.canUndo());
+        CHECK (undo.canRedo());
+
+        // Nor a flipbook on a row of pictures, whose window would come up.
+        longPress (playlist, fingers, { x, y + 44.0f });
+        CHECK (flipbooks == 0);
+        fingers.down (0, { x, y + 44.0f });
+        fingers.up (0, { x, y + 44.0f });
+        waitFor (late);
+        CHECK (flipbooks == 1);
+
+        viewport.setViewedComponent (nullptr, false);
+    }
 }
 
 TEST_CASE ("Whatever the first finger was on, a second takes it back", "[two-finger]")
