@@ -373,7 +373,7 @@ private:
                               samplesongmenu::build (id (Action::openDemoSong), firstSampleSongItemID));
                 m.addSeparator();
                 add (Action::newFlipbook, TRANS ("New Flipbook..."));
-                add (Action::openFlipbook, TRANS ("Open Flipbook..."));
+                add (Action::openFlipbook, TRANS ("Open GIF..."));
                 m.addSeparator();
                 add (Action::save, TRANS ("Save"), "Cmd+S");
                 add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");

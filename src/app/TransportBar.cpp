@@ -597,7 +597,7 @@ void TransportBar::showFileMenu()
     menu.addSubMenu (TRANS ("Open Sample Song"), samplesongmenu::build (openDemoId, firstSampleSongId));
     menu.addSeparator();
     menu.addItem (newFlipbookId, TRANS ("New Flipbook..."));
-    menu.addItem (openFlipbookId, TRANS ("Open Flipbook..."));
+    menu.addItem (openFlipbookId, TRANS ("Open GIF..."));
     menu.addSeparator();
     menu.addItem (saveId, TRANS ("Save"));
     menu.addItem (saveAsId, TRANS ("Save As..."));

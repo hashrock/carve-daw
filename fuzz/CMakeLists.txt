@@ -110,6 +110,7 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/voice/LyricText.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/GifDecoder.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/Flipbook.cpp
+    ${CMAKE_SOURCE_DIR}/src/visual/FlipbookImport.cpp
     ${CMAKE_SOURCE_DIR}/src/kernels/sfz/SfzFile.cpp
     ${CMAKE_SOURCE_DIR}/src/kernels/sfz/SfzKernel.cpp)
 target_include_directories(carve-fuzz-sources PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})

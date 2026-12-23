@@ -454,6 +454,8 @@ set(CARVE_CORE_SOURCES
     src/model/VisualSampler.cpp
     src/visual/Flipbook.h
     src/visual/Flipbook.cpp
+    src/visual/FlipbookImport.h
+    src/visual/FlipbookImport.cpp
     src/visual/GifDecoder.h
     src/visual/GifDecoder.cpp
     src/visual/MediaCache.h
@@ -1644,6 +1646,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
         src/visual/Flipbook.cpp
+        src/visual/FlipbookImport.cpp
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
@@ -1702,6 +1705,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
+        tests/FlipbookImportTests.cpp
         tests/FingerTapTests.cpp
         tests/LocalisationTests.cpp
         tests/LyricTextTests.cpp
@@ -1947,6 +1951,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/model/SampleSongs.cpp
         src/model/DemoSong.cpp
         src/visual/Flipbook.cpp
+        src/visual/FlipbookImport.cpp
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp

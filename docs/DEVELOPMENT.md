@@ -363,7 +363,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 | `ust` | `voice::ust::parse` (`.ust`、Shift_JIS/UTF-8) | UTAU のパターンに `applyToPattern` で書き込み、ノートと描いたピッチがモデルの範囲内で有限か見る |
 | `ustx` | `voice::ust::parseProject` (`.ustx`) | 「UST を開く」と同じく新しい曲に全トラックを入れ、曲に問題がないこと・Undo 1 回で空に戻ることを見る |
 | `midi` | `midiio::read` (`.mid`) | パターンに `applyToPattern` で書き込み、ノートがモデルの範囲内か見る |
-| `gif` | `decodeGif` / `Flipbook::fromGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る |
+| `gif` | `decodeGif` / `Flipbook::fromGif` / `importGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る。ほかの GIF は小さければ取り込みも通す |
 | `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン・韓国語 CVVC) と `utau::layoutNote` |
 | `sfz` | `kernels::sfz::parse` (`.sfz`。`\0\0` の後ろは `#include` されるファイル) | 全リージョンに短いサンプルを与えて、鍵盤の端から端まで・ペダル・ベンドで鳴らし、出力が有限か見る |
 | `zip` | `archive::readEntries` (ボイスバンクの zip、名前は Shift_JIS/UTF-8) | 名前から作るパスがフォルダの外に出ないこと、各エントリーを展開できるか、宣言サイズが小さければ `archive::install` まで通して読み込む |

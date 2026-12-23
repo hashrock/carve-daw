@@ -211,7 +211,7 @@ private:
     // `frames` scrolls the strip; `frame` moves one frame along it.
     // `select` draws a selection; `moveSelection` and `scaleSelection` drag
     // a floating one, or its handles.
-    enum class DragKind { none, stroke, layer, frames, frame, pan, pinch, select, moveSelection, scaleSelection };
+    enum class DragKind { none, stroke, colour, layer, frames, frame, pan, pinch, select, moveSelection, scaleSelection };
 
     // The panel is the rail and the column.
     static constexpr int railWidth = 48, columnWidth = 184, barHeight = 76;
@@ -273,9 +273,9 @@ private:
 
     std::optional<int> swatchAt (juce::Point<int> pos) const;
 
-    // The picker by a palette swatch (1..numColours), or by the paper's
+    // The picker by a palette swatch (1..getNumColours()), or by the paper's
     // (clear). Every change it makes, while it is open, is one undo step.
-    void showColourPicker (std::uint8_t index);
+    void showColourPicker (Flipbook::Index index);
 
     //==============================================================================
     // Layers: a header ("Layers 2 / 8", and buttons to duplicate, delete and
@@ -420,11 +420,25 @@ private:
     void selectAll();
     void deselect();
 
+    // Where something copied is from. Its pixels are indices into that
+    // flipbook's palette: pasted into another, they take the colours nearest
+    // theirs there; in the same one they are what they were, whatever colour
+    // that is by now.
+    struct ClipSource
+    {
+        juce::File file;
+        Flipbook::Palette palette;
+    };
+
+    // What each index becomes in this flipbook, or empty for no change.
+    std::vector<Flipbook::Index> coloursFrom (const ClipSource&) const;
+
     // What is copied, and where it sat at what size: a paste puts it there.
     struct SelectionClip
     {
         Flipbook::Patch patch;
         juce::Rectangle<int> area;
+        ClipSource source;
     };
 
     // Shared by every open editor, like the frame clipboard. Copying a
@@ -496,7 +510,13 @@ private:
 
     // Shared by every open editor, so a frame can be carried from one pad's
     // flipbook to another's.
-    static std::vector<Flipbook::Cell>& frameClipboard();
+    struct FrameClip
+    {
+        std::vector<Flipbook::Cell> cells;
+        ClipSource source;
+    };
+
+    static FrameClip& frameClipboard();
 
     void copyFrame();
 

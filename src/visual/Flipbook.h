@@ -1,7 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -11,15 +13,16 @@ namespace carve::visual
 {
 
 // A hand-drawn animation: frames of up to eight layers, over a sheet of
-// paper or over nothing, drawn with a palette of twenty colours, in the
-// manner of a flipbook. Kept as an
+// paper or over nothing, drawn with a palette of twenty colours -- or with a
+// GIF's own, up to 256 of them, when it was made from one (FlipbookImport.h)
+// -- in the manner of a flipbook. Kept as an
 // animated GIF that any app can show, with the layers inside it for this
 // one to go on drawing.
 //
 // Small on purpose. The canvas is a quarter of the video's 1280x720 and is
-// drawn into it doubled, pixel for pixel; a pixel is one byte, an index into
-// the palette (0 = nothing); and a layer's frame with nothing on it holds no
-// pixels at all. A cell is shared and never changed in place, so copying the
+// drawn into it doubled, pixel for pixel; a pixel is an index into the
+// palette (0 = nothing), in one byte unless it is the 256th colour; and a
+// layer's frame with nothing on it holds no pixels at all. A cell is shared and never changed in place, so copying the
 // whole flipbook -- an undo step, a pasted frame -- copies no pixels.
 class Flipbook
 {
@@ -27,25 +30,63 @@ public:
     static constexpr int width = 640, height = 360;
     static constexpr int maxLayers = 8;
     static constexpr int maxFrames = 999;
-    static constexpr int numColours = 20;
 
-    // Palette index 0: no paint. Colours are 1..numColours.
-    static constexpr std::uint8_t clear = 0;
+    // A pixel, or a colour of the palette: 0 is no paint, and the colours
+    // are 1..getNumColours(). Wider than a byte for one flipbook only: one
+    // of 256 colours, which with no paint makes 257.
+    using Index = std::uint16_t;
+    static constexpr Index clear = 0;
 
-    // The palette a new flipbook starts with, by index (1..numColours), or
-    // transparent for 0.
-    static juce::Colour getDefaultColour (std::uint8_t index);
+    // The palette a new flipbook starts with, by index (1..numDefaultColours),
+    // or transparent for 0. A palette is never smaller than this.
+    static constexpr int numDefaultColours = 20, maxColours = 256;
+    static juce::Colour getDefaultColour (Index index);
+
+    using Palette = std::vector<juce::Colour>;   // colour 1 first
+    int getNumColours() const  { return (int) colours.size(); }
+    const Palette& getPalette() const  { return colours; }
+
+    // The colour nearest `colour` in a palette, by plain RGB distance: that
+    // very one, where it is there.
+    static Index nearestColour (const Palette&, juce::Colour);
 
     // This flipbook's colour at palette index `index`, or transparent for 0.
     // A pixel holds the index, not the colour, so changing a colour changes
     // everything drawn in it, on every frame. Always opaque: a colour given
     // with any transparency is made solid.
-    juce::Colour getColour (std::uint8_t index) const;
-    void setColour (std::uint8_t index, juce::Colour);
+    juce::Colour getColour (Index index) const;
+    void setColour (Index index, juce::Colour);
 
-    // One layer's pixels on one frame, width * height indices, or null for
-    // none.
-    using Cell = std::shared_ptr<const std::vector<std::uint8_t>>;
+    // width * height indices, a byte each where they all fit one.
+    class Pixels
+    {
+    public:
+        explicit Pixels (const std::vector<Index>&);
+
+        // As toDeflated() gave them. Nothing when that is not what it is.
+        static std::shared_ptr<const Pixels> fromDeflated (const juce::MemoryBlock&, int numColours);
+
+        Index operator[] (size_t i) const  { return wide.empty() ? narrow[i] : wide[i]; }
+        std::vector<Index> toIndices() const;
+        bool operator== (const Pixels& other) const  { return narrow == other.narrow && wide == other.wide; }
+
+        // As the file has them: the bytes, or two for each, low first.
+        juce::MemoryBlock toBytes() const;
+
+        // The same through zlib, kept once made (or read). A flipbook is
+        // saved whole after every stroke, and one made from a video would
+        // spend seconds on the pictures the stroke was not on. On any thread.
+        const juce::MemoryBlock& toDeflated() const;
+
+    private:
+        std::vector<std::uint8_t> narrow;
+        std::vector<Index> wide;   // only where some index is past a byte
+        mutable std::once_flag deflatedMade;
+        mutable juce::MemoryBlock deflated;
+    };
+
+    // One layer's pixels on one frame, or null for none.
+    using Cell = std::shared_ptr<const Pixels>;
 
     struct Layer
     {
@@ -84,11 +125,15 @@ public:
         Tool tool = Tool::pen;
         int size = thinBrush;
         Tone tone = Tone::solid;
-        std::uint8_t colour = 1;
+        Index colour = 1;
     };
 
     // One layer, one empty frame, the default palette, and no paper.
     Flipbook();
+
+    // The same with a palette of its own, filled up to the smallest there is
+    // with the default colours it has not got, and cut at the largest.
+    explicit Flipbook (const Palette&);
 
     int getNumFrames() const   { return numFrames; }
     int getNumLayers() const   { return (int) layers.size(); }
@@ -123,6 +168,12 @@ public:
     // pasteFrame, onto the same number of layers or fewer.
     std::vector<Cell> copyFrame (int frame) const;
     void pasteFrame (int frame, const std::vector<Cell>& cells);
+
+    // For pixels from a flipbook with another palette: which of this one's
+    // colours is nearest each of that one's, by index (0 stays 0), and the
+    // pixels said again in them.
+    std::vector<Index> matchPalette (const Palette& from) const;
+    static Cell recoloured (const Cell&, const std::vector<Index>& indices);
 
     // Layers, bottom first.
     bool canAddLayer() const  { return getNumLayers() < maxLayers; }
@@ -167,7 +218,7 @@ public:
     struct Patch
     {
         juce::Rectangle<int> area;
-        std::vector<std::uint8_t> pixels;   // area's, row by row
+        std::vector<Index> pixels;   // area's, row by row
 
         bool isEmpty() const  { return area.isEmpty(); }
     };
@@ -192,7 +243,7 @@ public:
     // Everything in a frame, so the strip can tell an empty one.
     bool isFrameEmpty (int frame) const;
 
-    // The file is an animated GIF of what is seen -- the 20 colours, the
+    // The file is an animated GIF of what is seen -- the palette, the
     // paper and clear, each frame held as its own frame rate says, or for
     // `frameSeconds` where it has none -- carrying the drawing itself in
     // an application extension block ahead of the first frame: a zip of a
@@ -205,7 +256,14 @@ public:
     // version. `damaged`, when given, is set when it is a flipbook but some
     // of its cells could not be read: what loaded is not the whole drawing,
     // and must not be saved back over it.
-    static constexpr int formatVersion = 1;
+    //
+    // A palette of twenty is written as version 1, which every build reads.
+    // A larger one is version 2, in a block of another name: a build from
+    // before it, which would take the colours it has not got for no paint and
+    // save that, sees a GIF that is no flipbook -- it plays the pictures, and
+    // does not offer to edit it. Its cells are compressed on their own
+    // (Pixels::toDeflated) and only stored in the zip.
+    static constexpr int formatVersion = 2;
     static std::optional<Flipbook> load (const juce::File&, bool* damaged = nullptr);
     static std::optional<Flipbook> fromGif (const void* data, size_t size, bool* damaged = nullptr);
     bool save (const juce::File&, double frameSeconds = 1.0 / defaultFrameRate) const;
@@ -224,7 +282,7 @@ public:
 private:
     std::vector<Layer> layers;
     int numFrames = 1;
-    std::array<juce::uint32, numColours> colours;
+    Palette colours;
     bool paperShown = false;
     juce::Colour paperColour { juce::Colours::white };
     std::optional<int> frameRate;
@@ -233,13 +291,14 @@ private:
 
     // A copy of a cell to paint into (a fresh empty one for none), and the
     // painted copy put back -- as none, if painting left nothing.
-    std::vector<std::uint8_t> editable (int layer, int frame) const;
+    std::vector<Index> editable (int layer, int frame) const;
 
-    // What render() shows, as indices into the GIF's colour table: the
-    // palette's, and paperIndex where the paper shows.
-    static constexpr std::uint8_t paperIndex = numColours + 1;
-    std::vector<std::uint8_t> flatten (int frame) const;
-    void store (int layer, int frame, std::vector<std::uint8_t>&& pixels);
+    // What render() shows, as indices: the palette's, and paperIndex() where
+    // the paper shows.
+    Index paperIndex() const  { return (Index) (getNumColours() + 1); }
+    std::vector<Index> flatten (int frame) const;
+    void store (int layer, int frame, const std::vector<Index>& pixels);
+    bool needsLargePalette() const  { return getNumColours() > numDefaultColours; }
 };
 
 } // namespace carve::visual

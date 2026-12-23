@@ -194,15 +194,28 @@ namespace
 
 DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int maxHeight)
 {
+    DecodedAnimation result;
+
+    readGifFrames (rawData, size, [&] (const GifFrame& frame)
+    {
+        result.frames.push_back (shrinkToFit (frame.canvas.createCopy(), maxWidth, maxHeight));
+        result.delaysSeconds.push_back (frame.delaySeconds);
+        return true;
+    });
+
+    return result;
+}
+
+void readGifFrames (const void* rawData, size_t size, const std::function<bool (const GifFrame&)>& onFrame)
+{
     // The largest canvas, and the largest frame, decoded: past this a GIF is
     // not a picture anyone made to be shown.
     constexpr int maxSide = 8192;
 
-    DecodedAnimation result;
     Reader in { static_cast<const uint8_t*> (rawData), size };
 
     if (size < 13 || std::memcmp (rawData, "GIF8", 4) != 0)
-        return result;
+        return;
 
     in.skip (6);
     const int canvasWidth = in.word(), canvasHeight = in.word();
@@ -211,7 +224,7 @@ DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int 
     in.byte();   // aspect ratio
 
     if (canvasWidth <= 0 || canvasHeight <= 0 || canvasWidth > maxSide || canvasHeight > maxSide || packed < 0)
-        return result;
+        return;
 
     Palette globalPalette {};
     const bool hasGlobalPalette = (packed & 0x80) != 0;
@@ -348,11 +361,10 @@ DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int 
             }
         }
 
-        result.frames.push_back (shrinkToFit (canvas.createCopy(), maxWidth, maxHeight));
-
         // Browsers play a delay under two hundredths as a tenth of a second;
         // so does every GIF made with that in mind.
-        result.delaysSeconds.push_back (delayCentis < 2 ? 0.1 : delayCentis / 100.0);
+        if (! onFrame ({ canvas, delayCentis < 2 ? 0.1 : delayCentis / 100.0, palette }))
+            return;
 
         if (disposal == 2)
         {
@@ -368,8 +380,6 @@ DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int 
         transparentIndex = -1;
         disposal = 0;
     }
-
-    return result;
 }
 
 } // namespace carve::visual

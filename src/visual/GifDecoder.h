@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+#include <span>
 #include <vector>
 
 #include <juce_graphics/juce_graphics.h>
@@ -23,5 +25,17 @@ struct DecodedAnimation
 // `maxWidth`/`maxHeight` shrink frames larger than that as they are decoded,
 // so a 4K GIF costs what a 720p one does.
 DecodedAnimation decodeGif (const void* data, size_t size, int maxWidth, int maxHeight);
+
+// The same frames one at a time, at their own size, for whoever does not want
+// them all in memory at once: a thousand of them can be gigabytes.
+struct GifFrame
+{
+    const juce::Image& canvas;                    // composed; drawn over once onFrame returns
+    double delaySeconds;
+    std::span<const juce::PixelARGB> colourTable; // what this frame was drawn with, 256 always
+};
+
+// Until the end, or onFrame says false.
+void readGifFrames (const void* data, size_t size, const std::function<bool (const GifFrame&)>& onFrame);
 
 } // namespace carve::visual

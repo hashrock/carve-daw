@@ -113,3 +113,44 @@ TEST_CASE ("Placing a flipbook in the song saves it first", "[flipbook]")
     o.editor->placeInSong();
     CHECK (rateWhenPlaced == 24);
 }
+
+TEST_CASE ("What is copied keeps its colour in a flipbook with another palette", "[flipbook]")
+{
+    // Red is the thirtieth colour of one, and the fifth of the other.
+    Flipbook::Palette colours;
+
+    for (int i = 0; i < 30; ++i)
+        colours.push_back (juce::Colour ((juce::uint8) 0, (juce::uint8) (i * 8), (juce::uint8) 255));
+
+    const auto red = Flipbook::getDefaultColour (5);
+    colours.back() = red;
+
+    Flipbook book (colours);
+    Flipbook::Brush brush;
+    brush.colour = 30;
+    book.drawLine (0, 0, { 100, 100 }, { 200, 100 }, brush);
+
+    const auto command = juce::ModifierKeys::commandModifier;
+    const auto press = [command] (Opened& o, int key) { REQUIRE (o.editor->keyPressed (juce::KeyPress (key, command, 0))); };
+    const auto shown = [] (const Opened& o) { return Flipbook::load (o.temp.getFile())->render (0).getPixelAt (150, 100); };
+
+    SECTION ("a frame")
+    {
+        Opened from (book), to;
+        press (from, 'c');
+        press (to, 'v');
+        CHECK (to.editor->saveNow());
+        CHECK (shown (to) == red);
+    }
+
+    SECTION ("a selection")
+    {
+        Opened from (book), to;
+        press (from, 'a');
+        press (from, 'c');
+        press (to, 'v');
+        REQUIRE (to.editor->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        CHECK (to.editor->saveNow());
+        CHECK (shown (to) == red);
+    }
+}

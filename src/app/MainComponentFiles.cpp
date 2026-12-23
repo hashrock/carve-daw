@@ -319,6 +319,12 @@ void MainComponent::addActivitySources()
         return generatorController != nullptr ? generatorController->getVoicebankUnpacking() : std::nullopt;
     });
 
+    // A GIF being made a flipbook.
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        return generatorController != nullptr ? generatorController->getGifImporting() : std::nullopt;
+    });
+
     // Notes the singers are still synthesising: a song with a sung part just
     // opened, or a UST just imported, plays with holes where these go.
     activity.addSource ([this]() -> std::optional<Activity>

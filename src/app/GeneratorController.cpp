@@ -9,6 +9,7 @@
 
 #include "DrumPadGrid.h"
 #include "model/VisualSampler.h"
+#include "visual/FlipbookImport.h"
 #include "visual/MediaCache.h"
 #include "model/MidiPatternIO.h"
 #include "model/UstImport.h"
@@ -35,6 +36,7 @@ GeneratorController::~GeneratorController()
 {
     song.state.removeListener (this);
     zipInstall.reset();   // stops the unpacking, which removes what it had written
+    gifImport.reset();
 }
 
 // One bar of whatever the song opens in, so a 6/8 song doesn't hand every new
@@ -1584,7 +1586,7 @@ void GeneratorController::newFlipbook()
 
 void GeneratorController::openFlipbook()
 {
-    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Open Flipbook"), getFlipbookBrowseDirectory(), "*.gif");
+    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Open GIF"), getFlipbookBrowseDirectory(), "*.gif");
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectFiles,
@@ -1595,15 +1597,166 @@ void GeneratorController::openFlipbook()
     });
 }
 
+// A GIF made a flipbook and saved, on a thread: one of a few hundred frames
+// takes seconds. As ZipInstall, destroying it stops the thread, and the result
+// is handed back on the message thread.
+class GeneratorController::GifImport : private juce::Thread
+{
+public:
+    struct Outcome
+    {
+        std::optional<visual::FlipbookImport> imported;
+        juce::File saved;       // none when it could not be written anywhere
+    };
+
+    using Done = std::function<void (const std::shared_ptr<Outcome>&)>;
+
+    // Saved in the first of `folders` that takes it.
+    GifImport (juce::File gifToRead, juce::Array<juce::File> foldersToTry, Done onDone)
+        : juce::Thread ("Carve GIF import"), gif (std::move (gifToRead)), folders (std::move (foldersToTry)), done (std::move (onDone))
+    {
+        startThread();
+    }
+
+    // Waited for however long: it stops between frames, and what follows
+    // them is one file written.
+    ~GifImport() override
+    {
+        *alive = false;
+        stopThread (-1);
+    }
+
+    const juce::File& getFile() const  { return gif; }
+    float getProgress() const          { return progress.load(); }
+
+private:
+    void run() override
+    {
+        auto outcome = std::make_shared<Outcome>();
+
+        if (juce::MemoryBlock data; gif.loadFileAsData (data))
+            outcome->imported = visual::importGif (data.getData(), data.getSize(), [this] (double fraction)
+            {
+                progress = (float) fraction * 0.8f;
+                return ! threadShouldExit();
+            });
+
+        if (threadShouldExit())
+            return;
+
+        if (outcome->imported)
+        {
+            const auto name = gif.getFileNameWithoutExtension() + " (Flipbook)";
+
+            for (const auto& folder : folders)
+            {
+                const auto file = appfiles::freshChild (folder, name, visual::Flipbook::fileExtension);
+
+                if (outcome->imported->book.save (file))
+                {
+                    outcome->saved = file;
+                    break;
+                }
+            }
+        }
+
+        juce::MessageManager::callAsync ([alivePtr = alive, onDone = done, outcome]
+        {
+            if (*alivePtr)
+                onDone (outcome);
+        });
+    }
+
+    const juce::File gif;
+    const juce::Array<juce::File> folders;
+    const Done done;
+    std::atomic<float> progress { 0.0f };
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);   // as ZipInstall's
+};
+
+void GeneratorController::importGifAsFlipbook (const juce::File& gif)
+{
+    if (gifImport != nullptr)
+    {
+        showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open GIF"),
+                     TRANS ("<file> is still being opened. Try again once it is done.")
+                         .replace ("<file>", gifImport->getFile().getFileName()));
+        return;
+    }
+
+    // Beside the GIF, or with the app's own where nothing can be written
+    // there: elsewhere in Files on the iPad, or, inside the sandbox, the
+    // folder of a file that was chosen on its own.
+    juce::Array<juce::File> folders;
+
+    if (appfiles::canSaveInPlace (gif))
+        folders.add (gif.getParentDirectory());
+
+    folders.addIfNotAlreadyThere (appfiles::flipbooks());
+
+    gifImport = std::make_unique<GifImport> (gif, folders, [this, gif] (const std::shared_ptr<GifImport::Outcome>& outcome)
+    {
+        gifImport.reset();
+
+        if (! outcome->imported)
+        {
+            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open GIF"), TRANS ("Could not read") + " " + appfiles::describe (gif));
+            return;
+        }
+
+        if (outcome->saved == juce::File())
+        {
+            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open GIF"),
+                         TRANS ("Could not write") + " " + appfiles::describe (appfiles::flipbooks()));
+            return;
+        }
+
+        if (! editFlipbook (outcome->saved))
+            return;
+
+        const bool beside = outcome->saved.getParentDirectory() == gif.getParentDirectory();
+
+        if (beside)
+            rememberFlipbookDirectory (outcome->saved);
+
+        // Only what the user would not see for themselves.
+        juce::StringArray notes;
+
+        if (outcome->imported->coloursReduced)
+            notes.add (TRANS ("It has <n> colours, more than the 256 a flipbook can have, so they were reduced to that many.")
+                           .replace ("<n>", juce::String (outcome->imported->numColours)));
+
+        if (outcome->imported->framesLeftOut > 0)
+            notes.add (TRANS ("The last <n> frames were left out: a flipbook has at most 999.")
+                           .replace ("<n>", juce::String (outcome->imported->framesLeftOut)));
+
+        if (! beside)
+            notes.add (TRANS ("What you draw is saved in <file>.").replace ("<file>", appfiles::describe (outcome->saved)));
+
+        if (! notes.isEmpty())
+        {
+            notes.add (TRANS ("The original GIF was not changed."));
+            showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open GIF"), notes.joinIntoString ("\n\n"));
+        }
+    });
+}
+
+std::optional<ActivityIndicator::Activity> GeneratorController::getGifImporting() const
+{
+    if (gifImport == nullptr)
+        return std::nullopt;
+
+    return ActivityIndicator::Activity { TRANS ("Opening <file>...").replace ("<file>", ActivityIndicator::shortName (gifImport->getFile().getFileName())),
+                                         gifImport->getProgress() };
+}
+
 void GeneratorController::openFlipbookFile (const juce::File& chosen)
 {
-    // Told apart from a file that cannot be read: a GIF from anywhere else
-    // is a perfectly good one, with no drawing in it to go on with.
+    // A GIF from anywhere else has no drawing in it to go on with: one is
+    // made from its pictures, in a file of its own.
     if (! visual::Flipbook::isFlipbookFile (chosen))
     {
-        showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open Flipbook"),
-                     TRANS ("Only a GIF drawn in Carve can be opened: <file> is not one.")
-                         .replace ("<file>", chosen.getFileName()));
+        importGifAsFlipbook (chosen);
         return;
     }
 
@@ -1620,7 +1773,7 @@ void GeneratorController::openFlipbookFile (const juce::File& chosen)
 
     if (! chosen.copyFileTo (copy))
     {
-        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open Flipbook"),
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open GIF"),
                      TRANS ("Could not write") + " " + appfiles::describe (copy));
         return;
     }
@@ -1631,7 +1784,7 @@ void GeneratorController::openFlipbookFile (const juce::File& chosen)
         return;
     }
 
-    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open Flipbook"),
+    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open GIF"),
                  TRANS ("A copy was opened, as the file cannot be saved where it is. What you draw is saved in <file>.")
                      .replace ("<file>", appfiles::describe (copy)));
 }

@@ -323,7 +323,7 @@ juce::MemoryBlock writeArchive (const juce::String& description,
 TEST_CASE ("A flipbook from a newer version is not read", "[flipbook]")
 {
     CHECK (! Flipbook::fromArchive (
-        writeArchive ("<FLIPBOOK version=\"2\" width=\"640\" height=\"360\" frames=\"1\"><LAYER/></FLIPBOOK>", {})));
+        writeArchive ("<FLIPBOOK version=\"3\" width=\"640\" height=\"360\" frames=\"1\"><LAYER/></FLIPBOOK>", {})));
 }
 
 TEST_CASE ("A cell that cannot be read marks the flipbook damaged", "[flipbook]")
@@ -517,7 +517,7 @@ TEST_CASE ("A palette colour changed changes what was drawn in it", "[flipbook]"
     book.setColour (6, juce::Colour (0x40ff0000));
     CHECK (book.getColour (6) == juce::Colour (0xffff0000));
     book.setColour (0, teal);
-    book.setColour (Flipbook::numColours + 1, teal);
+    book.setColour (Flipbook::numDefaultColours + 1, teal);
     CHECK (book.getColour (0).getAlpha() == 0);
 
     // A copy taken before (an undo step) keeps the colours it had.
@@ -529,7 +529,7 @@ TEST_CASE ("A palette colour changed changes what was drawn in it", "[flipbook]"
         CHECK (loaded.getColour (5) == teal);
         CHECK (loaded.getColour (6) == juce::Colour (0xffff0000));
 
-        for (std::uint8_t i = 7; i <= Flipbook::numColours; ++i)
+        for (std::uint8_t i = 7; i <= Flipbook::numDefaultColours; ++i)
             CHECK (loaded.getColour (i) == Flipbook::getDefaultColour (i));
 
         const auto gif = book.toGif (0.1);
@@ -603,7 +603,7 @@ TEST_CASE ("A flipbook saved before the paper had its own colour looks as it did
     CHECK (pixel (orange, 0, 10, 10) == Flipbook::getDefaultColour (6));
 
     // And the palette is the one they drew with.
-    for (std::uint8_t i = 1; i <= Flipbook::numColours; ++i)
+    for (std::uint8_t i = 1; i <= Flipbook::numDefaultColours; ++i)
         CHECK (orange.getColour (i) == Flipbook::getDefaultColour (i));
 }
 
@@ -725,7 +725,7 @@ TEST_CASE ("A patch is scaled by its nearest pixels, nothing made up", "[flipboo
     book.drawLine (0, 0, { 1, 0 }, { 1, 0 }, pen (3, 1));
     book.drawLine (0, 0, { 0, 1 }, { 0, 1 }, pen (4, 1));
     const auto patch = book.copySelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 2, 2 }));
-    REQUIRE (patch.pixels == std::vector<std::uint8_t> { 1, 3, 4, 2 });
+    REQUIRE (patch.pixels == std::vector<Flipbook::Index> { 1, 3, 4, 2 });
 
     book.insertFrame (1);
 
@@ -825,7 +825,7 @@ TEST_CASE ("Brush sizes", "[flipbook]")
         book.drawLine (0, 0, { 100, 100 }, { 100, 100 }, b);
 
         int painted = 0;
-        const auto& cell = *book.getLayer (0).cells[0];
+        const auto cell = book.getLayer (0).cells[0]->toIndices();
 
         for (auto p : cell)
             painted += p != Flipbook::clear ? 1 : 0;

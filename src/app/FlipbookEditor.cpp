@@ -520,6 +520,14 @@ void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
              || PressHold::hasMoved (e))
             dragFrame (e.getPosition());
     }
+    else if (dragKind == DragKind::colour)
+    {
+        if (const auto swatch = swatchAt (e.getPosition()); swatch && brush.colour != *swatch + 1)
+        {
+            brush.colour = (Flipbook::Index) (*swatch + 1);
+            repaint (panelBounds);
+        }
+    }
     else if (dragKind == DragKind::layer)
     {
         // A layer dragged up or down the list takes the place it is over.
@@ -585,7 +593,7 @@ void FlipbookEditor::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (paletteBounds.contains (e.getPosition()))
         if (const auto swatch = swatchAt (e.getPosition()))
-            showColourPicker ((std::uint8_t) (*swatch + 1));
+            showColourPicker ((Flipbook::Index) (*swatch + 1));
 }
 
 void FlipbookEditor::mouseMagnify (const juce::MouseEvent& e, float scaleFactor)
@@ -863,6 +871,31 @@ void FlipbookEditor::updateSizeButtons()
 
 juce::Rectangle<int> FlipbookEditor::swatchBounds (int index) const
 {
+    const auto count = book.getNumColours();
+
+    if (count > Flipbook::numDefaultColours)
+    {
+        // As large as lets them all into the same place, a pixel apart: with
+        // a GIF's 256 they are small, but none is out of sight.
+        int columns = 1;
+        int side = 0;
+
+        for (int c = 5; c <= 32; ++c)
+        {
+            const auto rows = (count + c - 1) / c;
+
+            if (const auto s = juce::jmin (paletteBounds.getWidth() / c, paletteBounds.getHeight() / rows); s > side)
+            {
+                side = s;
+                columns = c;
+            }
+        }
+
+        const auto size = juce::jmin (swatchSize + swatchGap, side);
+        const auto x0 = paletteBounds.getX() + (paletteBounds.getWidth() - columns * size) / 2;
+        return { x0 + (index % columns) * size, paletteBounds.getY() + (index / columns) * size, size, size };
+    }
+
     const int column = index % 5, row = index / 5;
     const int x0 = paletteBounds.getX() + (paletteBounds.getWidth() - (5 * swatchSize + 4 * swatchGap)) / 2;
     return { x0 + column * (swatchSize + swatchGap), paletteBounds.getY() + row * (swatchSize + swatchGap),
@@ -871,10 +904,28 @@ juce::Rectangle<int> FlipbookEditor::swatchBounds (int index) const
 
 void FlipbookEditor::paintPalette (juce::Graphics& g)
 {
-    for (int i = 0; i < Flipbook::numColours; ++i)
+    if (book.getNumColours() > Flipbook::numDefaultColours)
+    {
+        for (int i = 0; i < book.getNumColours(); ++i)
+        {
+            g.setColour (book.getColour ((Flipbook::Index) (i + 1)));
+            g.fillRect (swatchBounds (i).withTrimmedRight (1).withTrimmedBottom (1));
+        }
+
+        // Around the others' edges too: a ring inside so small a swatch
+        // would leave none of its colour.
+        const auto chosen = swatchBounds (brush.colour - 1).withTrimmedRight (1).withTrimmedBottom (1);
+        g.setColour (juce::Colours::black);
+        g.drawRect (chosen.expanded (3), 1);
+        g.setColour (juce::Colours::white);
+        g.drawRect (chosen.expanded (2), 2);
+        return;
+    }
+
+    for (int i = 0; i < Flipbook::numDefaultColours; ++i)
     {
         const auto r = swatchBounds (i).toFloat();
-        g.setColour (book.getColour ((std::uint8_t) (i + 1)));
+        g.setColour (book.getColour ((Flipbook::Index) (i + 1)));
         g.fillRoundedRectangle (r, 4.0f);
 
         g.setColour (juce::Colour (0x33ffffff));
@@ -892,7 +943,7 @@ void FlipbookEditor::paintPalette (juce::Graphics& g)
 
 std::optional<int> FlipbookEditor::swatchAt (juce::Point<int> pos) const
 {
-    for (int i = 0; i < Flipbook::numColours; ++i)
+    for (int i = 0; i < book.getNumColours(); ++i)
         if (swatchBounds (i).contains (pos))
             return i;
 
@@ -906,7 +957,7 @@ void FlipbookEditor::clickPalette (const juce::MouseEvent& e)
     if (! swatch)
         return;
 
-    brush.colour = (std::uint8_t) (*swatch + 1);
+    brush.colour = (Flipbook::Index) (*swatch + 1);
 
     // Picking a colour is wanting to paint with it -- unless selecting.
     if (brush.tool == Flipbook::Tool::eraser && selectTool == SelectTool::none)
@@ -914,17 +965,31 @@ void FlipbookEditor::clickPalette (const juce::MouseEvent& e)
 
     repaint (panelBounds);
 
+    // Swatches too small for a finger are slid over until the ring is on the
+    // right one (see mouseDrag).
+    if (book.getNumColours() > Flipbook::numDefaultColours)
+        dragKind = DragKind::colour;
+
     // A double-click changes the colour (see mouseDoubleClick); held, the
     // same, for a finger.
-    pressHold.begin (e, [this, index = brush.colour] { showColourPicker (index); });
+    pressHold.begin (e, [this]
+    {
+        dragKind = DragKind::none;
+        showColourPicker (brush.colour);   // slid onto, it may be another than was pressed
+    });
 }
 
-void FlipbookEditor::showColourPicker (std::uint8_t index)
+void FlipbookEditor::showColourPicker (Flipbook::Index index)
 {
     const bool paper = index == Flipbook::clear;
     const auto target = paper ? paperRowBounds().withTrimmedLeft (32).removeFromLeft (56) : swatchBounds (index - 1);
-    auto picker = std::make_unique<FlipbookColourPicker> (paper ? book.getPaperColour() : book.getColour (index),
-                                                          paper ? juce::Colours::white : Flipbook::getDefaultColour (index));
+
+    // A GIF's palette has no other colours to go back to than those it came
+    // with, and which those were is not kept: the one it is now.
+    const auto original = paper                                                  ? juce::Colours::white
+                        : book.getNumColours() > Flipbook::numDefaultColours     ? book.getColour (index)
+                                                                                 : Flipbook::getDefaultColour (index);
+    auto picker = std::make_unique<FlipbookColourPicker> (paper ? book.getPaperColour() : book.getColour (index), original);
     pickerUndoPushed = false;
 
     picker->onChange = [safe = juce::Component::SafePointer (this), index, paper] (juce::Colour colour)
@@ -1876,13 +1941,13 @@ void FlipbookEditor::copySelection()
     // What floats is copied as it is now, scaled or not.
     if (floating)
     {
-        selectionClipboard() = SelectionClip { floating->patch, floating->area };
+        selectionClipboard() = SelectionClip { floating->patch, floating->area, { file, book.getPalette() } };
     }
     else if (selection)
     {
         auto patch = book.copySelection (currentLayer, currentFrame, *selection);
         const auto area = patch.area;
-        selectionClipboard() = SelectionClip { std::move (patch), area };
+        selectionClipboard() = SelectionClip { std::move (patch), area, { file, book.getPalette() } };
     }
 
     updateSelectionBar();
@@ -1938,6 +2003,11 @@ void FlipbookEditor::pasteSelection()
     Floating pasted;
     pasted.patch = selectionClipboard()->patch;
     pasted.area = selectionClipboard()->area;
+
+    if (const auto indices = coloursFrom (selectionClipboard()->source); ! indices.empty())
+        for (auto& p : pasted.patch.pixels)
+            p = p < indices.size() ? indices[p] : Flipbook::clear;
+
     pasted.before = book;
     pasted.changed = true;
 
@@ -2395,7 +2465,7 @@ void FlipbookEditor::showFrameMenu (int frame)
 
     juce::PopupMenu menu;
     menu.addItem (1, TRANS ("Copy Frame"), true, false);
-    menu.addItem (2, TRANS ("Paste Frame"), ! frameClipboard().empty());
+    menu.addItem (2, TRANS ("Paste Frame"), ! frameClipboard().cells.empty());
     menu.addItem (3, TRANS ("Duplicate Frame"));
     menu.addItem (4, TRANS ("Insert Empty Frame Before"));
     menu.addSeparator();
@@ -2427,10 +2497,15 @@ void FlipbookEditor::showFrameMenu (int frame)
     });
 }
 
-std::vector<FlipbookEditor::Flipbook::Cell>& FlipbookEditor::frameClipboard()
+FlipbookEditor::FrameClip& FlipbookEditor::frameClipboard()
 {
-    static std::vector<Flipbook::Cell> clipboard;
+    static FrameClip clipboard;
     return clipboard;
+}
+
+std::vector<FlipbookEditor::Flipbook::Index> FlipbookEditor::coloursFrom (const ClipSource& source) const
+{
+    return source.file == file ? std::vector<Flipbook::Index>() : book.matchPalette (source.palette);
 }
 
 void FlipbookEditor::copyFrame()
@@ -2438,17 +2513,23 @@ void FlipbookEditor::copyFrame()
     // Copied last, so it is what Cmd+V pastes.
     selectionClipboard().reset();
 
-    frameClipboard() = book.copyFrame (currentFrame);
+    frameClipboard() = { book.copyFrame (currentFrame), { file, book.getPalette() } };
     repaint (framesBounds);
 }
 
 void FlipbookEditor::pasteFrame()
 {
-    if (frameClipboard().empty())
+    if (frameClipboard().cells.empty())
         return;
 
+    auto cells = frameClipboard().cells;
+
+    if (const auto indices = coloursFrom (frameClipboard().source); ! indices.empty())
+        for (auto& cell : cells)
+            cell = Flipbook::recoloured (cell, indices);
+
     pushUndo();
-    book.pasteFrame (currentFrame, frameClipboard());
+    book.pasteFrame (currentFrame, cells);
     canvasChanged();
 }
 

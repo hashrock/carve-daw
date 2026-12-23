@@ -193,6 +193,9 @@ public:
     // unpacked; nothing the rest of the time.
     std::optional<ActivityIndicator::Activity> getVoicebankUnpacking() const;
 
+    // And while a GIF is being made a flipbook.
+    std::optional<ActivityIndicator::Activity> getGifImporting() const;
+
     // The break slicer's Inst tab. A loop comes from the Load button, a drop
     // or the browser; each edit of its cuts, bars or repitch is one undo
     // step. All are ignored unless the selected generator is a slicer.
@@ -257,7 +260,7 @@ public:
     // onto the playlist from there.
     void newFlipbookIn (const juce::File& folder);
 
-    // New Flipbook and Open Flipbook in the app's own menus: a file, and
+    // New Flipbook and Open GIF in the app's own menus: a file, and
     // nothing to do with the song. On the desktop the user says where a new
     // one goes; on the iPad it goes with the others the app made. One opened
     // on the iPad from where it cannot be saved is copied there first, and
@@ -361,6 +364,13 @@ private:
 
     bool createFlipbook (const juce::File&);
     void openFlipbookFile (const juce::File&);
+
+    // A GIF that is no flipbook made one (visual/FlipbookImport.h), saved
+    // beside it as "<name> (Flipbook).gif" and opened. The GIF itself is
+    // never written to.
+    void importGifAsFlipbook (const juce::File& gif);
+    class GifImport;
+    std::unique_ptr<GifImport> gifImport;
     void rememberFlipbookDirectory (const juce::File& flipbook);
     juce::File getFlipbookBrowseDirectory() const;
 

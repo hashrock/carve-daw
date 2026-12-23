@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
-#include <unordered_map>
 
 namespace carve::visual
 {
@@ -17,7 +16,7 @@ namespace
     // Five rows of four: the neutrals, then warm to cool, then the in-betweens
     // a face, a sky and a shadow want. A new flipbook's; each one keeps its
     // own, changed as the user likes.
-    const std::array<juce::uint32, Flipbook::numColours> defaultPalette
+    const std::array<juce::uint32, Flipbook::numDefaultColours> defaultPalette
     {
         0xff1a1a1e, 0xff5a5a62, 0xffa8a8b0, 0xffffffff,
         0xffe5383b, 0xfff2862e, 0xfff6d32d, 0xff8fd14f,
@@ -52,9 +51,9 @@ namespace
         {   4,  18,  42, 106, 130, 138, 136, 120,  96,  32,   8,   6 },
     };
 
-    bool isBlank (const std::vector<std::uint8_t>& pixels)
+    bool isBlank (const std::vector<Flipbook::Index>& pixels)
     {
-        return std::all_of (pixels.begin(), pixels.end(), [] (std::uint8_t p) { return p == Flipbook::clear; });
+        return std::all_of (pixels.begin(), pixels.end(), [] (Flipbook::Index p) { return p == Flipbook::clear; });
     }
 
     juce::String cellPath (int layer, int frame)
@@ -62,26 +61,14 @@ namespace
         return "cells/L" + juce::String (layer) + "F" + juce::String (frame);
     }
 
-    // The default palette's index nearest a colour, by plain RGB distance.
-    std::uint8_t nearestDefaultColour (juce::Colour colour)
+    Flipbook::Palette defaultColours()
     {
-        std::uint8_t nearest = 1;
-        int best = std::numeric_limits<int>::max();
+        Flipbook::Palette colours;
 
-        for (std::uint8_t i = 1; i <= Flipbook::numColours; ++i)
-        {
-            const auto c = Flipbook::getDefaultColour (i);
-            const auto dr = c.getRed() - colour.getRed(), dg = c.getGreen() - colour.getGreen(),
-                       db = c.getBlue() - colour.getBlue();
+        for (const auto colour : defaultPalette)
+            colours.push_back (juce::Colour (colour));
 
-            if (const auto d = dr * dr + dg * dg + db * db; d < best)
-            {
-                best = d;
-                nearest = i;
-            }
-        }
-
-        return nearest;
+        return colours;
     }
 } // namespace
 
@@ -104,32 +91,159 @@ bool Flipbook::toneCovers (Tone tone, int x, int y)
     return dotScreen[wrap (y)][wrap (x)] < painted;
 }
 
-juce::Colour Flipbook::getDefaultColour (std::uint8_t index)
+juce::Colour Flipbook::getDefaultColour (Index index)
 {
-    if (index == clear || index > numColours)
+    if (index == clear || index > numDefaultColours)
         return juce::Colours::transparentBlack;
 
     return juce::Colour (defaultPalette[(size_t) index - 1]);
 }
 
-juce::Colour Flipbook::getColour (std::uint8_t index) const
+Flipbook::Index Flipbook::nearestColour (const Palette& palette, juce::Colour colour)
 {
-    if (index == clear || index > numColours)
-        return juce::Colours::transparentBlack;
+    Index nearest = 1;
+    int best = std::numeric_limits<int>::max();
 
-    return juce::Colour (colours[(size_t) index - 1]);
+    for (size_t i = 0; i < palette.size() && best > 0; ++i)
+    {
+        const auto c = palette[i];
+        const auto dr = c.getRed() - colour.getRed(), dg = c.getGreen() - colour.getGreen(),
+                   db = c.getBlue() - colour.getBlue();
+
+        if (const auto d = dr * dr + dg * dg + db * db; d < best)
+        {
+            best = d;
+            nearest = (Index) (i + 1);
+        }
+    }
+
+    return nearest;
 }
 
-void Flipbook::setColour (std::uint8_t index, juce::Colour colour)
+juce::Colour Flipbook::getColour (Index index) const
 {
-    if (index != clear && index <= numColours)
-        colours[(size_t) index - 1] = colour.withAlpha (1.0f).getARGB();
+    if (index == clear || index > getNumColours())
+        return juce::Colours::transparentBlack;
+
+    return colours[(size_t) index - 1];
+}
+
+void Flipbook::setColour (Index index, juce::Colour colour)
+{
+    if (index != clear && index <= getNumColours())
+        colours[(size_t) index - 1] = colour.withAlpha (1.0f);
 }
 
 Flipbook::Flipbook()
-    : colours (defaultPalette)
+    : colours (defaultColours())
 {
     layers.push_back ({ true, { nullptr } });
+}
+
+Flipbook::Flipbook (const Palette& palette)
+{
+    layers.push_back ({ true, { nullptr } });
+
+    for (const auto colour : palette)
+        if (colours.size() < (size_t) maxColours)
+            colours.push_back (colour.withAlpha (1.0f));
+
+    // The defaults it has not got, then (one that has them all, and is still
+    // short, says some colour twice) any of them.
+    for (const bool any : { false, true })
+        for (const auto colour : defaultColours())
+            if (colours.size() < (size_t) numDefaultColours
+                 && (any || std::find (colours.begin(), colours.end(), colour) == colours.end()))
+                colours.push_back (colour);
+}
+
+//==============================================================================
+Flipbook::Pixels::Pixels (const std::vector<Index>& indices)
+{
+    if (std::any_of (indices.begin(), indices.end(), [] (Index i) { return i > 0xff; }))
+    {
+        wide = indices;
+        return;
+    }
+
+    narrow.resize (indices.size());
+    std::transform (indices.begin(), indices.end(), narrow.begin(), [] (Index i) { return (std::uint8_t) i; });
+}
+
+std::vector<Flipbook::Index> Flipbook::Pixels::toIndices() const
+{
+    return wide.empty() ? std::vector<Index> (narrow.begin(), narrow.end()) : wide;
+}
+
+juce::MemoryBlock Flipbook::Pixels::toBytes() const
+{
+    if (wide.empty())
+        return { narrow.data(), narrow.size() };
+
+    juce::MemoryBlock bytes (wide.size() * 2);
+
+    for (size_t i = 0; i < wide.size(); ++i)
+    {
+        bytes[i * 2] = (char) (wide[i] & 0xff);
+        bytes[i * 2 + 1] = (char) (wide[i] >> 8);
+    }
+
+    return bytes;
+}
+
+const juce::MemoryBlock& Flipbook::Pixels::toDeflated() const
+{
+    std::call_once (deflatedMade, [this]
+    {
+        juce::MemoryOutputStream out (deflated, false);
+        juce::GZIPCompressorOutputStream zlib (out, 6);
+        const auto bytes = toBytes();
+        zlib.write (bytes.getData(), bytes.getSize());
+    });
+
+    return deflated;
+}
+
+std::shared_ptr<const Flipbook::Pixels> Flipbook::Pixels::fromDeflated (const juce::MemoryBlock& data, int numColours)
+{
+    juce::MemoryInputStream in (data, false);
+    juce::GZIPDecompressorInputStream zlib (in);
+    std::vector<std::uint8_t> bytes ((size_t) numPixels * 2, 0);
+    int size = 0;
+
+    while (size < (int) bytes.size())
+    {
+        const auto got = zlib.read (bytes.data() + size, (int) bytes.size() - size);
+
+        if (got <= 0)
+            break;
+
+        size += got;
+    }
+
+    if (size != numPixels && size != 2 * numPixels)
+        return nullptr;
+
+    // A colour the flipbook does not have is no paint at all.
+    std::vector<Index> indices ((size_t) numPixels, clear);
+    bool asRead = true;
+
+    for (size_t i = 0; i < indices.size(); ++i)
+    {
+        const auto p = size == numPixels ? (int) bytes[i] : bytes[i * 2] | (bytes[i * 2 + 1] << 8);
+
+        if (p <= numColours)
+            indices[i] = (Index) p;
+        else
+            asRead = false;
+    }
+
+    auto pixels = std::make_shared<const Pixels> (indices);
+
+    if (asRead)
+        std::call_once (pixels->deflatedMade, [&] { pixels->deflated = data; });
+
+    return pixels;
 }
 
 //==============================================================================
@@ -208,6 +322,30 @@ void Flipbook::pasteFrame (int frame, const std::vector<Cell>& cells)
         layers[i].cells[(size_t) frame] = i < cells.size() ? cells[i] : nullptr;
 }
 
+std::vector<Flipbook::Index> Flipbook::matchPalette (const Palette& from) const
+{
+    std::vector<Index> indices { clear };
+
+    // The same palette is index for index, even where it says a colour twice.
+    for (size_t i = 0; i < from.size(); ++i)
+        indices.push_back (from == colours ? (Index) (i + 1) : nearestColour (colours, from[i]));
+
+    return indices;
+}
+
+Flipbook::Cell Flipbook::recoloured (const Cell& cell, const std::vector<Index>& indices)
+{
+    if (cell == nullptr)
+        return nullptr;
+
+    auto pixels = cell->toIndices();
+
+    for (auto& p : pixels)
+        p = p < indices.size() ? indices[p] : clear;
+
+    return std::make_shared<const Pixels> (pixels);
+}
+
 //==============================================================================
 void Flipbook::insertLayer (int at)
 {
@@ -260,18 +398,17 @@ void Flipbook::setLayerVisible (int index, bool visible)
 }
 
 //==============================================================================
-std::vector<std::uint8_t> Flipbook::editable (int layer, int frame) const
+std::vector<Flipbook::Index> Flipbook::editable (int layer, int frame) const
 {
     if (const auto& cell = layers[(size_t) layer].cells[(size_t) frame])
-        return *cell;
+        return cell->toIndices();
 
-    return std::vector<std::uint8_t> ((size_t) numPixels, clear);
+    return std::vector<Index> ((size_t) numPixels, clear);
 }
 
-void Flipbook::store (int layer, int frame, std::vector<std::uint8_t>&& pixels)
+void Flipbook::store (int layer, int frame, const std::vector<Index>& pixels)
 {
-    cellAt (layer, frame) = isBlank (pixels) ? nullptr
-                                             : std::make_shared<const std::vector<std::uint8_t>> (std::move (pixels));
+    cellAt (layer, frame) = isBlank (pixels) ? nullptr : std::make_shared<const Pixels> (pixels);
 }
 
 void Flipbook::drawLine (int layer, int frame, juce::Point<int> from, juce::Point<int> to, const Brush& brush)
@@ -328,7 +465,7 @@ void Flipbook::drawLine (int layer, int frame, juce::Point<int> from, juce::Poin
         if (twice <= dx) { error += dx; y0 += sy; }
     }
 
-    store (layer, frame, std::move (pixels));
+    store (layer, frame, pixels);
 }
 
 void Flipbook::fill (int layer, int frame, juce::Point<int> at, const Brush& brush)
@@ -380,7 +517,7 @@ void Flipbook::fill (int layer, int frame, juce::Point<int> at, const Brush& bru
         if (inArea[(size_t) i] && toneCovers (brush.tone, i % width, i / width))
             pixels[(size_t) i] = paint;
 
-    store (layer, frame, std::move (pixels));
+    store (layer, frame, pixels);
 }
 
 //==============================================================================
@@ -571,7 +708,7 @@ void Flipbook::clearSelection (int layer, int frame, const Selection& selection)
             if (selection.inside[i])
                 pixels[(size_t) (y * width + x)] = clear;
 
-    store (layer, frame, std::move (pixels));
+    store (layer, frame, pixels);
 }
 
 void Flipbook::pastePatch (int layer, int frame, const Patch& patch, juce::Rectangle<int> to)
@@ -602,7 +739,7 @@ void Flipbook::pastePatch (int layer, int frame, const Patch& patch, juce::Recta
         }
     }
 
-    store (layer, frame, std::move (pixels));
+    store (layer, frame, pixels);
 }
 
 //==============================================================================
@@ -614,28 +751,33 @@ juce::Image Flipbook::render (int frame) const
         return image;
 
     // Top layer first: the first paint found at a pixel is the one seen.
-    std::vector<const std::uint8_t*> visible;
+    std::vector<const Pixels*> visible;
 
     for (auto layer = layers.rbegin(); layer != layers.rend(); ++layer)
         if (layer->visible)
             if (const auto& cell = layer->cells[(size_t) frame])
-                visible.push_back (cell->data());
+                visible.push_back (cell.get());
 
     const auto paper = (paperShown ? paperColour : juce::Colours::transparentBlack).getPixelARGB();
+    std::vector<juce::PixelARGB> inks;
+
+    for (const auto colour : colours)
+        inks.push_back (colour.getPixelARGB());
+
     juce::Image::BitmapData data (image, juce::Image::BitmapData::writeOnly);
 
     for (int y = 0; y < height; ++y)
     {
         for (int x = 0; x < width; ++x)
         {
-            const auto index = y * width + x;
+            const auto index = (size_t) (y * width + x);
             auto colour = paper;
 
             for (const auto* cell : visible)
             {
-                if (const auto p = cell[index]; p != clear)
+                if (const auto p = (*cell)[index]; p != clear && p <= inks.size())
                 {
-                    colour = getColour (p).getPixelARGB();
+                    colour = inks[(size_t) p - 1];
                     break;
                 }
             }
@@ -659,13 +801,21 @@ namespace
 {
     // The block a flipbook's GIF carries its drawing in: an application
     // extension, named as GIF89a asks (eight letters, three of version).
-    constexpr char carveBlockName[] = "CARVEFLP1.0";
+    // The second is a palette of more than twenty (see formatVersion).
+    constexpr char carveBlockName[] = "CARVEFLP1.0", largePaletteBlockName[] = "CARVEFLP2.0";
     constexpr int carveBlockNameLength = 11;
 
-    // The colour table: clear at 0, then the palette, then the paper,
-    // padded to 32.
-    constexpr int tableBits = 5;
-    constexpr int tableSize = 1 << tableBits;
+    // The bits an index into a colour table of `entries` takes; 32 at least,
+    // which is clear, twenty colours and the paper.
+    int tableBitsFor (int entries)
+    {
+        int bits = 5;
+
+        while ((1 << bits) < entries)
+            ++bits;
+
+        return bits;
+    }
 
     void writeShort (juce::MemoryOutputStream& out, int value)
     {
@@ -715,9 +865,23 @@ namespace
             }
         };
 
-        // (prefix code << 8 | next byte) -> code
-        std::unordered_map<std::uint32_t, int> table;
-        table.reserve (4096);
+        // (prefix code << 8 | next byte) -> code, hashed into twice as many
+        // places as there can be codes. A flipbook is every pixel of every
+        // frame through here at each save, and std::unordered_map took ten
+        // times as long.
+        constexpr std::uint32_t numSlots = 8192, noKey = 0xffffffff;
+        std::vector<std::uint32_t> keys (numSlots, noKey);
+        std::vector<int> codes (numSlots, 0);
+
+        const auto slotOf = [&keys] (std::uint32_t key)
+        {
+            auto slot = (key * 2654435761u) >> 19;
+
+            while (keys[slot] != noKey && keys[slot] != key)
+                slot = (slot + 1) % numSlots;
+
+            return slot;
+        };
 
         emit (clearCode);
 
@@ -734,9 +898,11 @@ namespace
                 const auto next = pixels[i];
                 const auto key = ((std::uint32_t) prefix << 8) | next;
 
-                if (const auto found = table.find (key); found != table.end())
+                const auto slot = slotOf (key);
+
+                if (keys[slot] == key)
                 {
-                    prefix = found->second;
+                    prefix = codes[slot];
                     continue;
                 }
 
@@ -744,7 +910,8 @@ namespace
 
                 if (nextCode < 4095)
                 {
-                    table.emplace (key, nextCode++);
+                    keys[slot] = key;
+                    codes[slot] = nextCode++;
 
                     if (nextCode > (1 << codeSize) && codeSize < 12)
                         ++codeSize;
@@ -752,7 +919,7 @@ namespace
                 else
                 {
                     emit (clearCode);
-                    table.clear();
+                    std::fill (keys.begin(), keys.end(), noKey);
                     nextCode = endCode + 1;
                     codeSize = minCodeSize + 1;
                 }
@@ -768,6 +935,83 @@ namespace
             out.push_back ((std::uint8_t) (bits & 0xff));
 
         return out;
+    }
+
+    // A picture of the GIF: which part of the canvas, as indices into a
+    // colour table of its own.
+    struct Picture
+    {
+        juce::Rectangle<int> area;
+        std::vector<std::uint8_t> pixels;
+        std::vector<juce::Colour> table;
+        bool hasClear = false;   // at 0
+    };
+
+    // For a flipbook with more to show than one table holds -- 256 colours,
+    // clear and the paper are two too many -- each frame with the colours it
+    // uses, of `inks` (by index; clear at 0). The frame is cut to what is
+    // painted, so that the space around a picture is not a colour of it.
+    // Should there still be too many, the least used are shown as the colour
+    // nearest them: here only, not in the drawing.
+    Picture pictureOf (const std::vector<Flipbook::Index>& flat, const std::vector<juce::Colour>& inks)
+    {
+        constexpr int w = Flipbook::width, h = Flipbook::height;
+        int left = w, top = h, right = 0, bottom = 0;
+        std::vector<int> uses (inks.size(), 0);
+
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (const auto p = flat[(size_t) (y * w + x)]; p != Flipbook::clear)
+                {
+                    ++uses[p];
+                    left = std::min (left, x);
+                    right = std::max (right, x + 1);
+                    top = std::min (top, y);
+                    bottom = std::max (bottom, y + 1);
+                }
+
+        Picture picture;
+        picture.area = right > 0 ? juce::Rectangle<int>::leftTopRightBottom (left, top, right, bottom)
+                                 : juce::Rectangle<int> (1, 1);   // nothing painted: one clear pixel
+
+        std::vector<size_t> used;
+        int painted = 0;
+
+        for (size_t i = 1; i < uses.size(); ++i)
+            if (uses[i] > 0)
+            {
+                used.push_back (i);
+                painted += uses[i];
+            }
+
+        picture.hasClear = painted < picture.area.getWidth() * picture.area.getHeight();
+        const auto room = (size_t) (picture.hasClear ? 255 : 256);
+        std::stable_sort (used.begin(), used.end(), [&uses] (size_t a, size_t b) { return uses[a] > uses[b]; });
+
+        const auto kept = std::min (room, used.size());
+        std::vector<std::uint8_t> entryOf (inks.size(), 0);
+
+        if (picture.hasClear)
+            picture.table.push_back (juce::Colours::black);
+
+        const auto first = picture.table.size();
+
+        for (size_t i = 0; i < kept; ++i)
+        {
+            entryOf[used[i]] = (std::uint8_t) picture.table.size();
+            picture.table.push_back (inks[used[i]]);
+        }
+
+        const std::vector<juce::Colour> shown (picture.table.begin() + (std::ptrdiff_t) first, picture.table.end());
+
+        for (size_t i = kept; i < used.size(); ++i)
+            entryOf[used[i]] = (std::uint8_t) (first + Flipbook::nearestColour (shown, inks[used[i]]) - 1);
+
+        for (int y = picture.area.getY(); y < picture.area.getBottom(); ++y)
+            for (int x = picture.area.getX(); x < picture.area.getRight(); ++x)
+                picture.pixels.push_back (entryOf[flat[(size_t) (y * w + x)]]);
+
+        return picture;
     }
 
     // Where a flipbook's block starts in a GIF (the first of its sub-blocks),
@@ -789,7 +1033,8 @@ namespace
             const auto label = data[pos + 1];
 
             if (label == 0xff && pos + 3 + carveBlockNameLength <= size && data[pos + 2] == carveBlockNameLength
-                 && std::memcmp (data + pos + 3, carveBlockName, carveBlockNameLength) == 0)
+                 && (std::memcmp (data + pos + 3, carveBlockName, carveBlockNameLength) == 0
+                      || std::memcmp (data + pos + 3, largePaletteBlockName, carveBlockNameLength) == 0))
                 return (long) (pos + 3 + carveBlockNameLength);
 
             // Some other extension: skipped, sub-block by sub-block.
@@ -805,15 +1050,15 @@ namespace
     }
 } // namespace
 
-std::vector<std::uint8_t> Flipbook::flatten (int frame) const
+std::vector<Flipbook::Index> Flipbook::flatten (int frame) const
 {
-    std::vector<std::uint8_t> pixels ((size_t) numPixels, paperShown ? paperIndex : clear);
+    std::vector<Index> pixels ((size_t) numPixels, paperShown ? paperIndex() : clear);
 
     for (const auto& layer : layers)
         if (layer.visible)
             if (const auto& cell = layer.cells[(size_t) frame])
                 for (size_t i = 0; i < pixels.size(); ++i)
-                    if (const auto p = (*cell)[i]; p != clear)
+                    if (const auto p = (*cell)[i]; p != clear && p <= getNumColours())
                         pixels[i] = p;
 
     return pixels;
@@ -822,7 +1067,7 @@ std::vector<std::uint8_t> Flipbook::flatten (int frame) const
 juce::MemoryBlock Flipbook::toArchive() const
 {
     juce::XmlElement description ("FLIPBOOK");
-    description.setAttribute ("version", formatVersion);
+    description.setAttribute ("version", needsLargePalette() ? 2 : 1);
     description.setAttribute ("width", width);
     description.setAttribute ("height", height);
     description.setAttribute ("frames", numFrames);
@@ -830,7 +1075,7 @@ juce::MemoryBlock Flipbook::toArchive() const
     juce::StringArray palette;
 
     for (const auto colour : colours)
-        palette.add (juce::String::toHexString ((int) colour).paddedLeft ('0', 8));
+        palette.add (juce::String::toHexString ((int) colour.getARGB()).paddedLeft ('0', 8));
 
     description.setAttribute ("palette", palette.joinIntoString (" "));
     description.setAttribute ("paperShown", paperShown);
@@ -844,7 +1089,7 @@ juce::MemoryBlock Flipbook::toArchive() const
     // For builds from before the paper had a colour of its own, which read
     // only this: the paper as the nearest colour of the palette they had,
     // or none. They also draw in their own palette, not this one.
-    description.setAttribute ("paper", paperShown ? (int) nearestDefaultColour (paperColour) : (int) clear);
+    description.setAttribute ("paper", paperShown ? (int) nearestColour (defaultColours(), paperColour) : (int) clear);
 
     for (const auto& layer : layers)
         description.createNewChildElement ("LAYER")->setAttribute ("visible", layer.visible);
@@ -857,7 +1102,12 @@ juce::MemoryBlock Flipbook::toArchive() const
     for (int l = 0; l < getNumLayers(); ++l)
         for (int f = 0; f < numFrames; ++f)
             if (const auto& cell = layers[(size_t) l].cells[(size_t) f])
-                zip.addEntry (std::make_unique<juce::MemoryInputStream> (cell->data(), cell->size(), true), 9, cellPath (l, f), now);
+                {
+                if (needsLargePalette())
+                    zip.addEntry (std::make_unique<juce::MemoryInputStream> (cell->toDeflated(), false), 0, cellPath (l, f), now);
+                else
+                    zip.addEntry (std::make_unique<juce::MemoryInputStream> (cell->toBytes(), true), 9, cellPath (l, f), now);
+            }
 
     juce::MemoryOutputStream out;
     zip.writeToStream (out, nullptr);
@@ -869,29 +1119,42 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
     juce::MemoryOutputStream out;
     out.write ("GIF89a", 6);
 
-    // The screen: our size, a global table of 32, background clear.
+    // Every colour a pixel can be, by index: clear, the palette, the paper.
+    std::vector<juce::Colour> inks { juce::Colours::black };
+    inks.insert (inks.end(), colours.begin(), colours.end());
+    inks.push_back (paperColour);
+
+    // The screen: our size, background clear, and one table for every frame
+    // where it holds them all. Where it does not, each frame has its own.
+    const bool shared = inks.size() <= 256;
+    const auto tableBits = tableBitsFor (juce::jmin (256, (int) inks.size()));
+
+    const auto writeTable = [&out, tableBits] (const std::vector<juce::Colour>& table)
+    {
+        for (size_t i = 0; i < (size_t) 1 << tableBits; ++i)
+        {
+            const auto colour = i < table.size() ? table[i] : juce::Colours::black;
+            out.writeByte ((char) colour.getRed());
+            out.writeByte ((char) colour.getGreen());
+            out.writeByte ((char) colour.getBlue());
+        }
+    };
+
     writeShort (out, width);
     writeShort (out, height);
-    out.writeByte ((char) (0x80 | 0x70 | (tableBits - 1)));
+    out.writeByte ((char) ((shared ? 0x80 : 0) | 0x70 | (tableBits - 1)));
     out.writeByte (0);
     out.writeByte (0);
 
-    for (int index = 0; index < tableSize; ++index)
-    {
-        const auto colour = index >= 1 && index <= numColours ? getColour ((std::uint8_t) index)
-                          : index == paperIndex               ? paperColour
-                                                              : juce::Colours::black;
-        out.writeByte ((char) colour.getRed());
-        out.writeByte ((char) colour.getGreen());
-        out.writeByte ((char) colour.getBlue());
-    }
+    if (shared)
+        writeTable (inks);
 
     // The drawing, first, where isFlipbookData looks for it.
     {
         out.writeByte (0x21);
         out.writeByte ((char) 0xff);
         out.writeByte (carveBlockNameLength);
-        out.write (carveBlockName, carveBlockNameLength);
+        out.write (needsLargePalette() ? largePaletteBlockName : carveBlockName, carveBlockNameLength);
         const auto archive = toArchive();
         writeSubBlocks (out, static_cast<const std::uint8_t*> (archive.getData()), archive.getSize());
     }
@@ -914,23 +1177,38 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
         const auto delay = juce::jmax (2, juce::roundToInt ((frame + 1) * centiseconds)
                                               - juce::roundToInt (frame * centiseconds));
 
+        Picture picture;
+
+        if (shared)
+        {
+            const auto flat = flatten (frame);
+            picture = { { width, height }, { flat.begin(), flat.end() }, {}, true };
+        }
+        else
+        {
+            picture = pictureOf (flatten (frame), inks);
+        }
+
         // Each frame replaces the last, clear showing through: disposal 2,
         // index 0 transparent.
-        const std::uint8_t control[] = { 0x21, 0xf9, 0x04, 0x09 };
+        const std::uint8_t control[] = { 0x21, 0xf9, 0x04, (std::uint8_t) (picture.hasClear ? 0x09 : 0x08) };
         out.write (control, sizeof (control));
         writeShort (out, delay);
         out.writeByte ((char) clear);
         out.writeByte (0);
 
         out.writeByte (0x2c);
-        writeShort (out, 0);
-        writeShort (out, 0);
-        writeShort (out, width);
-        writeShort (out, height);
-        out.writeByte (0);
+        writeShort (out, picture.area.getX());
+        writeShort (out, picture.area.getY());
+        writeShort (out, picture.area.getWidth());
+        writeShort (out, picture.area.getHeight());
+        out.writeByte ((char) (shared ? 0 : 0x80 | (tableBits - 1)));
+
+        if (! shared)
+            writeTable (picture.table);
 
         out.writeByte ((char) tableBits);
-        const auto data = compress (flatten (frame), tableBits);
+        const auto data = compress (picture.pixels, tableBits);
         writeSubBlocks (out, data.data(), data.size());
     }
 
@@ -959,7 +1237,8 @@ bool Flipbook::isFlipbookFile (const juce::File& file)
     if (! in.openedOk())
         return false;
 
-    std::uint8_t head[160] {};
+    // The largest colour table there is, and room for the blocks after it.
+    std::uint8_t head[13 + 3 * 256 + 128] {};
     const auto got = in.read (head, (int) sizeof (head));
     return got > 0 && isFlipbookData (head, (size_t) got);
 }
@@ -1028,16 +1307,19 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
          || description->getIntAttribute ("width") != width || description->getIntAttribute ("height") != height)
         return std::nullopt;
 
+    const auto version = description->getIntAttribute ("version", 1);
+    const auto palette = juce::StringArray::fromTokens (description->getStringAttribute ("palette"), false);
     Flipbook book;
     book.numFrames = juce::jlimit (1, maxFrames, description->getIntAttribute ("frames", 1));
 
     // The palette, where the file has one: a colour it does not give (or
     // gives as nonsense) stays the default.
-    const auto palette = juce::StringArray::fromTokens (description->getStringAttribute ("palette"), false);
+    if (version >= 2)
+        book.colours.resize ((size_t) juce::jlimit (numDefaultColours, maxColours, palette.size()), juce::Colours::black);
 
-    for (int i = 0; i < juce::jmin (numColours, palette.size()); ++i)
+    for (int i = 0; i < juce::jmin (book.getNumColours(), palette.size()); ++i)
         if (palette[i].length() == 8 && palette[i].containsOnly ("0123456789abcdefABCDEF"))
-            book.setColour ((std::uint8_t) (i + 1), juce::Colour ((juce::uint32) palette[i].getHexValue64()));
+            book.setColour ((Index) (i + 1), juce::Colour ((juce::uint32) palette[i].getHexValue64()));
 
     // The paper. A file from before it had a colour of its own gives only
     // an index into the fixed palette (white if not even that), 0 for none:
@@ -1049,7 +1331,7 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
     }
     else
     {
-        const auto legacy = (std::uint8_t) juce::jlimit (0, numColours, description->getIntAttribute ("paper", legacyWhite));
+        const auto legacy = (Index) juce::jlimit (0, numDefaultColours, description->getIntAttribute ("paper", legacyWhite));
         book.paperShown = legacy != clear;
 
         if (book.paperShown)
@@ -1084,24 +1366,46 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
                 continue;
 
             std::unique_ptr<juce::InputStream> cellStream (zip.createStreamForEntry (*cellEntry));
-            std::vector<std::uint8_t> pixels ((size_t) numPixels, clear);
 
-            // A cell the file lists but cannot give back is damage, not an
-            // empty cell: an empty one is simply not in the file.
-            if (cellStream == nullptr || cellStream->read (pixels.data(), numPixels) != numPixels)
+            const auto damage = [damaged]
             {
                 if (damaged != nullptr)
                     *damaged = true;
+            };
+
+            // A cell the file lists but cannot give back is damage, not an
+            // empty cell: an empty one is simply not in the file.
+            if (version >= 2)
+            {
+                juce::MemoryBlock deflated;
+
+                if (cellStream != nullptr)
+                    cellStream->readIntoMemoryBlock (deflated, 8 * numPixels);
+
+                if (auto cell = Pixels::fromDeflated (deflated, book.getNumColours()))
+                    book.cellAt (l, f) = std::move (cell);
+                else
+                    damage();
 
                 continue;
             }
 
+            std::vector<std::uint8_t> bytes ((size_t) numPixels, 0);
+
+            if (cellStream == nullptr || cellStream->read (bytes.data(), numPixels) != numPixels)
+            {
+                damage();
+                continue;
+            }
+
+            std::vector<Index> pixels (bytes.begin(), bytes.end());
+
             // A colour this build does not have is no paint at all.
             for (auto& p : pixels)
-                if (p > numColours)
+                if (p > numDefaultColours)
                     p = clear;
 
-            book.store (l, f, std::move (pixels));
+            book.store (l, f, pixels);
         }
     }
 

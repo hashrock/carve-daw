@@ -26,7 +26,7 @@ namespace
         return editor;
     }
 
-    Flipbook::Brush brush (std::uint8_t colour, int size, Flipbook::Tone tone = Flipbook::Tone::solid)
+    Flipbook::Brush brush (Flipbook::Index colour, int size, Flipbook::Tone tone = Flipbook::Tone::solid)
     {
         Flipbook::Brush b;
         b.colour = colour;
@@ -77,6 +77,26 @@ namespace
             const auto y = 270 - juce::roundToInt (200.0f * (1.0f - std::pow (2.0f * t - 1.0f, 2.0f)));
             circle (book, 1, f, { x, y }, 26, brush (2, 5));
             book.fill (1, f, { x, y }, brush (2, 2, Flipbook::Tone::dots50));
+        }
+
+        return book;
+    }
+
+    // As made from a GIF of `count` colours: hues across, light to dark down.
+    Flipbook manyColours (int count)
+    {
+        Flipbook::Palette colours;
+
+        for (int i = 0; i < count; ++i)
+            colours.push_back (juce::Colour::fromHSV ((float) (i % 16) / 16.0f, 0.75f,
+                                                      1.0f - 0.8f * (float) (i / 16) / (float) (count / 16 + 1), 1.0f));
+
+        Flipbook book (colours);
+
+        for (int i = 0; i < count; ++i)
+        {
+            const juce::Point<int> at (150 + (i % 16) * 22, 20 + (i / 16) * 20);
+            book.drawLine (0, 0, at, at, brush ((Flipbook::Index) (i + 1), 14));
         }
 
         return book;
@@ -251,6 +271,11 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         editor->setSize (480, 360);
         return editor;
     });
+
+    // From a GIF: 21 colours, the fewest with the small swatches, some, and
+    // all there can be.
+    for (const int count : { 21, 64, 256 })
+        story.add (juce::String (count) + " colours", [count] { return editorFor (manyColours (count)); });
 
     // No paper (a new flipbook's), over each backdrop its row offers.
     for (auto [name, backdrop] : { std::pair { "Backdrop checker", FlipbookEditor::Backdrop::checker },
