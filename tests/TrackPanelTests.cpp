@@ -477,11 +477,21 @@ TEST_CASE ("A row's volume moves finely, stops at its ends and comes back", "[ro
     CHECK (std::abs (app::dbToFaderPosition (track.getVolumeDb()) - start) < 1.0e-6f);
     drag.letGo (knob.y);
 
-    // A double click is 0 dB, one undo step.
+    // A double click is the default, where the mixer's fader goes back to,
+    // in one undo step.
+    track.setVolumeDb (-20.0f, nullptr);
     p.playlist.mouseDoubleClick (drag.event (knob, {}, false));
-    CHECK (track.getVolumeDb() == 0.0f);
+    CHECK (track.getVolumeDb() == model::Generator::defaultVolumeDb);
+
+    app::TrackPanel panel { p.undo };
+    panel.setSize (210, 500);
+    panel.setSong (p.song);
+    panel.setGenerator (track.getId());
+    CHECK (std::abs (sliderFrom (panel, 0.0, 1.0).getDoubleClickReturnValue()
+                     - app::dbToFaderPosition (track.getVolumeDb())) < 1.0e-6);
+
     p.undo.undo();
-    CHECK (std::abs (app::dbToFaderPosition (track.getVolumeDb()) - start) < 1.0e-6f);
+    CHECK (track.getVolumeDb() == -20.0f);
 }
 
 TEST_CASE ("A held volume knob is no long press, and a video track has none", "[row-volume]")

@@ -1106,7 +1106,7 @@ void PlaylistComponent::updateShortcutHelp()
     {
         entries.push_back ({ "drag up / down", "track volume" });
         entries.push_back ({ "Shift+drag", "finer" });
-        entries.push_back ({ "double click", "0 dB" });
+        entries.push_back ({ "double click", "default volume" });
 
         if (onShortcutHelpChanged)
             onShortcutHelpChanged (std::move (entries));
@@ -1449,7 +1449,8 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
     if (const int row = volumeKnobAt (e.position); row >= 0)
     {
         undoManager.beginNewTransaction();
-        song.getGenerator (row).setVolumeDb (0.0f, &undoManager);
+        // Where the mixer's fader goes back to.
+        song.getGenerator (row).setVolumeDb (model::Generator::defaultVolumeDb, &undoManager);
         return;
     }
 

@@ -988,7 +988,7 @@ R"ja(
 "track volume" = "トラックの音量"
 "Shift+drag" = "Shift+ドラッグ"
 "finer" = "細かく動かす"
-"0 dB" = "0 dB"
+"default volume" = "既定の音量に戻す"
 "bypass" = "バイパス"
 "FX menu" = "エフェクトのメニュー"
 "mastering mode (<mastering>)" = "Mastering モード (<mastering>)"
