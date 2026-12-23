@@ -3,6 +3,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "AppSetup.h"
+#include "AccentColour.h"
 #include "plugins/PluginHost.h"
 #include "model/AudioFormats.h"
 #include "AppSettings.h"
@@ -64,6 +65,9 @@ public:
         // Before any window exists, as the look and feel is: menus and
         // dialogs read the table as they are made (see Localisation.h).
         localisation::install (settings->getFile().getValue (localisation::languageSettingKey));
+
+        // The accent the user picked, likewise before anything takes a copy.
+        setAccent (accentFromSetting (settings->getFile().getValue (accentSettingKey)));
 
         // Before any window exists: it decides how every label, menu and
         // button in them is drawn (see Fonts.h).

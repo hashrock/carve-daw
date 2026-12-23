@@ -14,7 +14,6 @@ namespace
     const juce::Colour grid { 0xff32323a };
     const juce::Colour text { 0xff8a8a94 };
     const juce::Colour inputColour { 0xff4a4a56 };
-    const juce::Colour outputColour { 0xffe0a24f };
     const juce::Colour reductionColour { 0xffd8584f };
     const juce::Colour overlayColour { 0xff6fb7c9 };
     const juce::Colour sidechainColour { 0xfff0a8dc };
@@ -409,7 +408,7 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
 
     g.setColour (overlayColour.withAlpha (0.8f));
     g.strokePath (overlayLine, juce::PathStrokeType (1.0f));
-    g.setColour (outputColour);
+    g.setColour (palette::accent());
     g.strokePath (output, juce::PathStrokeType (1.4f));
 
     // The gain reduction, hanging from the top.

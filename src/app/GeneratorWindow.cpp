@@ -183,7 +183,7 @@ InstrumentView::InstrumentView (EditorHost& hostToUse, juce::UndoManager& um)
         padLabels[(size_t) i].setText (names[i], juce::dontSendNotification);
         slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 90, 20);
-        slider.setColour (juce::Slider::rotarySliderFillColourId, juce::Colour (0xffe0a24f));
+        setAccentColour (slider, juce::Slider::rotarySliderFillColourId, palette::accent);
         slider.setDoubleClickReturnValue (true, i == 2 ? 100.0 : 0.0);
         slider.setRange (i == 0 ? -48.0 : i == 1 ? -24.0 : 1.0,
                          i == 0 ? 48.0 : i == 1 ? 24.0 : 100.0,

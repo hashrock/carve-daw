@@ -198,7 +198,7 @@ void PianoRollRuler::paint (juce::Graphics& g)
 
     if (endX >= 0.0f && endX <= width)
     {
-        const auto accent = juce::Colour (0xffe08a3c);
+        const auto accent = palette::strongAccent();
         g.setColour (accent);
         g.fillRect (endX - 1.0f, 0.0f, 2.0f, height);
 
@@ -222,7 +222,7 @@ void PianoRollRuler::paint (juce::Graphics& g)
             arrow.startNewSubPath (ax + 6.5f, cy - 2.5f);
             arrow.lineTo (ax + 9.0f, cy);
             arrow.lineTo (ax + 6.5f, cy + 2.5f);
-            g.setColour (juce::Colour (0xff141416));
+            g.setColour (palette::inkOn (accent, juce::Colour (0xff141416)));
             g.strokePath (arrow, juce::PathStrokeType (1.3f));
 
             g.setFont (uiFont (fonts::small, juce::Font::bold));

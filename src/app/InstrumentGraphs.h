@@ -19,7 +19,6 @@ namespace colours
 {
     constexpr juce::uint32 background = 0xff232327, panel = 0xff2a2a31, plot = 0xff1d1d22,
                            grid = 0xff34343d, text = 0xfff0f0f4, dimText = 0xffb8b8c0, faint = 0xff6c6c78,
-                           accent = 0xffe0a24f,     // the app's orange
                            violet = 0xff9a86f0, teal = 0xff5fc4b8, rose = 0xffe07a8f;
 } // namespace colours
 

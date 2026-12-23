@@ -198,47 +198,12 @@ bool UtauEditor::sideBySide (int width) const
     return width - margin * 2 >= voice.getPreferredWidth() + sectionGap + expression.getPreferredWidth();
 }
 
-UtauEditor::SingerButton::SingerButton() : juce::Button ("Singer")
-{
-    setTooltip (TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder"));
-    setWantsKeyboardFocus (false);
-}
-
-void UtauEditor::SingerButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
-{
-    const auto area = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (juce::Colour (down ? 0xff34343c : highlighted ? 0xff303037 : 0xff2a2a31));
-    g.fillRoundedRectangle (area, 6.0f);
-    g.setColour (juce::Colour (highlighted ? 0xff5a5a66 : 0xff3a3a44));
-    g.drawRoundedRectangle (area, 6.0f, 1.0f);
-
-    auto inner = getLocalBounds().reduced (14, 0);
-    auto caret = inner.removeFromRight (14).toFloat();
-    juce::Path chevron;
-    const auto c = caret.getCentre();
-    chevron.startNewSubPath (c.x - 5.0f, c.y - 2.5f);
-    chevron.lineTo (c.x, c.y + 2.5f);
-    chevron.lineTo (c.x + 5.0f, c.y - 2.5f);
-    g.setColour (juce::Colour (0xff9a9aa4));
-    g.strokePath (chevron, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    const bool none = name.isEmpty();
-    g.setColour (none ? juce::Colour (0xff9a9aa4) : juce::Colour (0xfff0f0f4));
-    g.setFont (uiFont (none ? fonts::title : 20.0f, none ? juce::Font::plain : juce::Font::bold));
-    g.drawText (none ? juce::String ("Choose a singer") : name, inner.withTrimmedRight (8),
-                juce::Justification::centredLeft, true);
-}
-
 void UtauEditor::showSingerMenu()
 {
-    juce::PopupMenu menu;
-    const auto current = currentFolder();
     const auto offered = getSingers ? getSingers() : std::vector<RecentMediaList::Item>();
 
-    // The library's singers first, under their own names, then the ones
-    // sung with lately -- leaving out a copy of a library singer kept
-    // elsewhere, and any name already listed: two lines saying the same
-    // thing are no choice at all.
+    // Leaving out a copy of a library singer kept elsewhere, and any name
+    // already listed: two lines saying the same thing are no choice at all.
     std::vector<RecentMediaList::Item> singers;
     juce::StringArray namesShown;
 
@@ -249,8 +214,6 @@ void UtauEditor::showSingerMenu()
             namesShown.add (voice::Voicebank::readName (item.file));
         }
 
-    const auto libraryCount = singers.size();
-
     for (const auto& item : offered)
         if (! item.fromLibrary && ! namesShown.contains (item.title))
         {
@@ -258,56 +221,14 @@ void UtauEditor::showSingerMenu()
             namesShown.add (item.title);
         }
 
-    int id = 1;
-
-    for (size_t i = 0; i < singers.size(); ++i)
-    {
-        if (i == 0 && libraryCount > 0)
-            menu.addSectionHeader (TRANS ("Sound Library"));
-
-        if (i == libraryCount)
-            menu.addSectionHeader (TRANS ("Recent"));
-
-        menu.addItem (id++, singers[i].title, true, singers[i].file == current);
-    }
-
-    if (! singers.empty())
-        menu.addSeparator();
-
     // The zip first, and recommended over a folder: a voicebank comes as a
     // zip, and unpacking one somewhere else can garble its Japanese names
     // past singing (#166).
-    constexpr int chooseFolderId = 10000, libraryId = 10001, chooseZipId = 10002;
-    menu.addItem (chooseZipId, TRANS ("Choose Zip (Recommended)..."));
-    menu.addItem (chooseFolderId, TRANS ("Choose Folder..."));
-    menu.addItem (libraryId, TRANS ("Get More Singers..."));
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&singerButton),
-                        [safe = juce::Component::SafePointer (this), choices = singers] (int result)
-    {
-        if (safe == nullptr || result == 0)
-            return;
-
-        if (result == chooseFolderId)
-        {
-            if (safe->onLoadVoicebank)
-                safe->onLoadVoicebank();
-        }
-        else if (result == chooseZipId)
-        {
-            if (safe->onLoadVoicebankZip)
-                safe->onLoadVoicebankZip();
-        }
-        else if (result == libraryId)
-        {
-            if (safe->onOpenSoundLibrary)
-                safe->onOpenSoundLibrary();
-        }
-        else if (juce::isPositiveAndBelow (result - 1, (int) choices.size()) && safe->onRecentChosen)
-        {
-            safe->onRecentChosen (choices[(size_t) (result - 1)].file);
-        }
-    });
+    singerButton.showMenu (singers, currentFolder(),
+                           { { TRANS ("Choose Zip (Recommended)..."), [this] { if (onLoadVoicebankZip) onLoadVoicebankZip(); } },
+                             { TRANS ("Choose Folder..."),            [this] { if (onLoadVoicebank) onLoadVoicebank(); } },
+                             { TRANS ("Get More Singers..."),         [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); } } },
+                           [this] (const juce::File& folder) { if (onRecentChosen) onRecentChosen (folder); });
 }
 
 juce::File UtauEditor::currentFolder() const
@@ -324,11 +245,7 @@ void UtauEditor::refreshFromPlugin (plugins::UtauTarget& singer)
     const auto bank = singer.getVoicebank();
     const auto loadError = singer.getLoadError();
 
-    if (const auto name = bank != nullptr ? bank->getName() : juce::String(); name != singerButton.name)
-    {
-        singerButton.name = name;
-        singerButton.repaint();
-    }
+    singerButton.setSoundName (bank != nullptr ? bank->getName() : juce::String());
 
     // Only what needs something done about it, or is still under way.
     juce::String status;
@@ -471,7 +388,7 @@ void UtauEditor::PitchPreview::paint (juce::Graphics& g)
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
 
     auto area = getLocalBounds().reduced (8, 0);
-    g.setColour (juce::Colour (0xffe0a24f));
+    g.setColour (palette::accent());
     g.setFont (juce::Font (uiFont (EditorRow::rowFontHeight, juce::Font::bold)));
     g.drawText ("Pitch", area.removeFromTop (24), juce::Justification::centredLeft);
     area.removeFromBottom (8);
@@ -548,7 +465,7 @@ void UtauEditor::PitchPreview::paint (juce::Graphics& g)
         started = true;
     }
 
-    g.setColour (juce::Colour (0xffe0a24f));
+    g.setColour (palette::accent());
     g.strokePath (line, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
 }
 

@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "AccentColour.h"
 #include "EditingSettings.h"
 #include "SettingsComponent.h"
 #include "TouchUi.h"
@@ -28,8 +29,8 @@ public:
         {
             for (auto* b : { &generalButton, &editingButton })
             {
-                b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-                b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+                setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);
+                setAccentColour (*b, juce::TextButton::textColourOnId, palette::onStrongAccent);
                 b->setWantsKeyboardFocus (false);
                 addAndMakeVisible (b);
             }

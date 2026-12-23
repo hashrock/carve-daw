@@ -46,7 +46,7 @@ AcousticDrumsEditor::AcousticDrumsEditor (plugins::PluginRef ref)
     level.textFromValueFunction = [] (double v) { return Plugin::formatValue (Param::level, (float) v); };
     level.valueFromTextFunction = [] (const juce::String& s) { return (double) s.getFloatValue(); };
     level.updateText();
-    level.setColour (juce::Slider::trackColourId, juce::Colour (graphs::colours::accent));
+    setAccentColour (level, juce::Slider::trackColourId, palette::accent);
     level.setColour (juce::Slider::backgroundColourId, juce::Colour (graphs::colours::plot));
     level.setColour (juce::Slider::thumbColourId, juce::Colour (graphs::colours::text));
     level.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -481,7 +481,7 @@ void AcousticDrumsEditor::PadButton::paintButton (juce::Graphics& g, bool highli
     const bool isSelected = editor.selected == pad;
     const bool bright = lit || down;
 
-    g.setColour (bright ? juce::Colour (graphs::colours::accent)
+    g.setColour (bright ? palette::accent()
                         : highlighted ? juce::Colour (0xff4a4a54) : juce::Colour (0xff3a3a42));
     g.fillRoundedRectangle (area, 4.0f);
 
@@ -492,7 +492,7 @@ void AcousticDrumsEditor::PadButton::paintButton (juce::Graphics& g, bool highli
     }
 
     const auto& info = Plugin::getPads()[(size_t) pad];
-    const auto textColour = bright ? juce::Colour (graphs::colours::background) : juce::Colour (graphs::colours::text);
+    const auto textColour = bright ? palette::inkOn (palette::accent(), juce::Colour (graphs::colours::background)) : juce::Colour (graphs::colours::text);
     auto box = getLocalBounds().reduced (2, 3);
     box.removeFromBottom (4);
 
@@ -509,7 +509,7 @@ void AcousticDrumsEditor::PadButton::paintButton (juce::Graphics& g, bool highli
     auto bar = area.reduced (5.0f, 0.0f).removeFromBottom (5.0f).withTrimmedBottom (2.0f);
     g.setColour (juce::Colour (0x40000000));
     g.fillRect (bar);
-    g.setColour (bright ? juce::Colour (graphs::colours::background) : juce::Colour (graphs::colours::accent).withAlpha (0.8f));
+    g.setColour (bright ? palette::inkOn (palette::accent(), juce::Colour (graphs::colours::background)) : palette::accent().withAlpha (0.8f));
     g.fillRect (bar.withWidth (bar.getWidth() * fraction));
 
     if (edited)
@@ -549,7 +549,7 @@ float AcousticDrumsEditor::SoundGraph::dbPerPixel (juce::Rectangle<float> plot) 
 
 juce::Colour AcousticDrumsEditor::SoundGraph::partColour (int part)
 {
-    return juce::Colour (part == 0 ? graphs::colours::accent : part == 1 ? graphs::colours::violet : graphs::colours::teal);
+    return part == 0 ? palette::accent() : juce::Colour (part == 1 ? graphs::colours::violet : graphs::colours::teal);
 }
 
 void AcousticDrumsEditor::SoundGraph::paintPlot (juce::Graphics& g, juce::Rectangle<float> plot)
@@ -565,7 +565,7 @@ void AcousticDrumsEditor::SoundGraph::paintPlot (juce::Graphics& g, juce::Rectan
 
     // The attack's window, where the recording is kept as it was.
     const auto ax = xFor (env->attackSeconds, plot);
-    g.setColour (juce::Colour (graphs::colours::accent).withAlpha (0.05f));
+    g.setColour (palette::accent().withAlpha (0.05f));
     g.fillRect (plot.withRight (ax));
 
     auto pathFor = [&] (const std::vector<float>& frames, bool closed)

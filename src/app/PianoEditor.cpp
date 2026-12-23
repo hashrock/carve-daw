@@ -64,9 +64,9 @@ void PianoEditor::Keyboard::paint (juce::Graphics& g)
 
     // The pedal switch: a pill, lit while the pedal is down.
     const auto pill = pedalBounds().toFloat().reduced (0.5f, 1.5f);
-    g.setColour (switchOn ? juce::Colour (0xffe0a24f) : juce::Colour (0xff3a3a42));
+    g.setColour (switchOn ? palette::accent() : juce::Colour (0xff3a3a42));
     g.fillRoundedRectangle (pill, pill.getHeight() / 2.0f);
-    g.setColour (switchOn ? juce::Colour (0xff232327) : pedalDown ? juce::Colour (0xffe0a24f) : juce::Colour (0xffc8c8d0));
+    g.setColour (switchOn ? palette::inkOn (palette::accent(), juce::Colour (0xff232327)) : pedalDown ? palette::accent() : juce::Colour (0xffc8c8d0));
     g.drawText (pedalDown ? "Pedal down" : "Pedal up", pill, juce::Justification::centred);
 
     g.setColour (juce::Colour (0xff8a8a94));
@@ -82,7 +82,7 @@ void PianoEditor::Keyboard::paint (juce::Graphics& g)
             continue;
 
         auto r = whiteBounds (m, w);
-        g.setColour (isDown (m) ? juce::Colour (0xffe0a24f) : juce::Colour (0xffe8e8ec));
+        g.setColour (isDown (m) ? palette::accent() : juce::Colour (0xffe8e8ec));
         g.fillRect (r.reduced (0.5f, 0.0f));
 
         if (m % 12 == 0 && w > 6.0f)
@@ -99,7 +99,7 @@ void PianoEditor::Keyboard::paint (juce::Graphics& g)
         if (! isBlack (m))
             continue;
 
-        g.setColour (isDown (m) ? juce::Colour (0xffc0802f) : juce::Colour (0xff1a1a1e));
+        g.setColour (isDown (m) ? palette::accent().withMultipliedSaturation (1.17f).withMultipliedBrightness (0.857f) : juce::Colour (0xff1a1a1e));
         g.fillRect (blackBounds (m, w));
     }
 }

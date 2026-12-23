@@ -568,9 +568,9 @@ public:
         // chain is what the mode turns on, so the two are one control.
         masteringButton.setClickingTogglesState (false);   // the app owns the mode
         masteringButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2a2a30));
-        masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff8a5a1f));
+        setAccentColour (masteringButton, juce::TextButton::buttonOnColourId, palette::dimAccent);
         masteringButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
-        masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xfff2d2a0));
+        setAccentColour (masteringButton, juce::TextButton::textColourOnId, palette::paleAccent);
         masteringButton.setTooltip (keynames::forPlatform (TRANS ("Mastering mode (<mastering>): hear the mastering chain. "
                                           "Off, it is bypassed -- no CPU, no latency -- "
                                           "but a mixdown export still goes through it")));
@@ -582,7 +582,7 @@ public:
 
         nameLabel.setJustificationType (juce::Justification::centred);
         nameLabel.setFont (uiFont (fonts::normal, juce::Font::bold));
-        nameLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe0a24f));
+        setAccentColour (nameLabel, juce::Label::textColourId, palette::accent);
         nameLabel.setText ("MASTER", juce::dontSendNotification);
 
         // Through the model, like every other fader, so it saves and undoes.

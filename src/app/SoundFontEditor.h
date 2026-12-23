@@ -8,6 +8,7 @@
 #include "EditorHost.h"
 #include "InstrumentEditorBase.h"
 #include "RecentMediaList.h"
+#include "SoundButton.h"
 #include "plugins/InstrumentTargets.h"
 
 namespace carve::app
@@ -31,11 +32,13 @@ public:
     std::function<void (const juce::File&)> onSoundFontDropped;
     std::function<void (int bank, int program)> onPresetChosen;
     std::function<void (const juce::File&)> onRecentChosen;
+    std::function<void()> onOpenSoundLibrary;
+    std::function<std::vector<RecentMediaList::Item>()> getSoundFonts;   // the library's and the recent ones
 
     // The fonts used lately, offered while this player has none.
     void setRecentItems (std::vector<RecentMediaList::Item> items)  { recent.setItems (std::move (items)); }
 
-    void showRecentMedia (const EditorHost& host) override  { setRecentItems (host.getRecentMedia (MediaKind::soundFont)); }
+    void showRecentMedia (const EditorHost& host) override;
 
     explicit SoundFontEditor (plugins::PluginRef);
 
@@ -44,6 +47,9 @@ public:
     void paint (juce::Graphics& g) override;
 
     void resized() override;
+
+    juce::Point<int> getPreferredSize() const override  { return { 560, 480 }; }
+    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override  { fill (area, scrollBarThickness, { 360, 260 }); }
 
     // Only .sf2 files: an audio file dropped here is a sampler's, and taking
     // it would mean silently failing to load it as a font.
@@ -83,6 +89,9 @@ private:
 
     void setDragOver (bool over);
 
+    void showFontMenu();
+    void showFontName();
+
     std::vector<plugins::SoundFontTarget::Preset> rows;   // the filtered list
     bool shownOnce = false;
     juce::File shownFile;
@@ -91,7 +100,8 @@ private:
     bool updatingSelection = false;
     bool dragOver = false;
 
-    juce::TextButton loadButton { TRANS ("Load SF2...") };
+    SoundButton fontButton { "SoundFont", TRANS ("Choose a SoundFont"),
+                             TRANS ("Choose what plays: a SoundFont from the sound library, one used lately, or an .sf2 file") };
     // The player's page in the interactive help (HelpLink.h).
     juce::TextButton helpButton { "?" };
     juce::Label fileLabel, hint;

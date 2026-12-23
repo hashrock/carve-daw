@@ -64,7 +64,7 @@ public:
                 g.strokePath (shape, juce::PathStrokeType (1.0f));
                 g.setColour (tabFill);
                 g.fillRect (area.getX() + 1.0f, area.getBottom() - 1.0f, area.getWidth() - 2.0f, 2.0f);
-                g.setColour (juce::Colour (0xffe08a3c));
+                g.setColour (palette::strongAccent());
                 g.fillRoundedRectangle (area.getX() + 10.0f, area.getY() + 1.0f, area.getWidth() - 20.0f, 2.0f, 1.0f);
             }
         }
@@ -380,7 +380,7 @@ private:
 
             // A grip in the middle, so it reads as something to take hold of.
             const auto grip = getLocalBounds().toFloat().withSizeKeepingCentre (forTouch (36.0f, 56.0f), 3.0f);
-            g.setColour (active ? juce::Colour (0xffe08a3c) : juce::Colour (0xff6a6a74));
+            g.setColour (active ? palette::strongAccent() : juce::Colour (0xff6a6a74));
             g.fillRoundedRectangle (grip, 1.5f);
         }
 

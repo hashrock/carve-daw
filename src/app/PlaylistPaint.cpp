@@ -428,7 +428,7 @@ void PlaylistComponent::paintRowDrag (juce::Graphics& g)
     // the gap -- drawn even where dropping changes nothing, so the line never
     // jumps out from under the pointer.
     const auto lineY = juce::jlimit ((float) headerHeight(), (float) getHeight(), rowY (row->gap));
-    g.setColour (juce::Colour (palette::accent));
+    g.setColour (palette::accent());
     g.fillRect (left, lineY - 1.0f, right - left, 2.0f);
 
     // And what is being carried: its label, lifted, under the pointer.
@@ -436,7 +436,7 @@ void PlaylistComponent::paintRowDrag (juce::Graphics& g)
                                                (float) labelWidth - 8.0f, (float) rowHeight - 4.0f);
     g.setColour (juce::Colour (0xff35353d).withAlpha (0.92f));
     g.fillRoundedRectangle (label, 4.0f);
-    g.setColour (juce::Colour (palette::accent));
+    g.setColour (palette::accent());
     g.drawRoundedRectangle (label, 4.0f, 1.0f);
     g.setColour (juce::Colours::white);
     g.setFont (uiFont (rowLabelTextHeight));
@@ -534,9 +534,9 @@ void PlaylistComponent::paintRuler (juce::Graphics& g)
         const auto x1 = beatToX (song.getLoopStart());
         const auto x2 = beatToX (song.getLoopEnd());
 
-        g.setColour (juce::Colour (0xffe08a3c).withAlpha (0.5f));
+        g.setColour (palette::strongAccent().withAlpha (0.5f));
         g.fillRect (x1, ruler.getY() + 1.0f, x2 - x1, 5.0f);
-        g.setColour (juce::Colour (0xffe08a3c));
+        g.setColour (palette::strongAccent());
         for (auto x : { x1, x2 })
             g.fillRect (x - 1.0f, ruler.getY() + 1.0f, 2.0f, ruler.getHeight() - 2.0f);
     }
@@ -651,9 +651,9 @@ void PlaylistComponent::paint (juce::Graphics& g)
     {
         const auto x1 = beatToX (song.getLoopStart());
         const auto x2 = beatToX (song.getLoopEnd());
-        g.setColour (juce::Colour (0xffe08a3c).withAlpha (0.06f));
+        g.setColour (palette::strongAccent().withAlpha (0.06f));
         g.fillRect (x1, gridTop, x2 - x1, (float) getHeight() - gridTop);
-        g.setColour (juce::Colour (0xffe08a3c).withAlpha (0.3f));
+        g.setColour (palette::strongAccent().withAlpha (0.3f));
         g.drawVerticalLine ((int) x1, gridTop, (float) getHeight());
         g.drawVerticalLine ((int) x2, gridTop, (float) getHeight());
     }
@@ -835,9 +835,9 @@ void PlaylistComponent::paint (juce::Graphics& g)
         const auto r = slotBounds (fileDropTarget->ghostRow, fileDropTarget->startBeats,
                                    barLengthAt (fileDropTarget->startBeats));
 
-        g.setColour (juce::Colour (0xffe08a3c).withAlpha (0.20f));
+        g.setColour (palette::strongAccent().withAlpha (0.20f));
         g.fillRoundedRectangle (r, 3.0f);
-        g.setColour (juce::Colour (0xffe08a3c));
+        g.setColour (palette::strongAccent());
         g.drawRoundedRectangle (r, 3.0f, 1.4f);
 
         if (fileDropTarget->row < 0)

@@ -1,5 +1,6 @@
 #include "EditingSettings.h"
 
+#include "AccentColour.h"
 #include "Fonts.h"
 #include "KeyNames.h"
 #include "TextFit.h"
@@ -12,7 +13,6 @@ namespace
     const juce::Colour backgroundColour { 0xff232327 };
     const juce::Colour textColour { 0xffd8d8dc };
     const juce::Colour dimTextColour { 0xff9a9aa4 };
-    const juce::Colour accentColour { 0xffe08a3c };
 
     constexpr int rowHeight = 28;
     constexpr int keyWidth = 150;
@@ -61,8 +61,8 @@ public:
         : owner (ownerToUse), command (commandToEdit)
     {
         setWantsKeyboardFocus (true);
-        setColour (buttonOnColourId, accentColour);
-        setColour (textColourOnId, juce::Colours::black);
+        setAccentColour (*this, buttonOnColourId, palette::strongAccent);
+        setAccentColour (*this, textColourOnId, palette::onStrongAccent);
         onClick = [this]
         {
             if (owner.listening == command)

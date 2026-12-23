@@ -57,7 +57,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (juce::Colours::black.withAlpha (0.55f));
-        g.setColour (juce::Colour (palette::accent));
+        g.setColour (palette::accent());
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (6.0f), 8.0f, 2.0f);
 
         g.setColour (juce::Colours::white);

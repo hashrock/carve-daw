@@ -1281,6 +1281,7 @@ target_sources(carve PRIVATE
     src/app/DrumPadGrid.cpp
     src/app/SlateEditor.h
     src/app/SlateEditor.cpp
+    src/app/SoundButton.h
     src/app/SoundFontEditor.h
     src/app/SfzEditor.h
     src/app/UtauEditor.h
@@ -1330,6 +1331,8 @@ target_sources(carve PRIVATE
     src/app/SelectionModifiers.h
     src/app/Shortcuts.h
     src/app/Shortcuts.cpp
+    src/app/AccentColour.h
+    src/app/AccentSettings.h
     src/app/SettingsComponent.h
     src/app/SettingsComponent.cpp
     src/app/EditingSettings.h
@@ -1374,6 +1377,7 @@ target_sources(carve PRIVATE
     src/app/BreakEditor.cpp
     src/app/UtauEditor.cpp
     src/app/WavetableEditor.cpp
+    src/app/SoundButton.cpp
     src/app/SoundFontEditor.cpp
     src/app/SfzEditor.cpp
     src/app/DrumSynthEditor.cpp
@@ -1778,6 +1782,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # What Foresight does not work out while nobody looks.
         tests/ForesightIdleTests.cpp
         src/app/EffectPreviewSource.cpp
+        tests/AccentColourTests.cpp
         tests/MultibandTests.cpp
         tests/PressHoldTests.cpp
         src/app/EqualiserGraph.cpp

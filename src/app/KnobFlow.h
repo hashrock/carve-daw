@@ -54,7 +54,7 @@ public:
     {
         g.setColour (juce::Colour (0xff2a2a31));
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
-        g.setColour (juce::Colour (0xffe0a24f));
+        g.setColour (palette::accent());
         g.setFont (uiFont (fonts::row, juce::Font::bold));
         g.drawText (title, getLocalBounds().removeFromTop (headerHeight).reduced (padding + 2, 0), juce::Justification::centredLeft);
     }

@@ -9,12 +9,13 @@
 #include "InstrumentEditorBase.h"
 #include "KnobFlow.h"
 #include "RecentMediaList.h"
+#include "SoundButton.h"
 #include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
 
-// The SFZ player's Inst tab: which .sfz, what it holds, a few knobs any
+// The SFZ player's Inst tab: which .sfz, and the way to another, what it holds, a few knobs any
 // instrument has a use for, the controls the instrument's author gave it
 // (label_ccN), if any, and its keyswitched articulations, if any.
 //
@@ -37,15 +38,19 @@ public:
     std::function<void (const juce::File&)> onSfzDropped;
     std::function<void (const juce::File&)> onRecentChosen;
     std::function<void()> onOpenSoundLibrary;
+    std::function<std::vector<RecentMediaList::Item>()> getInstruments;   // the library's and the recent ones
 
     void setRecentItems (std::vector<RecentMediaList::Item> items)  { recent.setItems (std::move (items)); }
-    void showRecentMedia (const EditorHost& host) override  { setRecentItems (host.getRecentMedia (MediaKind::sfz)); }
+    void showRecentMedia (const EditorHost& host) override;
 
     explicit SfzEditor (plugins::PluginRef);
     ~SfzEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    juce::Point<int> getPreferredSize() const override  { return { 560, 556 }; }
+    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override  { fill (area, scrollBarThickness, { 420, 400 }); }
 
     static bool isSfzFile (const juce::File&);
 
@@ -61,6 +66,8 @@ private:
 
     void refreshFromPlugin (plugins::SfzTarget&) override;
     void setDragOver (bool over);
+    void showInstrumentMenu();
+    void showInstrumentName();
     void showControls (const kernels::sfz::Instrument*);
 
     // A key the instrument plays, to hear an articulation by: the middle of
@@ -75,8 +82,8 @@ private:
     int shownSwitch = -2;
     bool dragOver = false;
 
-    juce::TextButton loadButton { TRANS ("Load SFZ...") };
-    juce::TextButton libraryButton { TRANS ("Get Instruments...") };
+    SoundButton instrumentButton { "Instrument", TRANS ("Choose an instrument"),
+                                   TRANS ("Choose what plays: an instrument from the sound library, one used lately, or an .sfz file") };
     juce::Label fileLabel, articulationTitle, hint;
     juce::ListBox list;
     KnobSection playKnobs { "PLAY" }, outKnobs { "OUT" };   // names, as every editor's boxes are

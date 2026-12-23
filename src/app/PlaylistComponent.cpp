@@ -103,8 +103,8 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
                      &addTrackButton })
     {
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);
+        setAccentColour (*b, juce::TextButton::textColourOnId, palette::onStrongAccent);
         // Buttons never take focus themselves: the component owns ⌘D and the
         // tool shortcuts, and clicking one must not steal the keyboard from
         // the grid.

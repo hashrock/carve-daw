@@ -59,6 +59,8 @@ namespace
         editor->onSoundFontDropped = [&host] (const juce::File& file) { host.soundFontDroppedOnSelected (file); };
         editor->onPresetChosen = [&host] (int bank, int program) { host.setSoundFontPresetForSelected (bank, program); };
         editor->onRecentChosen = [&host] (const juce::File& file) { host.recentMediaChosen (MediaKind::soundFont, file); };
+        editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
+        editor->getSoundFonts = [&host] { return host.getRecentMedia (MediaKind::soundFont); };
         return editor;
     }
 
@@ -69,6 +71,7 @@ namespace
         editor->onLoadSfz = [&host] { host.chooseSfzForSelected(); };
         editor->onSfzDropped = [&host] (const juce::File& file) { host.sfzDroppedOnSelected (file); };
         editor->onRecentChosen = [&host] (const juce::File& file) { host.recentMediaChosen (MediaKind::sfz, file); };
+        editor->getInstruments = [&host] { return host.getRecentMedia (MediaKind::sfz); };
         editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
         return editor;
     }
