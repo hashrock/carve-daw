@@ -38,7 +38,8 @@ enum class Icon
     selectRectangle, lasso,
     followPlayhead,
     minus, cut, check, close,
-    move, stretch, duplicate, openWindow
+    move, stretch, duplicate, openWindow,
+    putAwayLeft, putAwayRight
 };
 
 namespace icons
@@ -161,6 +162,8 @@ namespace icons
             case Icon::stretch:          return iconoir::horizontalSplit;
             case Icon::duplicate:        return iconoir::multiplePagesPlus;
             case Icon::openWindow:       return iconoir::openNewWindow;
+            case Icon::putAwayLeft:
+            case Icon::putAwayRight:     return iconoir::sidebarCollapse;   // the right one turned round (make)
         }
 
         jassertfalse;
@@ -237,7 +240,7 @@ namespace icons
         constexpr float grid = 24.0f, used = 21.5f;
         const auto scale = juce::jmin (bounds.getWidth(), bounds.getHeight()) / used;
         const auto transform = juce::AffineTransform::translation (-grid * 0.5f, -grid * 0.5f)
-                                   .scaled (scale)
+                                   .scaled (icon == Icon::putAwayRight ? -scale : scale, scale)
                                    .translated (bounds.getCentre());
 
         // Iconoir's own weight, but never so thin that a small one fades.

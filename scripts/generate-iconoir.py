@@ -33,6 +33,7 @@ regular/intersect regular/eye regular/eye-closed regular/expand regular/layout-r
 regular/paste-clipboard regular/settings regular/square-dashed regular/scissor
 regular/check regular/xmark
 regular/horizontal-split regular/multiple-pages-plus regular/open-new-window
+regular/sidebar-collapse
 """.split()
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

@@ -133,8 +133,12 @@ void TrackPanel::childListChanged (const juce::ValueTree& parent)
 
 void TrackPanel::updateMeter (const PeakSource& source)
 {
-    if (strip == nullptr || ! isVisible())
+    // Out of sight with the pane it is in, too.
+    if (const auto* pane = getParentComponent(); strip == nullptr || ! isVisible() || (pane != nullptr && ! pane->isVisible()))
+    {
+        peakIsOld = true;
         return;
+    }
 
     if (std::exchange (peakIsOld, false) && source)
         source (shownId, this);

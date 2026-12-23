@@ -28,6 +28,8 @@
 #include "PlaylistEmptyHint.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
+#include "DetailsPane.h"
+#include "SongPanes.h"
 #include "SongDrop.h"
 #include "TransportBar.h"
 #include "UstOpenThread.h"
@@ -71,7 +73,8 @@ public:
     // What the application asks of this component (MainComponentActions.h).
     void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved) override;
     void perform (Action) override;
-    bool isBrowserShown() const override  { return browser.isVisible(); }
+    bool isBrowserShown() const override  { return browserSlide.isOpen(); }
+    bool areDetailsShown() const override  { return detailsSlide.isOpen(); }
     bool isTypingKeyboardOn() const override;
     juce::StringArray recentSongNames() override;
     void openRecentSong (int index) override;
@@ -252,14 +255,20 @@ private:
 
     // The panel right of the playlist: the selected clips' properties, or with
     // none selected the selected track's strip (updateSidePanel).
-    // On a touch screen it is put away until asked for; on the
-    // desktop it is always there. Where the playlist would be left a strip
-    // beside it and the browser -- an iPad held upright -- it is a drawer
-    // over the playlist rather than a column that takes its width (see
-    // resized). The browser is always a column.
+    // On a touch screen it is put away until asked for; on the desktop it is
+    // there until put away, and as it was left the next time. Where they go,
+    // and when the panel is a drawer over the playlist, is SongPanes'.
     void toggleProperties();
     void setPropertiesShown (bool shown);
-    bool propertiesShown = ! isTouchUi;
+    static constexpr const char* detailsShownSetting = "detailsShown";   // the desktop's
+
+    // Sets one off, or, before the window is up and where the system asks
+    // for less movement, puts it straight there.
+    void slidePane (PaneSlide&, bool open);
+    void panesMoved();   // a frame of either
+
+    PaneSlide browserSlide { false }, detailsSlide { false };
+    juce::VBlankAttachment paneFrames;   // while either moves
 
     // The touch build's piano along the bottom (see OnScreenKeyboard.h).
     void setScreenKeyboardShown (bool shown);
@@ -395,6 +404,7 @@ private:
     ClipPropertiesPanel clipProperties { undoManager };
     // In its place while no clip is selected: the selected track's strip.
     TrackPanel trackPanel { undoManager };
+    DetailsPane detailsPane { clipProperties, trackPanel };   // after both
     bool clipsSelected = false;
     void updateSidePanel();
     PeakSource peakSource;

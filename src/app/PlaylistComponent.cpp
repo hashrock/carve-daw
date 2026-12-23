@@ -1486,8 +1486,7 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
 
         if (inLabelBand (e.position))
         {
-            if (onOpenGenerator)
-                onOpenGenerator (generator.getId());
+            openTrack (generator);
         }
         else if (auto pattern = rackPatternFor (generator); pattern && onEditPattern)
         {
@@ -1521,12 +1520,12 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
         return;
 
     // A double click on a row label opens that generator's window, the same
-    // window a clip's double click opens on the roll.
+    // window a clip's double click opens on the roll, or its details.
     if (inLabelBand (e.position))
     {
         if (const int labelRow = clipRowAt (e.position.y);
-            labelRow >= 0 && labelRow < song.getNumGenerators() && onOpenGenerator)
-            onOpenGenerator (song.getGenerator (labelRow).getId());
+            labelRow >= 0 && labelRow < song.getNumGenerators())
+            openTrack (song.getGenerator (labelRow));
 
         return;
     }
@@ -1566,8 +1565,8 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
 
     auto generator = song.getGenerator (row);
 
-    // Only a pattern clip has an editor to open; an audio placement is its
-    // file, and there is nothing behind it to show.
+    // A pattern clip opens its pattern and a drawn picture what draws it. An
+    // audio clip is its file, with no editor: its settings are all there is.
     if (auto placement = placementAt (generator, xToBeat (e.position.x)))
     {
         if (placement->isPattern() && onEditPattern)
@@ -1579,7 +1578,35 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
         {
             onEditVisualClip (model::VisualClip (placement->state));
         }
+        else if (placement->isAudio() && onShowDetails)
+        {
+            // Among others selected it is not what the details would show.
+            selectedClips = { placement->state };
+            selectionChanged();
+            onShowDetails();
+        }
     }
+}
+
+void PlaylistComponent::openTrack (const model::Generator& generator)
+{
+    if (generator.playsPatterns())
+    {
+        if (onOpenGenerator)
+            onOpenGenerator (generator.getId());
+
+        return;
+    }
+
+    // Audio and pictures: no instrument, so no window. The details show the
+    // track's strip, once no clip is selected.
+    clearSelection();
+
+    if (onSelectGenerator)
+        onSelectGenerator (generator.getId());
+
+    if (onShowDetails)
+        onShowDetails();
 }
 
 void PlaylistComponent::updateMeters (const PeakSource& source)

@@ -207,8 +207,7 @@ public:
                           onNewFlipbook, onOpenFlipbook, onOpenUst,
                           onOpenMixer, onToggleBrowser, onOpenVideo;
 
-    // The clip properties panel's switch, on a touch screen (see
-    // MainComponent::setPropertiesShown). The button is not there otherwise.
+    // The details pane's switch (see MainComponent::setPropertiesShown).
     std::function<void()> onToggleProperties;
 
     // The undo and redo buttons. Unset, they go to the undo manager straight.

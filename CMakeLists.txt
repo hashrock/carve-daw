@@ -1316,6 +1316,11 @@ target_sources(carve PRIVATE
     src/app/VolumeFaderPopup.h
     src/app/TrackPanel.h
     src/app/TrackPanel.cpp
+    src/app/DetailsPane.h
+    src/app/DetailsPane.cpp
+    src/app/SongPanes.h
+    src/app/SongPanes.cpp
+    src/app/ReducedMotion.h
     src/app/ChannelStrip.h
     src/app/ChannelStrip.cpp
     src/app/EffectWindows.h
@@ -1427,13 +1432,14 @@ target_sources(carve PRIVATE
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
 # readable the same way (see claimChosen).
 if(APPLE)
-    target_sources(carve PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/WindowSeen.mm)
+    target_sources(carve PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/WindowSeen.mm
+        src/app/ReducedMotion.mm)
     # Restarting for a new language (see src/app/Relaunch.h): AppKit, the Mac only.
     if(NOT CARVE_IOS)
         target_sources(carve PRIVATE src/app/Relaunch.mm)
     endif()
 else()
-    target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
+    target_sources(carve PRIVATE src/app/SandboxAccess.cpp src/app/ReducedMotion.cpp)
 endif()
 
 # Video export (see src/export/VideoEncoder.h and docs/video-export-xplat.md)
@@ -1844,12 +1850,15 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/ClipPropertiesPanel.cpp
         # Whether the browser is there on a first run.
         tests/SampleBrowserTests.cpp
+        tests/SongPanesTests.cpp
         src/app/SampleBrowser.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryPack.cpp
         # The plain one on macOS too: a test is in no sandbox.
         src/app/SandboxAccess.cpp
         src/app/TrackPanel.cpp
+        src/app/DetailsPane.cpp
+        src/app/SongPanes.cpp
         src/app/ChannelStrip.cpp
         src/app/EffectSlotList.cpp
         src/app/PlaylistComponent.cpp
@@ -1964,6 +1973,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         # The track panel, with a stand-in for the effects' table, which
         # brings every effect's plugin with it (StandInEffectTypes.cpp).
         src/app/TrackPanel.cpp
+        src/app/DetailsPane.cpp
+        src/app/SongPanes.cpp
         src/app/ChannelStrip.cpp
         src/app/EffectSlotList.cpp
         src/playground/StandInEffectTypes.cpp

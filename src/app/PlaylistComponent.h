@@ -135,6 +135,11 @@ public:
     // mixed selection is its call to make. Empty when nothing is selected.
     std::function<void (const std::vector<model::PlaylistItem>&)> onClipSelectionChanged;
 
+    // An audio clip, or the label of a row with no instrument to open, was
+    // double-clicked and is now what is selected: the host should have its
+    // details pane out.
+    std::function<void()> onShowDetails;
+
     // A picture clip double-clicked: the host opens what draws it (a
     // flipbook's editor), if anything does.
     std::function<void (const model::VisualClip&)> onEditVisualClip;
@@ -972,6 +977,7 @@ private:
     void selectClip (const juce::ValueTree&, bool extend);
     void addToSelection (const juce::ValueTree&);
     void clearSelection();
+    void openTrack (const model::Generator&);   // its label double-clicked
     void pruneSelection();
 
     // The single funnel for "the selection may have moved": repaints and tells

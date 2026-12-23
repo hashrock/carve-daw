@@ -5,6 +5,8 @@
 
 #include "MainComponent.h"
 #include "Shortcuts.h"
+#include "AppSettings.h"
+#include "ReducedMotion.h"
 #include "base/PerfProbe.h"
 #include "KeyNames.h"
 #include "sync/CoreRender.h"
@@ -383,14 +385,13 @@ void MainComponent::setMasteringMode (bool on)
 
 void MainComponent::toggleBrowser()
 {
-    setBrowserShown (! browser.isVisible());
+    setBrowserShown (! browserSlide.isOpen());
 }
 
 void MainComponent::setBrowserShown (bool shown)
 {
-    browser.setVisible (shown);   // the browser remembers this itself
     transportBar->setBrowserShown (shown);
-    resized();
+    slidePane (browserSlide, shown);
 }
 
 void MainComponent::setScreenKeyboardShown (bool shown)
@@ -418,23 +419,53 @@ void MainComponent::setScreenKeyboardShown (bool shown)
 
 void MainComponent::toggleProperties()
 {
-    setPropertiesShown (! propertiesShown);
+    setPropertiesShown (! detailsSlide.isOpen());
 }
 
 void MainComponent::setPropertiesShown (bool shown)
 {
-    propertiesShown = shown || ! isTouchUi;
+    if (! isTouchUi)
+        AppSettings::get().setValue (detailsShownSetting, shown);
+
     updateSidePanel();
-    transportBar->setPropertiesShown (propertiesShown);
+    transportBar->setPropertiesShown (shown);
+    slidePane (detailsSlide, shown);
+}
+
+void MainComponent::slidePane (PaneSlide& slide, bool open)
+{
+    slide.setOpen (open, isShowing() && ! isMotionReduced(), juce::Time::getMillisecondCounterHiRes());
+
+    if (slide.isMoving() && paneFrames.isEmpty())
+        paneFrames = juce::VBlankAttachment (this, [this] { panesMoved(); });
+
+    panesMoved();
+}
+
+void MainComponent::panesMoved()
+{
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    const bool browserMoves = browserSlide.advance (now), detailsMove = detailsSlide.advance (now);
+
+    // There until it has gone all the way. The browser remembers its own.
+    browser.setVisible (browserSlide.isPresent());
+    detailsPane.setVisible (detailsSlide.isPresent());
     resized();
+
+    // Not from inside its own call.
+    if (! browserMoves && ! detailsMove && ! paneFrames.isEmpty())
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr && ! safe->browserSlide.isMoving() && ! safe->detailsSlide.isMoving())
+                safe->paneFrames = {};
+        });
 }
 
 void MainComponent::updateSidePanel()
 {
     // With no track at all, the clip panel says that nothing is selected.
     const bool showTrack = ! clipsSelected && song.findGenerator (selectedGeneratorId).has_value();
-    clipProperties.setVisible (propertiesShown && ! showTrack);
-    trackPanel.setVisible (propertiesShown && showTrack);
+    detailsPane.show (showTrack ? DetailsPane::Shows::track : DetailsPane::Shows::clip);
 }
 
 void MainComponent::openPluginManager()

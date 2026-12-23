@@ -2,6 +2,7 @@
 #include "AppSettings.h"
 #include "FactoryContent.h"
 #include "Fonts.h"
+#include "KeyNames.h"
 #include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "visual/MediaCache.h"
@@ -473,6 +474,12 @@ SampleBrowser::SampleBrowser (juce::AudioDeviceManager& devices)
     addButton.setTooltip (TRANS ("Add a folder to the favourites"));
     addButton.onClick = [this] { chooseFolderToAdd(); };
     addAndMakeVisible (addButton);
+
+    putAwayButton.setFlat (true);
+    putAwayButton.setTooltip (keynames::forPlatform (TRANS ("Put the browser away (<browser>)")));
+    putAwayButton.setTitle (TRANS ("Put the browser away"));
+    putAwayButton.onClick = [this] { if (onPutAway) onPutAway(); };
+    addAndMakeVisible (putAwayButton);
 
     upButton.setFlat (true);
     upButton.setTooltip (TRANS ("Up a folder (Backspace)"));
@@ -1009,6 +1016,7 @@ void SampleBrowser::resized()
         loadButton.setBounds (area.removeFromBottom (touchTarget::listRow + 8).reduced (6, 4));
 
     auto header = area.removeFromTop (headerHeight).reduced (4, 2);
+    putAwayButton.setBounds (header.removeFromRight (headerButtonWidth));
     addButton.setBounds (header.removeFromRight (headerButtonWidth));
     previewButton.setBounds (header.removeFromRight (headerButtonWidth));
     favouritesTitle.setBounds (header.withTrimmedLeft (4));

@@ -36,7 +36,7 @@ public:
         newSong, openSong, openUst, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
         newFlipbook, openFlipbook,
         undo, redo,
-        toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
+        toggleBrowser, toggleDetails, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
         toggleTypingKeyboard, resetSound, openGuide, checkForUpdates
     };
 
@@ -52,6 +52,7 @@ public:
     // where the app cannot reopen itself (the iPad).
     std::function<void()> onRestart;
     virtual bool isBrowserShown() const = 0;
+    virtual bool areDetailsShown() const = 0;
 
     // Whether the computer keyboard plays notes (Cmd+K), for the menu's tick.
     virtual bool isTypingKeyboardOn() const = 0;

@@ -414,6 +414,7 @@ private:
             {
                 const auto main = owner.getMainComponent();
                 add (Action::toggleBrowser, TRANS ("Sample Browser"), "<browser>", main != nullptr && main->isBrowserShown());
+                add (Action::toggleDetails, TRANS ("Details"), {}, main != nullptr && main->areDetailsShown());
                 add (Action::openMixer, TRANS ("Mixer"));
                 add (Action::openPatternEditor, TRANS ("Piano Roll"));
                 m.addSeparator();

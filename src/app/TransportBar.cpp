@@ -433,8 +433,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     propertiesButton.setTooltip (TRANS ("The selected clip or track"));
     propertiesButton.setTitle (TRANS ("The selected clip or track"));
     propertiesButton.onClick = [this] { if (onToggleProperties) onToggleProperties(); };
-    addChildComponent (propertiesButton);
-    propertiesButton.setVisible (isTouchUi);
+    addAndMakeVisible (propertiesButton);
 
     keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
     keyboardButton.setTooltip (isTouchUi ? TRANS ("On-screen keyboard") : TRANS ("Play notes from the computer keyboard (<typingKeyboard>)"));
@@ -1093,12 +1092,9 @@ void TransportBar::resized()
     }
     area.removeFromRight (6);
 
-    // The clip panel's switch, on a touch screen only: there the panel is
-    // put away until wanted, and on an iPad held upright it is a drawer over
-    // the playlist (see MainComponent::resized). This is what pulls it out.
-    // The panel comes in from the right and the browser from the left, so
-    // their switches sit the same way round.
-    if (propertiesButton.isVisible())
+    // The details pane's switch: what brings it back once put away. The pane
+    // comes in from the right and the browser from the left, so their
+    // switches sit the same way round.
     {
         const auto w = widthOf (propertiesButton, mixerWidth);
         propertiesButton.setBounds (area.removeFromRight (w).withSizeKeepingCentre (w, buttonHeight));

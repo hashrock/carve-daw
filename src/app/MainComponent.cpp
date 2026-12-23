@@ -10,6 +10,7 @@
 
 #include "MainComponent.h"
 #include "Shortcuts.h"
+#include "AppSettings.h"
 #include "AppSetup.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
@@ -297,11 +298,16 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         updateSidePanel();
     };
 
-    // A flipbook clip opens its editor; any other picture has nothing to open.
+    playlist.onShowDetails = [this] { setPropertiesShown (true); };
+
+    // A flipbook clip opens its editor; any other picture has only its
+    // settings.
     playlist.onEditVisualClip = [this] (const model::VisualClip& clip)
     {
         if (visual::Flipbook::isFlipbookFile (clip.getFile()))
             generatorController->editFlipbook (clip.getFile());
+        else
+            setPropertiesShown (true);
     };
 
     browser.onNewFlipbook = [this] (const juce::File& folder)
@@ -363,12 +369,18 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     addAndMakeVisible (playlistViewport);
     addAndMakeVisible (transportBar->getTransportStrip());
-    addChildComponent (clipProperties);
-    addChildComponent (trackPanel);
+    addChildComponent (detailsPane);
+    detailsPane.onPutAway = [this] { setPropertiesShown (false); };
+    browser.onPutAway = [this] { setBrowserShown (false); };
     trackPanel.onWireEffects = [this] (EffectSlotList& slots, const juce::String& ownerId) { effectWindows.wire (slots, ownerId); };
-    trackPanel.onOpenGenerator = [this] (const juce::String& generatorId) { playlist.onOpenGenerator (generatorId); };
+    trackPanel.onOpenGenerator = [this] (const juce::String& generatorId)
+    {
+        // The rest have no more to open than this panel.
+        if (const auto generator = song.findGenerator (generatorId); generator && generator->playsPatterns())
+            playlist.onOpenGenerator (generatorId);
+    };
     addChildComponent (browser);
-    setPropertiesShown (propertiesShown);
+    setPropertiesShown (! isTouchUi && AppSettings::get().getBoolValue (detailsShownSetting, true));
     addAndMakeVisible (helpBar);
     addChildComponent (emptyHint);
 
@@ -983,6 +995,7 @@ void MainComponent::perform (Action action)
         case Action::undo:              undo(); break;
         case Action::redo:              redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;
+        case Action::toggleDetails:     toggleProperties(); break;
         case Action::openMixer:         openMixer(); break;
         case Action::openPatternEditor: openPatternEditor(); break;
         case Action::toggleTypingKeyboard: toggleTypingKeyboard(); break;
@@ -1217,60 +1230,21 @@ void MainComponent::resized()
     if (screenKeyboard != nullptr && screenKeyboard->isVisible())
         screenKeyboard->setBounds (area.removeFromBottom (OnScreenKeyboard::preferredHeight));
 
-    // The transport strip goes at the head of the playlist's toolbar, over
-    // the view it plays. Where the playlist is too narrow for both -- an iPad
-    // held upright, the browser open on a small window -- it takes a line of
-    // its own across the window instead, above the browser and the panel.
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
-    constexpr int clipPanelWidth = forTouch (210, 260);
-    constexpr int playlistToolsWidth = forTouch (140, 290);   // Paint, Select (and Erase, Add) and zoom
+    const auto panes = SongPanes::layOut ({ .area = area, .browser = browserSlide, .details = detailsSlide, .stripWidth = stripWidth,
+                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()) });
+    area = panes.playlist;
 
-    // The browser is a column beside the playlist, taking its width, as on
-    // the Mac: over the playlist it covered the rows its files are dragged
-    // onto. The panel is a column too where the playlist keeps
-    // room enough beside both -- an iPad held sideways. Held upright it
-    // would leave a sliver, so there it stays a drawer over the playlist,
-    // shown only while it is wanted (see setPropertiesShown).
-    constexpr int minPlaylistWidth = 600;
-    const auto browserWidth = browser.isVisible() ? SampleBrowser::preferredWidth : 0;
-    const bool panelDrawer = isTouchUi && area.getWidth() - browserWidth - clipPanelWidth < minPlaylistWidth;
-    const auto playlistWidth = area.getWidth() - browserWidth
-                               - (panelDrawer || ! propertiesShown ? 0 : clipPanelWidth);
-    const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
-
-    if (! inToolbar)
-        strip.setBounds (area.removeFromTop (transportBar->getTransportStripHeight (area.getWidth())));
-
-    if (panelDrawer)
-    {
-        // Under the toolbar, so the tools and the transport stay in reach
-        // while the drawer is out.
-        const auto beside = area.withTrimmedLeft (browserWidth).withTrimmedTop (toolStrip::height);
-        clipProperties.setBounds (beside.withLeft (beside.getRight() - clipPanelWidth));
-    }
-    else if (propertiesShown)
-    {
-        clipProperties.setBounds (area.removeFromRight (clipPanelWidth));
-    }
-
-    trackPanel.setBounds (clipProperties.getBounds());   // whichever of the two is shown
-
-    if (browser.isVisible())
-        browser.setBounds (area.removeFromLeft (SampleBrowser::preferredWidth));
-
-    if (inToolbar)
-        strip.setBounds (area.getX(), area.getY(), stripWidth, toolStrip::height);
-
-    playlist.setToolbarInset (inToolbar ? stripWidth : 0);
+    browser.setBounds (panes.browser);
+    detailsPane.setBounds (panes.details);
+    strip.setBounds (panes.strip);
+    playlist.setToolbarInset (panes.stripInToolbar ? stripWidth : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
 
-    if (panelDrawer)
-    {
-        clipProperties.toFront (false);
-        trackPanel.toFront (false);
-    }
+    if (panes.detailsAreDrawer)
+        detailsPane.toFront (false);
 
     playlist.hostViewportResized();   // its minimum width is the viewport's
 

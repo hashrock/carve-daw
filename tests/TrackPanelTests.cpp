@@ -223,6 +223,55 @@ TEST_CASE ("The track panel's meter asks as the panel, and drops the peak from b
     CHECK (asked.empty());
 }
 
+TEST_CASE ("A double click on a track with no instrument, or on its clip, asks for the details", "[track-panel]")
+{
+    Playlist p (1);
+    auto audio = p.song.addGenerator ("Vocals", model::Generator::audioType, nullptr);
+    const auto take = p.song.getPlaylist().addAudioClip (audio, juce::File ("/no/such/take.wav"), 0.0, 8.0, nullptr);
+    p.song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+    p.playlist.hostViewportResized();
+
+    int details = 0;
+    juce::StringArray opened, patterns;
+    p.playlist.onShowDetails = [&details] { ++details; };
+    p.playlist.onOpenGenerator = [&opened] (const juce::String& id) { opened.add (id); };
+    p.playlist.onEditPattern = [&patterns] (const juce::String& id, const juce::String&) { patterns.add (id); };
+
+    const auto doubleClick = [&p] (float x, int row)
+    {
+        const juce::Point<float> at { x, (float) p.firstRow + 44.0f * (float) row + 12.0f };
+        const auto now = juce::Time::getCurrentTime();
+        clickOn (p.playlist, at);
+        p.playlist.mouseDoubleClick ({ juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                                       0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &p.playlist, &p.playlist, now, at, now, 2, false });
+    };
+    const auto onName = 40.0f, onClip = (float) PlaylistComponent::labelWidth + 20.0f;
+
+    // The audio clip, alone, whatever else was selected.
+    p.playlist.selectFirstClipOf (p.song.getGenerator (0).getId());
+    doubleClick (onClip, 1);
+    CHECK (details == 1);
+    CHECK (p.selected == 1);
+
+    // The track: no clip selected, or the details would show that.
+    doubleClick (onName, 1);
+    CHECK (details == 2);
+    CHECK (p.selected == 0);
+    CHECK (p.chosen == audio.getId());
+
+    // Pictures have no window either.
+    doubleClick (onName, 2);
+    CHECK (details == 3);
+    CHECK (opened.isEmpty());
+
+    // An instrument's are as they were: its window, and its pattern's.
+    doubleClick (onName, 0);
+    doubleClick (onClip, 0);
+    CHECK (opened == juce::StringArray { p.song.getGenerator (0).getId() });
+    CHECK (patterns == juce::StringArray { p.song.getGenerator (0).getId() });
+    CHECK (details == 3);
+}
+
 TEST_CASE ("A click on a row's name chooses the track and lets go of the clips", "[track-panel]")
 {
     Playlist p (3);

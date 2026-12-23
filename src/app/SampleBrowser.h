@@ -167,6 +167,9 @@ public:
     // New Flipbook, in the folder being looked at.
     std::function<void (const juce::File& folder)> onNewFlipbook;
 
+    // The header's button: the host puts the pane away.
+    std::function<void()> onPutAway;
+
     // The shortcuts that work here, pushed while the pointer is over the
     // browser and cleared (an empty list) when it leaves, so the host can
     // hand the bar back to whatever it was showing.
@@ -244,7 +247,7 @@ private:
     juce::File folder;
 
     juce::Label favouritesTitle, folderLabel;
-    IconButton previewButton { "", Icon::speaker }, addButton { "", Icon::plus },
+    IconButton putAwayButton { "", Icon::putAwayLeft }, previewButton { "", Icon::speaker }, addButton { "", Icon::plus },
                upButton { "", Icon::arrowUp }, starButton { "", Icon::star };
 
     // A finger has no double click to spare and no drag that is not also
