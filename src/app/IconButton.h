@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Palette.h"
+#include "Shortcuts.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -656,6 +657,9 @@ public:
     }
 
     Icon getIcon() const  { return icon; }
+
+    // Names the key as it is now (Shortcuts.h), not as it was when it was set.
+    juce::String getTooltip() override  { return shortcuts::fill (juce::TextButton::getTooltip()); }
 
     // No background at all: the symbol sits straight on the bar, and only
     // lights up under the pointer or when toggled on. For the controls that

@@ -559,7 +559,7 @@ private:
     IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
-    juce::TextButton quantiseButton { TRANS ("Quantise") };
+    shortcuts::WithKeyInTooltip<juce::TextButton> quantiseButton { TRANS ("Quantise") };
     LyricsBar lyricsBar;
     RollViewport viewport;
     PianoRollComponent pianoRoll;

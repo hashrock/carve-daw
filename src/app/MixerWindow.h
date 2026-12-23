@@ -44,7 +44,7 @@ public:
                               { "drag", "reorder FX" },
                               { "dot", "bypass" },
                               { "right-click", "FX menu" },
-                              { "MASTERING", "mastering mode (shift-cmd-M)" } });
+                              { "MASTERING", "mastering mode (<mastering>)" } });
 
         content.setSize (mixer.getWidth(), defaultHeight + ShortcutHelpBar::preferredHeight);
 

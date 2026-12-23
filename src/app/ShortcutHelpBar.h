@@ -5,7 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Fonts.h"
-#include "KeyNames.h"
+#include "Shortcuts.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -15,7 +15,8 @@ namespace carve::app
 // now*. The owner re-sets the entries whenever that changes — a different tool,
 // a different selection, a held modifier — so the bar always describes the
 // state the user is actually in rather than everything the window can do.
-class ShortcutHelpBar : public juce::Component
+class ShortcutHelpBar : public juce::Component,
+                        private shortcuts::Listener
 {
 public:
     struct Entry
@@ -33,10 +34,26 @@ public:
     ShortcutHelpBar()
     {
         setInterceptsMouseClicks (false, false);
+        shortcuts::addListener (this);
     }
 
+    ~ShortcutHelpBar() override  { shortcuts::removeListener (this); }
+
+    // A key the user can change is written "<id>" (shortcuts::fill), so the
+    // bar can follow a change without being told its entries again.
     void setEntries (std::vector<Entry> newEntries)
     {
+        given = std::move (newEntries);
+        update();
+    }
+
+private:
+    void shortcutsChanged() override  { update(); }
+
+    void update()
+    {
+        auto newEntries = given;
+
         if (isTouchUi)
             newEntries = forTouch (std::move (newEntries));
 
@@ -48,9 +65,16 @@ public:
         // Mac and "Ctrl+D" elsewhere (KeyNames.h).
         for (auto& entry : newEntries)
         {
-            entry.keys = keynames::forPlatform (TRANS (entry.keys));
-            entry.action = keynames::forPlatform (TRANS (entry.action));
+            bool hasNoKey = false;
+            entry.keys = shortcuts::fill (TRANS (entry.keys), &hasNoKey);
+            entry.action = shortcuts::fill (TRANS (entry.action));
+
+            // A command the user took the key from is not worth a place.
+            if (hasNoKey)
+                entry = {};
         }
+
+        std::erase (newEntries, Entry());
 
         if (newEntries == entries)
             return;
@@ -59,6 +83,7 @@ public:
         repaint();
     }
 
+public:
     // What the bar is showing (translated, and reworded for touch): the
     // touch build's "?" button lists the same in a callout (HelpList below).
     const std::vector<Entry>& getEntries() const  { return entries; }
@@ -163,6 +188,7 @@ private:
             // click: a right-button drag has nothing to stand in for it.
             const bool rightDrag = keys.contains ("right") && keys.contains ("drag");
             const bool needsDesktop = rightDrag || keys.contains ("cmd") || keys.contains ("shift")
+                                      || keys.contains ("<")   // a key by id
                                       || keys.contains ("alt") || keys.contains ("ctrl") || keys.contains ("scroll")
                                       || keys.contains ("hover") || keys.contains ("arrow")
                                       || keys.startsWith ("drop");
@@ -192,7 +218,7 @@ private:
         return kept;
     }
 
-    std::vector<Entry> entries;
+    std::vector<Entry> given, entries;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShortcutHelpBar)
 };

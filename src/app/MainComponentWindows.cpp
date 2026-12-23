@@ -4,6 +4,7 @@
 // and toggles the transport bar asks for.
 
 #include "MainComponent.h"
+#include "Shortcuts.h"
 #include "base/PerfProbe.h"
 #include "KeyNames.h"
 #include "sync/CoreRender.h"
@@ -51,7 +52,7 @@ void MainComponent::capturePlayed()
     // Shift-Cmd-R reaches here whether or not the button is lit.
     if (! midiInput->canCapture())
     {
-        showTransientMessage (TRANS ("Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first"));
+        showTransientMessage (TRANS ("Nothing to capture: play something on a MIDI keyboard or the computer keyboard (<typingKeyboard>) first"));
         return;
     }
 
@@ -62,7 +63,7 @@ void MainComponent::capturePlayed()
 void MainComponent::showTransientMessage (const juce::String& text, const juce::String& buttonText,
                                           std::function<void()> buttonAction)
 {
-    transientMessage.show (keynames::forPlatform (text), buttonText, std::move (buttonAction));
+    transientMessage.show (shortcuts::fill (text), buttonText, std::move (buttonAction));
 }
 
 void MainComponent::toggleTypingKeyboard()
@@ -75,7 +76,7 @@ void MainComponent::toggleTypingKeyboard()
     if (! isTouchUi)
         transportBar->setKeyboardShown (typing.isEnabled());
 
-    showTransientMessage (typing.isEnabled() ? TRANS ("The computer keyboard plays notes (Cmd+K to stop)")
+    showTransientMessage (typing.isEnabled() ? TRANS ("The computer keyboard plays notes (<typingKeyboard> to stop)")
                                              : TRANS ("The computer keyboard is back to shortcuts"));
 }
 

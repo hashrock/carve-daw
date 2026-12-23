@@ -460,7 +460,7 @@ private:
     IconButton browserButton { TRANS ("Browser"), Icon::folder };
     IconButton propertiesButton { TRANS ("Clip"), Icon::sidePanel };
     IconButton keyboardButton { "", Icon::keyboard };
-    juce::TextButton masteringButton { TRANS ("MASTERING") };
+    shortcuts::WithKeyInTooltip<juce::TextButton> masteringButton { TRANS ("MASTERING") };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so
     // it outlives it.

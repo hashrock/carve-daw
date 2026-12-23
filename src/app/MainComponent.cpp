@@ -9,6 +9,7 @@
 //   MainComponentUpdates.cpp    checking for a newer version
 
 #include "MainComponent.h"
+#include "Shortcuts.h"
 #include "AppSetup.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
@@ -988,50 +989,47 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
         seekToSongBeat (! patternMode && song.hasLoopRange() ? song.getLoopStart() : 0.0);
         return true;
     }
-    if (key == juce::KeyPress ('e', juce::ModifierKeys::commandModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::exportSong))
     {
         openExport();
         return true;
     }
-    if (key == juce::KeyPress ('b', juce::ModifierKeys::commandModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::browser))
     {
         toggleBrowser();
         return true;
     }
-    if (key == juce::KeyPress ('r', juce::ModifierKeys::commandModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::record))
     {
         transportBar->toggleRecord();
         return true;
     }
-    if (key == juce::KeyPress ('r', juce::ModifierKeys::commandModifier
-                                        | juce::ModifierKeys::shiftModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::capture))
     {
         capturePlayed();
         return true;
     }
-    if (key == juce::KeyPress ('k', juce::ModifierKeys::commandModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::typingKeyboard))
     {
         toggleTypingKeyboard();
         return true;
     }
-    if (key == juce::KeyPress ('.', juce::ModifierKeys::commandModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::resetSound))
     {
         resetSound();
         return true;
     }
-    if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier
-                                        | juce::ModifierKeys::shiftModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::analyzer))
     {
         openAnalyzer();
         return true;
     }
-    if (key == juce::KeyPress ('\\', juce::ModifierKeys::noModifiers, 0))
+    if (shortcuts::matches (key, shortcuts::Command::reference))
     {
         toggleReferenceSolo();
         return true;
     }
-    if (key == juce::KeyPress ('m', juce::ModifierKeys::commandModifier
-                                        | juce::ModifierKeys::shiftModifier, 0))
+    if (shortcuts::matches (key, shortcuts::Command::mastering))
     {
         setMasteringMode (! masteringMode);
         return true;
@@ -1078,8 +1076,8 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
     // pattern gesture that happens mid-take, which is exactly when reaching
     // for a button is what breaks it. The playlist and the piano roll take
     // Cmd+D first when they have a selection to duplicate; what reaches here
-    // is a Cmd+D with nothing selected.
-    if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0))
+    // is a Cmd+D with nothing selected. (Unless the keys were changed.)
+    if (shortcuts::matches (key, shortcuts::Command::clonePattern))
     {
         generatorController->clonePattern();
         return true;

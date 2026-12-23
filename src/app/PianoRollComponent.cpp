@@ -475,9 +475,9 @@ std::optional<double> PianoRollComponent::getPasteTargetBeat() const
         return getPlayheadPasteBeat();
 
     // The modifiers as they are now: a paste comes from the keyboard, so there
-    // is no mouse event to read them off, but Ctrl held while it is pressed
-    // should mean what it does everywhere else.
-    return pasteBeatAt (position.x, juce::ModifierKeys::getCurrentModifiers());
+    // is no mouse event to read them off, but the grid key held while it is
+    // pressed should mean what it does everywhere else.
+    return pasteBeatAt (position.x, selection::withoutCommandKey (juce::ModifierKeys::getCurrentModifiers()));
 }
 
 double PianoRollComponent::pasteBeatAt (float x, const juce::ModifierKeys& mods) const
@@ -538,7 +538,8 @@ std::optional<double> PianoRollComponent::getPlayheadPasteBeat() const
         return std::nullopt;
 
     return noteclipboard::targetBeatAt (*playheadBeat,
-                                        isSnapActive (juce::ModifierKeys::getCurrentModifiers()) ? gridBeats : 0.0);
+                                        isSnapActive (selection::withoutCommandKey (juce::ModifierKeys::getCurrentModifiers()))
+                                            ? gridBeats : 0.0);
 }
 
 void PianoRollComponent::revealSelection()

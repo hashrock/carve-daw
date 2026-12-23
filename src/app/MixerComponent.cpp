@@ -571,7 +571,7 @@ public:
         masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff8a5a1f));
         masteringButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
         masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xfff2d2a0));
-        masteringButton.setTooltip (keynames::forPlatform (TRANS ("Mastering mode (shift-cmd-M): hear the mastering chain. "
+        masteringButton.setTooltip (keynames::forPlatform (TRANS ("Mastering mode (<mastering>): hear the mastering chain. "
                                           "Off, it is bypassed -- no CPU, no latency -- "
                                           "but a mixdown export still goes through it")));
         masteringButton.onClick = [this]
@@ -724,7 +724,7 @@ private:
     juce::ValueTree masterPluginsState;
 
     juce::Label nameLabel;
-    juce::TextButton masteringButton { "MASTERING" };
+    shortcuts::WithKeyInTooltip<juce::TextButton> masteringButton { "MASTERING" };
     juce::Viewport masteringViewport;
     EffectSlotList masteringSlots;
     LevelMeterView meter;

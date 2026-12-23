@@ -428,7 +428,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     };
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
-    browserButton.setTooltip (keynames::forPlatform (TRANS ("Sample browser (cmd-B)")));
+    browserButton.setTooltip (keynames::forPlatform (TRANS ("Sample browser (<browser>)")));
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
 
     propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
@@ -439,7 +439,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     propertiesButton.setVisible (isTouchUi);
 
     keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
-    keyboardButton.setTooltip (isTouchUi ? TRANS ("On-screen keyboard") : TRANS ("Play notes from the computer keyboard (Cmd+K)"));
+    keyboardButton.setTooltip (isTouchUi ? TRANS ("On-screen keyboard") : TRANS ("Play notes from the computer keyboard (<typingKeyboard>)"));
     keyboardButton.setTitle (isTouchUi ? TRANS ("On-screen keyboard") : TRANS ("Computer keyboard"));
     keyboardButton.onClick = [this] { if (onToggleKeyboard) onToggleKeyboard(); };
     addAndMakeVisible (keyboardButton);
@@ -448,7 +448,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     masteringButton.setToggleState (true, juce::dontSendNotification);
     masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (palette::accent));
     masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (palette::onAccent));
-    masteringButton.setTooltip (TRANS ("Mastering mode is on: you are hearing the mastering chain. Click to turn it off (Shift+Cmd+M)"));
+    masteringButton.setTooltip (TRANS ("Mastering mode is on: you are hearing the mastering chain. Click to turn it off (<mastering>)"));
     masteringButton.onClick = [this] { if (onToggleMastering) onToggleMastering(); };
     addChildComponent (masteringButton);
 
@@ -462,7 +462,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     rewindButton.setTooltip (TRANS ("Back a bar"));
     forwardButton.setTooltip (TRANS ("Forward a bar"));
     playButton.setTooltip (TRANS ("Play / pause (Space)"));
-    captureButton.setTooltip (keynames::forPlatform (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)")));
+    captureButton.setTooltip (keynames::forPlatform (TRANS ("Capture: make a pattern of what you just played, recording or not (<capture>)")));
     stopButton.setTooltip (TRANS ("Stop and return to the start"));
 
     // The top bar's buttons too: next to the document name and each other,
@@ -877,8 +877,8 @@ void TransportBar::setRecordAvailable (bool available)
 
     // A disabled button's tooltip still shows: the one place to say why it
     // is grey and what would light it.
-    recordButton.setTooltip (keynames::forPlatform (available ? TRANS ("Record MIDI into the playing pattern (Cmd+R)")
-                                                              : TRANS ("Connect a MIDI keyboard, or play the computer keyboard (Cmd+K), to record")));
+    recordButton.setTooltip (keynames::forPlatform (available ? TRANS ("Record MIDI into the playing pattern (<record>)")
+                                                              : TRANS ("Connect a MIDI keyboard, or play the computer keyboard (<typingKeyboard>), to record")));
 }
 
 void TransportBar::setMasteringMode (bool on)
