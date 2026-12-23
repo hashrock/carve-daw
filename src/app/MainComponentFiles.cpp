@@ -281,7 +281,7 @@ void MainComponent::importMidiSongFrom (const juce::File& file)
     model::midiio::SongImportOptions options;
     options.takeTempoAndSignature = song.getPlaylist().getItems().empty();
 
-    midiImportTarget = song.state;
+    midiImportTarget = ImportTarget (song);
     midiImport = std::make_unique<MidiImportThread> (file, model::midiio::makeScratchFor (song), options,
                                                      [safe = juce::Component::SafePointer (this)] (MidiImportThread::Outcome outcome)
     {
@@ -348,7 +348,7 @@ void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
     midiImport.reset();
 
     // Another song was opened while it was read: this one is not its place.
-    if (song.state != std::exchange (midiImportTarget, {}))
+    if (! std::exchange (midiImportTarget, {}).isStill (song))
         return;
 
     const auto& file = outcome.file;
@@ -407,6 +407,7 @@ void MainComponent::openUstFiles (const juce::Array<juce::File>& files)
 
     AppSettings::get().setValue (lastUstDirectoryKey, files.getFirst().getParentDirectory().getFullPathName());
 
+    ustTarget = ImportTarget (song);
     ustOpening = std::make_unique<UstOpenThread> (files, UstOpenThread::Voicebanks { generatorController->getVoicebankPlaces(), generatorController->getLastVoicebank() },
                                                   [safe = juce::Component::SafePointer (this)] (UstOpenThread::Outcome outcome)
     {
@@ -418,6 +419,14 @@ void MainComponent::openUstFiles (const juce::Array<juce::File>& files)
 void MainComponent::finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>& outcome)
 {
     ustOpening.reset();
+    const auto target = std::exchange (ustTarget, {});
+
+    // Another song was opened while it was read: this one is not its place.
+    if (! target.isStill (song))
+    {
+        sayUstNotAdded (*outcome);
+        return;
+    }
 
     if (! outcome->prepared)
     {
@@ -446,16 +455,25 @@ void MainComponent::finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>
     juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon, TRANS ("Open UST"),
                                            describeAddingUst (*outcome->prepared, song),
                                            TRANS ("Add to This Song"), TRANS ("Open as a New Song"), TRANS ("Cancel"), this,
-                                           juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer (this), outcome] (int result)
+                                           juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer (this), outcome, target] (int result)
     {
         if (safe == nullptr)
             return;
 
-        if (result == 1)
+        // The song asked about, and no other opened with the question up.
+        if (result == 1 && ! target.isStill (safe->song))
+            safe->sayUstNotAdded (*outcome);
+        else if (result == 1)
             safe->addUst (*outcome);
         else if (result == 2)
             safe->openUstAsNewSong (outcome);
     }));
+}
+
+void MainComponent::sayUstNotAdded (const UstOpenThread::Outcome& outcome)
+{
+    showTransientMessage (TRANS ("<file> was not added: another song was opened while it was being read")
+                              .replace ("<file>", outcome.files.getFirst().getFileName()));
 }
 
 void MainComponent::openUstAsNewSong (const std::shared_ptr<UstOpenThread::Outcome>& outcome)

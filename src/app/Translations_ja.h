@@ -703,6 +703,7 @@ R"ja(
 "Import MIDI as Song..." = "MIDI を曲として読み込む..."
 "Import MIDI as Song" = "MIDI を曲として読み込む"
 "<file> has no notes in it." = "<file> にはノートがありません。"
+"<file> was not added: another song was opened while it was being read" = "<file> は追加しませんでした。読み込んでいる間に別の曲が開かれました"
 "Still importing the last MIDI file" = "前の MIDI ファイルをまだ読み込んでいます"
 "Check for Updates..." = "アップデートを確認..."
 "Check for Updates" = "アップデートの確認"

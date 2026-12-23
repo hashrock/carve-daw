@@ -1420,7 +1420,8 @@ target_sources(carve PRIVATE
     src/app/EffectPreviewGraphs.h
     src/app/EffectPreviewGraphs.cpp
     src/app/EqualiserGraph.cpp
-    src/app/AppFiles.h)
+    src/app/AppFiles.h
+    src/app/ImportTarget.h)
 # Security-scoped bookmarks are Foundation, so the real thing is Objective-C++.
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
 # readable the same way (see claimChosen).
@@ -1796,6 +1797,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/ReloadProperties.cpp
         tests/LiveInputNoteOffs.cpp
+        tests/ImportTargetTests.cpp
         tests/PluginHostTests.cpp
         tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp

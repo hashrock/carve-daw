@@ -5,6 +5,7 @@
 #include "AudioDevices.h"
 #include "GeneratorController.h"
 #include "GeneratorWindow.h"
+#include "ImportTarget.h"
 #include "EffectWindows.h"
 #include "MixerWindow.h"
 #include "TrackPanel.h"
@@ -209,6 +210,7 @@ private:
     void openUst();
     void openUstFiles (const juce::Array<juce::File>&);
     void finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>&);
+    void sayUstNotAdded (const UstOpenThread::Outcome&);
     void openUstAsNewSong (const std::shared_ptr<UstOpenThread::Outcome>&);
     void addUst (const UstOpenThread::Outcome&);
 
@@ -445,15 +447,15 @@ private:
     visual::VisualScene visualScene;
     bool visualSceneIsStale = true;
     std::unique_ptr<ExportWindow> exportWindow;
-    // The import under way, and the song it was started for: a song opened
-    // meanwhile does not get it.
+    // The imports under way, and the songs they were started for: a song
+    // opened meanwhile does not get them.
     std::unique_ptr<MidiImportThread> midiImport;
     std::unique_ptr<UstOpenThread> ustOpening;
+    ImportTarget midiImportTarget, ustTarget;
 
     // The update check under way, if one is.
     std::unique_ptr<UpdateChecker> updateChecker;
     bool updateCheckUserAsked = false;
-    juce::ValueTree midiImportTarget;
 
     std::unique_ptr<TrackBouncer> bouncer;
     std::unique_ptr<BounceProgressWindow> bounceWindow;   // while one runs
