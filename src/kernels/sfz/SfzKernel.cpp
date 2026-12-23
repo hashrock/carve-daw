@@ -418,10 +418,8 @@ void SfzKernel::noteOff (int note) noexcept
 
 void SfzKernel::startVoice (const RegionView& r, int note, int velocity, bool releaseTrigger) noexcept
 {
-    if (r.left == nullptr || r.frames <= 0)
-        return;
-
-    // A choke group: what this region's group switches off goes first.
+    // A choke group: what this region's group switches off goes first,
+    // whether or not the region has a sound of its own (*silence has none).
     if (r.group != 0)
         for (auto& v : voices)
             if (v.active() && v.region->offBy == r.group)
@@ -431,6 +429,9 @@ void SfzKernel::startVoice (const RegionView& r, int note, int velocity, bool re
                 else
                     cut (v, cutSeconds);
             }
+
+    if (r.left == nullptr || r.frames <= 0)
+        return;
 
     // A free voice, or the one furthest gone: releasing before playing,
     // then the oldest.
@@ -836,15 +837,21 @@ void SfzKernel::renderVoice (Voice& v, float* left, float* right, int numSamples
             index = (std::int64_t) v.position;
         }
 
-        if (index + 1 >= v.end)
+        // The loop's last frame leads to its first, not to the one after it
+        // in the file, where there may be none.
+        const bool atSeam = looping && index + 1 == v.loopEnd && index < v.end;
+
+        if (! atSeam && index + 1 >= v.end)
         {
             v.stage = Stage::done;
             return;
         }
 
+        const auto next = atSeam ? v.loopStart : index + 1;
+
         const auto frac = (float) (v.position - (double) index);
-        auto l = inLeft[index] + frac * (inLeft[index + 1] - inLeft[index]);
-        auto r = inRight[index] + frac * (inRight[index + 1] - inRight[index]);
+        auto l = inLeft[index] + frac * (inLeft[next] - inLeft[index]);
+        auto r = inRight[index] + frac * (inRight[next] - inRight[index]);
 
         if (! juce::exactlyEqual (v.width, 1.0f))
         {

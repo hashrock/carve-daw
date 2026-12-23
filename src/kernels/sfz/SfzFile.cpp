@@ -398,7 +398,10 @@ namespace
         {
             if (name == "sample")
             {
-                r.sample = (defaultPath + value.replaceCharacter ('\\', '/')).trim();
+                // "*silence" and the player's other generators are in no folder.
+                const auto written = value.trim();
+                r.sample = written.startsWithChar ('*') ? written
+                                                        : (defaultPath + written.replaceCharacter ('\\', '/')).trim();
                 while (r.sample.startsWith ("./"))
                     r.sample = r.sample.substring (2);
             }
@@ -548,9 +551,9 @@ namespace
             if (r.sample.isEmpty())
                 return;
 
-            // "*sine", "*silence" and the rest are the player's own
-            // generators, not files.
-            if (r.sample.startsWithChar ('*'))
+            // "*sine", "*noise" and the rest are the player's own generators,
+            // not files. *silence is the one there is nothing to generate for.
+            if (r.sample.startsWithChar ('*') && ! r.isSilence())
             {
                 unsupported ("sample=" + r.sample);
                 return;
@@ -625,7 +628,8 @@ juce::StringArray Instrument::samplePaths() const
 {
     juce::StringArray paths;
     for (const auto& r : regions)
-        paths.addIfNotAlreadyThere (r.sample);
+        if (! r.isSilence())
+            paths.addIfNotAlreadyThere (r.sample);
     return paths;
 }
 

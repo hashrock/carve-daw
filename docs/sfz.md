@@ -49,6 +49,9 @@ juce::Random ではなく xorshift32 (両方に同じものを書いた)。
 - キースイッチ: `sw_lokey` `sw_hikey` `sw_last` `sw_down` `sw_up` `sw_previous` `sw_default` `sw_label`
 - チョーク: `group` `off_by` `off_mode`
 
+ループの最後のフレームは、ループの先頭につながる (ファイルの最後まで使うループも続く)。
+`sample=*silence` は音を出さず、`group` による消音だけをする (閉じたハイハットが開いたほうを止めるのに使われる)。
+
 それ以外 (フィルター、LFO、`*sine` などの内蔵波形、`<effect>`) は鳴らさずに
 `Instrument::unsupported` に名前を残し、エディターの下に出す。
 
@@ -107,7 +110,7 @@ Sound Library と、空の SFZ Player の Recent に並ぶ。
 |---|---|---|
 | `emilyguitar-lite` | Emilyguitar | 11 MB |
 | `fashionbass-lite` | Fashionbass | 19 MB |
-| `virtuosity-drums-lite` | Virtuosity Drums | 28 MB |
+| `virtuosity-drums-lite` | Virtuosity Drums | 31 MB |
 | `osiris-piano-lite` | Osiris Piano (とても静かなグランドピアノ) | 24 MB |
 | `vsco-upright-piano-lite` | VSCO 2 CE Upright Piano | 32 MB |
 | `shinyguitar-lite` | Shinyguitar (アーチトップ) | 36 MB |

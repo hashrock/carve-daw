@@ -79,8 +79,10 @@ CurveTable curveThrough (const std::vector<std::pair<int, float>>& points);
 struct Region
 {
     // The sample, relative to the .sfz's folder (default_path already in
-    // front, backslashes turned to slashes); empty for none.
+    // front, backslashes turned to slashes); empty for none. "*silence" is
+    // no file: it sounds nothing, and is there for what its group stops.
     juce::String sample;
+    bool isSilence() const  { return sample == "*silence"; }
 
     int loKey = 0, hiKey = 127;
     int loVel = 1, hiVel = 127;
@@ -188,7 +190,7 @@ struct Instrument
     // each named once, in the order first met.
     juce::StringArray unsupported;
 
-    // Every sample the regions name, each once, in the order first met.
+    // Every sample file the regions name, each once, in the order first met.
     juce::StringArray samplePaths() const;
 
     // Whether `key` is a switch key rather than one that plays.
