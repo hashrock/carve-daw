@@ -125,7 +125,7 @@ std::vector<juce::ValueTree> PlaylistComponent::patternLengthFollowers (const mo
             continue;
 
         if (! clip.hasOwnLength()
-                || std::abs (clip.getLength (patternLength) - patternLength) < beatTolerance)
+                || std::abs (clip.getLength (patternLength) - clip.getPlayedLength (patternLength)) < beatTolerance)
             result.push_back (child);
     }
 
@@ -196,7 +196,8 @@ bool PlaylistComponent::resizePattern (const model::Generator& generator, model:
     // Check every follower before writing any, so a refused length leaves the
     // song exactly as it was rather than half-resized.
     for (const auto& state : followers)
-        if (! isRangeFree (generator, model::PlaylistClip (state).getStart(), lengthBeats, false, state))
+        if (const model::PlaylistClip clip (state);
+            ! isRangeFree (generator, clip.getStart(), clip.getPlayedLength (lengthBeats), false, state))
             return false;
 
     // Every write calls back into refresh(), so work from our own copy.
@@ -338,7 +339,7 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
     {
         const auto patternLength = current->getLengthBeats();
         const bool differs = clip.hasOwnLength()
-                                 && std::abs (clip.getLength (patternLength) - patternLength) > beatTolerance;
+                                 && std::abs (clip.getLength (patternLength) - clip.getPlayedLength (patternLength)) > beatTolerance;
 
         menu.addSeparator();
         menu.addItem (patternFromClipId, TRANS ("Set Pattern Length to This Clip"), differs);
@@ -444,10 +445,10 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
                 auto followers = safeThis->patternLengthFollowers (*owner, *pattern);
                 followers.push_back (clipState);
                 safeThis->resizePattern (*owner, *pattern,
-                                         target.getLength (pattern->getLengthBeats()), followers);
+                                         target.getOffset() + target.getLength (pattern->getLengthBeats()), followers);
             }
             else if (safeThis->isRangeFree (*owner, target.getStart(),
-                                            pattern->getLengthBeats(), false, clipState))
+                                            target.getPlayedLength (pattern->getLengthBeats()), false, clipState))
             {
                 target.clearLength (&safeThis->undoManager);
             }

@@ -33,12 +33,16 @@
 // a UST without any pitch data sings as Carve would, not with UTAU's flat
 // steps.
 //
+// An OpenUtau project (.ustx) is read into the same thing, one for each of its
+// tracks (parseProject, UstxImport.cpp).
+//
 // Not read: Modulation, Flags, Envelope, StartPoint, and the old Mode1 pitch
 // (PitchBend=) -- counted, so the importer can say so.
 namespace carve::voice::ust
 {
 
 inline const char* const fileWildcard = "*.ust";
+inline const char* const projectWildcard = "*.ustx";
 
 struct ImportedUst
 {
@@ -67,11 +71,18 @@ struct ImportedUst
         juce::String lyric;
         int consonant = 0;                    // Note::SingParam::consonant
         std::optional<double> preutterMs, overlapMs;
+        int preutterDelta = 0, overlapDelta = 0;   // ms away from the oto.ini's: how a .ustx says it
         std::vector<PitchPoint> pitchPoints;  // empty: none of its own
         std::optional<Vibrato> vibrato;
     };
 
     std::vector<Note> notes;
+    // A .ustx's drawn pitch (OpenUtau's PITD), over the whole track and on top
+    // of what the notes say: beats and semitones, in beat order, a straight
+    // line between two and none before the first or after the last.
+    std::vector<std::pair<double, double>> pitchDeviation;
+    double deviationAt (double beat) const;
+
     double lengthBeats = 0.0;
     juce::String name;                        // ProjectName, or the file's
 
@@ -91,6 +102,39 @@ struct ImportedUst
 std::optional<ImportedUst> parse (const juce::String& text);
 std::optional<ImportedUst> readFile (const juce::File&);
 
+// An OpenUtau project: its tracks that have notes, each with the project's
+// tempo changes in it, and its time signatures (beats, numerator,
+// denominator), first at beat 0.
+//
+// The tempo is what `tempos:` says; the `bpm:` at the top of the file is only
+// where older versions kept it, and newer ones leave it at 120 whatever the
+// song's. Muted tracks come in like the rest: a mute is how their maker last
+// listened, not what the song is.
+struct ImportedProject
+{
+    struct Signature
+    {
+        double beat = 0.0;
+        int numerator = 4, denominator = 4;
+    };
+
+    std::vector<ImportedUst> tracks;
+    std::vector<Signature> signatures;
+};
+
+// Nothing for text that is no project, or holds no notes.
+std::optional<ImportedProject> parseProject (const juce::String& text);
+
+// The same part under other tempo changes, every note where it was in
+// seconds: how a part at another tempo than the song's joins it.
+ImportedUst withTempos (const ImportedUst&, const std::vector<std::pair<double, double>>& tempos);
+
+using OtoTiming = std::function<std::optional<std::pair<double, double>> (const juce::String& lyric,
+                                                                         const juce::String& previousLyric, int pitch)>;
+
+// From a voicebank's oto.ini; unset for a folder that is not one.
+OtoTiming otoTimingOf (const juce::File& voicebankFolder);
+
 struct ApplyOptions
 {
     // The singer's own line, which the UST's pitch is drawn against: its
@@ -102,8 +146,7 @@ struct ApplyOptions
     // The oto.ini's preutterance and overlap (ms) for a lyric, sung after
     // `previousLyric` (empty at the start of a phrase) on `pitch`; unset, or
     // nothing back, and the UST's own are not read.
-    std::function<std::optional<std::pair<double, double>> (const juce::String& lyric,
-                                                             const juce::String& previousLyric, int pitch)> otoTiming;
+    OtoTiming otoTiming;
 };
 
 struct ApplyResult
@@ -114,6 +157,15 @@ struct ApplyResult
 // Replaces the pattern's notes and its drawn pitch with the UST's. The
 // pattern grows to whole bars to hold it, and never shrinks.
 ApplyResult applyToPattern (const ImportedUst&, model::Pattern&, const ApplyOptions&, juce::UndoManager*);
+
+// Whether any note states a preutterance or an overlap of its own, which only
+// a voicebank's oto.ini can turn into the pattern's offsets.
+bool needsOtoTiming (const ImportedUst&);
+
+// Writes those offsets into the pattern the UST was applied to, once there is
+// a voicebank to read them against. A note that has been moved, or given
+// another lyric, since is left as it is.
+int applyTiming (const ImportedUst&, model::Pattern&, const OtoTiming&, juce::UndoManager*);
 
 // The UST's line on one of its notes, at ms from the note's start: the
 // pitch points (semitones from the note), and the vibrato. For the tests.

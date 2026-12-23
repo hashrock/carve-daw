@@ -250,6 +250,19 @@ void copySpan (const Pattern& source, double from, double to, Pattern& target, j
     copySpan (source, SortedNotes (source), from, to, target, um);
 }
 
+Pattern withoutHead (const Pattern& source, double offset)
+{
+    Pattern rest { juce::ValueTree (ids::PATTERN) };
+    const auto length = source.getLengthBeats();
+
+    if (length - offset > beatEpsilon)
+        copySpan (source, juce::jmax (0.0, offset), length, rest, nullptr);
+    else
+        rest.setLengthBeats (Pattern::minLengthBeats, nullptr);
+
+    return rest;
+}
+
 namespace
 {
     // One piece of a split, in time order. Either a run of the original
@@ -273,18 +286,18 @@ namespace
     // no stretch it leaves is shorter than a pattern can be. A shorter one
     // would get a pattern of that minimum, and its placement would grow past
     // the next (spec/midiimport.qnt, splitPieces).
-    std::vector<double> usableCuts (const std::vector<double>& cuts, double clipLength, double patternLength)
+    std::vector<double> usableCuts (const std::vector<double>& cuts, double clipBegin, double clipEnd, double patternLength)
     {
         constexpr auto shortest = Pattern::minLengthBeats - beatEpsilon;
         std::vector<double> kept;
-        double last = 0.0;
+        double last = clipBegin;
 
         for (auto cut : cuts)
         {
             const auto phase = cut - std::floor ((cut + beatEpsilon) / patternLength) * patternLength;
             const auto onRepeatEdge = phase <= beatEpsilon || patternLength - phase <= beatEpsilon;
 
-            if (cut - last >= shortest && clipLength - cut >= shortest
+            if (cut - last >= shortest && clipEnd - cut >= shortest
                  && (onRepeatEdge || (phase >= shortest && patternLength - phase >= shortest)))
             {
                 kept.push_back (cut);
@@ -311,17 +324,27 @@ namespace
         const auto patternLength = source->getLengthBeats();
         const auto clipLength = clip.getLength (patternLength);
         const auto clipStart = clip.getStart();
+        const auto offset = clip.getOffset();
 
-        // Cuts in beats from the clip's start, inside it, in order, once each.
+        // One that leaves out its pattern's head repeats only the rest of it,
+        // which no piece of the original can: such a clip is not cut. Played
+        // once through, it is a stretch of its first repeat, begun late.
+        if (offset > 0.0 && clipLength > clip.getPlayedLength (patternLength) + beatEpsilon)
+            return std::nullopt;
+
+        const auto clipEnd = offset + clipLength;
+
+        // Cuts in beats from where the pattern starts -- the clip's own start
+        // but for that offset -- inside the clip, in order, once each.
         std::vector<double> cuts;
 
         for (auto beat : songBeats)
-            if (const auto local = beat - clipStart; local > beatEpsilon && local < clipLength - beatEpsilon)
+            if (const auto local = beat - clipStart + offset; local > offset + beatEpsilon && local < clipEnd - beatEpsilon)
                 cuts.push_back (local);
 
         std::sort (cuts.begin(), cuts.end());
         cuts.erase (std::unique (cuts.begin(), cuts.end(), near), cuts.end());
-        cuts = usableCuts (cuts, clipLength, patternLength);
+        cuts = usableCuts (cuts, offset, clipEnd, patternLength);
 
         if (cuts.empty() || cuts.size() >= (size_t) maxPieces)
             return std::nullopt;
@@ -341,9 +364,9 @@ namespace
                 cutRepeats.insert (repeatOf (cut));
 
         std::vector<Piece> pieces;
-        std::vector<double> bounds { 0.0 };
+        std::vector<double> bounds { offset };
         bounds.insert (bounds.end(), cuts.begin(), cuts.end());
-        bounds.push_back (clipLength);
+        bounds.push_back (clipEnd);
 
         for (size_t i = 0; i + 1 < bounds.size(); ++i)
         {
@@ -405,7 +428,7 @@ std::optional<SplitResult> splitClip (const Song& song, const PlaylistClip& clip
     const auto source = std::optional<Pattern> (plan->source);
     const auto& pieces = plan->pieces;
     const auto patternLength = source->getLengthBeats();
-    const auto clipStart = clip.getStart();
+    const auto clipStart = clip.getStart() - clip.getOffset();
 
     SplitResult result;
     auto playlist = song.getPlaylist();

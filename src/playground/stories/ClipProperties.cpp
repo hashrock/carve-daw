@@ -41,7 +41,7 @@ namespace
 
     struct ClipOptions
     {
-        enum class What { nothing, pattern, patterns, audio, missingAudio, picture, mixed } what = What::nothing;
+        enum class What { nothing, pattern, patterns, patternHeadOff, audio, missingAudio, picture, mixed } what = What::nothing;
         int height = 560;
     };
 
@@ -65,6 +65,12 @@ namespace
             if (o.what == What::patterns)
                 for (int i = 1; i < 4; ++i)
                     items.emplace_back (playlist.addClip (synth, verse, i * 8.0, nullptr).state);
+
+            if (o.what == What::patternHeadOff)
+            {
+                items.emplace_back (playlist.addClip (synth, verse, 0.0, nullptr).state);
+                items.back().moveHeadTo (-1.25, song, nullptr);
+            }
 
             if (o.what == What::audio || o.what == What::mixed)
                 items.emplace_back (playlist.addAudioClip (audio, toneFile(), 0.0, 1.0, nullptr).state);
@@ -103,6 +109,7 @@ CARVE_STORY ("Song", "ClipPropertiesPanel")
     story.add ("Nothing selected", clipPanel ({}));
     story.add ("Pattern clip", clipPanel ({ .what = What::pattern }));
     story.add ("Four pattern clips", clipPanel ({ .what = What::patterns }));
+    story.add ("Pattern clip, its head left out", clipPanel ({ .what = What::patternHeadOff }));
     story.add ("Audio clip", clipPanel ({ .what = What::audio }));
     story.add ("Missing audio file", clipPanel ({ .what = What::missingAudio }));
     story.add ("Picture clip", clipPanel ({ .what = What::picture }));

@@ -361,6 +361,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 |---|---|---|
 | `song` | `Song::fromXml` (`.carve`) | アプリと同じようにモデルを全部読み、`clampValues` の範囲・保存して読み直すと同じ文書になること・ジェネレータの複製と削除を Undo すると元に戻ることを確かめる |
 | `ust` | `voice::ust::parse` (`.ust`、Shift_JIS/UTF-8) | UTAU のパターンに `applyToPattern` で書き込み、ノートと描いたピッチがモデルの範囲内で有限か見る |
+| `ustx` | `voice::ust::parseProject` (`.ustx`) | 「UST を開く」と同じく新しい曲に全トラックを入れ、曲に問題がないこと・Undo 1 回で空に戻ることを見る |
 | `midi` | `midiio::read` (`.mid`) | パターンに `applyToPattern` で書き込み、ノートがモデルの範囲内か見る |
 | `gif` | `decodeGif` / `Flipbook::fromGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る |
 | `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン・韓国語 CVVC) と `utau::layoutNote` |

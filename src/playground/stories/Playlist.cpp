@@ -85,6 +85,7 @@ namespace
         bool thenEscape = false;     // ...and Esc pressed while it is held: the drag taken back
         bool expandFirstRow = false; // the first row's automation lane shown
         bool visualRow = false;      // a visual sampler's row under the others, for the flipbook range
+        bool emptyBacking = false;   // a singer with a clip and an audio track with none
         Gesture gesture;             // played in once the playlist is laid out
         double playhead = -1.0;
         int scrollX = 0;             // the viewport scrolled this far right, as a song is after zooming in
@@ -154,6 +155,20 @@ namespace
 
             if (options.visualRow)
                 song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+
+            if (options.emptyBacking)
+            {
+                auto singer = song.addGenerator (options.japanese ? juce::String::fromUTF8 ("メイン") : juce::String ("Main"), model::Generator::utauType, nullptr);
+                auto part = singer.addPattern (singer.getName(), 32.0, nullptr);
+
+                for (int i = 0; i < 24; ++i)
+                    part.addNote (8.0 + i, 0.9, 60 + (i * 5) % 12, 100, nullptr);
+
+                song.getPlaylist().addClip (singer, part, 0.0, nullptr);
+                song.addGenerator (options.japanese ? juce::String::fromUTF8 ("伴奏") : juce::String ("Backing"), model::Generator::audioType, nullptr);
+                current[singer.getId()] = part.getId();
+                playlist.onLoadBacking = [] (const juce::String&) {};
+            }
 
             if (options.markers)
             {
@@ -370,6 +385,9 @@ CARVE_STORY ("Song", "Playlist")
 {
     story.add ("Empty song", playlist ({ .generators = 0 }));
     story.add ("Generators, no clips", playlist ({ .clips = false }));
+    story.add ("Backing not loaded", playlist ({ .generators = 0, .japanese = true, .emptyBacking = true }));
+    story.add ("Backing not loaded, iPad size", playlist ({ .generators = 0, .japanese = true, .emptyBacking = true, .width = 1180, .height = 640 }));
+    story.add ("Backing not loaded, Pattern mode", playlist ({ .generators = 0, .japanese = true, .rack = true, .emptyBacking = true }));
     story.add ("Arrangement", playlist ({ .playhead = 10.0 }));
     story.add ("Clip selected", playlist ({ .selectClip = true, .selectTool = true }));
     story.add ("Mute and solo", playlist ({ .muteSolo = true }));

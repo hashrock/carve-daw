@@ -63,11 +63,12 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     styleField (patternLengthLabel, TRANS ("Length"));
     styleField (startLabel, TRANS ("Start"));
     styleField (audioLengthLabel, TRANS ("Length"));
+    styleField (offsetLabel, TRANS ("Offset"));
 
     titleLabel.setFont (uiFont (fonts::title, juce::Font::bold));
     titleLabel.setColour (juce::Label::textColourId, juce::Colours::white);
 
-    for (auto* l : { &loopLabel, &patternLengthNote, &audioLengthNote })
+    for (auto* l : { &loopLabel, &patternLengthNote, &audioLengthNote, &offsetNote })
     {
         l->setFont (uiFont (fonts::small));
         l->setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
@@ -90,16 +91,25 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     styleStepper (startSlider, 0.0, 100000.0, 0.25);
     styleStepper (audioLengthSlider, model::AudioClip::minLengthSeconds, 36000.0, 0.01);
 
+    // A millisecond: a vocal is lined up by ear, finer than any grid. An hour
+    // before the song, which a head left out never comes to.
+    styleStepper (offsetSlider, -3600.0, 36000.0, 0.001);
+    offsetNote.setText (TRANS ("from the song's start"), juce::dontSendNotification);
+
     lengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     patternLengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     startSlider.setTextValueSuffix (" " + TRANS ("beats"));
     audioLengthSlider.setTextValueSuffix (" " + juce::translate ("seconds (unit)", "s"));
+
+    offsetSlider.setTextValueSuffix (" " + juce::translate ("seconds (unit)", "s"));
+    offsetSlider.setTooltip (TRANS ("Where its beginning falls, in seconds from the song's start; below 0 leaves that much of it out"));
 
     lengthSlider.onValueChange = [this] { applyClipLength(); };
     transposeSlider.onValueChange = [this] { applyTranspose(); };
     patternLengthSlider.onValueChange = [this] { applyPatternLength(); };
     startSlider.onValueChange = [this] { applyAudioStart(); };
     audioLengthSlider.onValueChange = [this] { applyAudioLength(); };
+    offsetSlider.onValueChange = [this] { applyOffset(); };
 
     resetLengthButton.onClick = [this]
     {
@@ -148,7 +158,8 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
              &patternLengthNote,
              &audioHeader, &missingLabel, &startLabel, &startSlider,
              &audioLengthLabel, &audioLengthSlider, &audioLengthNote,
-             &reloadButton, &relocateButton, &visualPanel, &editFlipbookButton })
+             &reloadButton, &relocateButton, &visualPanel, &editFlipbookButton,
+             &offsetLabel, &offsetSlider, &offsetNote })
         content.addAndMakeVisible (c);
 
     viewport.setViewedComponent (&content, false);
@@ -344,6 +355,9 @@ void ClipPropertiesPanel::refresh()
              &reloadButton, &relocateButton })
         c->setVisible (showAudio);
 
+    for (auto* c : std::initializer_list<juce::Component*> { &offsetLabel, &offsetSlider, &offsetNote })
+        c->setVisible (showPattern || showAudio);
+
     titleLabel.setTooltip ({});
 
     // Which controls show decides how tall the content is.
@@ -360,6 +374,12 @@ void ClipPropertiesPanel::refresh()
         titleLabel.setText (TRANS ("No clip selected"), juce::dontSendNotification);
         titleLabel.setColour (juce::Label::textColourId, juce::Colour (0xff707078));
     }
+}
+
+void ClipPropertiesPanel::refreshOffset (const juce::ValueTree& clip, bool single)
+{
+    offsetSlider.setValue (model::PlaylistItem (clip).getHeadSeconds (song), juce::dontSendNotification);
+    offsetSlider.setEnabled (single);   // as with the start: several would be stacked
 }
 
 void ClipPropertiesPanel::refreshVisualClip (const std::vector<model::VisualClip>& clips)
@@ -399,6 +419,8 @@ void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistC
     showLength (lengthSlider, barPositionOf (clipStart + clipLength) - barPositionOf (clipStart));
     transposeSlider.setValue (first.getTranspose(), juce::dontSendNotification);
 
+    refreshOffset (first.state, clips.size() == 1);
+
     // The pattern does not sit anywhere, so there is no bar map to measure it
     // along -- only the signature wherever the selected clip happens to be.
     const auto sig = selectedTimeSig();
@@ -413,7 +435,7 @@ void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistC
                                    .replace ("<n>", trimmedNumber (patternLength)),
                                juce::dontSendNotification);
 
-    const auto repeats = clipLength / juce::jmax (model::Pattern::minLengthBeats, patternLength);
+    const auto repeats = clipLength / juce::jmax (model::Pattern::minLengthBeats, first.getPlayedLength (patternLength));
     loopLabel.setText (repeats > 1.001 ? TRANS ("plays <n>x through").replace ("<n>", trimmedNumber (repeats))
                                        : repeats < 0.999 ? TRANS ("cut short") : juce::String(),
                        juce::dontSendNotification);
@@ -448,6 +470,7 @@ void ClipPropertiesPanel::refreshAudioClip (const std::vector<model::AudioClip>&
     // moving them all to one beat would stack them, and pointing them all at
     // one file is not a thing anyone means.
     startSlider.setEnabled (single);
+    refreshOffset (first.state, single);
     relocateButton.setEnabled (single);
 
     // How much of the file there is to play, so a trimmed clip reads as such.
@@ -524,6 +547,27 @@ void ClipPropertiesPanel::applyAudioStart()
 
     undoManager.beginNewTransaction();
     model::AudioClip (clips.front()).setStart (startSlider.getValue(), &undoManager);
+}
+
+void ClipPropertiesPanel::applyOffset()
+{
+    if (isRefreshing)
+        return;
+
+    // The clip the spinner was filled in from, and only when it is alone.
+    const auto patterns = liveSelection();
+    const auto audio = liveAudioSelection();
+
+    if (patterns.empty() ? audio.size() != 1 : patterns.size() != 1)
+        return;
+
+    undoManager.beginNewTransaction();
+    model::PlaylistItem (patterns.empty() ? audio.front().state : patterns.front().state)
+        .moveHeadTo (offsetSlider.getValue(), song, &undoManager);
+
+    // One that would have left nothing of the clip is held back, perhaps to
+    // where it already was: then nothing in the song says to show it.
+    triggerAsyncUpdate();
 }
 
 void ClipPropertiesPanel::applyAudioLength()
@@ -629,8 +673,21 @@ int ClipPropertiesPanel::layOutContent (int width)
     // starting area.
     auto audioArea = area;
 
+    auto offsetRow = [&]
+    {
+        row (offsetLabel, offsetSlider);
+        offsetNote.setBounds (area.removeFromTop (14).withTrimmedLeft (66));
+        area.removeFromTop (6);
+    };
+
+    const bool audioShows = audioHeader.isVisible();
+
     clipHeader.setBounds (area.removeFromTop (16));
     area.removeFromTop (2);
+
+    if (! audioShows)
+        offsetRow();
+
     row (lengthLabel, lengthSlider);
 
     // "Match pattern" sets the length, so it sits under the length it sets,
@@ -662,6 +719,10 @@ int ClipPropertiesPanel::layOutContent (int width)
     area.removeFromTop (4);
     audioHeader.setBounds (area.removeFromTop (16));
     area.removeFromTop (2);
+
+    if (audioShows)
+        offsetRow();
+
     row (startLabel, startSlider);
     row (audioLengthLabel, audioLengthSlider);
     audioLengthNote.setBounds (area.removeFromTop (14).withTrimmedLeft (66));

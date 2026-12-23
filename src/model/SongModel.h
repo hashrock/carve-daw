@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -1289,8 +1290,8 @@ public:
 
     double getLength (double patternLengthBeats) const
     {
-        const double length = state.getProperty (ids::length, patternLengthBeats);
-        return length > 0.0 ? length : patternLengthBeats;
+        const double length = state.getProperty (ids::length, 0.0);
+        return length > 0.0 ? length : getPlayedLength (patternLengthBeats);
     }
 
     void setLength (double beats, juce::UndoManager* um)
@@ -1299,6 +1300,37 @@ public:
     }
 
     void clearLength (juce::UndoManager* um)  { state.removeProperty (ids::length, um); }
+
+    // How many beats of the pattern's start this placement leaves out: what a
+    // song moved earlier than its first beat loses (see moveHeadTo). The rest
+    // is what it plays, and what it repeats when it is longer than that.
+    // Absent means the whole pattern.
+    double getOffset() const  { return clampOffset (state.getProperty (ids::offset, 0.0)); }
+
+    static double clampOffset (double beats)  { return juce::jmax (0.0, beats); }
+
+    // Written only where there is one, so a clip that plays its whole pattern
+    // says nothing about it in the file.
+    void setOffset (double beats, juce::UndoManager* um)
+    {
+        if (clampOffset (beats) > 0.0)
+            state.setProperty (ids::offset, clampOffset (beats), um);
+        else
+            state.removeProperty (ids::offset, um);
+    }
+
+    // The pattern's length without what the offset leaves out: one repeat.
+    double getPlayedLength (double patternLengthBeats) const
+    {
+        const auto offset = getOffset();
+        return offset > 0.0 ? juce::jmax (minLengthBeats, patternLengthBeats - offset) : patternLengthBeats;
+    }
+
+    // Which beat of the pattern sounds this many beats into the clip.
+    double patternBeatAt (double clipBeat, double patternLengthBeats) const
+    {
+        return getOffset() + std::fmod (juce::jmax (0.0, clipBeat), getPlayedLength (patternLengthBeats));
+    }
 
     // Semitones added to every note of the pattern, for this placement only.
     int getTranspose() const  { return state.getProperty (ids::transpose, 0); }
@@ -1320,6 +1352,7 @@ struct ClipPlacement
 {
     std::optional<double> length;
     int transpose = 0;
+    double offset = 0.0;
 
     // Everything the source clip states outright, ready to place elsewhere.
     // Deliberately not a copy of its tree: a paste may retarget the clip at
@@ -1329,6 +1362,7 @@ struct ClipPlacement
     {
         ClipPlacement placement;
         placement.transpose = source.getTranspose();
+        placement.offset = source.getOffset();
 
         // A stored length of zero or less means "inherit" just as an absent
         // one does -- see getLength -- so it is carried over as absent, rather
@@ -1467,6 +1501,20 @@ public:
     // Nothing for a pattern clip whose generator or pattern is not there.
     std::optional<double> getLengthBeats (const Song&) const;
     std::optional<double> getEndBeats (const Song&) const;
+
+    // Where in the song, in seconds, the first moment of what it plays falls:
+    // its pattern's first beat, its file's start. Before the song (negative)
+    // when the placement leaves the head of it out.
+    double getHeadSeconds (const Song&) const;
+
+    // Moves it so that moment falls there, which is how a sung part and its
+    // backing are lined up by a number (the clip panel's Offset). What would
+    // come before the song is left out rather than lost: the placement then
+    // starts at 0, part way in, and moving it later brings the head back.
+    // Its other end keeps to the same moment of what it plays, and at least
+    // the shortest clip there is stays. Pictures have no head to leave out:
+    // they stop at 0.
+    void moveHeadTo (double seconds, const Song&, juce::UndoManager*);
 
     juce::ValueTree state;
 };

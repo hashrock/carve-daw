@@ -27,7 +27,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-all_targets=(song ust midi gif voicebank zip sfz)
+all_targets=(song ust ustx midi gif voicebank zip sfz)
 seconds=600
 jobs=1
 mode=fuzz

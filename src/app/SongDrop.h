@@ -6,6 +6,7 @@
 #include "Localisation.h"
 #include "Palette.h"
 #include "model/MidiPatternIO.h"
+#include "model/UstSongImport.h"
 
 namespace carve::app
 {
@@ -19,12 +20,33 @@ inline constexpr const char* songWildcard = "*.carve;*.orion";
 // place (audio, pictures) or in a panel (folders) is those components' own.
 namespace songdrop
 {
-    enum class Kind { none, song, midi };
+    enum class Kind { none, song, midi, ust };
 
-    // Only a file on its own: with others it is unclear which the drop was
+    // A UST, or the zip it came in, with its backing beside it or not: the
+    // one drop of several files that says what they are for together. A zip
+    // counts by its name; what is in it is known once it is read.
+    inline bool isUstDrop (const juce::StringArray& files)
+    {
+        bool any = false;
+
+        for (const auto& path : files)
+        {
+            if (model::ustsong::hasExtensionIn (path, model::ustsong::fileWildcard))
+                any = true;
+            else if (! model::ustsong::hasExtensionIn (path, model::ustsong::audioWildcard))
+                return false;
+        }
+
+        return any;
+    }
+
+    // Otherwise only a file on its own: with others it is unclear which the drop was
     // for, and opening one song would throw the next away.
     inline Kind kindOf (const juce::StringArray& files)
     {
+        if (isUstDrop (files))
+            return Kind::ust;
+
         if (files.size() != 1)
             return Kind::none;
 
@@ -63,7 +85,8 @@ public:
         g.setColour (juce::Colours::white);
         g.setFont (uiFont (fonts::title, juce::Font::bold));
         g.drawFittedText (kind == songdrop::Kind::midi ? TRANS ("Drop to add the MIDI file to this song")
-                                                       : TRANS ("Drop to open the song"),
+                          : kind == songdrop::Kind::ust ? TRANS ("Drop to start a song from the UST")
+                                                        : TRANS ("Drop to open the song"),
                           getLocalBounds().reduced (24), juce::Justification::centred, 2);
     }
 

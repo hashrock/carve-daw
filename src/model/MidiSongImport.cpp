@@ -34,45 +34,6 @@ namespace
         return result;
     }
 
-    // The song's tempo map and signatures replaced by the file's -- not added
-    // to: a change the song already had would otherwise play on in the middle
-    // of the file. What the file does not say is what a MIDI file means by
-    // silence: 120bpm until its first tempo, 4/4 until its first signature.
-    // spec/midiimport.qnt (tempoImport) is this, checked.
-    void takeTempoAndSignature (const std::vector<ImportedSong::Tempo>& fileTempos,
-                                const std::vector<ImportedSong::Signature>& fileSignatures,
-                                Song& song, juce::UndoManager* um)
-    {
-        for (const auto& change : song.getTempoChanges())
-            song.removeTempoChange (change, um);
-
-        for (const auto& change : song.getTimeSigChanges())
-            song.removeTimeSigChange (change, um);
-
-        const auto tempos = lastOnEachBeat (fileTempos);
-        const auto startsAtZero = ! tempos.empty() && tempos.front().beat <= beatEpsilon;
-        song.setTempo (startsAtZero ? tempos.front().bpm : midiDefaultBpm, um);
-
-        for (size_t i = startsAtZero ? 1 : 0; i < tempos.size(); ++i)
-            song.addTempoChange (tempos[i].beat, tempos[i].bpm, um).setBpm (tempos[i].bpm, um);
-
-        // A change only where the signature actually changes: a file may
-        // restate the one it is in, and that would be a marker nobody asked
-        // for. With every change gone the song is in 4/4 until the first.
-        TimeSignature current;
-
-        for (const auto& signature : lastOnEachBeat (fileSignatures))
-        {
-            const TimeSignature sig { signature.numerator, signature.denominator };
-
-            if (sig == current)
-                continue;
-
-            song.addTimeSigChange (signature.beat, sig, um).setSignature (sig, um);
-            current = sig;
-        }
-    }
-
     // Renumbers a generator's patterns in list order, so a part cut into
     // pieces and folded reads 1, 2, 3 rather than the numbers the pieces
     // happened to be made under.
@@ -145,6 +106,45 @@ namespace
                 .setSignature (change.getSignature(), nullptr);
     }
 } // namespace
+
+// The song's tempo map and signatures replaced by the file's -- not added
+// to: a change the song already had would otherwise play on in the middle
+// of the file. What the file does not say is what a MIDI file means by
+// silence: 120bpm until its first tempo, 4/4 until its first signature.
+// spec/midiimport.qnt (tempoImport) is this, checked.
+void takeTempoAndSignature (const std::vector<ImportedSong::Tempo>& fileTempos,
+                            const std::vector<ImportedSong::Signature>& fileSignatures,
+                            Song& song, juce::UndoManager* um)
+{
+    for (const auto& change : song.getTempoChanges())
+        song.removeTempoChange (change, um);
+
+    for (const auto& change : song.getTimeSigChanges())
+        song.removeTimeSigChange (change, um);
+
+    const auto tempos = lastOnEachBeat (fileTempos);
+    const auto startsAtZero = ! tempos.empty() && tempos.front().beat <= beatEpsilon;
+    song.setTempo (startsAtZero ? tempos.front().bpm : midiDefaultBpm, um);
+
+    for (size_t i = startsAtZero ? 1 : 0; i < tempos.size(); ++i)
+        song.addTempoChange (tempos[i].beat, tempos[i].bpm, um).setBpm (tempos[i].bpm, um);
+
+    // A change only where the signature actually changes: a file may
+    // restate the one it is in, and that would be a marker nobody asked
+    // for. With every change gone the song is in 4/4 until the first.
+    TimeSignature current;
+
+    for (const auto& signature : lastOnEachBeat (fileSignatures))
+    {
+        const TimeSignature sig { signature.numerator, signature.denominator };
+
+        if (sig == current)
+            continue;
+
+        song.addTimeSigChange (signature.beat, sig, um).setSignature (sig, um);
+        current = sig;
+    }
+}
 
 const char* instrumentFor (const ImportedSong::Part& part)
 {

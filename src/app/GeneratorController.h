@@ -15,6 +15,7 @@
 #include "model/AudioFormats.h"
 #include "model/Capture.h"
 #include "model/SongModel.h"
+#include "model/UstSongImport.h"
 
 namespace carve::app
 {
@@ -264,6 +265,16 @@ public:
     void newFlipbook();
     void openFlipbook();
 
+    // A UST just opened (model/UstSongImport.h): its first singer selected,
+    // and with no voicebank to sing it, the sound library opened to pick one.
+    // The one picked goes to all of its singers that still have none, with
+    // the timing the UST asks for read against it.
+    void ustOpened (const model::ustsong::Result&, const std::vector<voice::ust::ImportedUst>& parts, bool haveVoice);
+
+    // The voicebank used last, or failing that one the library has; none on
+    // a first run.
+    juce::File getLastVoicebank() const;
+
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;
 
@@ -313,6 +324,7 @@ private:
     void addUtauGenerator (const juce::File& folder);
     void assignVoicebank (model::Generator, const juce::File& folder);
     void assignVoicebankNow (model::Generator, const juce::File& folder);
+    void giveVoiceToTheRest (const model::Generator& given, const juce::File& folder);
     void showingVoicebankLoad (const juce::File& folder, std::function<void()> work);
 
     // A voicebank's zip, unpacked on a thread of its own into the app's
@@ -374,6 +386,15 @@ private:
     void setPadSound (model::Generator&, int pad, const juce::File& sample);
 
     void ensureValidSelection();
+
+    // The singers a UST left without a voice, and what its notes ask of one.
+    struct AwaitingVoice
+    {
+        juce::String generatorId, patternId;
+        voice::ust::ImportedUst part;
+    };
+
+    std::vector<AwaitingVoice> awaitingVoice;
 
     // Adds to a kind's history; every way a file reaches an instrument
     // comes through here.

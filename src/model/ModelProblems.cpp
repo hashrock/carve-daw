@@ -543,6 +543,10 @@ namespace
                             report (describe (item) + " on " + row + " is "
                                      + item[ids::length].toString() + " beats long");
 
+                        if ((double) item.getProperty (ids::offset, 0.0) < 0.0)
+                            report (describe (item) + " on " + row + " starts "
+                                     + item[ids::offset].toString() + " beats into its pattern");
+
                         if (std::abs (clip.getTranspose()) > PlaylistClip::maxTransposeSemitones)
                             report (describe (item) + " on " + row + " is transposed by "
                                      + juce::String (clip.getTranspose()));

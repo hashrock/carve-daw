@@ -73,6 +73,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onRedo = [this] { redo(); };
     transportBar->onSaveAs = [this] { saveSongAs(); };
     transportBar->onOpen = [this] { openSong(); };
+    transportBar->onOpenUst = [this] { perform (Action::openUst); };
     transportBar->onNewFlipbook = [this] { perform (Action::newFlipbook); };
     transportBar->onOpenFlipbook = [this] { perform (Action::openFlipbook); };
     transportBar->onOpenDemo = [this] { openDemoSong(); };
@@ -373,6 +374,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     addChildComponent (activity);
     addChildComponent (songDropOverlay);
     addActivitySources();
+
+    playlist.onLoadBacking = [this] (const juce::String& generatorId) { chooseBacking (generatorId); };
 
     playlist.onNothingToPaste = [this]
     {
@@ -951,6 +954,7 @@ void MainComponent::perform (Action action)
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
         case Action::exportBundle:      exportSongBundle(); break;
+        case Action::openUst:           openUst(); break;
         case Action::importMidi:        importMidiSong(); break;
         case Action::newFlipbook:       generatorController->newFlipbook(); break;
         case Action::openFlipbook:      generatorController->openFlipbook(); break;
@@ -1112,11 +1116,11 @@ void MainComponent::seekToPatternBeat (double patternBeat)
 
     for (const auto& clip : song.getPlaylist().getClips())
         if (clip.getPatternId() == selectedPatternId)
-            if (! earliest || clip.getStart() < *earliest)
-                earliest = clip.getStart();
+            if (const auto patternStart = clip.getStart() - clip.getOffset(); ! earliest || patternStart < *earliest)
+                earliest = patternStart;
 
     if (earliest)
-        seekToSongBeat (*earliest + patternBeat);
+        seekToSongBeat (juce::jmax (0.0, *earliest + patternBeat));
 }
 
 std::optional<double> MainComponent::patternBeatOfPlayhead (double songBeat) const
@@ -1145,7 +1149,7 @@ std::optional<double> MainComponent::patternBeatOfPlayhead (double songBeat) con
         const auto length = clip.getLength (patternLength);
 
         if (songBeat >= start && songBeat < start + length)
-            return std::fmod (songBeat - start, patternLength);
+            return clip.patternBeatAt (songBeat - start, patternLength);
     }
 
     return std::nullopt;

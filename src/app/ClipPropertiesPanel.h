@@ -102,6 +102,7 @@ private:
     double fileLengthSeconds (const juce::File&);
 
     void refresh();
+    void refreshOffset (const juce::ValueTree& clip, bool single);
 
     // Lays the controls out across `width` of the scrolled content and
     // returns how tall they come to.
@@ -113,6 +114,7 @@ private:
     void applyTranspose();
     void applyPatternLength();
     void applyAudioStart();
+    void applyOffset();
     void applyAudioLength();
     void reloadAudioFile();
     void relocateAudioFile();
@@ -143,6 +145,13 @@ private:
                 patternHeader, patternLengthLabel, loopLabel, patternLengthNote;
     juce::Slider lengthSlider, transposeSlider, patternLengthSlider;
     juce::TextButton resetLengthButton { TRANS ("Match pattern") };
+
+    // Where what the clip plays begins, its file or its pattern, in seconds
+    // from the song's start (PlaylistItem::getHeadSeconds): what a vocal and
+    // its backing are lined up by. Below zero, that much of its head is left
+    // out. A pattern clip and an audio clip both have it.
+    juce::Label offsetLabel, offsetNote;
+    juce::Slider offsetSlider;
 
     juce::Label audioHeader, missingLabel, startLabel, audioLengthLabel, audioLengthNote;
     juce::Slider startSlider, audioLengthSlider;

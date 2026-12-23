@@ -65,6 +65,10 @@ namespace
         return std::nullopt;
     }
 
+    // UTAU sings nothing past 1000, and a file that says 50000 (they turn up)
+    // means nothing by it: the tempo before it stays.
+    bool isTempo (double bpm)  { return bpm > 0.0 && bpm <= 1000.0; }
+
     juce::String valueOf (const std::map<juce::String, juce::String>& keys, const char* key)
     {
         const auto it = keys.find (key);
@@ -122,6 +126,46 @@ double ImportedUst::beatAt (double ms) const
     }
 
     return at + (ms - msSoFar) * bpm / 60000.0;
+}
+
+double ImportedUst::deviationAt (double beat) const
+{
+    if (pitchDeviation.empty() || beat < pitchDeviation.front().first || beat > pitchDeviation.back().first)
+        return 0.0;
+
+    const auto after = std::upper_bound (pitchDeviation.begin(), pitchDeviation.end(), beat,
+                                         [] (double b, const auto& point) { return b < point.first; });
+
+    if (after == pitchDeviation.end())
+        return pitchDeviation.back().second;
+
+    const auto before = std::prev (after);
+    const auto t = (beat - before->first) / (after->first - before->first);
+    return before->second + (after->second - before->second) * t;
+}
+
+ImportedUst withTempos (const ImportedUst& ust, const std::vector<std::pair<double, double>>& tempos)
+{
+    auto result = ust;
+
+    if (tempos.empty() || tempos == ust.tempos)
+        return result;
+
+    result.tempos = tempos;
+    auto moved = [&ust, &result] (double beat) { return juce::jmax (0.0, result.beatAt (ust.msAt (beat))); };
+
+    for (size_t i = 0; i < ust.notes.size(); ++i)
+    {
+        const auto& note = ust.notes[i];
+        result.notes[i].start = moved (note.start);
+        result.notes[i].length = moved (note.start + note.length) - result.notes[i].start;
+    }
+
+    for (auto& point : result.pitchDeviation)
+        point.first = moved (point.first);
+
+    result.lengthBeats = moved (ust.lengthBeats);
+    return result;
 }
 
 double pitchOffsetAt (const ImportedUst::Note& note, double ms)
@@ -211,7 +255,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
     {
         if (name == "#SETTING")
         {
-            if (const auto t = numberIfSet (keys, "Tempo"); t && *t > 0.0)
+            if (const auto t = numberIfSet (keys, "Tempo"); t && isTempo (*t))
                 ust.tempos.front().second = tempo = model::TempoChange::clampBpm (*t);
 
             ust.name = valueOf (keys, "ProjectName").trim();
@@ -227,7 +271,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
         const auto start = tick / ticksPerBeat;
         tick += juce::jmax (0.0, ticks);
 
-        if (const auto t = numberIfSet (keys, "Tempo"); t && *t > 0.0
+        if (const auto t = numberIfSet (keys, "Tempo"); t && isTempo (*t)
              && std::abs (model::TempoChange::clampBpm (*t) - tempo) > 1.0e-6)
         {
             tempo = model::TempoChange::clampBpm (*t);
@@ -343,6 +387,98 @@ std::optional<ImportedUst> readFile (const juce::File& file)
 }
 
 //==============================================================================
+namespace
+{
+    // The note's preutterance and overlap offsets, and whether it has any.
+    //
+    // A UST's own stand in for the oto.ini's, and UTAU stretches them with the
+    // consonant velocity as it would the oto.ini's; Carve's are offsets added
+    // after that stretch, and so are a .ustx's.
+    bool writeTiming (const ImportedUst& ust, size_t index, model::Note& note, const OtoTiming& otoTiming, juce::UndoManager* um)
+    {
+        using SingParam = model::Note::SingParam;
+        const auto& u = ust.notes[index];
+        auto preutter = (double) u.preutterDelta, overlap = (double) u.overlapDelta;
+
+        if (otoTiming && (u.preutterMs || u.overlapMs))
+        {
+            const auto follows = index > 0 && model::singing::followsOn (ust.notes[index - 1].start, ust.notes[index - 1].length, u.start);
+
+            if (const auto oto = otoTiming (u.lyric, follows ? ust.notes[index - 1].lyric : juce::String(), u.pitch))
+            {
+                const auto stretch = std::pow (2.0, u.consonant / 100.0);
+
+                if (u.preutterMs)
+                    preutter += (*u.preutterMs - oto->first) * stretch;
+
+                if (u.overlapMs)
+                    overlap += (*u.overlapMs - oto->second) * stretch;
+            }
+        }
+
+        auto write = [&note, um] (double ms, SingParam param)
+        {
+            const auto low = (double) model::Note::minSingParam (param), high = (double) model::Note::maxSingParam (param);
+            note.setSingParam (param, juce::roundToInt (juce::jlimit (low, high, ms)), um);
+            return note.getSingParam (param) != 0;
+        };
+
+        const auto wrotePreutter = write (preutter, SingParam::preutter);
+        const auto wroteOverlap = write (overlap, SingParam::overlap);
+        return wrotePreutter || wroteOverlap;
+    }
+}
+
+OtoTiming otoTimingOf (const juce::File& folder)
+{
+    juce::String error;
+    const auto bank = folder.isDirectory() ? Voicebank::loadShared (folder, error) : nullptr;
+
+    if (bank == nullptr)
+        return {};
+
+    return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch) -> std::optional<std::pair<double, double>>
+    {
+        if (const auto* entry = bank->resolve (lyric, previousLyric, pitch))
+            return std::pair { entry->preutterMs, entry->overlapMs };
+
+        return std::nullopt;
+    };
+}
+
+bool needsOtoTiming (const ImportedUst& ust)
+{
+    return std::any_of (ust.notes.begin(), ust.notes.end(),
+                        [] (const auto& n) { return n.preutterMs.has_value() || n.overlapMs.has_value(); });
+}
+
+int applyTiming (const ImportedUst& ust, model::Pattern& pattern, const OtoTiming& otoTiming, juce::UndoManager* um)
+{
+    // By start and pitch: what tells a chord's notes apart, and what a moved
+    // note no longer answers to.
+    std::map<std::pair<juce::int64, int>, model::Note> placed;
+    auto keyOf = [] (double start, int pitch) { return std::pair ((juce::int64) std::llround (start * 960.0), pitch); };
+
+    for (const auto& note : pattern.getNotes())
+        placed.emplace (keyOf (note.getStart(), note.getPitch()), note);
+
+    int written = 0;
+
+    for (size_t i = 0; i < ust.notes.size(); ++i)
+    {
+        const auto& u = ust.notes[i];
+
+        if (! u.preutterMs && ! u.overlapMs)
+            continue;
+
+        if (const auto found = placed.find (keyOf (u.start, u.pitch)); found != placed.end() && found->second.getLyric() == u.lyric)
+            if (writeTiming (ust, i, found->second, otoTiming, um))
+                ++written;
+    }
+
+    return written;
+}
+
 ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, const ApplyOptions& options,
                             juce::UndoManager* um)
 {
@@ -376,35 +512,8 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
             ++result.numWithVibrato;
         }
 
-        // The UST's preutterance and overlap stand in for the oto.ini's, and
-        // UTAU stretches them with the consonant velocity as it would the
-        // oto.ini's; Carve's are offsets added after that stretch.
-        if (options.otoTiming && (u.preutterMs || u.overlapMs))
-        {
-            const auto follows = i > 0 && model::singing::followsOn (ust.notes[i - 1].start, ust.notes[i - 1].length, u.start);
-
-            if (const auto oto = options.otoTiming (u.lyric, follows ? ust.notes[i - 1].lyric : juce::String(), u.pitch))
-            {
-                const auto stretch = std::pow (2.0, u.consonant / 100.0);
-                bool changed = false;
-
-                auto offset = [&] (std::optional<double> ustMs, double otoMs, Note::SingParam param)
-                {
-                    if (! ustMs)
-                        return;
-
-                    const auto value = juce::roundToInt ((*ustMs - otoMs) * stretch);
-                    note.setSingParam (param, value, um);
-                    changed = changed || note.getSingParam (param) != 0;
-                };
-
-                offset (u.preutterMs, oto->first, Note::SingParam::preutter);
-                offset (u.overlapMs, oto->second, Note::SingParam::overlap);
-
-                if (changed)
-                    ++result.numWithTiming;
-            }
-        }
+        if (writeTiming (ust, i, note, options.otoTiming, um))
+            ++result.numWithTiming;
 
         ++result.numNotes;
     }
@@ -415,11 +524,18 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
     const auto segments = model::singing::lineSegments (ordered, options.voice, options.songMsPerBeat);
     std::vector<model::Pattern::ControllerPoint> points;
 
+    auto hasLine = [&ust] (const ImportedUst::Note& note)
+    {
+        return ! note.pitchPoints.empty() || note.vibrato
+                || (! ust.pitchDeviation.empty() && note.start <= ust.pitchDeviation.back().first
+                     && note.start + note.length >= ust.pitchDeviation.front().first);
+    };
+
     for (size_t i = 0; i < ust.notes.size(); ++i)
     {
         const auto& u = ust.notes[i];
 
-        if (u.pitchPoints.empty() && ! u.vibrato)
+        if (! hasLine (u))
             continue;
 
         ++result.numWithPitch;
@@ -465,7 +581,8 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
                 return 0.0f;
 
             const auto ms = ust.msAt (beat) - noteStartMs;
-            const auto line = (u.pitchPoints.empty() ? *own : u.pitch + pitchOffsetAt (u, ms)) + vibratoAt (u, lengthMs, ms);
+            const auto line = (u.pitchPoints.empty() ? *own : u.pitch + pitchOffsetAt (u, ms)) + vibratoAt (u, lengthMs, ms)
+                            + ust.deviationAt (beat);
             return model::Pattern::clampValue (Controller::singPitch, (float) (line - *own));
         };
 
@@ -505,7 +622,7 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
         points.push_back ({ to, valueAt (to - 1.0e-6) });
 
         const auto nextDrawn = i + 1 < ust.notes.size()
-                               && (! ust.notes[i + 1].pitchPoints.empty() || ust.notes[i + 1].vibrato)
+                               && hasLine (ust.notes[i + 1])
                                && model::singing::followsOn (u.start, u.length, ust.notes[i + 1].start);
 
         if (! nextDrawn)

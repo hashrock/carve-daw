@@ -8,10 +8,9 @@
 // Cutting a pattern placement into pieces, and folding patterns that ended up
 // holding the same thing back into one.
 //
-// A placement always plays its pattern from the pattern's first beat -- there
-// is no offset into a pattern, as there is into an audio file -- so a cut
-// cannot simply be two placements of the same pattern. The repeat a cut lands
-// in becomes new patterns instead, one per piece, holding exactly the notes
+// The pieces are not two placements of the same pattern with an offset into it
+// (PlaylistClip::getOffset): they are there to be edited and repeated apart.
+// The repeat a cut lands in becomes new patterns instead, one per piece, holding exactly the notes
 // and curves that piece played. Everything else about the placement stays as
 // it was: repeats no cut lands in keep playing the original pattern, and the
 // transpose goes with every piece.
@@ -34,6 +33,11 @@ namespace carve::model::patternsplit
 // `to` is that end, since cutting there would change what it plays. Curves
 // carry their value across both cuts with a point at each end.
 void copySpan (const Pattern& source, double from, double to, Pattern& target, juce::UndoManager*);
+
+// What a placement that leaves out the first `offset` beats of `source` plays:
+// the rest of it, as copySpan writes it, in a pattern of its own that belongs
+// to no song. Empty when the offset is past the pattern's end.
+Pattern withoutHead (const Pattern& source, double offset);
 
 // The most placements one split makes. Past this it refuses: a long enough
 // placement cut every bar would otherwise fill the generator with patterns

@@ -1,0 +1,72 @@
+name: New Project
+comment: ''
+ustx_version: "0.6"
+bpm: 120
+beat_per_bar: 4
+beat_unit: 4
+time_signatures:
+- bar_position: 0
+  beat_per_bar: 3
+  beat_unit: 4
+- bar_position: 2
+  beat_per_bar: 4
+  beat_unit: 4
+tempos:
+- position: 0
+  bpm: 170
+- position: 1920
+  bpm: 180
+tracks:
+- singer: Someone
+  track_name: "lead: main"
+  mute: true
+- singer: Someone
+voice_parts:
+- name: New Part
+  track_no: 0
+  position: 1920
+  notes:
+  - position: 480
+    duration: 240
+    tone: 62
+    lyric: か
+    pitch:
+      data:
+      - {x: -50, y: 0, shape: io}
+      - {x: 50, y: 0, shape: l}
+      snap_first: true
+    vibrato: {length: 50, period: 175, depth: 25, in: 10, out: 10, shift: 0, drift: 0}
+    phoneme_expressions:
+    - {index: 0, abbr: vel, value: 120}
+    phoneme_overrides:
+    - index: 0
+      overlap_delta: 12.4
+      preutter_delta: -7
+  - position: 720
+    duration: 240
+    tone: 65
+    lyric: +
+    pitch:
+      data:
+      - {x: -40, y: 99, shape: o}
+      snap_first: true
+  curves:
+  - xs:
+    - 480
+    - 600
+    ys:
+    - 0
+    - 100
+    abbr: pitd
+- name: talk
+  comment: >-
+    a comment
+    of two lines
+  track_no: 1
+  position: 0
+  notes:
+  - position: 0
+    duration: 480
+    tone: 50
+    lyric: "\u3042"
+wave_parts: []

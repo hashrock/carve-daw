@@ -1203,6 +1203,9 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     if (inLabelBand (position) || headerBounds().contains (position))
         return juce::MouseCursor::NormalCursor;
 
+    if (backingButtonAt (position) >= 0)
+        return juce::MouseCursor::PointingHandCursor;
+
     const int row = clipRowAt (position.y);
     if (row < 0 || row >= song.getNumGenerators())
         return juce::MouseCursor::NormalCursor;
@@ -1310,7 +1313,7 @@ void PlaylistComponent::mouseMove (const juce::MouseEvent& event)
 
     if (rackMode)
     {
-        setMouseCursor (juce::MouseCursor::NormalCursor);
+        setMouseCursor (backingButtonAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         return;
     }
 
