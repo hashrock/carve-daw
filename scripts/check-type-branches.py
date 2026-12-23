@@ -59,7 +59,7 @@ BASELINE = {
     "src/app/MainComponent.cpp": 1,
     "src/app/MainComponentReference.cpp": 3,
     "src/app/MainComponentWindows.cpp": 1,
-    "src/app/MixerComponent.cpp": 2,
+    "src/app/ChannelStrip.h": 2,
     "src/app/PlaylistAutomation.cpp": 1,
     "src/app/PlaylistClipboard.cpp": 2,
     "src/app/PlaylistComponent.cpp": 6,

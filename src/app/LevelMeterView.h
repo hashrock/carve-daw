@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace carve::app
@@ -21,6 +22,56 @@ namespace meter
     inline float dbToProportion (float db)
     {
         return juce::jlimit (0.0f, 1.0f, (db - minDb) / (maxDb - minDb));
+    }
+    // What a meter is at before it has heard anything.
+    constexpr float silentDb = -100.0f;
+
+    // Where the amber starts: close enough to 0 dB that a mix sitting there
+    // has little headroom left.
+    constexpr float warnDb = -6.0f;
+
+    // The level after one more tick, given the peak since the last: up at
+    // once, down by decayDb.
+    inline float fall (float db, float gain)
+    {
+        return std::max (juce::Decibels::gainToDecibels (gain, silentDb), db - decayDb);
+    }
+
+    // What a level looks like on a bar `length` long, to the half pixel of a
+    // Retina screen: two levels with the same look need no repaint between
+    // them.
+    inline std::pair<int, bool> lookOf (float db, int length)
+    {
+        return { juce::roundToInt (dbToProportion (db) * (float) length * 2.0f), db > 0.0f };
+    }
+
+    // The parts of a bar at `db`, from its zero end, as proportions of its
+    // length. The last few dB under 0 are amber, so the bar warns before it
+    // clips rather than only once it has: below that the usual green (or the
+    // tint), and past 0 the whole bar goes red.
+    template <typename Fill>
+    void forEachPart (float db, juce::Colour tint, Fill&& fill)
+    {
+        const auto proportion = dbToProportion (db);
+        const bool clipping = db > 0.0f;
+        const auto low = clipping ? proportion : juce::jmin (proportion, dbToProportion (warnDb));
+
+        if (low > 0.0f)
+            fill (0.0f, low, clipping ? juce::Colour (juce::Colours::orangered)
+                                      : (tint.isTransparent() ? juce::Colour (0xff4fc27a) : tint));
+
+        if (proportion > low)
+            fill (low, proportion, juce::Colour (0xffe0a24f));
+    }
+
+    inline void paintUpright (juce::Graphics& g, juce::Rectangle<float> bar, float db, juce::Colour tint)
+    {
+        forEachPart (db, tint, [&] (float from, float to, juce::Colour colour)
+        {
+            g.setColour (colour);
+            g.fillRect (bar.withTop (bar.getBottom() - bar.getHeight() * to)
+                           .withBottom (bar.getBottom() - bar.getHeight() * from));
+        });
     }
 } // namespace meter
 
@@ -64,11 +115,22 @@ public:
                                   : std::pair { 0.0f, 0.0f };
         const float gains[numChannels] { peaks.first, peaks.second };
 
-        for (int channel = 0; channel < numChannels; ++channel)
-            levelDb[channel] = std::max (juce::Decibels::gainToDecibels (gains[channel], -100.0f),
-                                         levelDb[channel] - meter::decayDb);
+        const auto length = orientation == Orientation::vertical ? getHeight() : getWidth();
+        bool looksDifferent = false;
 
-        repaint();
+        for (int channel = 0; channel < numChannels; ++channel)
+        {
+            const auto before = meter::lookOf (levelDb[channel], length);
+            levelDb[channel] = meter::fall (levelDb[channel], gains[channel]);
+            looksDifferent = looksDifferent || meter::lookOf (levelDb[channel], length) != before;
+        }
+
+        // On the Mac every separate repaint in a window is joined into one
+        // rectangle round them all, so a silent meter asking for its own few
+        // pixels thirty times a second made everything between it and the
+        // next one paint too.
+        if (looksDifferent)
+            repaint();
     }
 
     void paint (juce::Graphics& g) override
@@ -81,49 +143,24 @@ public:
         const bool upright = orientation == Orientation::vertical;
         const auto channelSpan = (upright ? area.getWidth() : area.getHeight()) / (float) numChannels;
 
-        // The last few dB under 0 in amber, so the bar warns before it
-        // clips rather than only once it has: below that the usual green (or
-        // the tint), and past 0 the whole bar goes red as before.
-        const auto warnProportion = meter::dbToProportion (warnDb);
-
         for (int channel = 0; channel < numChannels; ++channel)
         {
-            const auto proportion = meter::dbToProportion (levelDb[channel]);
-            const bool clipping = levelDb[channel] > 0.0f;
-            const auto body = clipping ? juce::Colour (juce::Colours::orangered)
-                                       : (tint.isTransparent() ? juce::Colour (0xff4fc27a) : tint);
+            const auto offset = channelSpan * (float) channel;
 
-            // The bar from its zero end: [0, low) in the body colour, [low,
-            // proportion) in amber while it is in the warning range.
-            const auto low = clipping ? proportion : juce::jmin (proportion, warnProportion);
-
-            auto fill = [&] (float from, float to, juce::Colour colour)
+            if (upright)
             {
-                if (to <= from)
-                    return;
+                meter::paintUpright (g, area.withWidth (channelSpan).translated (offset, 0.0f).reduced (1.0f, 0.0f),
+                                     levelDb[channel], tint);
+                continue;
+            }
 
+            const auto bar = area.withHeight (channelSpan).translated (0.0f, offset).reduced (0.0f, 1.0f);
+            meter::forEachPart (levelDb[channel], tint, [&] (float from, float to, juce::Colour colour)
+            {
                 g.setColour (colour);
-
-                if (upright)
-                {
-                    const auto bar = area.withWidth (channelSpan)
-                                         .translated (channelSpan * (float) channel, 0.0f)
-                                         .reduced (1.0f, 0.0f);
-                    g.fillRect (bar.withTop (bar.getBottom() - bar.getHeight() * to)
-                                   .withBottom (bar.getBottom() - bar.getHeight() * from));
-                }
-                else
-                {
-                    const auto bar = area.withHeight (channelSpan)
-                                         .translated (0.0f, channelSpan * (float) channel)
-                                         .reduced (0.0f, 1.0f);
-                    g.fillRect (bar.withLeft (bar.getX() + bar.getWidth() * from)
-                                   .withRight (bar.getX() + bar.getWidth() * to));
-                }
-            };
-
-            fill (0.0f, low, body);
-            fill (low, proportion, juce::Colour (0xffe0a24f));
+                g.fillRect (bar.withLeft (bar.getX() + bar.getWidth() * from)
+                               .withRight (bar.getX() + bar.getWidth() * to));
+            });
         }
 
         // 0dB mark
@@ -137,15 +174,11 @@ public:
     }
 
 private:
-    // Where the amber starts: close enough to 0 dB that a mix sitting there
-    // has little headroom left.
-    static constexpr float warnDb = -6.0f;
-
     juce::Colour tint;
     static constexpr int numChannels = 2;
 
     Orientation orientation;
-    float levelDb[numChannels] { -100.0f, -100.0f };
+    float levelDb[numChannels] { meter::silentDb, meter::silentDb };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelMeterView)
 };

@@ -431,8 +431,8 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
 
     propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
-    propertiesButton.setTooltip (TRANS ("Clip properties"));
-    propertiesButton.setTitle (TRANS ("Clip properties"));
+    propertiesButton.setTooltip (TRANS ("The selected clip or track"));
+    propertiesButton.setTitle (TRANS ("The selected clip or track"));
     propertiesButton.onClick = [this] { if (onToggleProperties) onToggleProperties(); };
     addChildComponent (propertiesButton);
     propertiesButton.setVisible (isTouchUi);
@@ -1048,7 +1048,7 @@ void TransportBar::resized()
     const int browserWidth = compact ? undoSize : forTouch (90, 104);
 
     for (auto [button, text] : { std::pair { &mixerButton, NEEDS_TRANS ("Mixer") }, std::pair { &videoButton, NEEDS_TRANS ("Video") },
-                                 std::pair { &browserButton, NEEDS_TRANS ("Browser") }, std::pair { &propertiesButton, NEEDS_TRANS ("Clip") } })
+                                 std::pair { &browserButton, NEEDS_TRANS ("Browser") }, std::pair { &propertiesButton, NEEDS_TRANS ("Details") } })
         button->setButtonText (compact ? juce::String() : TRANS (text));
 
     // At least the usual width, and as wide as the symbol and word need with

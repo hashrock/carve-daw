@@ -339,7 +339,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
     // passing under it. The row lines are drawn again, since they are not
     // time and belong to the labels as much as to the lanes.
     const auto gridTop = (float) headerHeight();
-    g.setColour (juce::Colour (rackMode ? 0xff1f1f23 : 0xff232327));
+    g.setColour (labelGroundColour());
     g.fillRect (left, gridTop, (float) labelWidth, (float) contentHeight() - gridTop);
 
     g.setColour (juce::Colour (0xff3a3a40));
@@ -352,7 +352,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         const auto y = rowY (row);
         const bool isSelectedRow = generator.getId() == selectedGeneratorId;
 
-        g.setColour (isSelectedRow ? juce::Colour (0xff35353d) : juce::Colour (0xff2b2b30));
+        g.setColour (labelCellColour (generator));
         g.fillRect (left, y + 1.0f, (float) labelWidth - 2.0f, (float) rowHeight - 1.0f);
         g.setColour (isSelectedRow ? juce::Colours::white : juce::Colour (0xffb8b8c0));
         g.setFont (uiFont (rowLabelTextHeight));
@@ -374,6 +374,12 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
             g.setFont (uiFont (10.0f).withStyle ("Bold"));
             g.drawText (kind == RowSwitch::mute ? "M" : kind == RowSwitch::solo ? "S" : "Match",
                         box, juce::Justification::centred);
+        }
+
+        if (recording && isSelectedRow && generator.playsPatterns())
+        {
+            g.setColour (juce::Colour (0xffe5484d));
+            g.fillEllipse (left + 58.0f, y + (float) rowHeight - 14.5f, 8.0f, 8.0f);
         }
 
         // Disclosure for the row's automation lane: a chevron pointing right
@@ -699,6 +705,10 @@ void PlaylistComponent::paint (juce::Graphics& g)
         g.drawVerticalLine ((int) x2, gridTop, (float) getHeight());
     }
 
+    // What there is to paint: a playhead moving asks for a strip a few pixels
+    // wide, thirty times a second, and a clip outside it need not be drawn.
+    const auto wanted = g.getClipBounds().toFloat();
+
     // rows + clips
     for (int row = 0; row < numRows; ++row)
     {
@@ -737,6 +747,10 @@ void PlaylistComponent::paint (juce::Graphics& g)
         for (const auto& placement : placementsFor (generator))
         {
             const auto r = slotBounds (row, placement.start, placement.length);
+
+            if (! r.expanded (2.0f).intersects (wanted))   // the outline reaches past it
+                continue;
+
             const bool selected = isSelected (placement.state);
             const bool controls = showsClipControls (placement.state, selected);
 

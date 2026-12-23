@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "PanelTooltipWindow.h"
 #include "TimeSigSupport.h"
 #include "VisualClipPanel.h"
 #include "model/SongModel.h"
@@ -161,24 +162,6 @@ private:
     juce::File cachedLengthFile;
     juce::Time cachedLengthStamp;
     double cachedLengthSeconds = 0.0;
-
-    // Serves tooltips for this panel's own controls only -- the full path
-    // behind a file name that never fits in 210 pixels. The app has no
-    // tooltip window of its own, and a general one here would start showing
-    // tips on every button that has ever been given one.
-    class PanelTooltipWindow : public juce::TooltipWindow
-    {
-    public:
-        explicit PanelTooltipWindow (juce::Component& owner) : panel (owner) {}
-
-        juce::String getTipFor (juce::Component& c) override
-        {
-            return panel.isParentOf (&c) ? juce::TooltipWindow::getTipFor (c) : juce::String();
-        }
-
-    private:
-        juce::Component& panel;
-    };
 
     PanelTooltipWindow tooltipWindow { *this };
 

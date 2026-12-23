@@ -459,7 +459,7 @@ private:
 
     IconButton saveButton { TRANS ("Save"), Icon::save };
     IconButton browserButton { TRANS ("Browser"), Icon::folder };
-    IconButton propertiesButton { TRANS ("Clip"), Icon::sidePanel };
+    IconButton propertiesButton { TRANS ("Details"), Icon::sidePanel };
     IconButton keyboardButton { "", Icon::keyboard };
     shortcuts::WithKeyInTooltip<juce::TextButton> masteringButton { TRANS ("MASTERING") };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's

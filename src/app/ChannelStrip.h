@@ -250,13 +250,18 @@ private:
 //
 // The insert slots sit above the fader, in a Viewport: a long chain scrolls
 // rather than squeezing the fader down to nothing.
+//
+// Narrow, everything is stacked, as the mixer has room for; wide, the fader
+// stands beside the effects and sends, as the panel beside the playlist has.
 class ChannelStrip : public MixerStrip
 {
 public:
+    enum class Layout { narrow, wide };
+
     ChannelStrip (model::Generator generatorToShow, juce::UndoManager& um,
-                  const std::vector<model::Return>& returns)
+                  const std::vector<model::Return>& returns, Layout layoutToUse = Layout::narrow)
         : MixerStrip (generatorToShow.getId(), generatorToShow.getEffectChain(), um),
-          generator (generatorToShow)
+          generator (generatorToShow), layout (layoutToUse)
     {
         // One small send knob per return bus. All the way down reads as "off"
         // and removes the SEND node, so an untouched send stays out of the
@@ -363,7 +368,11 @@ public:
     // generator but not the song, so the name comes from the mixer.
     void setGroupLabel (const juce::String& groupName)
     {
-        groupButton.setButtonText (groupName.isNotEmpty() ? groupName : juce::String ("- group -"));
+        if (layout == Layout::wide)
+            groupButton.setButtonText (TRANS ("Output: <name>").replace ("<name>", groupName.isNotEmpty() ? groupName : juce::String ("Master")));
+        else
+            groupButton.setButtonText (groupName.isNotEmpty() ? groupName : juce::String ("- group -"));
+
         groupButton.setColour (juce::TextButton::textColourOffId,
                                groupName.isNotEmpty() ? juce::Colour (0xffc9a76f)
                                                       : juce::Colour (0xff7a7a84));
@@ -430,9 +439,19 @@ public:
             area.removeFromBottom (3);
             dbLabel.setBounds (area.removeFromBottom (16));
             area.removeFromBottom (4);
+
+            if (layout == Layout::wide)
+                area = area.withSizeKeepingCentre (wideFaderWidth, area.getHeight());
+
             meter.setBounds (area.removeFromLeft (12));
             area.removeFromLeft (4);
             volumeSlider.setBounds (area);
+            return;
+        }
+
+        if (layout == Layout::wide)
+        {
+            layOutWide (area, buttons);
             return;
         }
 
@@ -474,8 +493,53 @@ public:
     // means; the strip only knows its name was double-clicked.
     std::function<void()> onOpenGenerator;
 
+    // Wide, the height under which something in it gets too small to use: the
+    // fader, or the effects over the sends.
+    int getMinimumWideHeight() const
+    {
+        const auto beside = wideOutputHeight + (int) sendRows.size() * wideSendHeight + EffectSlotList::rowHeight * 4 + 12;
+        return juce::jmax (300, 60 + mixerstrip::panRowHeight + mixerstrip::keyRowHeight + beside);
+    }
+
 private:
+    static constexpr int wideFaderWidth = forTouch (88, 104);   // the fader's scale is cut short under 72
+    static constexpr int wideSendHeight = forTouch (18, touchTarget::smallRow);
+    static constexpr int wideOutputHeight = forTouch (20, touchTarget::smallRow);
+
+    // What is between the pan and the keys: the meter and fader on the left,
+    // with the readout under them; the effects on the right, over the sends
+    // and the output.
+    void layOutWide (juce::Rectangle<int> area, juce::Rectangle<int> buttons)
+    {
+        muteButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 2));
+        buttons.removeFromLeft (4);
+        soloButton.setBounds (buttons);
+        area.removeFromBottom (6);
+
+        auto left = area.removeFromLeft (wideFaderWidth);
+        area.removeFromLeft (8);
+        dbLabel.setBounds (left.removeFromBottom (16));
+        left.removeFromBottom (4);
+        meter.setBounds (left.removeFromLeft (12));
+        left.removeFromLeft (4);
+        volumeSlider.setBounds (left);
+
+        groupButton.setBounds (area.removeFromBottom (wideOutputHeight));
+        area.removeFromBottom (4);
+
+        for (auto it = sendRows.rbegin(); it != sendRows.rend(); ++it)
+        {
+            auto row = area.removeFromBottom (wideSendHeight);
+            (*it)->label.setBounds (row.removeFromLeft (row.getWidth() * 2 / 5));
+            (*it)->slider.setBounds (row);
+        }
+
+        area.removeFromBottom (4);
+        placeSlots (area, effectViewport, effectSlots, juce::jmin (area.getHeight(), effectSlots.getPreferredHeight()));
+    }
+
     model::Generator generator;
+    const Layout layout;
 
     DoubleClickLabel nameLabel;
     juce::Slider panSlider;

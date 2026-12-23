@@ -327,15 +327,15 @@ void MainComponent::updateCoreSuspension()
 
 void MainComponent::updatePeakSources()
 {
-    PeakSource source;
+    peakSource = {};
     if (corePlayback != nullptr)
-        source = [this] (const juce::String& id, const void* reader)
+        peakSource = [this] (const juce::String& id, const void* reader)
         {
             return corePlayback != nullptr ? corePlayback->takePeaks (id, reader) : std::nullopt;
         };
-    transportBar->setPeakSource (source);
+    transportBar->setPeakSource (peakSource);
     if (mixerWindow != nullptr)
-        mixerWindow->setPeakSource (source);
+        mixerWindow->setPeakSource (peakSource);
 }
 
 void MainComponent::setMasteringMode (bool on)
@@ -399,9 +399,17 @@ void MainComponent::toggleProperties()
 void MainComponent::setPropertiesShown (bool shown)
 {
     propertiesShown = shown || ! isTouchUi;
-    clipProperties.setVisible (propertiesShown);
+    updateSidePanel();
     transportBar->setPropertiesShown (propertiesShown);
     resized();
+}
+
+void MainComponent::updateSidePanel()
+{
+    // With no track at all, the clip panel says that nothing is selected.
+    const bool showTrack = ! clipsSelected && song.findGenerator (selectedGeneratorId).has_value();
+    clipProperties.setVisible (propertiesShown && ! showTrack);
+    trackPanel.setVisible (propertiesShown && showTrack);
 }
 
 void MainComponent::openPluginManager()

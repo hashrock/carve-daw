@@ -778,6 +778,11 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
                 return;
             }
 
+        // The track is what is chosen now, and what the panel beside the
+        // playlist shows: a clip left selected unseen would be what Backspace
+        // deletes.
+        clearSelection();
+
         if (onSelectGenerator)
             onSelectGenerator (generator.getId());
 

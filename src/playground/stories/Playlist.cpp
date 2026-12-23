@@ -80,6 +80,8 @@ namespace
         bool rack = false;           // Pattern mode
         bool tapRow = false;         // Pattern mode: a tap on the second row's band (touch: its bar)
         bool selectTool = false;
+        bool meters = false;         // the rows' tracks heard, each at its own level
+        bool recording = false;
         int dragRow = 0;             // the first row's label: 1 held over the gap under the third, 2 dropped there
         bool dragPatternEdge = false; // the second row's first clip's grip held, a bar in: the pattern-length hint
         bool thenEscape = false;     // ...and Esc pressed while it is held: the drag taken back
@@ -190,6 +192,23 @@ namespace
 
             if (options.rack)
                 playlist.setRack (true, current, longest);
+
+            if (options.recording)
+                playlist.setRecording (true);
+
+            if (options.meters)
+            {
+                std::map<juce::String, float> levels;
+                const float db[] = { -4.0f, -18.0f, 2.0f, -30.0f, -10.0f, -100.0f };
+
+                for (int i = 0; i < song.getNumGenerators(); ++i)
+                    levels[song.getGenerator (i).getId()] = juce::Decibels::decibelsToGain (db[(size_t) i % std::size (db)]);
+
+                playlist.updateMeters ([levels] (const juce::String& id, const void*)
+                {
+                    return std::optional (std::pair { levels.at (id) * 0.5f, levels.at (id) });
+                });
+            }
 
             if (options.playhead >= 0.0)
                 playlist.setPlayheadBeats (options.playhead);
@@ -391,6 +410,10 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Arrangement", playlist ({ .playhead = 10.0 }));
     story.add ("Clip selected", playlist ({ .selectClip = true, .selectTool = true }));
     story.add ("Mute and solo", playlist ({ .muteSolo = true }));
+    story.add ("Meters", playlist ({ .muteSolo = true, .meters = true, .expandFirstRow = true, .visualRow = true }));
+    story.add ("Meters, recording, iPad size", playlist ({ .generators = 12, .japanese = true, .meters = true, .recording = true, .width = 1180, .height = 640 }));
+    story.add ("Meters, scrolled right", playlist ({ .meters = true, .scrollX = 250 }));
+    story.add ("Meters, Pattern mode", playlist ({ .rack = true, .meters = true, .recording = true }));
     story.add ("Row dragged by its name", playlist ({ .dragRow = 1 }));
     story.add ("Row dropped", playlist ({ .dragRow = 2 }));
     story.add ("Clip hovered", playlist ({ .hoverClip = true }));

@@ -1,0 +1,307 @@
+// The selected track's strip beside the playlist, and what the playlist's row
+// names do for it: their meters, and a click that lets go of the clips.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "app/PlaylistComponent.h"
+#include "app/TrackPanel.h"
+
+using namespace carve;
+using app::PlaylistComponent;
+
+namespace
+{
+template <typename Kind>
+std::vector<Kind*> allIn (juce::Component& parent)
+{
+    std::vector<Kind*> found;
+
+    for (auto* child : parent.getChildren())
+    {
+        if (auto* kind = dynamic_cast<Kind*> (child))
+            found.push_back (kind);
+
+        for (auto* inner : allIn<Kind> (*child))
+            found.push_back (inner);
+    }
+
+    return found;
+}
+
+// The strip's sliders by what they hold: the pan is -1 to 1, a send in dB,
+// the fader 0 to 1.
+juce::Slider& sliderFrom (juce::Component& panel, double minimum, double maximum)
+{
+    for (auto* slider : allIn<juce::Slider> (panel))
+        if (slider->getMinimum() == minimum && slider->getMaximum() == maximum)
+            return *slider;
+
+    FAIL ("no such slider");
+    throw std::logic_error ("unreachable");
+}
+
+void pump()  { juce::MessageManager::getInstance()->runDispatchLoopUntil (30); }
+
+void clickOn (juce::Component& on, juce::Point<float> at, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+{
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource(), at, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                  &on, &on, now, at, now, 1, false);
+    on.mouseDown (event);
+    on.mouseUp (event);
+}
+
+// Rows of a synth with a clip every other bar, in a viewport as the app has
+// them.
+struct Playlist
+{
+    explicit Playlist (int rows)
+    {
+        for (int i = 0; i < rows; ++i)
+        {
+            auto track = song.addGenerator ("Track " + juce::String (i), model::Generator::synthType, nullptr);
+            auto pattern = track.addPattern ("A", 4.0, nullptr);
+
+            for (int bar = i % 2; bar < 16; bar += 2)
+                song.getPlaylist().addClip (track, pattern, bar * 4.0, nullptr);
+        }
+
+        playlist.setSong (song);
+        playlist.setTool (PlaylistComponent::Tool::select);
+        playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistItem>& items) { selected = (int) items.size(); };
+        playlist.onSelectGenerator = [this] (const juce::String& id) { chosen = id; playlist.setSelection (id, {}); };
+        viewport.setViewedComponent (&playlist, false);
+        viewport.setSize (900, 400);
+        playlist.hostViewportResized();
+    }
+
+    ~Playlist()  { viewport.setViewedComponent (nullptr, false); }
+
+    static constexpr int firstRow = app::toolStrip::height + 40;
+
+    juce::UndoManager undo;
+    model::Song song = model::Song::create ("Test");
+    PlaylistComponent playlist { undo };
+    juce::Viewport viewport;
+    int selected = 0;
+    juce::String chosen;
+};
+
+app::PeakSource at (float gain)
+{
+    return [gain] (const juce::String&, const void*) { return std::optional (std::pair { gain * 0.5f, gain }); };
+}
+
+struct Panel
+{
+    Panel()
+    {
+        panel.setSize (210, 500);
+        panel.setVisible (true);
+        panel.setSong (song);
+    }
+
+    juce::UndoManager undo;
+    model::Song song = model::Song::create ("Test");
+    app::TrackPanel panel { undo };
+};
+} // namespace
+
+TEST_CASE ("The track panel edits the selected track, and follows it", "[track-panel]")
+{
+    Panel p;
+    auto bass = p.song.addGenerator ("Bass", model::Generator::synthType, nullptr);
+    auto keys = p.song.addGenerator ("Keys", model::Generator::synthType, nullptr);
+    const auto room = p.song.addReturn ("Room", nullptr);
+    pump();
+
+    p.panel.setGenerator (bass.getId());
+    auto& pan = sliderFrom (p.panel, -1.0, 1.0);
+    pan.setValue (0.5, juce::sendNotificationSync);
+    CHECK (bass.getPan() == 0.5f);
+    CHECK (keys.getPan() == 0.0f);
+
+    // Changed somewhere else -- the mixer, an undo -- the same control moves:
+    // it is not made again, which would take it from under a finger.
+    bass.setPan (-0.25f, nullptr);
+    CHECK (&sliderFrom (p.panel, -1.0, 1.0) == &pan);
+    CHECK (pan.getValue() == -0.25);
+
+    // A send that comes, and goes with an undo.
+    auto& send = sliderFrom (p.panel, -60.0, 6.0);
+    p.undo.beginNewTransaction();
+    bass.setSendGain (room.getId(), -12.0f, &p.undo);
+    CHECK (send.getValue() == -12.0);
+    p.undo.undo();
+    CHECK (send.getValue() == -60.0);
+
+    // Another track; and the first one's pan is let alone.
+    p.panel.setGenerator (keys.getId());
+    sliderFrom (p.panel, -1.0, 1.0).setValue (1.0, juce::sendNotificationSync);
+    CHECK (keys.getPan() == 1.0f);
+    CHECK (bass.getPan() == -0.25f);
+
+    // One more return is one more send row.
+    const auto before = allIn<juce::Slider> (p.panel).size();
+    p.song.addReturn ("Hall", nullptr);
+    pump();
+    CHECK (allIn<juce::Slider> (p.panel).size() == before + 1);
+}
+
+TEST_CASE ("The track panel wires its effects, and outlives its track", "[track-panel]")
+{
+    Panel p;
+    juce::StringArray wired;
+    p.panel.onWireEffects = [&wired] (app::EffectSlotList&, const juce::String& ownerId) { wired.add (ownerId); };
+
+    auto bass = p.song.addGenerator ("Bass", model::Generator::synthType, nullptr);
+    pump();
+    p.panel.setGenerator (bass.getId());
+    CHECK (wired.contains (bass.getId()));
+
+    auto* slots = allIn<app::EffectSlotList> (p.panel).at (0);
+    const auto empty = slots->getPreferredHeight();
+    bass.getEffectChain().addEffect ("compressor", nullptr, nullptr);
+    CHECK (slots->getPreferredHeight() == empty + app::EffectSlotList::rowHeight);
+
+    p.undo.beginNewTransaction();
+    p.song.removeGenerator (bass, &p.undo);
+    pump();
+    CHECK (allIn<juce::Slider> (p.panel).empty());
+
+    // Back with an undo, under the same id.
+    p.undo.undo();
+    pump();
+    CHECK (! allIn<juce::Slider> (p.panel).empty());
+
+    // Pictures have nothing to mix.
+    const auto pictures = p.song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+    pump();
+    p.panel.setGenerator (pictures.getId());
+    CHECK (allIn<juce::Slider> (p.panel).empty());
+}
+
+TEST_CASE ("The track panel's meter asks as the panel, and drops the peak from before", "[track-panel]")
+{
+    Panel p;
+    const auto bass = p.song.addGenerator ("Bass", model::Generator::synthType, nullptr);
+    const auto keys = p.song.addGenerator ("Keys", model::Generator::synthType, nullptr);
+    pump();
+
+    std::vector<std::pair<juce::String, const void*>> asked;
+    const app::PeakSource source = [&asked] (const juce::String& id, const void* reader)
+    {
+        asked.emplace_back (id, reader);
+        return std::optional (std::pair { 0.5f, 0.5f });
+    };
+    const std::pair<juce::String, const void*> forBass { bass.getId(), &p.panel }, forKeys { keys.getId(), &p.panel };
+
+    p.panel.setGenerator (bass.getId());
+    p.panel.updateMeter (source);
+    p.panel.updateMeter (source);
+    p.panel.setGenerator (keys.getId());
+    p.panel.updateMeter (source);
+    CHECK (asked == std::vector { forBass, forBass, forBass, forKeys, forKeys });
+
+    // Behind the clip panel it asks nothing.
+    asked.clear();
+    p.panel.setVisible (false);
+    p.panel.updateMeter (source);
+    CHECK (asked.empty());
+}
+
+TEST_CASE ("A click on a row's name chooses the track and lets go of the clips", "[track-panel]")
+{
+    Playlist p (3);
+    const auto onFirstClip = juce::Point<float> (140.0f, (float) p.firstRow + 22.0f);
+    const auto onSecondName = juce::Point<float> (60.0f, (float) p.firstRow + 44.0f + 12.0f);
+    const auto onSecondMute = juce::Point<float> (16.0f, (float) p.firstRow + 44.0f + 33.0f);
+
+    // Clicking a clip does not choose its track.
+    clickOn (p.playlist, onFirstClip);
+    CHECK (p.selected == 1);
+    CHECK (p.chosen.isEmpty());
+
+    // Mute is not a choice of track either, and keeps the clip.
+    clickOn (p.playlist, onSecondMute);
+    CHECK (p.song.getGenerator (1).isMuted());
+    CHECK (p.selected == 1);
+
+    clickOn (p.playlist, onSecondName);
+    CHECK (p.selected == 0);
+    CHECK (p.chosen == p.song.getGenerator (1).getId());
+
+    // So Backspace has no clip to delete.
+    const auto clips = p.song.getPlaylist().getClips().size();
+    p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::backspaceKey));
+    CHECK (p.song.getPlaylist().getClips().size() == clips);
+}
+
+TEST_CASE ("The row meters rise at once, fall slowly, and look at every row", "[track-panel]")
+{
+    app::RowMeters meters;
+    meters.setSize (app::RowMeters::width, 200);
+    const juce::Colour grey (0xff2b2b30);
+    meters.setRows ({ { "a", 0, 44, 0, grey, true }, { "b", 44, 44, 40, grey, true }, { "v", 128, 44, 0, grey, false } }, grey);
+
+    juce::StringArray asked;
+    meters.update ([&asked] (const juce::String& id, const void*)
+    {
+        asked.add (id);
+        return id == "a" ? std::optional (std::pair { 0.1f, 1.0f }) : std::nullopt;
+    });
+    CHECK (asked == juce::StringArray { "a", "b" });   // the video row makes no sound
+    CHECK (meters.getLevelDb ("a") == 0.0f);           // the louder side
+    CHECK (meters.getLevelDb ("b") == app::meter::silentDb);
+
+    meters.update ({});
+    CHECK (meters.getLevelDb ("a") == -app::meter::decayDb);
+
+    // Only a level that looks different is worth painting.
+    CHECK (app::meter::lookOf (-70.0f, 40) == app::meter::lookOf (app::meter::silentDb, 40));
+    CHECK (app::meter::lookOf (-20.0f, 40) != app::meter::lookOf (-10.0f, 40));
+    CHECK (app::meter::lookOf (0.01f, 40) != app::meter::lookOf (0.0f, 40));
+
+    // A row that has gone takes its level along.
+    meters.setRows ({ { "b", 0, 44, 0, grey, true } }, grey);
+    CHECK (meters.getLevelDb ("a") == app::meter::silentDb);
+}
+
+TEST_CASE ("The playlist paints a part of itself as it paints the whole", "[track-panel]")
+{
+    Playlist p (6);
+    p.song.getGenerator (2).setMuted (true, nullptr);
+    p.playlist.setSelection (p.song.getGenerator (1).getId(), {});
+    p.playlist.updateMeters (at (0.4f));
+    clickOn (p.playlist, { 140.0f, (float) p.firstRow + 22.0f });
+    const auto bounds = p.playlist.getLocalBounds();
+
+    juce::Image whole (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true, juce::SoftwareImageType());
+    {
+        juce::Graphics g (whole);
+        p.playlist.paintEntireComponent (g, true);
+    }
+
+    // Thirteen pixels at a time, as a moving playhead asks for it.
+    juce::Image parts (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true, juce::SoftwareImageType());
+
+    for (int x = 0; x < bounds.getWidth(); x += 13)
+    {
+        juce::Graphics g (parts);
+        g.reduceClipRegion (x, 0, 13, bounds.getHeight());
+        p.playlist.paintEntireComponent (g, true);
+    }
+
+    // A shape's edge cut by the clip comes out a shade off, no more.
+    const auto isApart = [] (juce::Colour a, juce::Colour b)
+    {
+        return std::abs (a.getRed() - b.getRed()) > 2 || std::abs (a.getGreen() - b.getGreen()) > 2 || std::abs (a.getBlue() - b.getBlue()) > 2;
+    };
+    int different = 0;
+
+    for (int y = 0; y < bounds.getHeight(); ++y)
+        for (int x = 0; x < bounds.getWidth(); ++x)
+            different += isApart (whole.getPixelAt (x, y), parts.getPixelAt (x, y)) ? 1 : 0;
+
+    CHECK (different == 0);
+}

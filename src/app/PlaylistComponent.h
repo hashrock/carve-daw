@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "IconButton.h"
 #include "NudgeTransactions.h"
 #include "SelectionModifiers.h"
+#include "RowMeters.h"
 #include "ShortcutHelpBar.h"
 #include "model/SongModel.h"
 
@@ -177,6 +179,17 @@ public:
     void setSong (model::Song newSong);
     void setSelection (const juce::String& generatorId, const juce::String& patternId);
     void setPlayheadBeats (double beats);
+
+    // Once a display tick: the meters beside the rows' names.
+    void updateMeters (const PeakSource& source)  { rowMeters.update (source); }
+
+    // While MIDI is recorded, a red dot on the row it goes to: the selected
+    // one, if it plays patterns.
+    void setRecording (bool isRecording)
+    {
+        if (std::exchange (recording, isRecording) != isRecording)
+            repaint();
+    }
 
     // After setPlayheadBeats, once a tick: scrolls to keep the playhead on
     // screen while `active` (playing, with following on).
@@ -498,6 +511,15 @@ private:
     void refresh();
     void updateSize();
     void layOutToolStrip();
+    void layOutMeters();
+
+    // The pinned label column's ground, and a row's cell on it: painted there
+    // and by the meters over it.
+    juce::Colour labelGroundColour() const  { return juce::Colour (rackMode ? 0xff1f1f23 : 0xff232327); }
+    juce::Colour labelCellColour (const model::Generator& generator) const
+    {
+        return juce::Colour (generator.getId() == selectedGeneratorId ? 0xff35353d : 0xff2b2b30);
+    }
     double getContentLengthBeats() const;
 
     // The one funnel between beats and pixels: zoom only has to change
@@ -572,6 +594,9 @@ private:
     double shortestBar() const;
 
     juce::Viewport* getViewport() const;
+
+    RowMeters rowMeters;
+    bool recording = false;
 
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.

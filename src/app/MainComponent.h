@@ -7,6 +7,7 @@
 #include "GeneratorWindow.h"
 #include "EffectWindows.h"
 #include "MixerWindow.h"
+#include "TrackPanel.h"
 #include "VideoWindow.h"
 #include "ClipPropertiesPanel.h"
 #include "MissingMediaWindow.h"
@@ -244,7 +245,9 @@ private:
     void toggleBrowser();
     void setBrowserShown (bool shown);
 
-    // On a touch screen the clip panel is put away until asked for; on the
+    // The panel right of the playlist: the selected clips' properties, or with
+    // none selected the selected track's strip (updateSidePanel).
+    // On a touch screen it is put away until asked for; on the
     // desktop it is always there. Where the playlist would be left a strip
     // beside it and the browser -- an iPad held upright -- it is a drawer
     // over the playlist rather than a column that takes its width (see
@@ -385,6 +388,11 @@ private:
     PlaylistComponent playlist { undoManager };
     juce::Viewport playlistViewport;
     ClipPropertiesPanel clipProperties { undoManager };
+    // In its place while no clip is selected: the selected track's strip.
+    TrackPanel trackPanel { undoManager };
+    bool clipsSelected = false;
+    void updateSidePanel();
+    PeakSource peakSource;
     SampleBrowser browser { devices.getDeviceManager() };
     ShortcutHelpBar helpBar;
 

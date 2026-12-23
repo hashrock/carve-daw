@@ -129,6 +129,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
             onAddGenerator (addTrackButton.getScreenBounds());
     };
 
+    addAndMakeVisible (rowMeters);
     setWantsKeyboardFocus (true);
     setTool (tool);
     updateSize();
@@ -170,6 +171,7 @@ void PlaylistComponent::setSelection (const juce::String& generatorId, const juc
 {
     selectedGeneratorId = generatorId;
     selectedPatternId = patternId;
+    layOutMeters();   // the selected row's cell is lighter
     repaint();
 }
 
@@ -482,7 +484,31 @@ void PlaylistComponent::layOutToolStrip()
                               (int) rowY (song.getNumGenerators()) + 6,
                               juce::jmax (labelWidth - 12, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
 
+    layOutMeters();
     updateClipBar();
+}
+
+void PlaylistComponent::layOutMeters()
+{
+    // Down the pinned labels' right edge, against the clips, from under the header to the last
+    // row's end or the bottom of what is on screen.
+    const auto top = visibleOrigin().y + headerHeight();
+    auto bottom = (int) rowY (song.getNumGenerators());
+
+    if (auto* viewport = getViewport())
+        bottom = juce::jmin (bottom, visibleOrigin().y + viewport->getMaximumVisibleHeight());
+
+    std::vector<RowMeters::Row> rows;
+
+    for (int row = 0; row < song.getNumGenerators(); ++row)
+    {
+        const auto generator = song.getGenerator (row);
+        rows.push_back ({ generator.getId(), (int) rowY (row) - top, rowHeight, rowTotalHeight (row) - rowHeight,
+                          labelCellColour (generator), generator.makesSound() });
+    }
+
+    rowMeters.setBounds ((int) labelBandRight() - RowMeters::width, top, RowMeters::width, juce::jmax (0, bottom - top));
+    rowMeters.setRows (std::move (rows), labelGroundColour());
 }
 
 //==============================================================================

@@ -562,6 +562,13 @@ void MixerComponent::generatorListChanged (const juce::ValueTree& parent)
 
 void MixerComponent::effectListChanged (const juce::ValueTree& parent)
 {
+    // A send coming or going -- by an undo, or from the track panel -- is a
+    // child added rather than a level changed.
+    if (parent.hasType (model::ids::SENDS))
+        for (auto& strip : strips)
+            if (strip->getGeneratorId() == parent.getParent()[model::ids::id].toString())
+                strip->refresh();
+
     if (! parent.hasType (model::ids::EFFECTS))
         return;
 

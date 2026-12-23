@@ -97,6 +97,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     midiInput->onRecordingChanged = [this] (bool isRecording)
     {
         transportBar->setRecording (isRecording);
+        playlist.setRecording (isRecording);
     };
     transportBar->onRecordToggled = [this] (bool shouldRecord)
     {
@@ -284,6 +285,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistItem>& items)
     {
         clipProperties.setSelection (items);
+        clipsSelected = ! items.empty();
+        updateSidePanel();
     };
 
     // A flipbook clip opens its editor; any other picture has nothing to open.
@@ -353,6 +356,9 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     addAndMakeVisible (playlistViewport);
     addAndMakeVisible (transportBar->getTransportStrip());
     addChildComponent (clipProperties);
+    addChildComponent (trackPanel);
+    trackPanel.onWireEffects = [this] (EffectSlotList& slots, const juce::String& ownerId) { effectWindows.wire (slots, ownerId); };
+    trackPanel.onOpenGenerator = [this] (const juce::String& generatorId) { playlist.onOpenGenerator (generatorId); };
     addChildComponent (browser);
     setPropertiesShown (propertiesShown);
     addAndMakeVisible (helpBar);
@@ -514,6 +520,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     transportBar->setSong (song);
     playlist.setSong (song);
     clipProperties.setSong (song);
+    trackPanel.setSong (song);
     effectWindows.setSong (song);
     generatorController->setSong (song);   // fires onSelectionChanged -> updates piano roll
 
@@ -792,6 +799,8 @@ void MainComponent::selectionChanged (const juce::String& generatorId, const juc
     selectedGeneratorId = generatorId;
     selectedPatternId = patternId;
     playlist.setSelection (generatorId, patternId);
+    trackPanel.setGenerator (generatorId);
+    updateSidePanel();
     midiInput->setTarget (generatorId, patternId);
 
     if (generatorWindow != nullptr)
@@ -1163,6 +1172,8 @@ void MainComponent::timerCallback()
     const auto songBeat = sync::TempoMap (song).beatAt (position);
 
     playlist.setPlayheadBeats (songBeat);
+    playlist.updateMeters (peakSource);
+    trackPanel.updateMeter (peakSource);
 
     const bool follow = transportBar->isFollowingPlayhead() && transportBar->getTransport().isPlaying();
     playlist.followPlayhead (follow);
@@ -1217,7 +1228,7 @@ void MainComponent::resized()
     const auto browserWidth = browser.isVisible() ? SampleBrowser::preferredWidth : 0;
     const bool panelDrawer = isTouchUi && area.getWidth() - browserWidth - clipPanelWidth < minPlaylistWidth;
     const auto playlistWidth = area.getWidth() - browserWidth
-                               - (panelDrawer || ! clipProperties.isVisible() ? 0 : clipPanelWidth);
+                               - (panelDrawer || ! propertiesShown ? 0 : clipPanelWidth);
     const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
 
     if (! inToolbar)
@@ -1230,10 +1241,12 @@ void MainComponent::resized()
         const auto beside = area.withTrimmedLeft (browserWidth).withTrimmedTop (toolStrip::height);
         clipProperties.setBounds (beside.withLeft (beside.getRight() - clipPanelWidth));
     }
-    else if (clipProperties.isVisible())
+    else if (propertiesShown)
     {
         clipProperties.setBounds (area.removeFromRight (clipPanelWidth));
     }
+
+    trackPanel.setBounds (clipProperties.getBounds());   // whichever of the two is shown
 
     if (browser.isVisible())
         browser.setBounds (area.removeFromLeft (SampleBrowser::preferredWidth));
@@ -1246,7 +1259,10 @@ void MainComponent::resized()
     strip.toFront (false);
 
     if (panelDrawer)
+    {
         clipProperties.toFront (false);
+        trackPanel.toFront (false);
+    }
 
     playlist.hostViewportResized();   // its minimum width is the viewport's
 

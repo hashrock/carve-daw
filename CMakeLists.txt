@@ -1310,6 +1310,10 @@ target_sources(carve PRIVATE
     src/app/AudioDevices.cpp
     src/app/AppSettings.h
     src/app/AppSettings.cpp
+    src/app/PanelTooltipWindow.h
+    src/app/RowMeters.h
+    src/app/TrackPanel.h
+    src/app/TrackPanel.cpp
     src/app/ChannelStrip.h
     src/app/ChannelStrip.cpp
     src/app/EffectWindows.h
@@ -1818,6 +1822,21 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/PianoRollSelection.cpp
         src/app/PianoRollNoteSettings.cpp
         src/app/PianoRollSinging.cpp
+        # A track's strip beside the playlist, and the meters and clicks on
+        # the playlist's row names (TrackPanelTests.cpp).
+        tests/TrackPanelTests.cpp
+        src/app/TrackPanel.cpp
+        src/app/ChannelStrip.cpp
+        src/app/EffectSlotList.cpp
+        src/app/PlaylistComponent.cpp
+        src/app/PlaylistDrags.cpp
+        src/app/PlaylistPaint.cpp
+        src/app/PlaylistEditing.cpp
+        src/app/PlaylistClipboard.cpp
+        src/app/PlaylistRack.cpp
+        src/app/PlaylistTempoLane.cpp
+        src/app/PlaylistAutomation.cpp
+        src/app/PlaylistFileDrop.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
@@ -1914,6 +1933,13 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/MissingMediaWindow.cpp
         src/app/DrumPadGrid.cpp
         src/app/ClipPropertiesPanel.cpp
+        # The track panel, with a stand-in for the effects' table, which
+        # brings every effect's plugin with it (StandInEffectTypes.cpp).
+        src/app/TrackPanel.cpp
+        src/app/ChannelStrip.cpp
+        src/app/EffectSlotList.cpp
+        src/playground/StandInEffectTypes.cpp
+        src/plugins/PluginHost.cpp
         src/app/TransportBar.cpp
         src/app/Shortcuts.cpp
         src/app/EditingSettings.cpp
