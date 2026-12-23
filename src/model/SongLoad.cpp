@@ -5,7 +5,7 @@
 #include "SongModel.h"
 #include "SongTree.h"
 #include "LegacyInstruments.h"
-#include "FileWrite.h"
+#include "base/FileWrite.h"
 
 #include <algorithm>
 #include <cmath>
@@ -100,7 +100,7 @@ juce::String Song::toXmlString() const
 bool Song::saveToFile (const juce::File& file) const
 {
     refreshMediaPaths (file);
-    return replaceFileText (file, toXmlString());
+    return files::replaceFileText (file, toXmlString());
 }
 
 // Both of these write to the tree from a const method, the way getPlaylist

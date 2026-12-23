@@ -1,6 +1,6 @@
 #include "VorbisComments.h"
 
-#include "../model/FileWrite.h"
+#include "base/FileWrite.h"
 
 #include <array>
 #include <cstring>
@@ -385,7 +385,7 @@ juce::String setVorbisComments (const juce::File& oggFile, const juce::StringPai
 
     // Written beside the file and moved over it where that is allowed, so a
     // failure halfway leaves the original rather than half of each.
-    if (! model::replaceFileContents (oggFile, out.data(), out.size()))
+    if (! files::replaceFileContents (oggFile, out.data(), out.size()))
         return "could not write " + oggFile.getFileName();
 
     return {};

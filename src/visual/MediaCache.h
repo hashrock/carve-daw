@@ -16,7 +16,7 @@ namespace carve::visual
 struct Media
 {
     std::vector<juce::Image> frames;
-    std::vector<double> delaysSeconds;   // per frame; empty for a still
+    std::vector<double> delaysSeconds;   // per frame; empty for a still, or with none of its own
 
     // Drawn on a canvas a fraction of the video's size, to fill the frame:
     // a flipbook, which is scaled up whole, pixel for pixel, where a picture

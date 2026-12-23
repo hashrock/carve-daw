@@ -458,10 +458,7 @@ void MainComponent::saveSong (std::function<void (bool)> onDone)
     // On the iPad a song opened from elsewhere in Files can be read but not
     // saved over (see AppFiles.h) -- unless it sits in a folder the user
     // handed over -- so saving it means naming a copy.
-    const bool canSaveInPlace = ! appfiles::writesIntoDocuments || appfiles::isInDocuments (currentFile)
-                                 || sandbox::isInsideGrantedFolder (currentFile.getParentDirectory());
-
-    if (currentFile != juce::File() && canSaveInPlace)
+    if (currentFile != juce::File() && appfiles::canSaveInPlace (currentFile))
     {
         const bool saved = writeSongTo (currentFile);
 

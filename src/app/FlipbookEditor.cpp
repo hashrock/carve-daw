@@ -108,9 +108,8 @@ void FlipbookSizePicker::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, double secondsPerFrame)
-    : book (std::move (bookToEdit)), file (std::move (fileToSave)),
-      frameSeconds (juce::jlimit (1.0 / 60.0, 2.0, secondsPerFrame))
+FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave)
+    : book (std::move (bookToEdit)), file (std::move (fileToSave))
 {
     setWantsKeyboardFocus (true);
 
@@ -190,7 +189,18 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
     onionButton.setTooltip (TRANS ("Onion skin: the frame before, faintly"));
     onionButton.setClickingTogglesState (true);
     onionButton.setToggleState (true, juce::dontSendNotification);
-    onionButton.onClick = [this] { canvasChanged(); };
+
+    // How it is shown, not what is drawn: nothing to save.
+    onionButton.onClick = [this] { repaint (viewBounds); };
+
+    speedButton.setTooltip (TRANS ("Speed"));
+    speedButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    speedButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffc8c8d0));
+    speedButton.setWantsKeyboardFocus (false);
+    speedButton.setMouseClickGrabsKeyboardFocus (false);
+    speedButton.onClick = [this] { showSpeedMenu(); };
+    addAndMakeVisible (speedButton);
+    updateSpeed();
 
     // Undo and redo as buttons too: a finger has no keyboard.
     fullScreenButton.setTooltip (TRANS ("Full screen"));
@@ -206,6 +216,12 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
     updateUndoButtons();
 
     saveLater.callback = [this] { saveNow(); };
+    noticeOver.callback = [this]
+    {
+        noticeOver.stopTimer();
+        notice.clear();
+        repaint (barBounds);
+    };
 
     setTool (Flipbook::Tool::pen);
     setSize (1000, 640);
@@ -254,7 +270,7 @@ bool FlipbookEditor::saveNow()
     if (! dirty)
         return true;
 
-    saveFailed = ! bookAsSeen().save (file, frameSeconds);
+    saveFailed = ! bookAsSeen().save (file, getFrameSeconds());
     repaint (barBounds);
 
     if (saveFailed)
@@ -296,6 +312,12 @@ void FlipbookEditor::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xffe5383b));
         g.setFont (uiFont (fonts::small, juce::Font::bold));
         g.drawText (TRANS ("Not saved"), statusBounds, juce::Justification::centredRight);
+    }
+    else if (notice.isNotEmpty())
+    {
+        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setFont (uiFont (fonts::small));
+        g.drawText (notice, statusBounds, juce::Justification::centredRight);
     }
 }
 
@@ -353,6 +375,8 @@ void FlipbookEditor::resized()
 
     for (auto* button : { &deleteFrameButton, &duplicateFrameButton, &onionButton })
         button->setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 38));
+
+    speedButton.setBounds (bar.removeFromRight (64).withSizeKeepingCentre (60, isTouchUi ? 38 : 28));
 
     statusBounds = barBounds.withTrimmedRight (8).withHeight (16);
     bar.reduce (8, 0);
@@ -1247,6 +1271,13 @@ void FlipbookEditor::updateLayerButtons()
 void FlipbookEditor::showSettingsMenu()
 {
     juce::PopupMenu menu;
+
+    if (onPlaceInSong)
+    {
+        menu.addItem (3, TRANS ("Place in Song"));
+        menu.addSeparator();
+    }
+
     menu.addItem (1, TRANS ("Panel on the Left"), true, ! view.panelOnRight);
     menu.addItem (2, TRANS ("Panel on the Right"), true, view.panelOnRight);
 
@@ -1256,12 +1287,88 @@ void FlipbookEditor::showSettingsMenu()
         if (safe == nullptr || result == 0)
             return;
 
+        if (result == 3)
+        {
+            safe->placeInSong();
+            return;
+        }
+
         auto changed = safe->view;
         changed.panelOnRight = result == 2;
         safe->setView (changed);
 
         if (safe->onViewChanged)
             safe->onViewChanged (changed);
+    });
+}
+
+void FlipbookEditor::placeInSong()
+{
+    // The song shows the file, so what is on the canvas has to be in it; a
+    // save that fails says so in the bar.
+    if (! onPlaceInSong || ! saveNow())
+        return;
+
+    notice = onPlaceInSong (file);
+    noticeOver.startTimer (4000);
+    updateSpeed();
+    repaint (barBounds);
+}
+
+//==============================================================================
+double FlipbookEditor::getFrameSeconds() const
+{
+    if (const auto clip = getClipFrameSeconds ? getClipFrameSeconds() : std::nullopt)
+        return juce::jlimit (1.0 / Flipbook::maxFrameRate, 2.0, *clip);
+
+    return 1.0 / book.getFrameRate().value_or (Flipbook::defaultFrameRate);
+}
+
+void FlipbookEditor::setFrameRate (int framesPerSecond)
+{
+    if ((getClipFrameSeconds && getClipFrameSeconds()) || book.getFrameRate() == framesPerSecond)
+        return;
+
+    pushUndo();
+    book.setFrameRate (framesPerSecond);
+    updateSpeed();
+    canvasChanged();
+}
+
+void FlipbookEditor::updateSpeed()
+{
+    const bool clips = getClipFrameSeconds && getClipFrameSeconds();
+    speedButton.setButtonText (clips ? juce::String ("Clip")
+                                     : juce::String (book.getFrameRate().value_or (Flipbook::defaultFrameRate)) + " fps");
+
+    if (const auto interval = juce::jmax (1, juce::roundToInt (getFrameSeconds() * 1000.0));
+        playing && getTimerInterval() != interval)
+        startTimer (interval);
+}
+
+void FlipbookEditor::showSpeedMenu()
+{
+    updateSpeed();
+
+    const bool clips = getClipFrameSeconds && getClipFrameSeconds();
+    const auto current = book.getFrameRate().value_or (Flipbook::defaultFrameRate);
+    juce::PopupMenu menu;
+
+    // Said in the menu rather than a tooltip, which a finger never sees.
+    if (clips)
+    {
+        menu.addItem (-1, TRANS ("The clip's Speed decides how fast it plays"), false);
+        menu.addSeparator();
+    }
+
+    for (const auto rate : Flipbook::frameRates)
+        menu.addItem (rate, juce::String (rate) + " fps", ! clips, ! clips && rate == current);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (speedButton),
+                        [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->setFrameRate (result);
     });
 }
 
@@ -2413,7 +2520,7 @@ void FlipbookEditor::setPlaying (bool shouldPlay)
     playButton.setIcon (playing ? Icon::pause : Icon::play);
 
     if (playing)
-        startTimer (juce::jmax (1, juce::roundToInt (frameSeconds * 1000.0)));
+        updateSpeed();
     else
         stopTimer();
 
@@ -2423,6 +2530,7 @@ void FlipbookEditor::setPlaying (bool shouldPlay)
 
 void FlipbookEditor::timerCallback()
 {
+    updateSpeed();
     selectFrame (currentFrame + 1 < book.getNumFrames() ? currentFrame + 1 : 0);
 }
 
@@ -2483,6 +2591,7 @@ void FlipbookEditor::redo()
 
 void FlipbookEditor::structureChanged()
 {
+    updateSpeed();   // a step of the undo as much as a frame is
     updateUndoButtons();
     frameThumbnails.clear();
     currentLayer = juce::jlimit (0, book.getNumLayers() - 1, currentLayer);
@@ -2550,6 +2659,12 @@ void FlipbookWindow::closeButtonPressed()
         if (safe != nullptr && result == 1 && safe->onClose)
             safe->onClose();
     });
+}
+
+void FlipbookWindow::activeWindowStatusChanged()
+{
+    juce::DocumentWindow::activeWindowStatusChanged();
+    editor->updateSpeed();
 }
 
 bool FlipbookWindow::closeQuietly()

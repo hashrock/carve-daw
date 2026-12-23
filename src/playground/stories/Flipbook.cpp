@@ -21,7 +21,7 @@ namespace
 
     std::unique_ptr<FlipbookEditor> editorFor (Flipbook book)
     {
-        auto editor = std::make_unique<FlipbookEditor> (std::move (book), scratchFile(), 1.0 / 12.0);
+        auto editor = std::make_unique<FlipbookEditor> (std::move (book), scratchFile());
         editor->setSize (1000, 640);
         return editor;
     }
@@ -340,6 +340,22 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
     {
         auto editor = editorFor (bouncingBall (6));
         editor->setView ({ FlipbookEditor::Backdrop::checker, true });
+        return editor;
+    });
+
+    // A speed of the file's own, and one that a clip in the song decides.
+    story.add ("Speed 24 fps", []
+    {
+        auto book = bouncingBall (6);
+        book.setFrameRate (24);
+        return editorFor (std::move (book));
+    });
+
+    story.add ("Speed from its clip", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->getClipFrameSeconds = [] { return std::optional<double> (0.25); };
+        editor->updateSpeed();
         return editor;
     });
 

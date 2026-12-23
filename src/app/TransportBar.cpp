@@ -570,6 +570,7 @@ void TransportBar::showFileMenu()
     // callback can tell "the third recent song" from "Save As".
     enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
            settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId, checkForUpdatesId, mixCheckId, resetSoundId,
+           newFlipbookId, openFlipbookId,
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
@@ -593,6 +594,9 @@ void TransportBar::showFileMenu()
 
     // The demo and the songs the app ships with, in one list.
     menu.addSubMenu (TRANS ("Open Sample Song"), samplesongmenu::build (openDemoId, firstSampleSongId));
+    menu.addSeparator();
+    menu.addItem (newFlipbookId, TRANS ("New Flipbook..."));
+    menu.addItem (openFlipbookId, TRANS ("Open Flipbook..."));
     menu.addSeparator();
     menu.addItem (saveId, TRANS ("Save"));
     menu.addItem (saveAsId, TRANS ("Save As..."));
@@ -637,6 +641,8 @@ void TransportBar::showFileMenu()
             case newId:       if (safe->onNew)      safe->onNew();      break;
             case openId:      if (safe->onOpen)     safe->onOpen();     break;
             case openDemoId:  if (safe->onOpenDemo) safe->onOpenDemo(); break;
+            case newFlipbookId:  if (safe->onNewFlipbook)  safe->onNewFlipbook();  break;
+            case openFlipbookId: if (safe->onOpenFlipbook) safe->onOpenFlipbook(); break;
             case saveId:      if (safe->onSave)     safe->onSave();     break;
             case saveAsId:    if (safe->onSaveAs)   safe->onSaveAs();   break;
             case exportId:    if (safe->onExport)   safe->onExport();   break;

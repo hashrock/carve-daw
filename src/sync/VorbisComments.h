@@ -22,7 +22,7 @@ namespace carve::sync
 // same names (names are case-insensitive, as the format says) and leaving
 // the rest alone. Returns an error, or empty on success; on an error the
 // file is untouched (except inside the App Sandbox, where the write cannot go
-// through a temporary file; see model/FileWrite.h).
+// through a temporary file; see base/FileWrite.h).
 juce::String setVorbisComments (const juce::File& oggFile, const juce::StringPairArray& comments);
 
 // Every comment in the file, names upper-cased. Empty if it is not an Ogg

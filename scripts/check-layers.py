@@ -5,7 +5,7 @@
 
 The layers, bottom up (docs/DEVELOPMENT.md, "レイヤ構成"):
 
-  base        src/base       juce_core only (PerfProbe)
+  base        src/base       juce_core only (PerfProbe, FileWrite)
   kernels     src/kernels    the generators' sound, state and MIDI: no engine, no GUI
   voice       src/voice      the singers' DSP and text: leaves
   visual      src/visual     pictures, flipbooks, GIFs: a leaf

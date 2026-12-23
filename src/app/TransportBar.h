@@ -204,6 +204,7 @@ public:
     TransportBar (model::Song songModel, juce::UndoManager& um);
 
     std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport, onExportBundle, onImportMidi,
+                          onNewFlipbook, onOpenFlipbook,
                           onOpenMixer, onToggleBrowser, onOpenVideo;
 
     // The clip properties panel's switch, on a touch screen (see

@@ -1308,7 +1308,8 @@ void GeneratorController::loadSampleIntoSelected (const juce::File& sample)
     addSamplerGenerator (sample);
 }
 
-void GeneratorController::loadPicture (std::optional<model::Generator> generator, const juce::File& picture)
+model::Generator GeneratorController::loadPicture (std::optional<model::Generator> generator, const juce::File& picture,
+                                                   std::optional<model::VisualLook::Rate> rate)
 {
     // Into the selected video track, at the playhead the way New Flipbook
     // lands. With anything else selected a new video track takes it, as a
@@ -1320,10 +1321,15 @@ void GeneratorController::loadPicture (std::optional<model::Generator> generator
         generator = addGenerator ("Video", model::Generator::visualSamplerType, nullptr);
 
     const auto slot = model::findPictureSlot (song, *generator, getPlayheadBeat ? getPlayheadBeat() : 0.0);
-    song.getPlaylist().addVisualClip (*generator, picture, slot.startBeat, slot.lengthBeats, &undoManager);
+    auto clip = song.getPlaylist().addVisualClip (*generator, picture, slot.startBeat, slot.lengthBeats, &undoManager);
+
+    if (rate)
+        model::VisualLook (clip.state).setRate (*rate, &undoManager);
 
     if (onPicturePlaced)
         onPicturePlaced();
+
+    return *generator;
 }
 
 //==============================================================================
@@ -1412,12 +1418,8 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
     const auto file = appfiles::freshChild (appfiles::flipbooks(), generator.getName(),
                                             visual::Flipbook::fileExtension);
 
-    if (! visual::Flipbook().save (file))
-    {
-        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
-                     TRANS ("Could not write") + " " + appfiles::describe (file));
+    if (! createFlipbook (file))
         return;
-    }
 
     undoManager.beginNewTransaction();
     auto playlist = song.getPlaylist();
@@ -1440,28 +1442,190 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
     editFlipbook (file);
 }
 
+bool GeneratorController::createFlipbook (const juce::File& file)
+{
+    if (visual::Flipbook().save (file))
+        return true;
+
+    showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                 TRANS ("Could not write") + " " + appfiles::describe (file));
+    return false;
+}
+
 void GeneratorController::newFlipbookIn (const juce::File& folder)
 {
     const auto file = appfiles::freshChild (folder, TRANS ("Flipbook"), visual::Flipbook::fileExtension);
 
-    if (! visual::Flipbook().save (file))
+    if (createFlipbook (file))
+        editFlipbook (file);
+}
+
+static constexpr const char* lastFlipbookDirectoryKey = "lastFlipbookDirectory";
+
+juce::File GeneratorController::getFlipbookBrowseDirectory() const
+{
+    const juce::File remembered (AppSettings::get().getValue (lastFlipbookDirectoryKey));
+    return remembered.isDirectory() ? remembered : appfiles::flipbooks();
+}
+
+void GeneratorController::rememberFlipbookDirectory (const juce::File& flipbook)
+{
+    AppSettings::get().setValue (lastFlipbookDirectoryKey, flipbook.getParentDirectory().getFullPathName());
+
+    // So that a song it is placed in can still show it at the next launch.
+    sandbox::rememberAccess (flipbook);
+}
+
+void GeneratorController::newFlipbook()
+{
+    if (appfiles::writesIntoDocuments)
     {
-        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
-                     TRANS ("Could not write") + " " + appfiles::describe (file));
+        newFlipbookIn (appfiles::flipbooks());
         return;
     }
 
-    editFlipbook (file);
+    sampleChooser = std::make_unique<juce::FileChooser> (
+        TRANS ("New Flipbook"),
+        appfiles::freshChild (getFlipbookBrowseDirectory(), TRANS ("Flipbook"), visual::Flipbook::fileExtension),
+        "*.gif");
+
+    sampleChooser->launchAsync (juce::FileBrowserComponent::saveMode
+                                    | juce::FileBrowserComponent::canSelectFiles
+                                    | juce::FileBrowserComponent::warnAboutOverwriting,
+                                [this] (const juce::FileChooser& chooser)
+    {
+        const auto chosen = chooser.getResult();
+
+        if (chosen == juce::File())
+            return;
+
+        const auto file = chosen.withFileExtension (visual::Flipbook::fileExtension);
+
+        // Replacing the one that is open: its window goes first, or it would
+        // save its drawing back over the new one.
+        if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
+            flipbookWindow.reset();
+
+        if (! createFlipbook (file))
+            return;
+
+        visual::getSharedMediaCache().invalidate (file);
+        rememberFlipbookDirectory (file);
+        editFlipbook (file);
+    });
 }
 
-void GeneratorController::editFlipbook (const juce::File& file)
+void GeneratorController::openFlipbook()
+{
+    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Open Flipbook"), getFlipbookBrowseDirectory(), "*.gif");
+
+    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                    | juce::FileBrowserComponent::canSelectFiles,
+                                [this] (const juce::FileChooser& chooser)
+    {
+        if (const auto file = sandbox::claimChosen (chooser.getURLResult()); file.existsAsFile())
+            openFlipbookFile (file);
+    });
+}
+
+void GeneratorController::openFlipbookFile (const juce::File& chosen)
+{
+    // Told apart from a file that cannot be read: a GIF from anywhere else
+    // is a perfectly good one, with no drawing in it to go on with.
+    if (! visual::Flipbook::isFlipbookFile (chosen))
+    {
+        showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open Flipbook"),
+                     TRANS ("Only a GIF drawn in Carve can be opened: <file> is not one.")
+                         .replace ("<file>", chosen.getFileName()));
+        return;
+    }
+
+    if (appfiles::canSaveInPlace (chosen))
+    {
+        if (editFlipbook (chosen))
+            rememberFlipbookDirectory (chosen);
+
+        return;
+    }
+
+    const auto copy = appfiles::freshChild (appfiles::flipbooks(), chosen.getFileNameWithoutExtension(),
+                                            visual::Flipbook::fileExtension);
+
+    if (! chosen.copyFileTo (copy))
+    {
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open Flipbook"),
+                     TRANS ("Could not write") + " " + appfiles::describe (copy));
+        return;
+    }
+
+    if (! editFlipbook (copy))
+    {
+        copy.deleteFile();   // made just now, and of no use to anyone
+        return;
+    }
+
+    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open Flipbook"),
+                 TRANS ("A copy was opened, as the file cannot be saved where it is. What you draw is saved in <file>.")
+                     .replace ("<file>", appfiles::describe (copy)));
+}
+
+std::optional<model::VisualLook::Rate> GeneratorController::findClipRate (const juce::File& file) const
+{
+    for (const auto& clip : song.getPlaylist().getVisualClips())
+        if (clip.getFile() == file)
+            return model::VisualLook (clip.state).getRate();
+
+    return std::nullopt;
+}
+
+std::optional<double> GeneratorController::getClipFrameSeconds (const juce::File& file) const
+{
+    const auto rate = findClipRate (file);
+
+    if (! rate)
+        return std::nullopt;
+
+    const auto beatSeconds = 60.0 / song.getTempoAt (0.0);
+
+    switch (*rate)
+    {
+        case model::VisualLook::Rate::sixteenth:  return beatSeconds / 4.0;
+        case model::VisualLook::Rate::eighth:     return beatSeconds / 2.0;
+        case model::VisualLook::Rate::quarter:    return beatSeconds;
+        case model::VisualLook::Rate::fps8:       return 1.0 / 8.0;
+        case model::VisualLook::Rate::fps12:      return 1.0 / 12.0;
+        case model::VisualLook::Rate::source:     break;
+    }
+
+    return std::nullopt;
+}
+
+juce::String GeneratorController::placeFlipbookInSong (const juce::File& file)
+{
+    using Rate = model::VisualLook::Rate;
+    auto rate = findClipRate (file);
+
+    // As fast as it has been playing in the editor: a second clip like the
+    // first, and the first at the file's own speed. Named where a clip's
+    // Speed has it, so the clip's panel reads as a new flipbook's does.
+    if (! rate)
+    {
+        const auto book = visual::Flipbook::load (file);
+        const auto fps = (book ? book->getFrameRate() : std::nullopt).value_or (visual::Flipbook::defaultFrameRate);
+        rate = fps == 12 ? Rate::fps12 : fps == 8 ? Rate::fps8 : Rate::source;
+    }
+
+    return TRANS ("Placed on <track>").replace ("<track>", loadPicture (getSelectedGenerator(), file, rate).getName());
+}
+
+bool GeneratorController::editFlipbook (const juce::File& file)
 {
     // Open already: brought forward, never loaded a second time -- the copy
     // on disk may be a moment behind the one in the window.
     if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
     {
         flipbookWindow->toFront (true);
-        return;
+        return true;
     }
 
     // Another one open: saved before this one is read, and left open (with
@@ -1472,7 +1636,7 @@ void GeneratorController::editFlipbook (const juce::File& file)
         {
             flipbookWindow->toFront (true);
             flipbookWindow->closeButtonPressed();
-            return;
+            return false;
         }
 
         flipbookWindow.reset();
@@ -1489,33 +1653,15 @@ void GeneratorController::editFlipbook (const juce::File& file)
                      TRANS ("Could not read") + " " + appfiles::describe (file)
                          + (damaged ? "\n\n" + TRANS ("Part of it is damaged, so it was not opened and nothing in it was changed.")
                                     : juce::String()));
-        return;
+        return false;
     }
 
-    // Played in the editor at the speed of the first clip that shows it, the
-    // song's tempo turning a note length into seconds.
-    const auto beatSeconds = 60.0 / song.getTempoAt (0.0);
-    double frameSeconds = 1.0 / 12.0;
-    auto rate = model::VisualLook::Rate::fps12;
+    auto editor = std::make_unique<FlipbookEditor> (std::move (*book), file);
 
-    for (const auto& clip : song.getPlaylist().getVisualClips())
-        if (clip.getFile() == file)
-        {
-            rate = model::VisualLook (clip.state).getRate();
-            break;
-        }
-
-    switch (rate)
-    {
-        case model::VisualLook::Rate::sixteenth:  frameSeconds = beatSeconds / 4.0; break;
-        case model::VisualLook::Rate::eighth:     frameSeconds = beatSeconds / 2.0; break;
-        case model::VisualLook::Rate::quarter:    frameSeconds = beatSeconds; break;
-        case model::VisualLook::Rate::fps8:       frameSeconds = 1.0 / 8.0; break;
-        case model::VisualLook::Rate::fps12:
-        case model::VisualLook::Rate::source:     break;
-    }
-
-    auto editor = std::make_unique<FlipbookEditor> (std::move (*book), file, frameSeconds);
+    // Played in the editor as the first clip that shows it plays it.
+    editor->getClipFrameSeconds = [this, file] { return getClipFrameSeconds (file); };
+    editor->onPlaceInSong = [this] (const juce::File& saved) { return placeFlipbookInSong (saved); };
+    editor->updateSpeed();
 
     // How the editor was last shown -- the backdrop, the panel's side -- is
     // the user's, kept with the app's settings rather than in any one file.
@@ -1543,6 +1689,7 @@ void GeneratorController::editFlipbook (const juce::File& file)
     flipbookWindow = std::make_unique<FlipbookWindow> (
         file.getFileNameWithoutExtension(), std::move (editor),
         [this] { juce::MessageManager::callAsync ([this] { flipbookWindow.reset(); }); });
+    return true;
 }
 
 void GeneratorController::clearPad (model::Generator generator, int pad)
