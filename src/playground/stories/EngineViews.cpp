@@ -582,6 +582,65 @@ namespace
     }
 }
 
+// The File menu in both its places, and what opens out of it, side by side. The
+// Mac draws the menu bar's itself: the first is its items in our own menu.
+namespace
+{
+    class FileMenuHarness : public juce::Component
+    {
+    public:
+        FileMenuHarness (filemenu::Where where, bool needsHelp)
+        {
+            setSize (1500, forTouch (560, 760));
+
+            const auto menu = filemenu::build (where, { .recentSongs = { "Summer demo.carve", "Neon.carve" }, .needsHelp = needsHelp, .checksForUpdates = needsHelp });
+            take (menu);
+
+            for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+                if (it.getItem().subMenu != nullptr)
+                    take (*it.getItem().subMenu);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (juce::Colour (0xff1e1e22));
+            juce::Point<int> at (12, 12);
+            int column = 0;
+
+            for (const auto& [image, size] : pictures)
+            {
+                if (at.y > 12 && at.y + size.y > getHeight())
+                    at = { at.x + column + 16, 12 };
+
+                g.drawImage (image, juce::Rectangle<int> (at.x, at.y, size.x, size.y).toFloat());
+                column = at.y == 12 ? size.x : juce::jmax (column, size.x);
+                at.y += size.y + 12;
+            }
+        }
+
+    private:
+        // As TransposeHarness has it: JUCE takes a menu down again at once.
+        void take (const juce::PopupMenu& menu)
+        {
+            showMenuForThisPlatform (menu, juce::PopupMenu::Options().withParentComponent (this), [] (int) {});
+
+            if (auto* shown = juce::Component::getCurrentlyModalComponent())
+                pictures.push_back ({ shown->createComponentSnapshot (shown->getLocalBounds(), true, 2.0f), { shown->getWidth(), shown->getHeight() } });
+
+            juce::PopupMenu::dismissAllActiveMenus();
+        }
+
+        std::vector<std::pair<juce::Image, juce::Point<int>>> pictures;
+    };
+}
+
+CARVE_STORY ("Song", "FileMenu")
+{
+    story.add ("Menu bar (Mac)", [] { return std::make_unique<FileMenuHarness> (filemenu::Where::menuBar, false); });
+    story.add ("Logo menu (Mac)", [] { return std::make_unique<FileMenuHarness> (filemenu::Where::logoMenu, false); });
+    story.add ("Logo menu (iPad, Windows, Linux)", [] { return std::make_unique<FileMenuHarness> (filemenu::Where::logoMenu, true); });
+}
+
 CARVE_STORY ("Song", "TransportBar")
 {
     story.add ("Stopped (Pattern mode)", transport ({}));

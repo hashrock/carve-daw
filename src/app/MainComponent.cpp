@@ -71,25 +71,14 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     analyzer = std::make_unique<plugins::MasterAnalyzer> (plugins::LiveShared::effectKey (sync::masterAnalyzerEffectId));
 
     transportBar = std::make_unique<TransportBar> (song, undoManager);
-    transportBar->onNew = [this] { newSong(); };
+    transportBar->getFileMenuContents = [this]
+    {
+        return filemenu::Contents { .recentSongs = recentSongNames(), .checksForUpdates = updates::available };
+    };
+    transportBar->onFileMenuItem = [this] (int itemId) { filemenu::choose (itemId, *this); };
     transportBar->onSave = [this] { saveSong(); };
     transportBar->onUndo = [this] { undo(); };
     transportBar->onRedo = [this] { redo(); };
-    transportBar->onSaveAs = [this] { saveSongAs(); };
-    transportBar->onOpen = [this] { openSong(); };
-    transportBar->onOpenUst = [this] { perform (Action::openUst); };
-    transportBar->onNewFlipbook = [this] { perform (Action::newFlipbook); };
-    transportBar->onOpenFlipbook = [this] { perform (Action::openFlipbook); };
-    transportBar->onOpenDemo = [this] { openDemoSong(); };
-    transportBar->getRecentSongs = [this] { return recentSongNames(); };
-    transportBar->onOpenRecent = [this] (int index) { openRecentSong (index); };
-    transportBar->onClearRecent = [this] { clearRecentSongs(); };
-    transportBar->onOpenSampleSong = [this] (int index) { openSampleSong (index); };
-    transportBar->onSettings = [this] { openSettings(); };
-    transportBar->onResetSound = [this] { resetSound(); };
-    transportBar->onSoundLibrary = [this] { openSoundLibrary(); };
-    transportBar->onAbout = [this] { if (onShowAbout) onShowAbout(); };
-    transportBar->onNotices = [this] { if (onShowNotices) onShowNotices(); };
 
     recentSongs.setMaxNumberOfItems (10);
     restoreRecentSongs();
@@ -176,7 +165,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
-    transportBar->onOpenMixCheck = [this] { openMixCheck(); };
     transportBar->onPlayModeChanged = [this] (bool on)
     {
         // Kept in the song, so it opens this way again -- unless this is
@@ -190,9 +178,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         updateAudition();
     };
     transportBar->getAuditionLengthBeats = [this] { return auditionLengthBeats(); };
-    transportBar->onExport = [this] { openExport(); };
-    transportBar->onExportBundle = [this] { exportSongBundle(); };
-    transportBar->onImportMidi = [this] { importMidiSong(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
     transportBar->onToggleProperties = [this] { toggleProperties(); };
     transportBar->onToggleKeyboard = [this]
@@ -216,10 +201,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
                               [this] { openSettings(); });
         return false;
     };
-    transportBar->onOpenGuide = [this] { openGuide(); };
-
-    if constexpr (updates::available)
-        transportBar->onCheckForUpdates = [this] { checkForUpdates (true); };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
     {
@@ -300,8 +281,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     playlist.onShowDetails = [this] { setPropertiesShown (true); };
 
-    // A flipbook clip opens its editor; any other picture has only its
-    // settings.
+    // A flipbook clip opens its editor; any other picture shows its settings,
+    // where a GIF can be made a flipbook.
     playlist.onEditVisualClip = [this] (const model::VisualClip& clip)
     {
         if (visual::Flipbook::isFlipbookFile (clip.getFile()))
@@ -323,7 +304,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     clipProperties.onEditFlipbook = [this] (const juce::File& file)
     {
-        generatorController->editFlipbook (file);
+        generatorController->editClipPicture (file);
     };
 
     // carve-core reads a file again once it has been written since (its
@@ -990,8 +971,8 @@ void MainComponent::perform (Action action)
         case Action::exportBundle:      exportSongBundle(); break;
         case Action::openUst:           openUst(); break;
         case Action::importMidi:        importMidiSong(); break;
-        case Action::newFlipbook:       generatorController->newFlipbook(); break;
-        case Action::openFlipbook:      generatorController->openFlipbook(); break;
+        case Action::closeSong:         closeSong(); break;
+        case Action::closeFrontWindow:  closeShortcut.closeFrontWindow(); break;
         case Action::undo:              undo(); break;
         case Action::redo:              redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;
@@ -1005,6 +986,10 @@ void MainComponent::perform (Action action)
         case Action::pluginManager:     openPluginManager(); break;
         case Action::settings:          openSettings(); break;
         case Action::soundLibrary:      openSoundLibrary(); break;
+        case Action::about:             if (onShowAbout) onShowAbout(); break;
+        case Action::notices:           if (onShowNotices) onShowNotices(); break;
+        case Action::analyzer:          openAnalyzer(); break;
+        case Action::mixCheck:          openMixCheck(); break;
     }
 }
 
@@ -1311,7 +1296,7 @@ void MainComponent::showPictureMenu (juce::Rectangle<int> screenArea)
     }
 
     menu.addItem (2, TRANS ("New Flipbook..."));
-    menu.addItem (3, TRANS ("Open GIF..."));
+    menu.addItem (3, TRANS ("Load GIF..."));
 
     showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                              [safe = juce::Component::SafePointer (this)] (int result)
@@ -1322,9 +1307,9 @@ void MainComponent::showPictureMenu (juce::Rectangle<int> screenArea)
         if (result == 1)
             safe->generatorController->placeOpenFlipbook();
         else if (result == 2)
-            safe->perform (Action::newFlipbook);
+            safe->generatorController->newFlipbookInSong();
         else if (result == 3)
-            safe->perform (Action::openFlipbook);
+            safe->generatorController->loadGif();
     });
 }
 

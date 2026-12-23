@@ -23,7 +23,7 @@ public:
     virtual ~MainComponentActions() = default;
 
     // Asks about unsaved work before something is about to throw it away:
-    // quitting, or replacing the song with a new, opened or demo one. Calls onResolved with true to go ahead and false to stay
+    // quitting, closing the song, or replacing it with a new, opened or demo one. Calls onResolved with true to go ahead and false to stay
     // put, and always asynchronously in spirit: the alert is, and so is the
     // save behind its first button.
     virtual void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved) = 0;
@@ -34,10 +34,11 @@ public:
     enum class Action
     {
         newSong, openSong, openUst, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
-        newFlipbook, openFlipbook,
+        closeSong,          // back to the empty song the app opens on
+        closeFrontWindow,   // or the song, when the main window is in front (CloseShortcut.h)
         undo, redo,
         toggleBrowser, toggleDetails, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
-        toggleTypingKeyboard, resetSound, openGuide, checkForUpdates
+        toggleTypingKeyboard, resetSound, openGuide, checkForUpdates, about, notices, analyzer, mixCheck
     };
 
     virtual void perform (Action) = 0;

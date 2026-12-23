@@ -342,7 +342,12 @@ void ClipPropertiesPanel::refresh()
     const bool showVisual = ! showPattern && ! showAudio && ! visualClips.empty();
 
     visualPanel.setVisible (showVisual);
-    editFlipbookButton.setVisible (showVisual && visual::Flipbook::isFlipbookFile (visualClips.front().getFile()));
+
+    // Any other GIF is made a flipbook first, in a file of its own.
+    const auto picture = showVisual ? visualClips.front().getFile() : juce::File();
+    const bool isFlipbook = showVisual && visual::Flipbook::isFlipbookFile (picture);
+    editFlipbookButton.setButtonText (isFlipbook ? TRANS ("Edit Flipbook...") : TRANS ("Edit as Flipbook..."));
+    editFlipbookButton.setVisible (isFlipbook || (picture.existsAsFile() && picture.hasFileExtension ("gif")));
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &clipHeader, &lengthLabel, &lengthSlider, &loopLabel, &transposeLabel,

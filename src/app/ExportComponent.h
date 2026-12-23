@@ -217,7 +217,7 @@ private:
     void picturesChanged (const juce::ValueTree& child);
 
     juce::Label videoNoteLabel;
-    juce::TextButton addPicturesButton { TRANS ("Draw or Open a GIF...") };
+    juce::TextButton addPicturesButton { TRANS ("Draw or Load a GIF...") };
     std::function<void (juce::Rectangle<int>)> onAddPictures;
 
     // The batch's overall progress, which the timer works out from the

@@ -14,14 +14,13 @@
 #include "LiveTweaksWatcher.h"
 #include "Localisation.h"
 #include "LongPress.h"
+#include "FileMenu.h"
 #include "MainComponentActions.h"
-#include "SampleSongMenu.h"
 #include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "Shortcuts.h"
 #include "TouchUi.h"
 #include "UpdateChecker.h"
-#include "model/SampleSongs.h"
 
 namespace carve::app
 {
@@ -347,7 +346,7 @@ private:
                              bool ticked = false)
             {
                 juce::PopupMenu::Item item (name);
-                item.itemID = id (action);
+                item.itemID = filemenu::itemId (action);
 
                 bool hasNoKey = false;
                 item.shortcutKeyDescription = shortcuts::fill (shortcut, &hasNoKey);
@@ -361,40 +360,13 @@ private:
 
             if (index == 0)
             {
-                add (Action::newSong, TRANS ("New"));
-                add (Action::openSong, TRANS ("Open..."));
-                add (Action::openUst, TRANS ("Open UST..."));
-
-                // Same list the logo menu shows, asked for as the menu opens.
-                juce::PopupMenu recentMenu;
+                // Asked for as the menu opens, for the recent songs.
+                filemenu::Contents contents;
 
                 if (const auto main = owner.getMainComponent())
-                {
-                    const auto recent = main->recentSongNames();
+                    contents.recentSongs = main->recentSongNames();
 
-                    for (int i = 0; i < recent.size(); ++i)
-                        recentMenu.addItem (firstRecentItemID + i, recent[i]);
-
-                    recentMenu.addSeparator();
-                    recentMenu.addItem (clearRecentItemID, TRANS ("Clear Menu"));
-
-                    m.addSubMenu (TRANS ("Open Recent"), recentMenu, ! recent.isEmpty());
-                }
-
-                // The demo and the songs that ship with the app, in one list.
-                m.addSubMenu (TRANS ("Open Sample Song"),
-                              samplesongmenu::build (id (Action::openDemoSong), firstSampleSongItemID));
-                m.addSeparator();
-                add (Action::newFlipbook, TRANS ("New Flipbook..."));
-                add (Action::openFlipbook, TRANS ("Open GIF..."));
-                m.addSeparator();
-                add (Action::save, TRANS ("Save"), "Cmd+S");
-                add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");
-                m.addSeparator();
-                add (Action::exportWav, TRANS ("Export..."), "<exportSong>");
-                add (Action::exportBundle, TRANS ("Export Song with Media..."));
-                m.addSeparator();
-                add (Action::importMidi, TRANS ("Import MIDI as Song..."));
+                return filemenu::build (filemenu::Where::menuBar, contents);
             }
             else if (index == 1)
             {
@@ -466,30 +438,10 @@ private:
             }
 
             if (auto main = owner.getMainComponent())
-            {
-                if (itemID == clearRecentItemID)
-                    main->clearRecentSongs();
-                else if (itemID >= firstSampleSongItemID)
-                    main->openSampleSong (itemID - firstSampleSongItemID);
-                else if (itemID >= firstRecentItemID)
-                    main->openRecentSong (itemID - firstRecentItemID);
-                else
-                    main->perform (static_cast<MainComponentActions::Action> (itemID - 1));
-            }
+                filemenu::choose (itemID, *main);
         }
 
     private:
-        // Menu ids must be non-zero, hence the offset.
-        static int id (MainComponentActions::Action action)  { return static_cast<int> (action) + 1; }
-
-        // Above every id() an Action can take, so Open Recent's items and the
-        // fixed ones share the one callback. The recents are capped at ten,
-        // and the sample songs start far enough above them that neither list
-        // has to know the other's length.
-        static constexpr int firstRecentItemID = 100;
-        static constexpr int clearRecentItemID = 150;
-        static constexpr int firstSampleSongItemID = 200;
-
         Application& owner;
     };
 

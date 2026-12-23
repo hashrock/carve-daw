@@ -276,13 +276,23 @@ public:
     // onto the playlist from there.
     void newFlipbookIn (const juce::File& folder);
 
-    // New Flipbook and Open GIF in the app's own menus: a file, and
-    // nothing to do with the song. On the desktop the user says where a new
-    // one goes; on the iPad it goes with the others the app made. One opened
-    // on the iPad from where it cannot be saved is copied there first, and
-    // the user told.
-    void newFlipbook();
-    void openFlipbook();
+    // The export's Draw or Load a GIF, for a song with nothing to watch: a new
+    // flipbook, or a GIF from a file, on the video track selected, else the
+    // song's first, else a new one, at the playhead.
+    void newFlipbookInSong();
+
+    // The same from a video track's own menu, onto that one. The GIF is played
+    // as it is; its clip can make a flipbook of it (editClipPicture).
+    void loadGif (const juce::String& generatorId = {});
+
+    // Edit Flipbook on a clip: the flipbook it shows, or, for any other GIF, a
+    // flipbook made of it first, which the clips that show the GIF then show
+    // instead.
+    void editClipPicture (const juce::File&);
+
+    // The editor's window, saved and closed. False when it could not be
+    // saved: it is still open, asking what to do.
+    bool closeFlipbook();
 
     // A UST just opened (model/UstSongImport.h): its first singer selected,
     // or, where some have no voicebank to sing them, the first of those, and
@@ -397,16 +407,18 @@ private:
                                   std::optional<model::VisualLook::Rate> rate = std::nullopt);
 
     bool createFlipbook (const juce::File&);
-    void openFlipbookFile (const juce::File&);
+    std::optional<model::Generator> findVideoTrack() const;
+
+    // A flipbook's own speed, as a clip's Speed names it.
+    static model::VisualLook::Rate getFlipbookRate (const juce::File&);
 
     // A GIF that is no flipbook made one (visual/FlipbookImport.h), saved
-    // beside it as "<name> (Flipbook).gif" and opened. The GIF itself is
-    // never written to.
+    // beside it as "<name> (Flipbook).gif", put in its clips' place and
+    // opened. The GIF itself is never written to.
     void importGifAsFlipbook (const juce::File& gif);
     class GifImport;
     std::unique_ptr<GifImport> gifImport;
-    void rememberFlipbookDirectory (const juce::File& flipbook);
-    juce::File getFlipbookBrowseDirectory() const;
+    juce::File getGifBrowseDirectory() const;
 
     // The Speed of the first clip that shows a file, or none.
     std::optional<model::VisualLook::Rate> findClipRate (const juce::File&) const;

@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "CarveLogo.h"
+#include "FileMenu.h"
 #include "Fonts.h"
 #include "IconButton.h"
 #include "KnobPanel.h"
@@ -203,9 +204,12 @@ class TransportBar : public juce::Component,
 public:
     TransportBar (model::Song songModel, juce::UndoManager& um);
 
-    std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport, onExportBundle, onImportMidi,
-                          onNewFlipbook, onOpenFlipbook, onOpenUst,
-                          onOpenMixer, onToggleBrowser, onOpenVideo;
+    std::function<void()> onSave, onOpenMixer, onToggleBrowser, onOpenVideo;
+
+    // The logo menu (FileMenu.h): what it lists, asked for as it is built so
+    // that it can never be stale, and the item chosen, for filemenu::choose.
+    std::function<filemenu::Contents()> getFileMenuContents;
+    std::function<void (int itemId)> onFileMenuItem;
 
     // The details pane's switch (see MainComponent::setPropertiesShown).
     std::function<void()> onToggleProperties;
@@ -223,24 +227,6 @@ public:
     // Whether the song has anything to watch: the Video button is there only
     // while it has a visual sampler.
     void setVideoAvailable (bool available);
-
-    // In the logo menu wherever there is no macOS application menu to hold
-    // them.
-    std::function<void()> onSettings, onAbout, onNotices, onSoundLibrary;
-
-    // Reset Sound, in the logo menu: the only menu there is on the iPad.
-    std::function<void()> onResetSound;
-
-    // Open Recent, in the logo menu. The names are asked for as the menu is
-    // built rather than pushed in when they change, so the submenu can never
-    // be stale; the index picked is an index into that same list.
-    std::function<juce::StringArray()> getRecentSongs;
-    std::function<void (int index)> onOpenRecent;
-    std::function<void()> onClearRecent;   // the submenu's last item, "Clear Menu"
-
-    // Open Sample Song, beside it: the list comes from the model, so only
-    // the choice has to be handed back.
-    std::function<void (int index)> onOpenSampleSong;
 
     // Record was pressed. The bar has already started the transport if it
     // needed starting -- recording into a transport that is not moving would
@@ -286,18 +272,8 @@ public:
     // or while stopped -- togglePlay sets the range afresh on the next play.
     void refreshPatternLoop();
 
-    // Help > Quick Start Guide, in the logo menu where there is no menu bar.
-    std::function<void()> onOpenGuide;
-
-    // Check for Updates..., in the logo menu where there is no menu bar --
-    // and only in a build that checks (updates::available).
-    std::function<void()> onCheckForUpdates;
-
-    // The mastering analyzer: File > Analyzer..., shift-cmd-A, or a click on
-    // the master meter.
+    // The mastering analyzer: a click on the master meter.
     std::function<void()> onOpenAnalyzer;
-    // Mix Check (MixCheckWindow.h); its menu item only when set.
-    std::function<void()> onOpenMixCheck;
 
     // Mastering mode, lit at the top while it is on: what comes out then is
     // the mix through the mastering chain, louder and limited, and the only

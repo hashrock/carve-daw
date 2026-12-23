@@ -1378,6 +1378,9 @@ target_sources(carve PRIVATE
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
+    src/app/FileMenu.h
+    src/app/SampleSongMenu.h
+    src/app/CloseShortcut.h
     src/app/OnScreenKeyboard.h
     src/app/TypingKeyboard.cpp
     src/app/TimeSigSupport.h
@@ -1828,6 +1831,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
         tests/ShortcutsTests.cpp
+        # The File menu in both its places, and Cmd+W.
+        tests/FileMenuTests.cpp
         src/app/Shortcuts.cpp
         src/app/PianoRollComponent.cpp
         src/app/PianoRollPaint.cpp

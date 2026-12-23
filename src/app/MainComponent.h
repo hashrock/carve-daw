@@ -26,6 +26,7 @@
 #include "ActivityIndicator.h"
 #include "TransientMessage.h"
 #include "PlaylistEmptyHint.h"
+#include "CloseShortcut.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
 #include "DetailsPane.h"
@@ -134,6 +135,7 @@ private:
     juce::File songSaveFolder() const;
     bool writeSongTo (const juce::File& file);
     void newSong();
+    void closeSong();
     void openSong();
     void openSongFile (const juce::File&);   // says so first (ActivityIndicator::runAfterShowing)
     void openSongFileNow (const juce::File&);
@@ -417,6 +419,7 @@ private:
 
     // Under the playlist's rows while it has nothing in it.
     PlaylistEmptyHint emptyHint;
+    CloseShortcut closeShortcut { *this, [this] { closeSong(); } };
     void updateEmptyHint();
     void showSampleSongMenu (juce::Rectangle<int> screenArea);
 

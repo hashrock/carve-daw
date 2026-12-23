@@ -215,7 +215,7 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
 
     styleLabel (videoNoteLabel, dimTextColour, fonts::small);
     videoNoteLabel.setJustificationType (juce::Justification::topLeft);
-    videoNoteLabel.setText (TRANS ("A video (MP4) needs a picture in the song: open a Flipbook and press Place in Song."), juce::dontSendNotification);
+    videoNoteLabel.setText (TRANS ("A video (MP4) needs a picture in the song: draw a Flipbook or load a GIF, and it goes on a Video track."), juce::dontSendNotification);
     addPicturesButton.onClick = [this]
     {
         if (onAddPictures)

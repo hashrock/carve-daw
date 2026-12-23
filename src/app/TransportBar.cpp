@@ -2,8 +2,6 @@
 #include "AppSettings.h"
 #include "FaderTaper.h"
 #include "base/PerfProbe.h"
-#include "model/SampleSongs.h"
-#include "SampleSongMenu.h"
 #include "Fonts.h"
 #include "TouchUi.h"
 #include "KeyNames.h"
@@ -564,114 +562,12 @@ void TransportBar::setListeningToReference (bool listening)
 
 void TransportBar::showFileMenu()
 {
-    // The recent songs get IDs of their own above the fixed items, so one
-    // callback can tell "the third recent song" from "Save As".
-    enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
-           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId, checkForUpdatesId, mixCheckId, resetSoundId,
-           newFlipbookId, openFlipbookId, openUstId,
-           firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
-
-    juce::PopupMenu menu;
-    menu.addItem (newId, TRANS ("New"));
-    menu.addItem (openId, TRANS ("Open..."));
-    menu.addItem (openUstId, TRANS ("Open UST..."));
-
-    const auto recent = getRecentSongs != nullptr ? getRecentSongs() : juce::StringArray();
-    juce::PopupMenu recentMenu;
-
-    for (int i = 0; i < recent.size(); ++i)
-        recentMenu.addItem (firstRecentId + i, recent[i]);
-
-    // At the end, as in every Mac app's Open Recent. No confirmation: what it
-    // throws away is a list of shortcuts, not anything that was made.
-    recentMenu.addSeparator();
-    recentMenu.addItem (clearRecentId, TRANS ("Clear Menu"));
-
-    // Shown greyed rather than hidden when there is nothing in it: a menu that
-    // grows an item is harder to learn than one whose item is dim at first.
-    menu.addSubMenu (TRANS ("Open Recent"), recentMenu, ! recent.isEmpty());
-
-    // The demo and the songs the app ships with, in one list.
-    menu.addSubMenu (TRANS ("Open Sample Song"), samplesongmenu::build (openDemoId, firstSampleSongId));
-    menu.addSeparator();
-    menu.addItem (newFlipbookId, TRANS ("New Flipbook..."));
-    menu.addItem (openFlipbookId, TRANS ("Open GIF..."));
-    menu.addSeparator();
-    menu.addItem (saveId, TRANS ("Save"));
-    menu.addItem (saveAsId, TRANS ("Save As..."));
-    menu.addSeparator();
-    menu.addItem (exportId, TRANS ("Export..."));
-    menu.addItem (exportBundleId, TRANS ("Export Song with Media..."));
-    menu.addItem (importMidiId, TRANS ("Import MIDI as Song..."));
-    menu.addItem (analyzerId, TRANS ("Analyzer..."));
-    if (onOpenMixCheck != nullptr)
-        menu.addItem (mixCheckId, TRANS ("Mix Check..."));
-    menu.addSeparator();
-    menu.addItem (resetSoundId, TRANS ("Reset Sound"));
-    menu.addSeparator();
-    menu.addItem (soundLibraryId, TRANS ("Sound Library..."));
-
-    // Here on every system, the application menu notwithstanding: a student
-    // looking for the settings looks in the app's own menu first, not at the
-    // top of the screen.
-    menu.addItem (settingsId, TRANS ("Settings..."));
-
-    // On macOS these two are in the application menu, at the top of the
-    // screen. Anywhere else this menu is the only one there is, and About is
-    // not optional: it is where the licence terms are shown.
-   #if ! JUCE_MAC
-    menu.addSeparator();
-    menu.addItem (aboutId, TRANS ("About <name>").replace ("<name>", "Carve DAW"));
-    menu.addItem (noticesId, TRANS ("Third-Party Notices..."));
-    menu.addItem (guideId, TRANS ("Quick Start Guide"));
-
-    if (onCheckForUpdates != nullptr)
-        menu.addItem (checkForUpdatesId, TRANS ("Check for Updates..."));
-   #endif
-
-    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (logoButton),
-                        [safe = juce::Component::SafePointer (this)] (int result)
+    showMenuForThisPlatform (filemenu::build (filemenu::Where::logoMenu, getFileMenuContents ? getFileMenuContents() : filemenu::Contents()),
+                             juce::PopupMenu::Options().withTargetComponent (logoButton),
+                             [safe = juce::Component::SafePointer (this)] (int result)
     {
-        if (safe == nullptr)
-            return;
-
-        switch (result)
-        {
-            case newId:       if (safe->onNew)      safe->onNew();      break;
-            case openId:      if (safe->onOpen)     safe->onOpen();     break;
-            case openDemoId:  if (safe->onOpenDemo) safe->onOpenDemo(); break;
-            case openUstId:   if (safe->onOpenUst)  safe->onOpenUst();  break;
-            case newFlipbookId:  if (safe->onNewFlipbook)  safe->onNewFlipbook();  break;
-            case openFlipbookId: if (safe->onOpenFlipbook) safe->onOpenFlipbook(); break;
-            case saveId:      if (safe->onSave)     safe->onSave();     break;
-            case saveAsId:    if (safe->onSaveAs)   safe->onSaveAs();   break;
-            case exportId:    if (safe->onExport)   safe->onExport();   break;
-            case exportBundleId: if (safe->onExportBundle) safe->onExportBundle(); break;
-            case importMidiId: if (safe->onImportMidi) safe->onImportMidi(); break;
-            case analyzerId:  if (safe->onOpenAnalyzer) safe->onOpenAnalyzer(); break;
-            case mixCheckId:  if (safe->onOpenMixCheck) safe->onOpenMixCheck(); break;
-            case settingsId:  if (safe->onSettings) safe->onSettings(); break;
-            case aboutId:     if (safe->onAbout)    safe->onAbout();    break;
-            case noticesId:   if (safe->onNotices)  safe->onNotices();  break;
-            case guideId:     if (safe->onOpenGuide) safe->onOpenGuide(); break;
-            case checkForUpdatesId: if (safe->onCheckForUpdates) safe->onCheckForUpdates(); break;
-            case resetSoundId:   if (safe->onResetSound) safe->onResetSound(); break;
-            case soundLibraryId: if (safe->onSoundLibrary) safe->onSoundLibrary(); break;
-            case clearRecentId:  if (safe->onClearRecent)  safe->onClearRecent();  break;
-
-            default:
-                if (result >= firstSampleSongId)
-                {
-                    if (safe->onOpenSampleSong != nullptr)
-                        safe->onOpenSampleSong (result - firstSampleSongId);
-                }
-                else if (result >= firstRecentId && safe->onOpenRecent != nullptr)
-                {
-                    safe->onOpenRecent (result - firstRecentId);
-                }
-
-                break;
-        }
+        if (safe != nullptr && safe->onFileMenuItem)
+            safe->onFileMenuItem (result);
     });
 }
 

@@ -54,7 +54,8 @@ public:
     // Every selected placement, of whatever kind; the panel sorts them.
     void setSelection (const std::vector<model::PlaylistItem>&);
 
-    // Edit Flipbook: the host owns the editor window.
+    // Edit Flipbook, or Edit as Flipbook on another GIF: the host owns the
+    // editor window.
     std::function<void (const juce::File&)> onEditFlipbook;
 
     // The Reload button: the host owns the engine sync, which is what has to

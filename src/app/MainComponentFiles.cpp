@@ -813,6 +813,23 @@ void MainComponent::newSong()
     });
 }
 
+void MainComponent::closeSong()
+{
+    confirmDiscardChanges ([safe = juce::Component::SafePointer (this)] (bool goAhead)
+    {
+        // One of its flipbooks cannot be saved: it stays, and says so.
+        if (safe == nullptr || ! goAhead || ! safe->generatorController->closeFlipbook())
+            return;
+
+        // As the app opens: on an empty song, and with none of the windows
+        // that look at one.
+        safe->analyzerWindow.reset();
+        safe->mixCheckWindow.reset();
+        safe->loadSong (model::Song::create ("Untitled"));
+        safe->playlistViewport.setViewPosition (0, 0);
+    });
+}
+
 void MainComponent::openDemoSong()
 {
     // The demo has no file behind it: it opens as an unsaved "Untitled", so

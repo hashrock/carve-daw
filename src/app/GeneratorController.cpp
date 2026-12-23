@@ -1628,71 +1628,71 @@ void GeneratorController::newFlipbookIn (const juce::File& folder)
         editFlipbook (file);
 }
 
-static constexpr const char* lastFlipbookDirectoryKey = "lastFlipbookDirectory";
+// The key is from when the menus opened flipbooks.
+static constexpr const char* lastGifDirectoryKey = "lastFlipbookDirectory";
 
-juce::File GeneratorController::getFlipbookBrowseDirectory() const
+juce::File GeneratorController::getGifBrowseDirectory() const
 {
-    const juce::File remembered (AppSettings::get().getValue (lastFlipbookDirectoryKey));
+    const juce::File remembered (AppSettings::get().getValue (lastGifDirectoryKey));
     return remembered.isDirectory() ? remembered : appfiles::flipbooks();
 }
 
-void GeneratorController::rememberFlipbookDirectory (const juce::File& flipbook)
+std::optional<model::Generator> GeneratorController::findVideoTrack() const
 {
-    AppSettings::get().setValue (lastFlipbookDirectoryKey, flipbook.getParentDirectory().getFullPathName());
+    const auto isVideo = [] (const model::Generator& generator) { return generator.getTypeInfo().family == model::GeneratorFamily::visual; };
 
-    // So that a song it is placed in can still show it at the next launch.
-    sandbox::rememberAccess (flipbook);
+    if (auto selected = getSelectedGenerator(); selected && isVideo (*selected))
+        return selected;
+
+    for (const auto& generator : song.getGenerators())
+        if (isVideo (generator))
+            return generator;
+
+    return std::nullopt;
 }
 
-void GeneratorController::newFlipbook()
+void GeneratorController::newFlipbookInSong()
 {
-    if (appfiles::writesIntoDocuments)
-    {
-        newFlipbookIn (appfiles::flipbooks());
+    const auto track = findVideoTrack();
+    const auto file = appfiles::freshChild (appfiles::flipbooks(), track ? track->getName() : "Video",
+                                            visual::Flipbook::fileExtension);
+
+    if (! createFlipbook (file))
         return;
-    }
 
-    sampleChooser = std::make_unique<juce::FileChooser> (
-        TRANS ("New Flipbook"),
-        appfiles::freshChild (getFlipbookBrowseDirectory(), TRANS ("Flipbook"), visual::Flipbook::fileExtension),
-        "*.gif");
-
-    sampleChooser->launchAsync (juce::FileBrowserComponent::saveMode
-                                    | juce::FileBrowserComponent::canSelectFiles
-                                    | juce::FileBrowserComponent::warnAboutOverwriting,
-                                [this] (const juce::FileChooser& chooser)
-    {
-        const auto chosen = chooser.getResult();
-
-        if (chosen == juce::File())
-            return;
-
-        const auto file = chosen.withFileExtension (visual::Flipbook::fileExtension);
-
-        // Replacing the one that is open: its window goes first, or it would
-        // save its drawing back over the new one.
-        if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
-            flipbookWindow.reset();
-
-        if (! createFlipbook (file))
-            return;
-
-        visual::getSharedMediaCache().invalidate (file);
-        rememberFlipbookDirectory (file);
-        editFlipbook (file);
-    });
+    loadPicture (track, file, model::VisualLook::Rate::fps12);
+    editFlipbook (file);
 }
 
-void GeneratorController::openFlipbook()
+void GeneratorController::loadGif (const juce::String& generatorId)
 {
-    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Open GIF"), getFlipbookBrowseDirectory(), "*.gif");
+    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Load GIF"), getGifBrowseDirectory(), "*.gif");
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectFiles,
-                                [this] (const juce::FileChooser& chooser)
+                                [this, generatorId] (const juce::FileChooser& chooser)
     {
-        if (const auto file = takeChosenFile (chooser.getURLResult()); file.existsAsFile())
-            openFlipbookFile (file);
+        const auto file = takeChosenFile (chooser.getURLResult());
+
+        if (! file.existsAsFile())
+            return;
+
+        if (const auto media = visual::getSharedMediaCache().get (file); media == nullptr || media->frames.empty())
+        {
+            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Load GIF"), TRANS ("Could not read") + " " + appfiles::describe (file));
+            return;
+        }
+
+        // Where the next chooser starts, and so that the song can still show
+        // it at the next launch.
+        AppSettings::get().setValue (lastGifDirectoryKey, file.getParentDirectory().getFullPathName());
+        sandbox::rememberAccess (file);
+
+        // Its row may be gone by now.
+        auto track = generatorId.isEmpty() ? findVideoTrack() : song.findGenerator (generatorId);
+
+        if (track || generatorId.isEmpty())
+            loadPicture (track, file, visual::Flipbook::isFlipbookFile (file) ? std::optional (getFlipbookRate (file)) : std::nullopt);
     });
 }
 
@@ -1777,7 +1777,7 @@ void GeneratorController::importGifAsFlipbook (const juce::File& gif)
 {
     if (gifImport != nullptr)
     {
-        showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open GIF"),
+        showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Edit Flipbook"),
                      TRANS ("<file> is still being opened. Try again once it is done.")
                          .replace ("<file>", gifImport->getFile().getFileName()));
         return;
@@ -1799,24 +1799,41 @@ void GeneratorController::importGifAsFlipbook (const juce::File& gif)
 
         if (! outcome->imported)
         {
-            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open GIF"), TRANS ("Could not read") + " " + appfiles::describe (gif));
+            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"), TRANS ("Could not read") + " " + appfiles::describe (gif));
             return;
         }
 
         if (outcome->saved == juce::File())
         {
-            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open GIF"),
+            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
                          TRANS ("Could not write") + " " + appfiles::describe (appfiles::flipbooks()));
             return;
         }
+
+        // Every clip that shows the GIF, as every clip that shows a flipbook
+        // changes with it. None may be left: undone, or another song opened.
+        std::vector<model::VisualClip> showing;
+
+        for (const auto& clip : song.getPlaylist().getVisualClips())
+            if (clip.getFile() == gif)
+                showing.push_back (clip);
+
+        if (showing.empty())
+        {
+            outcome->saved.deleteFile();   // made just now, and of no use to anyone
+            return;
+        }
+
+        sandbox::rememberAccess (outcome->saved);
+        undoManager.beginNewTransaction();
+
+        for (auto& clip : showing)
+            clip.setFile (outcome->saved, &undoManager);
 
         if (! editFlipbook (outcome->saved))
             return;
 
         const bool beside = outcome->saved.getParentDirectory() == gif.getParentDirectory();
-
-        if (beside)
-            rememberFlipbookDirectory (outcome->saved);
 
         // Only what the user would not see for themselves.
         juce::StringArray notes;
@@ -1835,7 +1852,7 @@ void GeneratorController::importGifAsFlipbook (const juce::File& gif)
         if (! notes.isEmpty())
         {
             notes.add (TRANS ("The original GIF was not changed."));
-            showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open GIF"), notes.joinIntoString ("\n\n"));
+            showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Edit Flipbook"), notes.joinIntoString ("\n\n"));
         }
     });
 }
@@ -1849,43 +1866,14 @@ std::optional<ActivityIndicator::Activity> GeneratorController::getGifImporting(
                                          gifImport->getProgress() };
 }
 
-void GeneratorController::openFlipbookFile (const juce::File& chosen)
+void GeneratorController::editClipPicture (const juce::File& file)
 {
     // A GIF from anywhere else has no drawing in it to go on with: one is
     // made from its pictures, in a file of its own.
-    if (! visual::Flipbook::isFlipbookFile (chosen))
-    {
-        importGifAsFlipbook (chosen);
-        return;
-    }
-
-    if (appfiles::canSaveInPlace (chosen))
-    {
-        if (editFlipbook (chosen))
-            rememberFlipbookDirectory (chosen);
-
-        return;
-    }
-
-    const auto copy = appfiles::freshChild (appfiles::flipbooks(), chosen.getFileNameWithoutExtension(),
-                                            visual::Flipbook::fileExtension);
-
-    if (! chosen.copyFileTo (copy))
-    {
-        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open GIF"),
-                     TRANS ("Could not write") + " " + appfiles::describe (copy));
-        return;
-    }
-
-    if (! editFlipbook (copy))
-    {
-        copy.deleteFile();   // made just now, and of no use to anyone
-        return;
-    }
-
-    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Open GIF"),
-                 TRANS ("A copy was opened, as the file cannot be saved where it is. What you draw is saved in <file>.")
-                     .replace ("<file>", appfiles::describe (copy)));
+    if (visual::Flipbook::isFlipbookFile (file))
+        editFlipbook (file);
+    else
+        importGifAsFlipbook (file);
 }
 
 std::optional<model::VisualLook::Rate> GeneratorController::findClipRate (const juce::File& file) const
@@ -1919,20 +1907,26 @@ std::optional<double> GeneratorController::getClipFrameSeconds (const juce::File
     return std::nullopt;
 }
 
-juce::String GeneratorController::placeFlipbookInSong (const juce::File& file)
+model::VisualLook::Rate GeneratorController::getFlipbookRate (const juce::File& file)
 {
     using Rate = model::VisualLook::Rate;
-    auto rate = findClipRate (file);
+    const auto book = visual::Flipbook::load (file);
 
-    // As fast as it has been playing in the editor: a second clip like the
-    // first, and the first at the file's own speed. Named where a clip's
-    // Speed has it, so the clip's panel reads as a new flipbook's does.
-    if (! rate)
+    // Named where a clip's Speed has it, so the clip's panel reads as a new
+    // flipbook's does.
+    switch ((book ? book->getFrameRate() : std::nullopt).value_or (visual::Flipbook::defaultFrameRate))
     {
-        const auto book = visual::Flipbook::load (file);
-        const auto fps = (book ? book->getFrameRate() : std::nullopt).value_or (visual::Flipbook::defaultFrameRate);
-        rate = fps == 12 ? Rate::fps12 : fps == 8 ? Rate::fps8 : Rate::source;
+        case 8:   return Rate::fps8;
+        case 12:  return Rate::fps12;
+        default:  return Rate::source;
     }
+}
+
+juce::String GeneratorController::placeFlipbookInSong (const juce::File& file)
+{
+    // As fast as it has been playing in the editor: a second clip like the
+    // first, and the first at the file's own speed.
+    const auto rate = findClipRate (file).value_or (getFlipbookRate (file));
 
     return TRANS ("Placed on <track>").replace ("<track>", loadPicture (getSelectedGenerator(), file, rate).getName());
 }
@@ -1951,6 +1945,22 @@ void GeneratorController::placeOpenFlipbook()
         flipbookWindow->getEditor().placeInSong();
 }
 
+bool GeneratorController::closeFlipbook()
+{
+    if (flipbookWindow == nullptr)
+        return true;
+
+    if (! flipbookWindow->closeQuietly())
+    {
+        flipbookWindow->toFront (true);
+        flipbookWindow->closeButtonPressed();   // asks what to do
+        return false;
+    }
+
+    flipbookWindow.reset();
+    return true;
+}
+
 bool GeneratorController::editFlipbook (const juce::File& file)
 {
     // Open already: brought forward, never loaded a second time -- the copy
@@ -1963,17 +1973,8 @@ bool GeneratorController::editFlipbook (const juce::File& file)
 
     // Another one open: saved before this one is read, and left open (with
     // the user told) if it cannot be.
-    if (flipbookWindow != nullptr)
-    {
-        if (! flipbookWindow->closeQuietly())
-        {
-            flipbookWindow->toFront (true);
-            flipbookWindow->closeButtonPressed();
-            return false;
-        }
-
-        flipbookWindow.reset();
-    }
+    if (! closeFlipbook())
+        return false;
 
     bool damaged = false;
     auto book = visual::Flipbook::load (file, &damaged);
@@ -2456,9 +2457,12 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
     menu.addItem (3, TRANS ("Duplicate"));
 
     // A video track's one thing to make here: its pictures come from the
-    // browser, but a flipbook is drawn from nothing.
+    // browser or a file, but a flipbook is drawn from nothing.
     if (generator->isVisualSampler())
+    {
         menu.addItem (6, TRANS ("New Flipbook..."));
+        menu.addItem (9, TRANS ("Load GIF..."));
+    }
 
     // What a sung part and its backing need when they are out of time, or
     // sung by the wrong voice.
@@ -2531,6 +2535,8 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
             if (auto target = song.findGenerator (generatorId))
                 newFlipbook (*target, getPlayheadBeat ? getPlayheadBeat() : 0.0);
         }
+        else if (result == 9)
+            loadGif (generatorId);
         else if (result == 7 && onSetOffset)
             onSetOffset (generatorId);
         else if (result == 8)
