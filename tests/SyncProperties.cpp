@@ -673,6 +673,50 @@ std::vector<std::tuple<double, int, int>> controllersOf (const Song& song, const
 }
 }
 
+// A clip moved before the song's start plays its pattern from there: what is
+// left sounds where it did in the pattern, that much sooner, and moving it
+// back plays all of it again.
+TEST_CASE ("A clip that leaves its pattern's head out plays the rest", "[sync]")
+{
+    auto song = Song::create ("Offset");
+    song.setTempo (120.0, nullptr);
+    auto synth = song.addGenerator ("Lead", Generator::synthType, nullptr);
+    auto pattern = synth.createPattern (nullptr, 16.0);
+
+    for (int beat = 0; beat < 16; ++beat)
+        pattern.addNote (beat, 1.0, 40 + beat, 100, nullptr);
+
+    auto clip = song.getPlaylist().addClip (synth, pattern, 0.0, nullptr);
+
+    auto played = [&]
+    {
+        std::vector<std::pair<double, int>> notes;
+
+        for (const auto& compiled : sync::detail::compileClips (song, synth, sync::tempoSequenceOf (song), nullptr, nullptr, nullptr, 0.0))
+            for (const auto& note : compiled.notes)
+                notes.emplace_back (compiled.startBeat + note.startBeats, note.pitch);
+
+        std::sort (notes.begin(), notes.end());
+        return notes;
+    };
+
+    const auto whole = played();
+    REQUIRE (whole.size() == 16);
+
+    PlaylistItem (clip.state).moveHeadTo (-1.5, song, nullptr);   // three beats
+    const auto rest = played();
+    REQUIRE (rest.size() == 13);
+
+    for (size_t i = 0; i < rest.size(); ++i)
+    {
+        CHECK (std::abs (rest[i].first - (whole[i + 3].first - 3.0)) < 1.0e-9);
+        CHECK (rest[i].second == whole[i + 3].second);
+    }
+
+    PlaylistItem (clip.state).moveHeadTo (0.0, song, nullptr);
+    CHECK (played() == whole);
+}
+
 // A pattern's pitch-wheel curve reaches its clips as controller events, back
 // at rest by the end, and only on an instrument that reads the wheel.
 TEST_CASE ("A drawn bend is played as the pitch wheel", "[sync][controllers]")

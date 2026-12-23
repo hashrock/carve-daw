@@ -304,6 +304,15 @@ void MainComponent::addActivitySources()
                           midiImport->getProgress() };
     });
 
+    // A UST being read, its backing unpacked (UstOpenThread).
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        if (ustOpening == nullptr)
+            return std::nullopt;
+
+        return Activity { TRANS ("Opening <file>...").replace ("<file>", ActivityIndicator::shortName (ustOpening->getFile().getFileName())), {} };
+    });
+
     // A voicebank's zip being unpacked on its own thread (#166).
     activity.addSource ([this]() -> std::optional<Activity>
     {
@@ -352,6 +361,146 @@ void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
 
     if (! result.generators.empty())
         generatorController->selectGenerator (result.generators.front().getId());
+}
+
+//==============================================================================
+// A UST and its backing
+
+// Where the last UST and the last backing were: they are handed out together.
+static constexpr const char* lastUstDirectoryKey = "lastUstDirectory";
+
+static juce::File ustBrowseDirectory()
+{
+    const juce::File remembered (AppSettings::get().getValue (lastUstDirectoryKey));
+    return remembered.isDirectory() ? remembered
+                                    : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads");
+}
+
+void MainComponent::openUst()
+{
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open UST"), ustBrowseDirectory(), model::ustsong::fileWildcard);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
+    {
+        juce::Array<juce::File> chosen;
+
+        for (const auto& url : chooser.getURLResults())
+            if (const auto file = sandbox::claimChosen (url); file.existsAsFile())
+                chosen.add (file);
+
+        if (safe != nullptr && ! chosen.isEmpty())
+            safe->openUstFiles (chosen);
+    });
+}
+
+void MainComponent::openUstFiles (const juce::Array<juce::File>& files)
+{
+    if (ustOpening != nullptr || files.isEmpty())
+        return;
+
+    AppSettings::get().setValue (lastUstDirectoryKey, files.getFirst().getParentDirectory().getFullPathName());
+
+    ustOpening = std::make_unique<UstOpenThread> (files, generatorController->getLastVoicebank(),
+                                                  [safe = juce::Component::SafePointer (this)] (UstOpenThread::Outcome outcome)
+    {
+        if (safe != nullptr)
+            safe->finishUstOpen (std::make_shared<UstOpenThread::Outcome> (std::move (outcome)));
+    });
+}
+
+void MainComponent::finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>& outcome)
+{
+    ustOpening.reset();
+
+    if (! outcome->prepared)
+    {
+        const auto& unreadable = outcome->reading.unreadable;
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open failed"),
+                           unreadable.isEmpty() ? TRANS ("There is no UST in <file>.").replace ("<file>", outcome->files.getFirst().getFileName())
+                                                : TRANS ("Could not read <file> as a UTAU sequence.").replace ("<file>", unreadable[0]));
+        return;
+    }
+
+    // The backing was here first: the UST joins it.
+    if (model::ustsong::takesParts (song))
+    {
+        addUst (*outcome);
+        return;
+    }
+
+    confirmDiscardChanges ([safe = juce::Component::SafePointer (this), outcome] (bool goAhead)
+    {
+        if (safe == nullptr || ! goAhead)
+            return;
+
+        safe->loadSong (model::Song::create ("Untitled"));
+        safe->addUst (*outcome);
+    });
+}
+
+void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
+{
+    // An edit like any other, a new song's too: undone in one step, and asked
+    // about before it is thrown away.
+    undoManager.beginNewTransaction();
+    const auto result = model::ustsong::commit (*outcome.prepared, song, outcome.backing, TRANS ("Backing"), &undoManager);
+
+    // It is on the playlist, and Pattern mode would play none of it.
+    transportBar->setPatternMode (false);
+    generatorController->ustOpened (result, outcome.reading.parts, outcome.voicebank.isDirectory());
+
+    juce::StringArray left;
+
+    for (const auto& name : outcome.reading.unreadable)
+        left.add (TRANS ("Could not read <file> as a UTAU sequence.").replace ("<file>", name));
+
+    int numWithMode1Pitch = 0;
+
+    for (const auto& part : outcome.reading.parts)
+        numWithMode1Pitch += part.numWithMode1Pitch;
+
+    if (numWithMode1Pitch > 0)
+        left.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (numWithMode1Pitch)));
+
+    if (! left.isEmpty())
+        showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"), left.joinIntoString ("\n"));
+    else if (outcome.reading.backings.size() > 1 && outcome.backing != juce::File())
+        showTransientMessage (TRANS ("Of <n> audio files, <file> is the backing").replace ("<n>", juce::String ((int) outcome.reading.backings.size()))
+                                                                                  .replace ("<file>", outcome.backing.getFileName()));
+    else
+        showTransientMessage (TRANS ("Imported <file>").replace ("<file>", outcome.files.getFirst().getFileName()));
+}
+
+void MainComponent::chooseBacking (const juce::String& generatorId)
+{
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Load Backing"), ustBrowseDirectory(), model::ustsong::audioWildcard);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer (this), generatorId] (const juce::FileChooser& chooser)
+    {
+        const auto file = sandbox::claimChosen (chooser.getURLResult());
+
+        if (safe == nullptr || ! file.existsAsFile())
+            return;
+
+        const auto track = safe->song.findGenerator (generatorId);
+
+        if (! track)
+            return;
+
+        AppSettings::get().setValue (lastUstDirectoryKey, file.getParentDirectory().getFullPathName());
+        safe->undoManager.beginNewTransaction();
+
+        if (! model::ustsong::placeBacking (safe->song, *track, file, &safe->undoManager))
+        {
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Open failed"),
+                               TRANS ("Could not read <file>").replace ("<file>", file.getFileName()));
+            return;
+        }
+
+        // Pattern mode does not play it.
+        safe->transportBar->setPatternMode (false);
+    });
 }
 
 juce::File MainComponent::songBrowseDirectory() const
@@ -672,6 +821,17 @@ void MainComponent::filesDropped (const juce::StringArray& files, int, int)
         case songdrop::Kind::song:  openSongFromSystem (juce::File (files[0])); break;
         case songdrop::Kind::midi:  importMidiSongFrom (juce::File (files[0])); break;
         case songdrop::Kind::none:  break;
+
+        case songdrop::Kind::ust:
+        {
+            juce::Array<juce::File> dropped;
+
+            for (const auto& path : files)
+                dropped.add (juce::File (path));
+
+            openUstFiles (dropped);
+            break;
+        }
     }
 }
 

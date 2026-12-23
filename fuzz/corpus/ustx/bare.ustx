@@ -1,0 +1,3 @@
+voice_parts:
+- notes:
+  - {position: 0, duration: 480, tone: 60, lyric: a}

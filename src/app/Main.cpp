@@ -363,6 +363,7 @@ private:
             {
                 add (Action::newSong, TRANS ("New"));
                 add (Action::openSong, TRANS ("Open..."));
+                add (Action::openUst, TRANS ("Open UST..."));
 
                 // Same list the logo menu shows, asked for as the menu opens.
                 juce::PopupMenu recentMenu;

@@ -151,6 +151,47 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
                 juce::Justification::centredLeft);
 }
 
+juce::Rectangle<float> PlaylistComponent::backingButtonBounds (int row) const
+{
+    if (row < 0 || row >= song.getNumGenerators() || onLoadBacking == nullptr)
+        return {};
+
+    // A reference is loaded in the Mixer, and its row is not for clips.
+    const auto generator = song.getGenerator (row);
+
+    if (! generator.isAudio() || ! generator.heardInMix() || ! placementsFor (generator).empty())
+        return {};
+
+    const auto width = juce::GlyphArrangement::getStringWidth (uiFont (fonts::normal), TRANS ("Load Backing...")) + 28.0f;
+    const auto height = juce::jmin ((float) forTouch (24, 36), (float) rowHeight - 6.0f);
+    return { labelBandRight() + 8.0f, rowY (row) + ((float) rowHeight - height) * 0.5f, width, height };
+}
+
+int PlaylistComponent::backingButtonAt (juce::Point<float> position) const
+{
+    if (headerBounds().contains (position))
+        return -1;
+
+    const int row = clipRowAt (position.y);
+    return backingButtonBounds (row).contains (position) ? row : -1;
+}
+
+void PlaylistComponent::paintBackingButton (juce::Graphics& g, int row)
+{
+    const auto bounds = backingButtonBounds (row);
+
+    if (bounds.isEmpty())
+        return;
+
+    g.setColour (juce::Colour (pressedBackingRow == row ? 0xff54545e : 0xff3e3e46));
+    g.fillRoundedRectangle (bounds, 4.0f);
+    g.setColour (palette::accent().withAlpha (0.7f));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.9f));
+    g.setFont (uiFont (fonts::normal));
+    g.drawText (TRANS ("Load Backing..."), bounds, juce::Justification::centred);
+}
+
 void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioClip& clip,
                                         juce::Rectangle<float> r, juce::Colour colour, bool selected,
                                         bool showGrip)
@@ -721,7 +762,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
             if (! pattern)
                 continue;
 
-            const auto patternLength = pattern->getLengthBeats();
+            const auto patternLength = clip.getPlayedLength (pattern->getLengthBeats());
             const auto clipLength = placement.length;
 
             g.setColour (selected ? rowColour.brighter (0.4f) : rowColour);
@@ -778,6 +819,8 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
             fadeIfSilenced (r, selected);
         }
+
+        paintBackingButton (g, row);
 
         if (isRowExpanded (row))
             paintAutomationLane (g, row, generator, rowColour);

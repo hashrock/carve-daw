@@ -83,6 +83,12 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
         const bool selectedRow = generator.getId() == selectedGeneratorId;
 
         // Nothing of this generator plays in this mode: say why, quietly.
+        if (! pattern && ! backingButtonBounds (row).isEmpty())
+        {
+            paintBackingButton (g, row);
+            continue;
+        }
+
         if (! pattern)
         {
             g.setColour (juce::Colour (0xff6e6e78));

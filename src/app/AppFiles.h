@@ -66,6 +66,13 @@ inline juce::File unpackedVoicebanks()
    #endif
 }
 
+// The backings unpacked from the zips their USTs came in: working copies too,
+// but of what a song plays, so they stay.
+inline juce::File unpackedBackings()
+{
+    return unpackedVoicebanks().getSiblingFile ("Backing Tracks");
+}
+
 inline bool isInDocuments (const juce::File& file)
 {
     return file.isAChildOf (documents());

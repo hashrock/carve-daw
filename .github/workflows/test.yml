@@ -269,7 +269,7 @@ jobs:
 
       - name: Replay the corpora
         run: |
-          for t in song ust midi gif voicebank; do
+          for t in song ust ustx midi gif voicebank; do
             build-fuzz-replay/fuzz/carve-fuzz-$t-replay fuzz/corpus/$t
           done
 

@@ -33,7 +33,7 @@ public:
     // application's MenuBarModel (Main.cpp) needs nothing else from here.
     enum class Action
     {
-        newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
+        newSong, openSong, openUst, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
         newFlipbook, openFlipbook,
         undo, redo,
         toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,

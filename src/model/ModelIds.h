@@ -134,9 +134,11 @@
 // │                    "utau" generator sings the note, as offsets from the
 // │                    voice and the oto.ini (see Note::SingParam); absent = 0
 // ├─ PLAYLIST
-// │  ├─ CLIP {generatorId, patternId, start, length, transpose}
-// │  │                               length and transpose are per-placement
-// │  │                               and optional; see PlaylistClip
+// │  ├─ CLIP {generatorId, patternId, start, length, transpose, offset}
+// │  │                               length, transpose and offset (the beats
+// │  │                               of the pattern's start left out) are
+// │  │                               per-placement and optional; see
+// │  │                               PlaylistClip
 // │  ├─ VISUALCLIP {id, generatorId, file, relPath, start, length,
 // │  │              visualEffect, amount, opacity, playMode, rate}
 // │  │                               a picture (PNG, JPEG or GIF; a flipbook

@@ -710,9 +710,65 @@ void GeneratorController::assignVoicebankNow (model::Generator generator, const 
     const bool wasEmpty = generator.getSounds().empty();
     const auto replaced = wasEmpty ? juce::String() : voice::Voicebank::readName (generator.getVoicebankFolder());
     generator.setVoicebankFolder (folder, &undoManager);
+    giveVoiceToTheRest (generator, folder);
     nameAfterFirstMedia (generator, wasEmpty, voice::Voicebank::readName (folder), replaced);
     rememberMedia (MediaKind::voicebank, folder);
     refresh();
+}
+
+void GeneratorController::giveVoiceToTheRest (const model::Generator& given, const juce::File& folder)
+{
+    const auto isWaiting = [&given] (const AwaitingVoice& w) { return w.generatorId == given.getId(); };
+
+    if (std::none_of (awaitingVoice.begin(), awaitingVoice.end(), isWaiting))
+        return;
+
+    const auto otoTiming = voice::ust::otoTimingOf (folder);
+
+    for (const auto& waiting : std::exchange (awaitingVoice, {}))
+    {
+        auto singer = song.findGenerator (waiting.generatorId);
+
+        if (! singer || ! singer->getTypeInfo().readsSingParams)   // made another instrument since
+            continue;
+
+        if (singer->getId() != given.getId())
+        {
+            if (! singer->getSounds().empty())
+                continue;   // given one of its own since
+
+            singer->setVoicebankFolder (folder, &undoManager);
+        }
+
+        if (auto pattern = singer->findPattern (waiting.patternId); pattern && otoTiming)
+            voice::ust::applyTiming (waiting.part, *pattern, otoTiming, &undoManager);
+    }
+}
+
+void GeneratorController::ustOpened (const model::ustsong::Result& result, const std::vector<voice::ust::ImportedUst>& parts,
+                                     bool haveVoice)
+{
+    awaitingVoice.clear();
+
+    if (result.singers.empty())
+        return;
+
+    if (! haveVoice)
+        for (size_t i = 0; i < result.singers.size() && i < parts.size(); ++i)
+            awaitingVoice.push_back ({ result.singers[i].getId(), result.singers[i].getPattern (0).getId(), parts[i] });
+
+    selectGenerator (result.singers.front().getId());
+
+    if (! haveVoice)
+        openSoundLibrary();
+}
+
+juce::File GeneratorController::getLastVoicebank() const
+{
+    for (const auto& item : getRecentMedia (MediaKind::voicebank))
+        return item.file;
+
+    return {};
 }
 
 void GeneratorController::chooseVoicebankForSelected()
@@ -1187,7 +1243,18 @@ std::vector<RecentMediaList::Item> GeneratorController::getRecentMedia (MediaKin
 void GeneratorController::addFromLibrary (MediaKind kind, const juce::File& entry)
 {
     if (kind == MediaKind::voicebank && entry.isDirectory())
+    {
+        // The library was opened for a UST's singers with no voice yet: it is
+        // theirs, not another singer's.
+        for (const auto& waiting : awaitingVoice)
+            if (auto singer = song.findGenerator (waiting.generatorId); singer && singer->getTypeInfo().readsSingParams && singer->getSounds().empty())
+            {
+                assignVoicebank (*singer, entry);
+                return;
+            }
+
         addUtauGenerator (entry);
+    }
     else if (kind == MediaKind::soundFont && entry.existsAsFile())
         addSoundFontGenerator (entry);
     else if (kind == MediaKind::sfz && entry.existsAsFile())
@@ -1866,6 +1933,7 @@ void GeneratorController::setSong (model::Song newSong)
                                                       : juce::String();
     selectedPatternId.clear();
     lastPatternByGenerator.clear();   // ids from another song mean nothing here
+    awaitingVoice.clear();
     refresh();
     fireSelectionChanged();
 }
@@ -2565,18 +2633,7 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
         // The UST's preutterance and overlap are read against the singer's
         // own oto.ini; without a voicebank loaded there is nothing to read
         // them against, and they are left to the oto.ini.
-        juce::String error;
-        const auto folder = generator->getVoicebankFolder();
-
-        if (auto bank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr)
-            options.otoTiming = [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
-                -> std::optional<std::pair<double, double>>
-            {
-                if (const auto* entry = bank->resolve (lyric, previousLyric, pitch))
-                    return std::pair { entry->preutterMs, entry->overlapMs };
-
-                return std::nullopt;
-            };
+        options.otoTiming = voice::ust::otoTimingOf (generator->getVoicebankFolder());
 
         undoManager.beginNewTransaction();
 
@@ -2604,8 +2661,7 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
             notes.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (imported->numWithMode1Pitch)));
 
         if (! options.otoTiming
-            && std::any_of (imported->notes.begin(), imported->notes.end(),
-                            [] (const auto& n) { return n.preutterMs.has_value() || n.overlapMs.has_value(); }))
+            && voice::ust::needsOtoTiming (*imported))
             notes.add (TRANS ("No voicebank is loaded, so the UST's preutterance and overlap were not read."));
 
         if (! notes.isEmpty())

@@ -391,7 +391,7 @@ std::optional<MidiInputController::Destination> MidiInputController::destination
         // the same way pattern mode's does. The transpose comes back off: the
         // note is written as the pattern's, and the placement puts it back up
         // where it was played.
-        return Destination { *pattern, std::fmod (editBeat - start, patternLength),
+        return Destination { *pattern, clip.patternBeatAt (editBeat - start, patternLength),
                              patternLength, clip.getTranspose() };
     }
 

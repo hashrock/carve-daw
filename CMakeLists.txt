@@ -434,6 +434,9 @@ set(CARVE_CORE_SOURCES
     src/model/MidiSongImport.cpp
     src/model/UstImport.h
     src/model/UstImport.cpp
+    src/model/UstxImport.cpp
+    src/model/UstSongImport.h
+    src/model/UstSongImport.cpp
     src/voice/UtauLayout.h
     src/voice/VoiceStyle.h
     src/voice/SungDynamics.h
@@ -1652,6 +1655,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VoicebankArchive.cpp
         src/voice/LyricText.cpp
         src/model/UstImport.cpp
+        src/model/UstxImport.cpp
+        src/model/UstSongImport.cpp
         src/model/PatternSplit.cpp
         src/model/MidiPatternIO.cpp
         src/model/MidiSongImport.cpp
@@ -1705,6 +1710,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/LocalisationTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
+        tests/UstSongImportTests.cpp
         tests/SingingLineTests.cpp
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp

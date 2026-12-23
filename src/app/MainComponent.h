@@ -27,6 +27,7 @@
 #include "SampleBrowser.h"
 #include "SongDrop.h"
 #include "TransportBar.h"
+#include "UstOpenThread.h"
 #include "OnScreenKeyboard.h"
 #include "model/SongModel.h"
 #include "sync/ModelInstances.h"
@@ -196,6 +197,18 @@ private:
     void askAboutUpdateChecks();
     void importMidiSongFrom (const juce::File&);
     void finishMidiImport (MidiImportThread::Outcome);
+
+    // A song begun from a UST and its backing (model/UstSongImport.h): from
+    // the menus' chooser, or dropped on the window. Into a new song, asking
+    // about unsaved changes first -- once there is something to open -- or
+    // into this one when it holds nothing but the backing.
+    void openUst();
+    void openUstFiles (const juce::Array<juce::File>&);
+    void finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>&);
+    void addUst (const UstOpenThread::Outcome&);
+
+    // The button on an audio track with nothing on it.
+    void chooseBacking (const juce::String& generatorId);
 
     // The Video window, and keeping it (and the button that opens it) in
     // step with the song and with what plays.
@@ -411,6 +424,7 @@ private:
     // The import under way, and the song it was started for: a song opened
     // meanwhile does not get it.
     std::unique_ptr<MidiImportThread> midiImport;
+    std::unique_ptr<UstOpenThread> ustOpening;
 
     // The update check under way, if one is.
     std::unique_ptr<UpdateChecker> updateChecker;

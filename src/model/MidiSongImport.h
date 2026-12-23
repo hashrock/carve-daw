@@ -82,6 +82,11 @@ PreparedImport prepare (const ImportedSong&, Song scratch, const SongImportOptio
 // prepare: one undoable step per generator and per clip, not per note.
 SongImportResult commit (const PreparedImport&, Song& target, juce::UndoManager*);
 
+// The song's tempo, signatures and every change of them replaced by a file's:
+// what commit does where the options say so.
+void takeTempoAndSignature (const std::vector<ImportedSong::Tempo>&, const std::vector<ImportedSong::Signature>&,
+                            Song&, juce::UndoManager*);
+
 // Adds the import to the song. Nothing is removed: the generators are added
 // after the ones already there.
 SongImportResult addToSong (const ImportedSong&, Song&, const SongImportOptions&, juce::UndoManager*);

@@ -221,6 +221,7 @@ void Song::clampValues() const
             case PlaylistItem::Kind::pattern:
                 clamp (item.state, ids::start,  [] (const juce::var& v) { return PlaylistClip::clampStart (v); });
                 clamp (item.state, ids::length, [] (const juce::var& v) { return PlaylistClip::clampLength (v); });
+                clamp (item.state, ids::offset, [] (const juce::var& v) { return PlaylistClip::clampOffset (v); });
                 break;
 
             case PlaylistItem::Kind::visual:

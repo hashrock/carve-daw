@@ -99,6 +99,8 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/model/MidiSongImport.cpp
     ${CMAKE_SOURCE_DIR}/src/model/PatternSplit.cpp
     ${CMAKE_SOURCE_DIR}/src/model/UstImport.cpp
+    ${CMAKE_SOURCE_DIR}/src/model/UstxImport.cpp
+    ${CMAKE_SOURCE_DIR}/src/model/UstSongImport.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Voicebank.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/VoicebankArchive.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/UtauLayout.cpp
@@ -125,6 +127,7 @@ carve_link_iconv(carve-fuzz-sources)
 set(CARVE_FUZZ_TARGETS
     song        # targets/SongFuzz.cpp       .carve (Song::fromXml and the load's fix-ups)
     ust         # targets/UstFuzz.cpp        .ust import into a UTAU pattern
+    ustx        # targets/UstxFuzz.cpp       an OpenUtau project (YAML), begun as a song
     midi        # targets/MidiFuzz.cpp       MIDI import into a pattern, and as a song
     gif         # targets/GifFuzz.cpp        animated GIFs and flipbooks
     voicebank   # targets/VoicebankFuzz.cpp  oto.ini, prefix.map, character.txt/.yaml

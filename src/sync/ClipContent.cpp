@@ -2,6 +2,8 @@
 
 #include <tuple>
 
+#include "model/PatternSplit.h"
+
 namespace carve::sync::detail
 {
 
@@ -219,8 +221,8 @@ std::vector<CompiledClip> compileClips (const model::Song& song, const model::Ge
         if (! pattern)
             continue;
 
-        const auto patternLength = pattern->getLengthBeats();
-        const auto clipLength = placement.getLength (patternLength);
+        const auto clipLength = placement.getLength (pattern->getLengthBeats());
+        const auto patternLength = placement.getPlayedLength (pattern->getLengthBeats());
 
         if (patternLength <= 0.0 || clipLength <= 0.0)
             continue;
@@ -234,7 +236,11 @@ std::vector<CompiledClip> compileClips (const model::Song& song, const model::Ge
 
         const auto startBeat = placement.getStart();
         CompiledClip want { placement.getId(), pattern->getName(), startBeat, clipLength, {}, {}, {} };
-        contentFor (want, *pattern, patternLength, clipLength, placement.getTranspose(), startBeat);
+        // A placement that leaves out its pattern's head plays the rest of it
+        // as if that were the pattern.
+        contentFor (want, placement.getOffset() > 0.0 ? model::patternsplit::withoutHead (*pattern, placement.getOffset())
+                                                      : *pattern,
+                    patternLength, clipLength, placement.getTranspose(), startBeat);
         compiled.push_back (std::move (want));
     }
 

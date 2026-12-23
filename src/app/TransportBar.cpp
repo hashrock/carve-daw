@@ -570,12 +570,13 @@ void TransportBar::showFileMenu()
     // callback can tell "the third recent song" from "Save As".
     enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
            settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId, checkForUpdatesId, mixCheckId, resetSoundId,
-           newFlipbookId, openFlipbookId,
+           newFlipbookId, openFlipbookId, openUstId,
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
     menu.addItem (newId, TRANS ("New"));
     menu.addItem (openId, TRANS ("Open..."));
+    menu.addItem (openUstId, TRANS ("Open UST..."));
 
     const auto recent = getRecentSongs != nullptr ? getRecentSongs() : juce::StringArray();
     juce::PopupMenu recentMenu;
@@ -641,6 +642,7 @@ void TransportBar::showFileMenu()
             case newId:       if (safe->onNew)      safe->onNew();      break;
             case openId:      if (safe->onOpen)     safe->onOpen();     break;
             case openDemoId:  if (safe->onOpenDemo) safe->onOpenDemo(); break;
+            case openUstId:   if (safe->onOpenUst)  safe->onOpenUst();  break;
             case newFlipbookId:  if (safe->onNewFlipbook)  safe->onNewFlipbook();  break;
             case openFlipbookId: if (safe->onOpenFlipbook) safe->onOpenFlipbook(); break;
             case saveId:      if (safe->onSave)     safe->onSave();     break;

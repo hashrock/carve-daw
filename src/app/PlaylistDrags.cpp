@@ -320,7 +320,7 @@ void PlaylistComponent::dragPatternLengthTo (PatternLengthDrag& edge, double tar
     if (std::find (followers.begin(), followers.end(), edge.clip) == followers.end())
         followers.push_back (edge.clip);
 
-    if (resizePattern (*generator, *pattern, length, followers))
+    if (resizePattern (*generator, *pattern, grabbed.getOffset() + length, followers))
         edge.lastEnd = grabbed.getStart() + length;
 }
 
@@ -609,6 +609,19 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     grabKeyboardFocus();   // ⌘D and the tool keys are ours once the grid is clicked
 
     drag = {};
+
+    // Pressed here, and done on letting go over it, as a button is: a file
+    // panel opened by the press would take the release with it.
+    pressedBackingRow = e.mods.isPopupMenu() ? -1 : backingButtonAt (e.position);
+
+    if (pressedBackingRow >= 0)
+    {
+        if (onSelectGenerator)
+            onSelectGenerator (song.getGenerator (pressedBackingRow).getId());
+
+        repaint();
+        return;
+    }
 
     if (rackMode)
     {
@@ -977,6 +990,9 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
 
     lastMousePosition = e.position;
 
+    if (pressedBackingRow >= 0)
+        return;
+
     // Before the rack's early return: its rows are dragged the same way.
     if (auto* row = dragAs<RowDrag>())
     {
@@ -1127,8 +1143,20 @@ void PlaylistComponent::cancelGesture (const juce::MouseEvent& e)
 void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
+    const int releasedRow = std::exchange (pressedBackingRow, -1);
+
     if (twoFingerScroll.mouseUp (e))
         return;
+
+    if (releasedRow >= 0)
+    {
+        repaint();
+
+        if (backingButtonAt (e.position) == releasedRow)
+            onLoadBacking (song.getGenerator (releasedRow).getId());
+
+        return;
+    }
 
     if (dragAs<RowDrag>() != nullptr)
         dropRow();
