@@ -1,9 +1,11 @@
 #include "Voicebank.h"
 
-#include <optional>
-
+#include <algorithm>
 #include <cstring>
+#include <limits>
 #include <mutex>
+#include <optional>
+#include <string>
 
 #if JUCE_WINDOWS
  #include <windows.h>
@@ -409,18 +411,23 @@ juce::String romajiToKana (const juce::String& romajiIn)
     return kana;
 }
 
-int midiNoteFromName (const juce::String& nameIn)
+namespace
+{
+// As midiNoteFromName, but a note past either end of MIDI's 0-127 keeps its
+// number ("B9" is 131): the end of a range may be written past the notes
+// there are.
+std::optional<int> noteNumberFromName (const juce::String& nameIn)
 {
     const auto noteName = nameIn.trim().toUpperCase();
 
     if (noteName.length() < 2)
-        return -1;
+        return {};
 
     static const int semitones[] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
     const auto letter = noteName[0];
 
     if (letter < 'A' || letter > 'G')
-        return -1;
+        return {};
 
     int index = 1;
     int semitone = semitones[letter - 'A'];
@@ -433,12 +440,252 @@ int midiNoteFromName (const juce::String& nameIn)
 
     const auto octaveText = noteName.substring (index);
 
-    if (octaveText.isEmpty() || ! octaveText.containsOnly ("-0123456789"))
-        return -1;
+    // The length, so that the sum below stays an int.
+    if (octaveText.isEmpty() || octaveText.length() > 7 || ! octaveText.containsOnly ("-0123456789"))
+        return {};
 
-    const auto note = (octaveText.getIntValue() + 1) * 12 + semitone;
-    return note >= 0 && note <= 127 ? note : -1;
+    return (octaveText.getIntValue() + 1) * 12 + semitone;
 }
+} // namespace
+
+int midiNoteFromName (const juce::String& name)
+{
+    const auto note = noteNumberFromName (name);
+    return note && *note >= 0 && *note <= 127 ? *note : -1;
+}
+
+//==============================================================================
+// character.yaml's subbanks
+
+namespace
+{
+// One register (or voice colour) of a bank, as OpenUtau describes it.
+struct Subbank
+{
+    juce::String color, prefix, suffix;
+    std::vector<std::pair<int, int>> toneRanges;   // MIDI notes, both ends in
+};
+
+// The YAML below is read as UTF-8 bytes: all of its punctuation is ASCII,
+// and juce::String finds its nth character by counting from the start.
+bool isBlank (char c)  { return c == ' ' || c == '\t' || c == '\r'; }
+
+std::string trimmed (const std::string& text)
+{
+    size_t from = 0, to = text.size();
+
+    while (from < to && isBlank (text[from]))
+        ++from;
+
+    while (to > from && isBlank (text[to - 1]))
+        --to;
+
+    return text.substr (from, to - from);
+}
+
+// A line up to its comment: a # with a space before it, outside quotes. The
+// one in A#3 is the note's.
+std::string withoutComment (const std::string& line)
+{
+    char quote = 0;
+
+    for (size_t i = 0; i < line.size(); ++i)
+    {
+        const auto c = line[i];
+        const auto startsWord = i == 0 || isBlank (line[i - 1]);
+
+        if (quote != 0)
+        {
+            if (c == '\\' && quote == '"')
+                ++i;
+            else if (c == quote)
+                quote = 0;
+        }
+        else if ((c == '"' || c == '\'') && (startsWord || line[i - 1] == '[' || line[i - 1] == ','))
+            quote = c;
+        else if (c == '#' && startsWord)
+            return line.substr (0, i);
+    }
+
+    return line;
+}
+
+// A value as written, plain or in either kind of quotes.
+juce::String scalarOf (const std::string& written)
+{
+    const auto text = trimmed (written);
+
+    if (text.empty() || text == "~" || text == "null")
+        return {};
+
+    const auto quote = text[0];
+
+    if (quote != '"' && quote != '\'')
+        return juce::String::fromUTF8 (text.data(), (int) text.size());
+
+    std::string out;
+
+    for (size_t i = 1; i < text.size(); ++i)
+    {
+        if (quote == '"' && text[i] == '\\' && i + 1 < text.size())
+            ++i;
+        else if (text[i] == quote)
+        {
+            if (quote == '"' || i + 1 >= text.size() || text[i + 1] != quote)
+                break;
+
+            ++i;   // '' is one ' inside single quotes
+        }
+
+        out += text[i];
+    }
+
+    return juce::String::fromUTF8 (out.data(), (int) out.size());
+}
+
+// "C1-B7", or one note. Nothing for anything else, or for a range with none
+// of MIDI's notes in it.
+std::optional<std::pair<int, int>> toneRangeOf (const juce::String& text)
+{
+    if (text.length() > 20)
+        return {};
+
+    std::optional<int> low, high;
+
+    // The dash between two notes rather than an octave's sign ("C-1-B7").
+    for (int i = 1; i < text.length() && ! (low && high); ++i)
+        if (text[i] == '-')
+        {
+            low = noteNumberFromName (text.substring (0, i));
+            high = noteNumberFromName (text.substring (i + 1));
+        }
+
+    if (! low || ! high)
+        low = high = noteNumberFromName (text);
+
+    if (! low)
+        return {};
+
+    const auto [first, last] = std::minmax (*low, *high);
+
+    if (last < 0 || first > 127)
+        return {};
+
+    return std::pair (juce::jmax (0, first), juce::jmin (127, last));
+}
+
+void addToneRange (Subbank& bank, const std::string& written)
+{
+    if (const auto range = toneRangeOf (scalarOf (written)))
+        bank.toneRanges.push_back (*range);
+}
+
+// The subbanks list of a character.yaml, as OpenUtau and the people who
+// write one by hand lay it out: a block list of block mappings, with the
+// tone ranges a list of either kind. Not a YAML parser; what it does not
+// know it steps over, so a broken file gives fewer subbanks, or none.
+std::vector<Subbank> readSubbanks (const juce::String& yaml)
+{
+    std::vector<Subbank> banks;
+    bool inList = false, inRanges = false, inBrackets = false;
+    std::optional<size_t> itemIndent;
+
+    // "B4-B7, C8]": up to the bracket that closes it.
+    auto addBracketed = [&] (const std::string& text)
+    {
+        const auto close = text.find (']');
+        size_t from = 0;
+        const auto end = close == std::string::npos ? text.size() : close;
+
+        while (from <= end)
+        {
+            const auto comma = std::min (text.find (',', from), end);
+            addToneRange (banks.back(), text.substr (from, comma - from));
+            from = comma + 1;
+        }
+
+        inBrackets = close == std::string::npos;
+    };
+
+    for (const auto& rawLine : juce::StringArray::fromLines (yaml))
+    {
+        const auto line = withoutComment (rawLine.toStdString());
+        auto text = trimmed (line);
+
+        if (text.empty())
+            continue;
+
+        auto indent = line.find_first_not_of (" \t");
+        const auto isItem = text[0] == '-' && (text.size() == 1 || isBlank (text[1]));
+
+        if (! inList)
+        {
+            inList = indent == 0 && text.rfind ("subbanks:", 0) == 0;
+            continue;
+        }
+
+        if (indent == 0 && ! isItem)   // the next thing the file says
+            break;
+
+        if (inBrackets)
+        {
+            if (! isItem && text.find (':') == std::string::npos)
+            {
+                addBracketed (text);
+                continue;
+            }
+
+            inBrackets = false;        // never closed
+        }
+
+        if (isItem)
+        {
+            text = trimmed (text.substr (1));
+
+            if (! itemIndent)
+                itemIndent = indent;
+
+            if (indent > *itemIndent)
+            {
+                if (inRanges)
+                    addToneRange (banks.back(), text);
+
+                continue;
+            }
+
+            banks.emplace_back();
+        }
+
+        inRanges = false;
+        const auto colon = text.find (':');
+
+        if (banks.empty() || colon == std::string::npos)
+            continue;
+
+        const auto key = trimmed (text.substr (0, colon));
+        const auto value = trimmed (text.substr (colon + 1));
+        auto& bank = banks.back();
+
+        if (key == "color")
+            bank.color = scalarOf (value);
+        else if (key == "prefix")
+            bank.prefix = scalarOf (value);
+        else if (key == "suffix")
+            bank.suffix = scalarOf (value);
+        else if (key == "tone_ranges")
+        {
+            if (value.empty())
+                inRanges = true;
+            else if (value[0] == '[')
+                addBracketed (value.substr (1));
+            else
+                addToneRange (bank, value);
+        }
+    }
+
+    return banks;
+}
+} // namespace
 
 //==============================================================================
 // The voicebank
@@ -458,7 +705,6 @@ juce::String Voicebank::readName (const juce::File& folder)
 void Voicebank::addOto (const juce::File& otoFile)
 {
     const auto directory = otoFile.getParentDirectory();
-    signature << otoFile.getFullPathName() << ":" << otoFile.getLastModificationTime().toMilliseconds() << ";";
 
     for (const auto& rawLine : juce::StringArray::fromLines (readVoicebankText (otoFile)))
     {
@@ -567,8 +813,10 @@ void Voicebank::limitDiphonesToTheirSounds()
     }
 }
 
-void Voicebank::readPrefixMap (const juce::File& file)
+bool Voicebank::readPrefixMap (const juce::File& file)
 {
+    bool saysAnything = false;
+
     for (const auto& line : juce::StringArray::fromLines (readVoicebankText (file)))
     {
         const auto parts = juce::StringArray::fromTokens (line, "\t", "");
@@ -577,7 +825,45 @@ void Voicebank::readPrefixMap (const juce::File& file)
             continue;
 
         if (const auto note = midiNoteFromName (parts[0]); note >= 0)
+        {
             prefixMap[(size_t) note] = { parts[1], parts.size() > 2 ? parts[2] : juce::String() };
+            saysAnything = true;
+        }
+    }
+
+    return saysAnything;
+}
+
+// The same table from what OpenUtau has in place of a prefix.map.
+void Voicebank::useSubbanks (const juce::String& characterYaml)
+{
+    auto banks = readSubbanks (characterYaml);
+
+    if (banks.empty())
+        return;
+
+    // The others are voices to ask for by name (whisper, power): the plain
+    // one is the bank's own, or, where each has a name, the first.
+    const auto hasPlain = std::any_of (banks.begin(), banks.end(), [] (const auto& b) { return b.color.isEmpty(); });
+    const auto color = hasPlain ? juce::String() : banks.front().color;
+    std::erase_if (banks, [&color] (const auto& b) { return b.color != color; });
+
+    for (int note = 0; note < 128; ++note)
+    {
+        // The one with the note in its ranges, or the nearest to it; the
+        // first of equals. With no ranges at all, the first.
+        const auto* best = &banks.front();
+        auto bestDistance = std::numeric_limits<int>::max();
+
+        for (const auto& bank : banks)
+            for (const auto& [first, last] : bank.toneRanges)
+                if (const auto distance = juce::jmax (0, first - note, note - last); distance < bestDistance)
+                {
+                    best = &bank;
+                    bestDistance = distance;
+                }
+
+        prefixMap[(size_t) note] = { best->prefix, best->suffix };
     }
 }
 
@@ -610,14 +896,23 @@ juce::Array<juce::File> Voicebank::otoFilesIn (const juce::File& folder)
     return otoFiles;
 }
 
-// What addOto builds up as it reads, without the reading.
-juce::String Voicebank::signatureOf (const juce::Array<juce::File>& otoFiles)
+// Every file that decides which recording sings what, and when it was last
+// changed.
+juce::String Voicebank::signatureOf (const juce::File& folder, const juce::Array<juce::File>& otoFiles)
 {
     juce::String signature;
 
-    for (const auto& oto : otoFiles)
-        signature << oto.getFullPathName() << ":" << oto.getLastModificationTime().toMilliseconds() << ";";
+    auto add = [&signature] (const juce::File& file)
+    {
+        signature << file.getFullPathName() << ":" << file.getLastModificationTime().toMilliseconds() << ";";
+    };
 
+    for (const auto& oto : otoFiles)
+        add (oto);
+
+    // Without one, its time is 0: adding or removing it is a change too.
+    add (folder.getChildFile ("prefix.map"));
+    add (folder.getChildFile ("character.yaml"));
     return signature;
 }
 
@@ -633,11 +928,24 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
     bank->folder = folderToLoad;
     bank->name = readName (folderToLoad);
 
-    for (const auto& oto : otoFilesIn (folderToLoad))
+    // Before the reading: a file changed during it is read again next time.
+    const auto otoFiles = otoFilesIn (folderToLoad);
+    bank->signature = signatureOf (folderToLoad, otoFiles);
+
+    for (const auto& oto : otoFiles)
         bank->addOto (oto);
 
-    if (auto map = folderToLoad.getChildFile ("prefix.map"); map.existsAsFile())
-        bank->readPrefixMap (map);
+    // Text OpenUtau writes: UTF-8, whatever the encoding it names for the
+    // bank's other files.
+    juce::String characterYaml;
+
+    if (const auto yaml = folderToLoad.getChildFile ("character.yaml"); yaml.existsAsFile())
+        characterYaml = yaml.loadFileAsString();
+
+    // The prefix.map where there is one, since it is what the bank sang from
+    // before subbanks were read.
+    if (! bank->readPrefixMap (folderToLoad.getChildFile ("prefix.map")))
+        bank->useSubbanks (characterYaml);
 
     if (bank->entries.empty())
     {
@@ -647,10 +955,9 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
 
     // OpenUtau's word for how the bank is sung, or, without it, the bank's
     // own aliases: diphones only an ARPAsing bank names so.
-    if (const auto yaml = folderToLoad.getChildFile ("character.yaml"); yaml.existsAsFile())
-        for (const auto& line : juce::StringArray::fromLines (yaml.loadFileAsString()))
-            if (line.trimStart().startsWith ("default_phonemizer:"))
-                bank->arpasing = line.containsIgnoreCase ("Arpasing");
+    for (const auto& line : juce::StringArray::fromLines (characterYaml))
+        if (line.trimStart().startsWith ("default_phonemizer:"))
+            bank->arpasing = line.containsIgnoreCase ("Arpasing");
 
     if (! bank->arpasing)
         for (const auto midi : { 48, 55, 60, 67, 72 })
@@ -686,7 +993,7 @@ std::shared_ptr<const Voicebank> Voicebank::loadShared (const juce::File& folder
     // unchanged bank is handed back as it is.
     if (auto it = cache.find (key); it != cache.end())
         if (auto existing = it->second.lock(); existing != nullptr
-             && folderToLoad.isDirectory() && existing->signature == signatureOf (otoFilesIn (folderToLoad)))
+             && folderToLoad.isDirectory() && existing->signature == signatureOf (folderToLoad, otoFilesIn (folderToLoad)))
         {
             error = {};
             return existing;

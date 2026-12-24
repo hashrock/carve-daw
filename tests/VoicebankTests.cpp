@@ -194,6 +194,102 @@ TEST_CASE ("prefix.map picks the register's recording first", "[voicebank]")
     CHECK (loaded->resolve (ka, {}, 60)->alias == ka);          // C4: no suffix
 }
 
+TEST_CASE ("character.yaml's subbanks pick the register where there is no prefix.map", "[voicebank]")
+{
+    // Which take of か a bank of three sings on a note, by its suffix.
+    const auto takes = [] (const juce::String& yaml, const std::vector<int>& notes, const char* prefixMap = nullptr)
+    {
+        TempBank bank (ka + ".wav=" + ka + ",0,0,0,0,0\n"
+                       + ka + ".wav=" + ka + "_L,0,0,0,0,0\n"
+                       + ka + ".wav=" + ka + "_H,0,0,0,0,0\n");
+        bank.folder.getChildFile ("character.yaml").replaceWithText (yaml, false, false, "\n");
+
+        if (prefixMap != nullptr)
+            bank.folder.getChildFile ("prefix.map").replaceWithText (prefixMap, false, false, "\n");
+
+        juce::String error;
+        const auto loaded = Voicebank::load (bank.folder, error);
+        juce::StringArray out;
+
+        if (loaded != nullptr)
+            for (const auto note : notes)
+                out.add (loaded->lookupAt (ka, note)->alias.fromFirstOccurrenceOf (ka, false, false));
+
+        return out.joinIntoString (",");
+    };
+
+    const juce::String plain ("subbanks:\n"
+                              "- color: \"\"\n  prefix: \"\"\n  suffix: _L\n  tone_ranges:\n  - C1-B3\n"
+                              "- color: \"\"\n  prefix: \"\"\n  suffix: _H\n  tone_ranges:\n  - F4-B7\n");
+
+    // A note in no range takes the nearest: 61 is 2 from B3 and 4 from F4.
+    CHECK (takes (plain, { 0, 59, 61, 64, 65, 127 }) == "_L,_L,_L,_H,_H,_H");
+
+    // A prefix.map comes first, and one with nothing in it is not there.
+    CHECK (takes (plain, { 48, 72 }, "C5\t\t_L\n") == ",_L");
+    CHECK (takes (plain, { 48, 72 }, "") == "_L,_H");
+
+    // The ways people write the same thing.
+    CHECK (takes ("name: x\r\nsubbanks:   # by hand\r\n"
+                  "  - suffix: '_L'  # low\r\n    tone_ranges: [C1-A#2, \"B2-B3\"]\r\n"
+                  "\r\n"
+                  "  -\r\n    tone_ranges:\r\n      - F4-A#4\r\n      - 'B4-B7'\r\n    suffix: \"_H\"\r\n"
+                  "portrait: a.png\r\n", { 47, 59, 65, 71 }) == "_L,_L,_H,_H");
+    CHECK (takes ("subbanks:\n- suffix: _L\n  tone_ranges: [C1-B2,\n    C3-B3]\n- suffix: _H\n  tone_ranges: C4\n", { 59, 60 }) == "_L,_H");
+    CHECK (takes ("subbanks:\n- suffix: _L\n  tone_ranges:\n  - B3-C-1\n- suffix: _H\n  tone_ranges:\n  - C4-B9\n", { 0, 60, 127 })
+           == "_L,_H,_H");
+    CHECK (takes ("subbanks:\n- suffix: _H\n", { 60 }) == "_H");
+
+    // A voice colour is not sung unless it is all there is.
+    CHECK (takes ("subbanks:\n- color: power\n  suffix: _H\n  tone_ranges:\n  - C1-B7\n"
+                  "- color: ''\n  prefix: ''\n  suffix: ''\n  tone_ranges:\n  - C1-B7\n", { 60 }).isEmpty());
+    CHECK (takes ("subbanks:\n- color: power\n  suffix: _H\n  tone_ranges:\n  - C1-B7\n"
+                  "- color: soft\n  suffix: _L\n  tone_ranges:\n  - C1-B7\n", { 60 }) == "_H");
+
+    // Broken: what can be read is, and the bank loads either way.
+    CHECK (takes ("subbanks:\n- suffix: _L\n  tone_ranges: [C1-B3\n- suffix: _H\n  tone_ranges:\n  - H9-??\n  - C99999999999-B7\n  - C4-B7\n",
+                  { 59, 60 }) == "_L,_H");
+
+    for (const auto* broken : { "", "subbanks:", "subbanks: []\n", "subbanks:\n  suffix: _H\n", "subbanks:\n- \n- - -\n: :\n",
+                                "subbanks:\n- suffix: \"\n  tone_ranges: ]\n", "subbanks:\n[[[\n- [\n" })
+    {
+        INFO (broken);
+        CHECK (takes (broken, { 60 }).isEmpty());
+    }
+}
+
+TEST_CASE ("a shared voicebank is read again when its character.yaml or prefix.map changes", "[voicebank]")
+{
+    TempBank bank (ka + ".wav=" + ka + ",0,0,0,0,0\n"
+                   + ka + "_hi.wav=" + ka + "_H,0,0,0,0,0\n");
+    const auto yaml = bank.folder.getChildFile ("character.yaml"), map = bank.folder.getChildFile ("prefix.map");
+    juce::String error;
+
+    const auto before = Voicebank::loadShared (bank.folder, error);
+    REQUIRE (before != nullptr);
+    CHECK (before->lookupAt (ka, 60)->alias == ka);
+    CHECK (Voicebank::loadShared (bank.folder, error) == before);
+
+    // Their times set by hand: two writes can fall in one tick of the clock.
+    yaml.replaceWithText ("subbanks:\n- suffix: _H\n  tone_ranges:\n  - C1-B7\n");
+    REQUIRE (yaml.setLastModificationTime (juce::Time (2026, 0, 1, 0, 0)));
+    const auto added = Voicebank::loadShared (bank.folder, error);
+    REQUIRE (added != nullptr);
+    CHECK (added->lookupAt (ka, 60)->alias == ka + "_H");
+    CHECK (Voicebank::loadShared (bank.folder, error) == added);
+
+    yaml.replaceWithText ("subbanks: []\n");
+    REQUIRE (yaml.setLastModificationTime (juce::Time (2026, 0, 2, 0, 0)));
+    const auto changed = Voicebank::loadShared (bank.folder, error);
+    REQUIRE (changed != nullptr);
+    CHECK (changed->lookupAt (ka, 60)->alias == ka);
+
+    map.replaceWithText ("C4\t\t_H\n");
+    const auto mapped = Voicebank::loadShared (bank.folder, error);
+    REQUIRE (mapped != nullptr);
+    CHECK (mapped->lookupAt (ka, 60)->alias == ka + "_H");
+}
+
 TEST_CASE ("a note's lyric is stored only when set", "[voicebank]")
 {
     juce::ValueTree tree (carve::model::ids::NOTE);
