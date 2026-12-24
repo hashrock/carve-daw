@@ -568,7 +568,10 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
              &barDisplay, &bpmDisplay, &loopCheck, &loopStartDisplay, &loopLengthDisplay })
         strip.addAndMakeVisible (c);
 
-    (isTouchUi ? static_cast<juce::Component&> (modeRow) : strip).addAndMakeVisible (playMode);
+    if (isTouchUi)
+        playMode.setSize (playMode.getIdealWidth(), toolStrip::buttonHeight);
+    else
+        strip.addAndMakeVisible (playMode);
 
     startTimerHz (30);
 }
@@ -946,24 +949,6 @@ void TransportBar::Strip::paint (juce::Graphics& g)
     paintPanels (g, panels, captions);
 }
 
-void TransportBar::ModeRow::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff1b1b1f));   // the strip's
-    g.setColour (divider);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
-}
-
-void TransportBar::layOutModeRow()
-{
-    if (! isTouchUi)
-        return;   // the switch is the strip's to lay out
-
-    // In line with the first thing in the bars above and below.
-    const auto width = playMode.getIdealWidth();
-    playMode.setBounds (modeRow.getLocalBounds().withTrimmedLeft (phone ? PhoneLayout::margin : 6)
-                            .withWidth (width).withSizeKeepingCentre (width, touchTarget::button));
-}
-
 void TransportBar::setPhoneLayout (bool shouldBePhone)
 {
     if (std::exchange (phone, shouldBePhone) == shouldBePhone)
@@ -979,7 +964,6 @@ void TransportBar::setPhoneLayout (bool shouldBePhone)
     showWhatFits();
     resized();
     layOutStrip();
-    layOutModeRow();
 }
 
 void TransportBar::setPhoneRollTitle (const juce::String& title)
@@ -1204,7 +1188,7 @@ void TransportBar::layOutStrip()
     const auto row = [&area] (int width) { return area.removeFromLeft (width); };
     const auto centred = [] (juce::Rectangle<int> r, int w, int h) { return r.withSizeKeepingCentre (w, h); };
 
-    if (! isTouchUi)   // there it has a row of its own (layOutModeRow)
+    if (! isTouchUi)   // there it is in the playlist's toolbar
     {
         const auto playModeWidth = playMode.getIdealWidth();
         playMode.setBounds (centred (row (playModeWidth), playModeWidth, stripButtonHeight));

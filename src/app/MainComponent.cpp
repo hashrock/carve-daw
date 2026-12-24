@@ -365,7 +365,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     addAndMakeVisible (transportBar->getTransportStrip());
 
     if (isTouchUi)
-        addAndMakeVisible (transportBar->getModeRow());
+        playlist.setToolbarLead (transportBar->getPlayModeSwitch());
 
     addChildComponent (detailsPane);
     detailsPane.onPutAway = [this] { setPropertiesShown (false); };
@@ -1262,8 +1262,7 @@ void MainComponent::resized()
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
     const auto panes = SongPanes::layOut ({ .area = area, .browser = browserSlide, .details = detailsSlide, .stripWidth = stripWidth,
-                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()),
-                                            .modeRowHeight = TransportBar::modeRowHeight });
+                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()) });
     area = panes.playlist;
 
     browser.setBounds (panes.browser);
@@ -1274,11 +1273,8 @@ void MainComponent::resized()
     // background runs over them.
     strip.setBounds (panes.stripInToolbar && windowTabs.isWindowUp() ? panes.strip.withWidth (panes.playlist.getWidth()) : panes.strip);
     playlist.setToolbarInset (panes.stripInToolbar ? stripWidth : 0);
-    playlist.setGapUnderToolbar (panes.stripInToolbar ? TransportBar::modeRowHeight : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
-    transportBar->getModeRow().setBounds (panes.modeRow);
-    transportBar->getModeRow().toFront (false);
 
     detailsAreDrawer = panes.detailsAreDrawer;
 
@@ -1354,17 +1350,13 @@ void MainComponent::layOutForPhone()
     const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
                                                .topBarHeight = transportBar->getHeightForWidth (getWidth()),
                                                .tabsHeight = windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0,
-                                               .modeRowHeight = TransportBar::modeRowHeight,
-                                               .windowUp = windowTabs.isWindowUp(),
                                                .details = detailsSlide });
     auto& strip = transportBar->getTransportStrip();
 
     windowTabs.setBounds (places.tabs);
     windowTabs.setWindowArea (localAreaToGlobal (places.window));
     transportBar->setBounds (places.topBar);
-    transportBar->getModeRow().setBounds (places.modeRow);
     playlist.setToolbarInset (0);
-    playlist.setGapUnderToolbar (0);
     playlistViewport.setBounds (places.view);
     playlist.hostViewportResized();
     phoneRoll->setBounds (places.view);

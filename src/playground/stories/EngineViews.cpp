@@ -536,11 +536,7 @@ namespace
             addAndMakeVisible (bar->getTransportStrip());
 
             const auto stripHeight = bar->getTransportStripHeight (o.width);
-
-            if (isTouchUi)
-                addAndMakeVisible (bar->getModeRow());
-
-            setSize (o.width, TransportBar::preferredHeight + 8 + stripHeight + TransportBar::modeRowHeight);
+            setSize (o.width, TransportBar::preferredHeight + 8 + stripHeight);
         }
 
         ~TransportHarness() override
@@ -558,13 +554,18 @@ namespace
             auto area = getLocalBounds();
             bar->setBounds (area.removeFromTop (TransportBar::preferredHeight));
             area.removeFromTop (8);
-            bar->getModeRow().setBounds (area.removeFromBottom (TransportBar::modeRowHeight));
             bar->getTransportStrip().setBounds (area.withWidth (juce::jmin (area.getWidth(), bar->getTransportStripWidth())));
+
+            if (isTouchUi)
+            {
+                bar->setPatternMode (! options.songMode);   // the switch is in the playlist's toolbar
+                return;
+            }
 
             // Song mode is a click on the switch's right half: there is no
             // call for it, MainComponent follows the switch.
             if (options.songMode && ! switched)
-                for (auto* child : (isTouchUi ? bar->getModeRow() : bar->getTransportStrip()).getChildren())
+                for (auto* child : bar->getTransportStrip().getChildren())
                     if (auto* modeSwitch = dynamic_cast<PlayModeSwitch*> (child); modeSwitch != nullptr && ! modeSwitch->getBounds().isEmpty())
                     {
                         switched = true;

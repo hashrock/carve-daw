@@ -493,7 +493,15 @@ void PlaylistComponent::layOutToolStrip()
     const auto y = origin.y + toolStrip::verticalPadding;
     const auto h = toolStrip::buttonHeight;
     const auto margin = compact ? PhoneLayout::margin : 6;
-    paintToolButton.setBounds (origin.x + toolbarInset + margin, y, iconToolWidth, h);
+    auto toolsLeft = origin.x + toolbarInset + margin;
+
+    if (toolbarLead != nullptr)
+    {
+        toolbarLead->setTopLeftPosition (toolsLeft, y);
+        toolsLeft = toolbarLead->getRight() + PhoneLayout::gap;
+    }
+
+    paintToolButton.setBounds (toolsLeft, y, iconToolWidth, h);
     selectToolButton.setBounds (paintToolButton.getRight(), y, iconToolWidth, h);
 
     // The rack has no tools to pick, so zoom takes their place.
@@ -505,7 +513,7 @@ void PlaylistComponent::layOutToolStrip()
         toolsRight = latchedKeys.erase.getRight();
     }
 
-    zoomOutButton.setBounds (rackMode ? origin.x + toolbarInset + 6 : toolsRight + 12, y, toolStrip::zoomWidth, h);
+    zoomOutButton.setBounds (rackMode ? toolsLeft : toolsRight + 12, y, toolStrip::zoomWidth, h);
     zoomInButton.setBounds (zoomOutButton.getRight(), y, toolStrip::zoomWidth, h);
 
     // "+ Generator" sits under the last row rather than in the toolbar: the row
