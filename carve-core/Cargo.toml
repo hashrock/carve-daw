@@ -18,9 +18,10 @@ serde_json = { version = "1", features = ["raw_value"] }
 assert_no_alloc = "1"
 cpal = { version = "0.18.2", optional = true }
 rtrb = "0.4.1"
-# The WORLD vocoder, for the UTAU singer (world.rs). In the tree for a fix
-# upstream does not have (vendor/world-rs/README.md).
-world-rs = { path = "vendor/world-rs" }
+# The WORLD vocoder, for the UTAU singer (world.rs). Our fork, for
+# a fix upstream does not have, on its v0.2.0, which crates.io does not
+# (docs/README.md). By commit, so that no push there changes a build here.
+world-rs = { git = "https://github.com/hashrock/world-rs", rev = "0d3560dfc31df0545ac1e404fa76a8c8843dfe6a" }
 
 [features]
 # The audio device (cpal) and the player's C interface. Off for a host that

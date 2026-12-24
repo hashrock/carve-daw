@@ -1837,7 +1837,10 @@ Slate は 4OSC の値をそのまま読むが、音量を決める部分は自�
 UTAU のノートの合成 (`voice::renderNote`) が使う WORLD を、C++ の mmorise/World から、Rust に移植した [world-rs](https://github.com/JamesFysh/world-rs) に替えた。C++ の WORLD はビルドから外した。
 
 - **形**: `carve-core/src/world.rs` (解析、高さだけ、合成) と C の口 `include/carve_world.h`。`src/voice/VoiceSynth.cpp` は、時間の引きのばし、高さの線、声のつまみ、解析の使い回しをこれまでどおり受け持ち、WORLD を呼ぶところだけが替わった。音のスレッドでは動かない。
-- **取り込み**: `carve-core/vendor/world-rs`。元の v0.2.0 (crates.io には 0.1.0 しかない) に、`fix_step1` の 1 行の修正を足した。理由と更新のしかたはそこの README.md にある。
+- **フォーク**: [hashrock/world-rs](https://github.com/hashrock/world-rs) の `fix/harvest-fix-step1-sign` ブランチを、`Cargo.toml` でコミットを固定して使う (はじめは `carve-core/vendor/world-rs` に取り込んでいたが、同じ日に移した)。
+  - 理由: crates.io には 0.1.0 しかなく、壊れた入力で panic することがある。それを直した 0.2.0 にも、C++ とピッチが食い違うバグが 1 つある。Harvest の `fix_step1` で、C++ の `fabs((f0 - ref) / ref)` が `(f0 - ref).abs() / ref` になっていて、`ref` が負のとき (ピッチが 1 フレーム途切れた直後など) に、捨てるはずのフレームを残していた。フォークが元と違うのは、この 1 行とそのテストだけ。
+  - 更新するとき: フォークに push し、`Cargo.toml` の `rev` を替え、`carve-core` と `carve-core/web` の `Cargo.lock` を更新する。`world.rs` の `the_pitch_is_the_cpp_worlds_across_a_gap` は、この修正が消えると落ちる。使っているコミットがどのブランチからもたどれなくなるとビルドできなくなることがあるので、フォークのそのブランチは消さず、履歴も書き換えない。
+  - 元で直って crates.io に出たら、crates.io の版に替える。
 - **C++ の WORLD との差**: 修正の前は、録音 30 個のうち 4 個ほどで Harvest のピッチがずれ (最大 2.3 Hz)、曲の書き出しで最大 -33 dBFS の差が出た。修正のあとは、録音ごとの再合成の SN 比が最小 232 dB (中央値 248 dB)、VCV の音源で歌わせた 5 曲 (ふつうの歌、濁音と半濁音、Voice と Expression のつまみ、2 オクターブ下、15 半音上) の書き出しは 1 曲がバイト単位で同じ、残りも差は最大 -168 dBFS。
 - **速さ** (x86-64、同じ 5 曲の書き出し): 合計の時間も CPU 時間も約 2 割減った。1 スレッドでは D4C が C++ の 0.56 倍、Synthesis が 0.77 倍、CheapTrick と Harvest は同じくらい。48 ノートを歌わせたときのメモリーは、合成中の山が 75 MB から 91 MB に増え、終わって返したあとは同じ (約 64 MB)。
 - **壊れた入力**: 使う 4 つの口に、レート (1 Hz〜2 GHz)、長さ、NaN、大きすぎる振幅をでたらめに混ぜて渡しても panic しない (crates.io の 0.1.0 は 1 件 panic した)。world-rs は `unsafe` を禁じている。依存する rustfft と transpose には SIMD などの `unsafe` がある。RustSec に載っているのは transpose の RUSTSEC-2023-0080 だけで、使っている 0.2.3 で直っている。

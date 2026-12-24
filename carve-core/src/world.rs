@@ -153,7 +153,7 @@ mod tests {
     }
 
     /// The C++ WORLD's answer (commit c794856), where a glide from 150 to
-    /// 300 Hz stops for 280 samples. It holds the fix in vendor/world-rs:
+    /// 300 Hz stops for 280 samples. It holds the fix in our fork of world-rs:
     /// without it this frame is 242.606 Hz.
     #[test]
     fn the_pitch_is_the_cpp_worlds_across_a_gap() {

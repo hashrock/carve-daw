@@ -279,9 +279,9 @@ WORLD
 -----
 
 The vocoder used by the UTAU singer, played by world-rs, James Fysh's port of
-it to Rust, at commit 862760c762c8c09d9c0ccb0e67d7812d64696b54 with one fix
-(carve-core/vendor/world-rs in the source tree). World-rs's own notice, then
-that of WORLD, which it is translated from.
+it to Rust, v0.2.0 with one fix (https://github.com/hashrock/world-rs, commit
+0d3560dfc31df0545ac1e404fa76a8c8843dfe6a). World-rs's own notice, then that of
+WORLD, which it is translated from.
 https://github.com/JamesFysh/world-rs
 https://github.com/mmorise/World
 

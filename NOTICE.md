@@ -14,7 +14,7 @@ The choice is not really a choice: it follows from what the app is built on.
 | [ASIO SDK](https://www.steinberg.net/asiosdk) (Windows build only, for ASIO devices) | 2.3.4 | GPL-3.0, or Steinberg's ASIO licence |
 | [TinySoundFont](https://github.com/schellingb/TinySoundFont) (the SF2 player) | commit 853a0a1 | MIT |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (the pitch shifter) | 1.4.0 | MIT |
-| [world-rs](https://github.com/JamesFysh/world-rs) (the UTAU singer's vocoder, a Rust port of [WORLD](https://github.com/mmorise/World)) | commit 862760c, bundled with one fix, `carve-core/vendor/world-rs` | BSD-3-Clause |
+| [world-rs](https://github.com/JamesFysh/world-rs) (the UTAU singer's vocoder, a Rust port of [WORLD](https://github.com/mmorise/World)) | v0.2.0 with one fix, from [our fork](https://github.com/hashrock/world-rs), commit 0d3560d | BSD-3-Clause |
 | [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) (Modelled Voice (EN)'s word list) | bundled, `assets/voice/en-dict.txt` | BSD-2-Clause-style |
 | [Iconoir](https://iconoir.com) (the button icons) | 7.12.2, bundled as `src/app/IconoirPaths.h` | MIT |
 | FLAC, Ogg Vorbis, zlib, HarfBuzz, and the rest inside JUCE | bundled | Apache-2.0 / BSD / zlib / MIT |
@@ -62,7 +62,7 @@ reproduced here in full.
 ### WORLD
 
 The UTAU singer's vocoder, played by world-rs, James Fysh's port of it to Rust
-(commit 862760c, with one fix: `carve-core/vendor/world-rs/README.md`). Its FFT
+(v0.2.0 with one fix, from https://github.com/hashrock/world-rs). Its FFT
 is RustFFT (MIT), not the C++ WORLD's. World-rs's own notice, then WORLD's.
 
 ```
