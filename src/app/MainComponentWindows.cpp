@@ -34,6 +34,8 @@ void MainComponent::openExport()
 
     exportWindow = std::make_unique<ExportWindow> (song, masteringMode, std::move (onClose));
     exportWindow->setUndoManager (&undoManager);
+    if (corePlayback != nullptr)
+        exportWindow->setLeftOut (corePlayback->getSkipped());
     exportWindow->setOnAddPictures ([safe = juce::Component::SafePointer (this)] (juce::Rectangle<int> screenArea)
     {
         if (safe != nullptr)

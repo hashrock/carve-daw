@@ -1,6 +1,6 @@
-// A song carve-core refuses (here for an audio clip whose .wav is not one):
-// which song plays then, who is told, and that loading again once the cause
-// is gone puts it right.
+// A song carve-core refuses: which song plays then, who is told, and that
+// loading again once the cause is gone puts it right. And an audio clip whose
+// file cannot play, which is not that: only its track is left out.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -33,7 +33,6 @@ struct Rig
     {
         REQUIRE (playback != nullptr);
         playback->onLoaded = [this] { told.add (playback->getLoadError()); };
-        REQUIRE (badFile.getFile().replaceWithText ("not a wav file at all"));
     }
 
     // What plays from beside the song, as MainComponent keeps it.
@@ -51,24 +50,16 @@ struct Rig
         return playback->load (song, error);
     }
 
-    // Takes the song out of carve-core's reach; `mend` puts it back.
+    // Takes the song out of carve-core's reach -- two generators with one
+    // id, which no edit makes; `mend` puts it back.
     void breakSong (model::Song& song)
     {
-        auto audio = song.addGenerator ("Audio", model::Generator::audioType, nullptr);
-        song.getPlaylist().addAudioClip (audio, badFile.getFile(), 0.0, 1.0, nullptr);
+        const auto generator = song.getGenerators().front().state;
+        twin = generator.createCopy();
+        generator.getParent().appendChild (twin, nullptr);
     }
 
-    void mend()
-    {
-        juce::AudioBuffer<float> silence (1, 4800);
-        silence.clear();
-        badFile.getFile().deleteFile();
-        std::unique_ptr<juce::OutputStream> out = badFile.getFile().createOutputStream();
-        REQUIRE (out != nullptr);
-        auto writer = juce::WavAudioFormat().createWriterFor (out, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (1).withBitsPerSample (16));
-        REQUIRE (writer != nullptr);
-        REQUIRE (writer->writeFromAudioSampleBuffer (silence, 0, silence.getNumSamples()));
-    }
+    void mend()  { twin.getParent().removeChild (twin, nullptr); }
 
     // The loudest sample of ten blocks.
     float render()
@@ -85,7 +76,7 @@ struct Rig
     }
 
     test::ManualAudioDevices devices { rate, block };
-    juce::TemporaryFile badFile { ".wav" };
+    juce::ValueTree twin;
     juce::String error;
     juce::StringArray told;
     std::unique_ptr<sync::LiveSync> live;
@@ -184,4 +175,70 @@ TEST_CASE ("A song refused at a new device rate stops, and plays from its place 
     CHECK (std::abs (rig.playback->getPositionBeat() - before) < 1.0e-3);
     rig.playback->play();
     CHECK (rig.render() > 0.001f);
+}
+
+namespace
+{
+// A song with an audio clip of `file` beside its synth, played.
+struct WithClip
+{
+    explicit WithClip (const juce::File& file)
+    {
+        auto audio = song.addGenerator ("Audio", model::Generator::audioType, nullptr);
+        song.getPlaylist().addAudioClip (audio, file, 0.0, 1.0, nullptr);
+        rig.open (song);
+        REQUIRE (rig.load (song));
+        rig.playback->play();
+    }
+
+    Rig rig;
+    model::Song song = songAt (120.0);
+};
+}
+
+TEST_CASE ("A .wav that is not one leaves its track out, not the song", "[load-failure]")
+{
+    juce::TemporaryFile file (".wav");
+    REQUIRE (file.getFile().replaceWithText ("not a wav file at all"));
+    WithClip playing (file.getFile());
+
+    CHECK (playing.rig.playback->getLoadError().isEmpty());
+    REQUIRE (playing.rig.playback->getSkipped().size() == 1);
+    CHECK (playing.rig.playback->getSkipped()[0].startsWith ("Audio: "));
+    CHECK (playing.rig.render() > 0.001f);
+
+    for (auto generator : playing.song.getGenerators())
+        if (generator.isAudio())
+            generator.setMuted (true, nullptr);
+    REQUIRE (playing.rig.load (playing.song));
+    CHECK (playing.rig.playback->getSkipped().isEmpty());   // not missed
+}
+
+TEST_CASE ("A WAV of a kind carve-core does not read is decoded for it", "[load-failure]")
+{
+    // 8-bit, a square wave: heard with the synth muted.
+    juce::TemporaryFile file (".wav");
+    juce::MemoryOutputStream out;
+    const int frames = 48000;
+    out.write ("RIFF", 4);
+    out.writeInt (36 + frames);
+    out.write ("WAVEfmt ", 8);
+    out.writeInt (16);
+    out.writeShort (1);
+    out.writeShort (1);
+    out.writeInt (48000);
+    out.writeInt (48000);
+    out.writeShort (1);
+    out.writeShort (8);
+    out.write ("data", 4);
+    out.writeInt (frames);
+    for (int i = 0; i < frames; ++i)
+        out.writeByte ((char) ((i / 50) % 2 == 0 ? 192 : 64));
+    REQUIRE (file.getFile().replaceWithData (out.getData(), out.getDataSize()));
+
+    WithClip playing (file.getFile());
+    CHECK (playing.rig.playback->getSkipped().isEmpty());
+    playing.song.getGenerators().front().setMuted (true, nullptr);
+    REQUIRE (playing.rig.load (playing.song));
+    CHECK (playing.rig.render() > 0.1f);
 }

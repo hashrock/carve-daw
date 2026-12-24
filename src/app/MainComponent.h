@@ -379,10 +379,12 @@ private:
     bool startCorePlayback();
     void reloadCorePlayback();
     // Says so when carve-core refused the song: once for each reason, not at
-    // every edit made meanwhile, and again when asked to try again.
+    // every edit made meanwhile, and again when asked to try again. And what
+    // it took but leaves out, once until that changes.
     void corePlaybackLoaded();
     void retryCorePlayback();
     juce::String shownLoadError;
+    juce::StringArray shownLeftOut;
     void coreSongChanged();
     void mixCheckSongChanged();
 

@@ -16,6 +16,7 @@
 #include "LiveSync.h"
 #include "SongPlugins.h"
 #include "SongTempo.h"
+#include "carve_engine.h"
 #include "model/AudioFormats.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
@@ -51,7 +52,7 @@ namespace
         // carve-core's fader; a modifier's LFO runs in tracktion's graph.
         for (const auto& modifier : generator.getModifiers())
             if (! modifier.getAssigns().empty())
-                return "modifiers";
+                return TRANS ("modifiers");
         return {};
     }
 
@@ -84,7 +85,8 @@ namespace
     }
 
     //==============================================================================
-    // The WAV file carve-core reads for a clip, which only reads WAV: the
+    // The WAV file carve-core reads for a clip, which only reads WAV, and not
+    // every kind (8-bit, say): the
     // clip's own file if it is one, and otherwise that file decoded by the
     // JUCE reader tracktion reads it with, written as 32-bit float so that
     // carve-core gets the very samples. Kept in a cache by the source's
@@ -100,7 +102,7 @@ namespace
     // in the background and may be half written.
     juce::File wavFor (const juce::File& file, juce::AudioFormatManager& formats, juce::String& why)
     {
-        if (file.hasFileExtension ("wav"))
+        if (file.hasFileExtension ("wav") && carve_wav_readable (file.getFullPathName().toRawUTF8()) != 0)
             return file;
 
         const auto key = file.getFullPathName() + "|" + juce::String (file.getSize()) + "|"
@@ -115,7 +117,7 @@ namespace
         if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels <= 0
             || reader->lengthInSamples > std::numeric_limits<int>::max())
         {
-            why = "an audio clip whose file cannot be read";
+            why = TRANS ("an audio clip whose file cannot be read");
             return {};
         }
         juce::AudioBuffer<float> samples ((int) reader->numChannels, (int) reader->lengthInSamples);
@@ -132,7 +134,7 @@ namespace
                 out != nullptr ? wav.createWriterFor (out.get(), reader->sampleRate, (unsigned int) reader->numChannels, 32, {}, 0) : nullptr);
             if (writer == nullptr)
             {
-                why = "an audio clip whose file cannot be decoded for it";
+                why = TRANS ("an audio clip whose file cannot be decoded for it");
                 return {};
             }
             // The writer owns the stream now, and deletes it.
@@ -141,7 +143,7 @@ namespace
         }
         if (! partial.moveFileTo (cached))
         {
-            why = "an audio clip whose file cannot be decoded for it";
+            why = TRANS ("an audio clip whose file cannot be decoded for it");
             return {};
         }
         return cached;
@@ -172,7 +174,7 @@ namespace
             // tracktion's insertClipWithState: a file with loop information
             // plays to the song's tempo, one with a root note to its key.
             if (saysItIsALoopOrANote (clip.getFile(), formats->readers))
-                why = "an audio clip stretched, looped, faded or reversed";
+                why = TRANS ("an audio clip stretched, looped, faded or reversed");
 
             const auto start = startOf (clip);
             // Once into the clip (toClipPosition), and back out of it.
@@ -855,7 +857,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
         for (auto& [id, effects] : effectsOfGenerator)
             if (whyOf[id].isEmpty() && hearsLeftOut (effects, whyOf).isNotEmpty())
             {
-                whyOf[id] = "a sidechain from a track left out";
+                whyOf[id] = TRANS ("a sidechain from a track left out");
                 changed = true;
             }
     }
@@ -868,7 +870,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
     {
         const auto effects = effectsOf (song, tempo, audition, instances, group.getEffectChain().getEffects(), true, "bus", "group:" + group.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
-            busWhy[group.getId()] = "a group with a sidechain from a track left out";
+            busWhy[group.getId()] = TRANS ("a group with a sidechain from a track left out");
         out.groups.push_back ({ false, group.getId(), group.getName(), (double) group.getVolumeDb(), (double) group.getPan(),
                                 group.isMuted(), effects });
     }
@@ -876,7 +878,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
     {
         const auto effects = effectsOf (song, tempo, audition, instances, ret.getEffectChain().getEffects(), true, "bus", "return:" + ret.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
-            busWhy[ret.getId()] = "a return with a sidechain from a track left out";
+            busWhy[ret.getId()] = TRANS ("a return with a sidechain from a track left out");
         // A return's fader has no pan law (linear), as under tracktion.
         out.returns.push_back ({ true, ret.getId(), ret.getName(), (double) ret.getVolumeDb(), 0.0, ret.isMuted(), effects });
     }
@@ -938,7 +940,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
         masterEffects.push_back (std::move (effect));
     if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
     {
-        skipped.add ("master effects: a sidechain from a track left out");
+        skipped.add (TRANS ("Master effects") + ": " + TRANS ("a sidechain from a track left out"));
         masterEffects.clear();
     }
     if (listening.monitors)

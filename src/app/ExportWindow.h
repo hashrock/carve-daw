@@ -55,6 +55,12 @@ public:
         content.setMasteringMode (on);
     }
 
+    // See ExportComponent::setLeftOut.
+    void setLeftOut (const juce::StringArray& tracks)
+    {
+        content.setLeftOut (tracks);
+    }
+
     // See ExportComponent::setOnAddPictures.
     void setOnAddPictures (std::function<void (juce::Rectangle<int>)> callback)
     {

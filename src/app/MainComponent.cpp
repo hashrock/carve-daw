@@ -466,6 +466,8 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // stuck in the old one would sound on in the new.
     if (corePlayback != nullptr)
         corePlayback->startOver();
+    shownLoadError.clear();   // said of the old song; the new one's is news
+    shownLeftOut.clear();
 
     // The transport outlives the song: without this the
     // new song opens wherever the last one was stopped, often past its end.
@@ -640,6 +642,12 @@ void MainComponent::reloadCorePlayback()
 
 void MainComponent::corePlaybackLoaded()
 {
+    const auto& leftOut = corePlayback->getSkipped();
+    if (exportWindow != nullptr)
+        exportWindow->setLeftOut (leftOut);
+    if (leftOut != std::exchange (shownLeftOut, leftOut) && ! leftOut.isEmpty())
+        showTransientMessage (TRANS ("Not heard: <tracks>").replace ("<tracks>", leftOut.joinIntoString ("; ")));
+
     const auto error = corePlayback->getLoadError();
     if (error == std::exchange (shownLoadError, error) || error.isEmpty())
         return;

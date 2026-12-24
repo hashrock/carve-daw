@@ -66,6 +66,11 @@ public:
     // dialog opens; the owner passes on later changes.
     void setMasteringMode (bool on)  { masteringMode = on; refreshOptions(); }
 
+    // What an export of the song as it is would leave out, and why (as
+    // sync::CorePlayback::getSkipped): said before there is a file, in the
+    // status line's place until that has something else to say.
+    void setLeftOut (const juce::StringArray&);
+
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
     // Renders the current options as one mixdown to this file, replacing
@@ -268,6 +273,7 @@ private:
     // What the files of this export left out (RenderJob::getSkipped), said
     // with the result.
     juce::StringArray leftOut;
+    juce::String leftOutNotice;   // setLeftOut's, as shown
 
     // The file being rendered goes to a temporary file, written into its
     // destination once done (see RenderFile.h); this is that file.
