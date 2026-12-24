@@ -186,7 +186,7 @@ void PlaylistComponent::chooseTimeSigValue (juce::ValueTree existing, double bea
 
     juce::Component::SafePointer<PlaylistComponent> safeThis (this);
 
-    menu.showMenuAsync (options, [safeThis, existing, beat] (int result)
+    menu.showMenuAsync (menuOptions (options), [safeThis, existing, beat] (int result)
     {
         if (safeThis == nullptr || result <= 0 || result > (int) std::size (commonTimeSignatures))
             return;
@@ -221,7 +221,7 @@ void PlaylistComponent::showMarkerMenu (const Marker& marker)
     const auto state = marker.state;
     const auto bounds = marker.bounds;
 
-    menu.showMenuAsync (options, [safeThis, state, bounds] (int result)
+    menu.showMenuAsync (menuOptions (options), [safeThis, state, bounds] (int result)
     {
         if (safeThis == nullptr || result <= 0 || ! state.isAChildOf (safeThis->song.state))
             return;

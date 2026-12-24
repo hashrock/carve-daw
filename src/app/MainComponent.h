@@ -4,6 +4,7 @@
 #include "TouchUi.h"
 #include "AudioDevices.h"
 #include "GeneratorController.h"
+#include "GeneratorPianoRoll.h"
 #include "GeneratorWindow.h"
 #include "ImportTarget.h"
 #include "EffectWindows.h"
@@ -26,6 +27,8 @@
 #include "ActivityIndicator.h"
 #include "TransientMessage.h"
 #include "PlaylistEmptyHint.h"
+#include "PhoneLayout.h"
+#include "WindowTabs.h"
 #include "CloseShortcut.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
@@ -181,7 +184,17 @@ private:
     // One window per selection, the tab picking which half is in front. The
     // pattern editor above and the playlist's label double-click land here.
     void openGeneratorWindow (GeneratorWindow::Tab);
-    void retargetGeneratorWindow();
+    void retargetPatternEditors();
+
+    // On a phone, two views in this window, one at a time, instead of a
+    // window each (PhoneLayout.h). Decided by the width as it changes.
+    void setPhoneLayout (bool);
+    void layOutForPhone();
+    void setPhoneView (PhoneView);
+    void showPhoneView();
+    bool phone = false;
+    PhoneView phoneView = PhoneView::playlist;
+    WindowTabs windowTabs;   // a touch screen's; before every window it lists
     void openMixer();
     void openExport();
 
@@ -270,6 +283,7 @@ private:
     void panesMoved();   // a frame of either
 
     PaneSlide browserSlide { false }, detailsSlide { false };
+    bool detailsAreDrawer = false;   // as last laid out (SongPanes)
     juce::VBlankAttachment paneFrames;   // while either moves
 
     // The touch build's piano along the bottom (see OnScreenKeyboard.h).
@@ -451,6 +465,7 @@ private:
     std::shared_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<PluginScanWindow> pluginScanWindow;
     std::unique_ptr<GeneratorWindow> generatorWindow;
+    std::unique_ptr<GeneratorPianoRoll> phoneRoll;   // once there has been a phone's layout
     // The insert effects' editors, opened from the mixer or the track panel;
     // before both, which wire their slots to it.
     EffectWindows effectWindows { undoManager };

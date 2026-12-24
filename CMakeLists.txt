@@ -1287,7 +1287,13 @@ target_sources(carve PRIVATE
     src/app/GeneratorController.h
     src/app/GeneratorController.cpp
     src/app/FlipbookEditor.h
+    src/app/GeneratorPianoRoll.h
+    src/app/PatternPicker.h
     src/app/GeneratorWindow.h
+    src/app/PhoneLayout.h
+    src/app/PhoneScreen.h
+    src/app/WindowHost.h
+    src/app/WindowTabs.h
     src/app/GeneratorSplit.h
     src/app/GeneratorSplitLayout.h
     src/app/KnobFlow.h
@@ -1409,6 +1415,10 @@ target_sources(carve PRIVATE
     src/app/PianoRollWindow.cpp
     src/app/InstrumentEditors.cpp
     src/app/GeneratorWindow.cpp
+    src/app/GeneratorPianoRoll.cpp
+    src/app/PatternPicker.cpp
+    src/app/PhoneLayout.cpp
+    src/app/WindowTabs.cpp
     src/app/AnalyzerWindow.cpp
     src/app/MixCheckView.h
     src/app/MixCheckView.cpp
@@ -1849,6 +1859,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # Whether the browser is there on a first run.
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
+        tests/PhoneLayoutTests.cpp
+        src/app/PhoneLayout.cpp
         src/app/SampleBrowser.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryPack.cpp
@@ -1972,6 +1984,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         # brings every effect's plugin with it (StandInEffectTypes.cpp).
         src/app/TrackPanel.cpp
         src/app/DetailsPane.cpp
+        src/app/PhoneLayout.cpp
+        src/app/PatternPicker.cpp
         src/app/SongPanes.cpp
         src/app/ChannelStrip.cpp
         src/app/EffectSlotList.cpp

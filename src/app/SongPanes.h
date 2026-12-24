@@ -63,6 +63,10 @@ struct SongPanes
     // slides past the window's edge, and the playlist has what is left.
     juce::Rectangle<int> browser, details, playlist, strip;
 
+    // What an open window covers (WindowTabs): the playlist's place, all but
+    // the transport.
+    juce::Rectangle<int> window;
+
     // The strip at the head of the playlist's toolbar, rather than above.
     bool stripInToolbar = false;
 

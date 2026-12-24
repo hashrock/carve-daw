@@ -15,7 +15,7 @@ void MainComponent::openAnalyzer()
 {
     if (analyzerWindow != nullptr)
     {
-        analyzerWindow->toFront (true);
+        bringForward (*analyzerWindow);
         return;
     }
 
@@ -45,7 +45,7 @@ void MainComponent::openMixCheck()
 {
     if (mixCheckWindow != nullptr)
     {
-        mixCheckWindow->toFront (true);
+        bringForward (*mixCheckWindow);
         return;
     }
 

@@ -4,6 +4,7 @@
 #include "TimelineView.h"
 #include "AppSettings.h"
 #include "TextFit.h"
+#include "PhoneLayout.h"
 
 namespace carve::app
 {
@@ -282,6 +283,17 @@ void LyricsBar::show (const juce::String& text, int numNotes, int numWithout)
         status.setText (notesText (numNotes), juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     }
+
+    resized();   // on a phone it is as wide as it says
+}
+
+void LyricsBar::setCompact (bool shouldBeCompact)
+{
+    compact = shouldBeCompact;
+    field.showsKey = ! compact;
+    status.setBorderSize (juce::BorderSize<int> (1, compact ? 0 : 5, 1, compact ? 0 : 5));   // to the margin
+    field.repaint();
+    resized();
 }
 
 void LyricsBar::paint (juce::Graphics& g)
@@ -305,7 +317,7 @@ void LyricsBar::resized()
 {
     auto area = getLocalBounds().reduced (8, 4);
     area.removeFromLeft (badgeBounds().getWidth() + 8);
-    status.setBounds (area.removeFromRight (170));
+    status.setBounds (area.removeFromRight (compact ? widthFor (status, 0) : 170));
     area.removeFromRight (8);
     field.setBounds (area);
 }
@@ -326,7 +338,9 @@ void LyricsBar::Field::paintButton (juce::Graphics& g, bool highlighted, bool do
     auto inner = getLocalBounds().reduced (8, 0);
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (0xff6a6a74));
-    g.drawText (keynames::forPlatform ("Cmd+L"), inner.removeFromRight (44), juce::Justification::centredRight, false);
+
+    if (showsKey)
+        g.drawText (keynames::forPlatform ("Cmd+L"), inner.removeFromRight (44), juce::Justification::centredRight, false);
 
     const bool empty = text.isEmpty();
     g.setFont (uiFont (fonts::normal));
@@ -846,7 +860,7 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     lyricsBar.onEdit = [this] { showLyricsPanel(); };
     pianoRoll.onLyricsRequested = [this] { showLyricsPanel(); };
 
-    for (auto* b : { &drawToolButton, &selectToolButton, &pitchToolButton, &zoomOutButton, &zoomInButton,
+    for (auto* b : { &drawToolButton, &selectToolButton, &pitchToolButton, &laneButton, &zoomOutButton, &zoomInButton,
                      &rowsShorterButton, &rowsTallerButton })
     {
         setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);
@@ -877,6 +891,12 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     pitchToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::pitch); };
     pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     addChildComponent (pitchToolButton);
+
+    laneButton.setClickingTogglesState (true);
+    laneButton.setTooltip (TRANS ("Velocity and the notes' other values"));
+    laneButton.onClick = [this] { setLaneShown (laneButton.getToggleState()); };
+    addChildComponent (laneButton);
+
     zoomOutButton.onClick = [this] { pianoRoll.zoomBy (1.0 / 1.5); };
     zoomInButton.onClick = [this] { pianoRoll.zoomBy (1.5); };
 
@@ -1173,8 +1193,8 @@ void PianoRollContent::setModelledPhonemes (std::function<std::optional<PhonemeB
 
 void PianoRollContent::updatePhonemeStrips()
 {
-    const auto band = phonemeBand.hasBankSource() || phonemeBand.hasModelledSource();
-    const auto bar = phonemeBand.hasBankSource();
+    const auto band = ! compact && (phonemeBand.hasBankSource() || phonemeBand.hasModelledSource());
+    const auto bar = ! compact && phonemeBand.hasBankSource();
 
     if (phonemeBand.isVisible() != band || singBar.isVisible() != bar)
     {
@@ -1183,6 +1203,29 @@ void PianoRollContent::updatePhonemeStrips()
         refreshPlayModeBar();
         resized();
     }
+}
+
+void PianoRollContent::setCompact (bool shouldBeCompact)
+{
+    if (compact == shouldBeCompact)
+        return;
+
+    compact = shouldBeCompact;
+    laneButton.setVisible (compact);
+    velocityLane.setVisible (! compact || laneButton.getToggleState());
+    zoomCorner.setVisible (! compact);   // two fingers do it
+    lyricsBar.setCompact (compact);
+    gridHeader.setVisible (! compact);
+    quantiseButton.setVisible (! compact);
+    updatePhonemeStrips();
+    resized();
+}
+
+void PianoRollContent::setLaneShown (bool shouldShow)
+{
+    laneButton.setToggleState (shouldShow, juce::dontSendNotification);
+    velocityLane.setVisible (! compact || shouldShow);
+    resized();
 }
 
 void PianoRollContent::setLaneKinds (std::vector<lanes::Kind> kinds)
@@ -1359,7 +1402,7 @@ void PianoRollContent::resized()
     // The ruler and the lane are placed by updateStrips(), which has to
     // keep them to the viewport's *visible* width; here they only reserve
     // their strips above and below it.
-    area.removeFromBottom (PianoRollVelocityLane::preferredHeight);
+    area.removeFromBottom (laneHeight());
 
     if (phonemeBand.isVisible())
         area.removeFromBottom (PhonemeBand::preferredHeight);
@@ -1461,8 +1504,53 @@ void PianoRollContent::layOutZoomCorner()
     zoomCorner.toFront (false);
 }
 
+// Two rows from one margin to the other, with one gap between any two things
+// that are not joined: the pattern takes what the grid leaves it, and the lane's
+// button closes the second row under the grid's.
+void PianoRollContent::layOutToolbarForPhone()
+{
+    toolbarSeparators.clear();
+    toolbarRows = toolbarLead != nullptr ? 2 : 1;
+
+    auto rowArea = [this] (int row)
+    {
+        return juce::Rectangle<int> (0, row * toolStrip::height + toolStrip::verticalPadding, getWidth(), toolStrip::buttonHeight)
+                   .reduced (PhoneLayout::margin, 0);
+    };
+
+    auto first = rowArea (0);
+
+    if (toolbarLead != nullptr)
+    {
+        snapButton.setBounds (first.removeFromRight (iconToolWidth));
+        gridBox.setBounds (first.removeFromRight (74));
+        first.removeFromRight (PhoneLayout::gap);
+        toolbarLead->setBounds (first);
+    }
+
+    auto tools = rowArea (toolbarRows - 1);
+    laneButton.setBounds (tools.removeFromRight (iconToolWidth));
+
+    for (auto* button : std::initializer_list<juce::Component*> { &drawToolButton, &selectToolButton, &pitchToolButton })
+        if (button->isVisible())
+            button->setBounds (tools.removeFromLeft (iconToolWidth));
+
+    for (auto* button : std::initializer_list<juce::Component*> { &latchedKeys.erase, &pasteButton })
+        if (button->isVisible())
+        {
+            tools.removeFromLeft (PhoneLayout::gap);
+            button->setBounds (tools.removeFromLeft (iconToolWidth));
+        }
+}
+
 void PianoRollContent::layOutToolbar()
 {
+    if (compact)
+    {
+        layOutToolbarForPhone();
+        return;
+    }
+
     struct Item { juce::Component* component; int width; int gap; };
     std::vector<std::vector<Item>> groups;
 
@@ -1567,7 +1655,7 @@ void PianoRollContent::updateStrips()
     const auto bandHeight = phonemeBand.isVisible() ? PhonemeBand::preferredHeight : 0;
     phonemeBand.setBounds (viewport.getX(), viewport.getBottom(), visibleWidth, bandHeight);
     velocityLane.setBounds (viewport.getX(), viewport.getBottom() + bandHeight,
-                            visibleWidth, PianoRollVelocityLane::preferredHeight);
+                            visibleWidth, laneHeight());
 
     const auto offsetX = viewport.getViewPositionX();
     ruler.setScrollOffset (offsetX);

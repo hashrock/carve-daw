@@ -1,8 +1,12 @@
 #include "TransportBar.h"
+
+#include <utility>
+
 #include "AppSettings.h"
 #include "FaderTaper.h"
 #include "base/PerfProbe.h"
 #include "Fonts.h"
+#include "PhoneLayout.h"
 #include "TouchUi.h"
 #include "KeyNames.h"
 
@@ -531,6 +535,17 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     // the state it acts on is what the name shows, so the button sits by it.
     saveButton.onClick = [this] { if (onSave) onSave(); };
 
+    backButton.setTitle (TRANS ("Back to the Playlist"));
+    backButton.setFlat (true);
+    backButton.onClick = [this] { if (onBack) onBack(); };
+    addChildComponent (backButton);
+
+    exportButton.setTitle (TRANS ("Export"));
+    exportButton.setTooltip (TRANS ("Export"));
+    exportButton.setFlat (true);
+    exportButton.onClick = [this] { if (onExport) onExport(); };
+    addChildComponent (exportButton);
+
     masterKnob.setRange (0.0, 1.0);
     masterKnob.setDoubleClickReturnValue (true, dbToMasterKnob (model::MasterBus::defaultVolumeDb));
     masterKnob.setTooltip (TRANS ("Master level"));
@@ -573,10 +588,10 @@ void TransportBar::showFileMenu()
 
 void TransportBar::setVideoAvailable (bool available)
 {
-    if (videoButton.isVisible() == available)
+    if (std::exchange (videoAvailable, available) == available)
         return;
 
-    videoButton.setVisible (available);
+    showWhatFits();
     resized();
 }
 
@@ -600,10 +615,11 @@ void TransportBar::setKeyboardShown (bool shown)
     keyboardButton.setToggleState (shown, juce::dontSendNotification);
 }
 
-void TransportBar::setDocumentState (const juce::String& documentName, bool hasUnsavedChanges)
+void TransportBar::setDocumentState (const juce::String& name, bool hasUnsavedChanges)
 {
     // Same "edited" marker the window title carries.
-    documentLabel.setText (documentName, juce::dontSendNotification);
+    documentName = name;
+    showDocumentName();
     documentLabel.setTooltip (hasUnsavedChanges ? TRANS ("<name> (unsaved changes)").replace ("<name>", documentName) : documentName);
 
     if (unsaved != hasUnsavedChanges)
@@ -785,10 +801,10 @@ void TransportBar::setRecordAvailable (bool available)
 
 void TransportBar::setMasteringMode (bool on)
 {
-    if (masteringButton.isVisible() == on)
+    if (std::exchange (mastering, on) == on)
         return;
 
-    masteringButton.setVisible (on);
+    showWhatFits();
     resized();
 }
 
@@ -927,8 +943,112 @@ void TransportBar::Strip::paint (juce::Graphics& g)
     paintPanels (g, panels, captions);
 }
 
+void TransportBar::setPhoneLayout (bool shouldBePhone)
+{
+    if (std::exchange (phone, shouldBePhone) == shouldBePhone)
+        return;
+
+    playButton.setIconSize (phone ? 26.0f : 17.0f);
+
+    for (auto* b : { &undoButton, &redoButton, &propertiesButton, &exportButton })
+        b->setIconSize (phone ? 22.0f : 0.0f);
+
+    showDocumentName();
+    logoButton.setShowsWord (LogoButton::showsWordByDefault && ! phone);   // the song's name needs the room
+    showWhatFits();
+    resized();
+    layOutStrip();
+}
+
+void TransportBar::setPhoneRollTitle (const juce::String& title)
+{
+    if (std::exchange (phoneRollTitle, title) == title)
+        return;
+
+    showDocumentName();
+    showWhatFits();
+    resized();
+}
+
+void TransportBar::showDocumentName()
+{
+    documentLabel.setText (phone && phoneRollTitle.isNotEmpty() ? phoneRollTitle : documentName, juce::dontSendNotification);
+}
+
+void TransportBar::showWhatFits()
+{
+    videoButton.setVisible (videoAvailable && ! phone);
+    masteringButton.setVisible (mastering && ! phone);
+    const bool roll = phone && phoneRollTitle.isNotEmpty();
+    logoButton.setVisible (! roll);
+    backButton.setVisible (roll);
+    exportButton.setVisible (phone && ! roll);   // the song's, so on its own view
+
+    for (auto* c : std::initializer_list<juce::Component*> {
+             &browserButton, &mixerButton, &keyboardButton, &masterKnob, &masterMeter, &saveButton,
+             &playMode, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton,
+             &bpmDisplay, &loopStartDisplay, &loopLengthDisplay })
+        c->setVisible (! phone);
+}
+
+void TransportBar::layOutForPhone()
+{
+    // One width for all of them, each symbol the same size in the middle, so
+    // they stand evenly apart; and what is drawn, not the button's box, lines
+    // up with the margin of everything below (PhoneLayout::margin).
+    constexpr int size = 38;
+    constexpr int logoPadding = 5;   // around LogoButton's mark
+    auto area = getLocalBounds().reduced (0, 4);
+    const auto logoWidth = logoButton.getIdealWidth (forTouch (52, 60));
+
+    if (backButton.isVisible())
+        backButton.setBounds (area.removeFromLeft (backButton.getWidthForText (area.getHeight(), 4)));   // its arrow has room of its own
+    else
+        logoButton.setBounds (area.withTrimmedLeft (PhoneLayout::margin - logoPadding).withWidth (logoWidth));
+
+    if (logoButton.isVisible())
+        area.setLeft (logoButton.getRight());
+
+    for (auto* b : { &exportButton, &propertiesButton, &redoButton, &undoButton })
+        if (b->isVisible())
+            b->setBounds (area.removeFromRight (size));
+
+    propertiesButton.setButtonText ({});
+    documentPanel = area;
+    documentLabel.setBounds (documentPanel.withTrimmedLeft (20));   // after the unsaved lamp
+    repaint();
+}
+
+void TransportBar::layOutStripForPhone()
+{
+    strip.panels.clear();
+    strip.captions.clear();
+
+    // Play in the middle, where either thumb reaches it, and the same room
+    // either side of it.
+    auto area = strip.getLocalBounds().reduced (PhoneLayout::margin, 0);
+    constexpr int playWidth = 64;
+    const auto middle = area.withSizeKeepingCentre (playWidth, touchTarget::minimum);
+    playButton.setBounds (middle);
+    rewindButton.setBounds (middle.withWidth (touchTarget::minimum).withRightX (middle.getX()));
+
+    auto left = area.withRight (rewindButton.getX());
+    strip.captions.emplace_back (left.removeFromLeft (captionWidth), TRANS ("BAR"));
+    barDisplay.setBounds (left.withWidth (barDisplay.getWidth()).withSizeKeepingCentre (barDisplay.getWidth(), barDisplay.getHeight()));
+
+    const auto checkWidth = loopCheckWidthFor (loopCheck, stripHeight);
+    loopCheck.setBounds (area.removeFromRight (checkWidth).withSizeKeepingCentre (checkWidth, touchTarget::minimum));
+    strip.repaint();
+}
+
 void TransportBar::resized()
 {
+    if (phone)
+    {
+        layOutForPhone();
+        return;
+    }
+
     constexpr int meterWidth = 96;
     constexpr int saveWidth = forTouch (70, 80);
 
@@ -1046,6 +1166,12 @@ int TransportBar::getTransportStripWidth() const
 
 void TransportBar::layOutStrip()
 {
+    if (phone)
+    {
+        layOutStripForPhone();
+        return;
+    }
+
     auto& panels = strip.panels;
     auto& captions = strip.captions;
     panels.clear();

@@ -18,91 +18,6 @@
 namespace carve::app
 {
 
-PatternPicker::PatternPicker()
-{
-    patterns.setTextWhenNothingSelected ("(no pattern)");
-    patterns.onChange = [this]
-    {
-        const int index = patterns.getSelectedItemIndex();
-
-        if (index >= 0 && index < patternIds.size() && onPatternPicked)
-            onPatternPicked (patternIds[index]);
-    };
-
-    newButton.onClick   = [this] { if (onNewPattern) onNewPattern(); };
-    cloneButton.onClick = [this] { if (onClonePattern) onClonePattern(); };
-
-    newButton.setTooltip (TRANS ("New pattern"));
-    cloneButton.setTooltip (keynames::forPlatform (TRANS ("Clone this pattern (<clonePattern>)")));
-    menuButton.setTooltip (TRANS ("Rename, delete, copy, transpose, MIDI in/out"));
-
-    menuButton.onClick = [this]
-    {
-        if (onPatternMenu)
-            onPatternMenu (localAreaToGlobal (menuButton.getBounds()));
-    };
-
-    newButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-    cloneButton.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
-    menuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-
-    for (auto* child : std::initializer_list<juce::Component*> { &patterns, &newButton, &cloneButton, &menuButton })
-    {
-        child->setWantsKeyboardFocus (false);
-        addAndMakeVisible (child);
-    }
-}
-
-void PatternPicker::setFromGenerator (const std::optional<model::Generator>& generator,
-                       const juce::String& selectedPatternId)
-{
-    patternIds.clear();
-    patterns.clear (juce::dontSendNotification);
-
-    // An audio generator's clips are the files placed on it, a visual
-    // sampler's the pictures: neither has patterns, so there is nothing
-    // here to pick or to make.
-    const bool hasPatterns = generator.has_value() && generator->playsPatterns();
-
-    if (hasPatterns)
-    {
-        const auto list = generator->getPatterns();
-
-        for (int i = 0; i < (int) list.size(); ++i)
-        {
-            const auto name = list[(size_t) i].getName();
-
-            patternIds.add (list[(size_t) i].getId());
-            patterns.addItem (name.isNotEmpty() ? name : "(unnamed)", i + 1);
-        }
-
-        if (const int index = patternIds.indexOf (selectedPatternId); index >= 0)
-            patterns.setSelectedItemIndex (index, juce::dontSendNotification);
-    }
-
-    patterns.setEnabled (hasPatterns);
-    newButton.setEnabled (hasPatterns);
-
-    // Nothing selected means nothing to copy or to act on, which is the
-    // state a song with no generators at all opens in.
-    const bool hasSelection = hasPatterns && patterns.getSelectedItemIndex() >= 0;
-    cloneButton.setEnabled (hasSelection);
-    menuButton.setEnabled (hasSelection);
-}
-
-void PatternPicker::resized()
-{
-    auto area = getLocalBounds();
-
-    // The buttons keep their width and the list takes the rest, so Clone
-    // never moves out from under the pointer.
-    menuButton.setBounds (area.removeFromRight (buttonSize));
-    cloneButton.setBounds (area.removeFromRight (buttonSize));
-    newButton.setBounds (area.removeFromRight (buttonSize));
-    area.removeFromRight (4);
-    patterns.setBounds (area);
-}
-
 std::optional<juce::Point<int>> InstrumentView::getPreferredSize() const
 {
     if (externalEditor != nullptr)
@@ -630,24 +545,12 @@ GeneratorWindow::GeneratorWindow (juce::UndoManager& um, EditorHost& host,
       onKey (std::move (keyHandler)),
       appSettings (AppSettings::get()),
       instrumentView (host, um),
-      rollContent (um)
+      rollContent (um, host)
 {
-    // The window only reports gestures; the host stays the selection and
-    // model-edit authority, and its refresh comes back around through
-    // updatePatterns to restock the picker and recolour the pads.
-    patternPicker.onPatternPicked = [&host] (const juce::String& patternId) { host.selectPattern (patternId); };
-    patternPicker.onNewPattern = [&host] { host.createPattern(); };
-    patternPicker.onClonePattern = [&host] { host.clonePattern(); };
-    patternPicker.onPatternMenu = [this, &host] (juce::Rectangle<int> screenArea)
-    {
-        host.showPatternMenu (screenArea, [this] (juce::PopupMenu& menu) { rollContent.addTransposeMenu (menu); });
-    };
-
     splitPreferred = appSettings.getBoolValue (generatorSplitSettingKey, false);
     appSettings.addChangeListener (this);
 
     rollContent.onPatternRenamed = [this] (const juce::String& name) { updateTitle (name); };
-    rollContent.setToolbarLead (&patternPicker, PatternPicker::preferredWidth);
 
     rollContent.onSeekPatternBeat = [this] (double beat)
     {
@@ -813,159 +716,8 @@ void GeneratorWindow::setSong (model::Song song)
 void GeneratorWindow::updatePatterns (const std::optional<model::Generator>& generator,
                      const juce::String& selectedPatternId)
 {
-    patternPicker.setFromGenerator (generator, selectedPatternId);
     instrumentView.refresh (generator, selectedPatternId);
-    rollContent.setDrumMap (buildDrumMap (generator));
-    rollContent.setShowsLyrics (generator && generator->singsLyrics());
-    // A singer on an English (ARPAsing) bank reads lyrics as words too, and
-    // one on a Korean bank as Hangul.
-    const auto bank = generator && generator->isUtau() ? voicebankWithDictionary (generator->getVoicebankFolder()) : nullptr;
-    const auto englishBank = bank != nullptr && bank->isArpasing();
-    const auto koreanBank = bank != nullptr && bank->isKoreanCvvc();
-    rollContent.setLyricReading (generator && (generator->isEnglishVocalModel() || englishBank) ? voice::lyrics::Reading::english
-                                 : koreanBank                                  ? voice::lyrics::Reading::korean
-                                 : generator && generator->isVocalModel()      ? voice::lyrics::Reading::modelled
-                                                                                : voice::lyrics::Reading::voicebank);
-    rollContent.setShowsPlayModes (generator && generator->readsPlayModes());
-    rollContent.setShowsTechniques (generator && generator->readsTechniques());
-    rollContent.setLaneKinds (generator ? lanes::kindsFor (*generator) : std::vector<lanes::Kind> { lanes::Kind::velocity });
-    rollContent.setLyricCheck (lyricCheckFor (generator));
-
-    // The phoneme band reads the same voicebank, through the cache below,
-    // as it paints: a bank loaded while the window is open shows at once.
-    if (generator && generator->isUtau())
-        rollContent.setPhonemeBank ([this, singer = *generator]
-        {
-            return voicebankAt (singer.getVoicebankFolder());
-        });
-    else
-        rollContent.setPhonemeBank (nullptr);
-
-    // Read as the roll paints, so the line follows the Inst tab's knobs.
-    if (generator && generator->isUtau())
-        rollContent.setSingingVoice ([singer = *generator]() -> std::optional<PianoRollComponent::SingingVoice>
-        {
-            const auto style = singer.getVoiceStyle();
-            return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento, style.snap,
-                                                         style.overshoot, style.scoop };
-        });
-    else
-        rollContent.setSingingVoice (nullptr);
-}
-
-std::shared_ptr<const voice::Voicebank> GeneratorWindow::voicebankWithDictionary (const juce::File& folder)
-{
-    auto bank = voicebankAt (folder);
-
-    if (bank != nullptr && bank->isArpasing())
-        plugins::useEnglishDictionary();
-
-    return bank;
-}
-
-std::shared_ptr<const voice::Voicebank> GeneratorWindow::voicebankAt (const juce::File& folder)
-{
-    if (folder != checkedVoicebankFolder)
-    {
-        checkedVoicebankFolder = folder;
-        juce::String error;
-        checkedVoicebank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr;
-    }
-
-    return checkedVoicebank;
-}
-
-PianoRollComponent::LyricCheck GeneratorWindow::lyricCheckFor (const std::optional<model::Generator>& generator)
-{
-    // The modelled singer sings whatever reads as kana or romaji; its
-    // English self, whatever reads as words, ARPAbet or "+".
-    if (generator && generator->isVocalModel())
-        return [english = generator->isEnglishVocalModel()] (const juce::String& lyric, const juce::String&, int)
-        {
-            // A note with no lyric arrives as the default, which the
-            // English singer sings as its own "ah".
-            if (english && lyric == model::Note::getDefaultLyric())
-                return true;
-
-            const auto text = lyric.trim().toStdString();
-            return ! (english ? voice::vocal::parseEnglish (text) : voice::vocal::parseLyrics (text)).empty();
-        };
-
-    if (! generator || ! generator->isUtau())
-        return {};
-
-    const auto bank = voicebankWithDictionary (generator->getVoicebankFolder());
-
-    // An English bank's words: whatever the dictionary has, or "+".
-    if (bank != nullptr && bank->isArpasing())
-        return [] (const juce::String& lyric, const juce::String&, int)
-        {
-            const auto text = lyric == model::Note::getDefaultLyric() ? juce::String() : lyric;
-            return voice::arpasing::isExtender (text) || ! voice::arpasing::symbolsOf (text).isEmpty();
-        };
-
-    if (bank != nullptr && bank->isKoreanCvvc())
-        return [bank] (const juce::String& lyric, const juce::String&, int pitch)
-        {
-            return voice::korean::sings (*bank, lyric, pitch);
-        };
-
-    return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
-    {
-        return bank != nullptr && bank->resolve (lyric, previousLyric, pitch) != nullptr;
-    };
-}
-
-std::map<int, PianoRollComponent::DrumRow>
-    GeneratorWindow::buildDrumMap (const std::optional<model::Generator>& generator)
-{
-    std::map<int, PianoRollComponent::DrumRow> map;
-
-    if (! generator)
-        return map;
-
-    if (generator->isDrumSynth())
-    {
-        // Fixed circuits at fixed notes, all of them always there.
-        using Drum = plugins::DrumSynthTarget::Drum;
-
-        for (int i = 0; i < plugins::DrumSynthTarget::numDrums; ++i)
-        {
-            const auto drum = (Drum) i;
-            map[plugins::DrumSynthTarget::getNoteForDrum (drum)] =
-                { plugins::DrumSynthTarget::getDrumName (drum), true };
-        }
-    }
-    else if (generator->isAcousticDrums())
-    {
-        // Every drum at every note it answers to.
-        for (const auto& pad : plugins::AcousticDrumsTarget::getPads())
-            for (auto note : pad.notes)
-                if (note > 0)
-                    map[note] = { pad.name, true };
-    }
-    else if (generator->isBreak())
-    {
-        // A lane per slice, numbered as the editor numbers them.
-        const auto slices = generator->getBreakSlices();
-
-        for (int i = 0; i < (int) slices.size(); ++i)
-            map[model::Generator::breakFirstNote + i] = { "Slice " + juce::String (i + 1), true };
-    }
-    else if (generator->hasPads())
-    {
-        // Sixteen pads, some of them empty: a lane with no sample in it is
-        // still worth naming, because it is where a sample would go.
-        for (int pad = 0; pad < drumkit::numPads; ++pad)
-        {
-            const auto sound = drumkit::findSoundForPad (*generator, pad);
-            map[drumkit::getNoteForPad (pad)] =
-                { sound ? sound->getName() : juce::String ("Pad " + juce::String (pad + 1)),
-                  sound.has_value() };
-        }
-    }
-
-    return map;
+    rollContent.refresh (generator, selectedPatternId);
 }
 
 void GeneratorWindow::setGenerator (const std::optional<model::Generator>& generator,
@@ -973,21 +725,8 @@ void GeneratorWindow::setGenerator (const std::optional<model::Generator>& gener
                    const juce::String& title)
 {
     instrumentView.setGenerator (generator);
-    updatePatterns (generator, pattern ? pattern->getId() : juce::String());
-
-    // The modelled English singer's sounds under the roll, timed with its
-    // Speed knob as it stands when the band paints.
-    if (generator && generator->isEnglishVocalModel())
-        rollContent.setModelledPhonemes ([singer = std::make_shared<plugins::VocalModelTarget> (plugins::PluginRef {
-                                              plugins::LiveShared::instrumentKey (generator->getId()),
-                                              generator->getInternalState (plugins::VocalModelTarget::xmlTypeName) })]
-        {
-            PhonemeBand::ModelledVoice voice;
-            voice.speed = singer->speed->getCurrentValue();
-            return std::optional<PhonemeBand::ModelledVoice> (voice);
-        });
-    else
-        rollContent.setModelledPhonemes (nullptr);
+    instrumentView.refresh (generator, pattern ? pattern->getId() : juce::String());
+    rollContent.setGenerator (generator, pattern);
 
     // No patterns, no piano roll: the Inst tab is the whole window. The
     // split comes back with the next generator that has a roll.
@@ -1009,7 +748,6 @@ void GeneratorWindow::setGenerator (const std::optional<model::Generator>& gener
             titlePrefix = title.dropLastCharacters (name.length());
     }
 
-    rollContent.setPattern (std::move (pattern));
     updateTitle (name);
 }
 

@@ -9,6 +9,9 @@
 //   MainComponentUpdates.cpp    checking for a newer version
 
 #include "MainComponent.h"
+
+#include <utility>
+
 #include "Shortcuts.h"
 #include "AppSettings.h"
 #include "AppSetup.h"
@@ -150,6 +153,12 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
             generatorWindow->updatePatterns (song.findGenerator (selectedGeneratorId),
                                              selectedPatternId);
 
+        if (phoneRoll != nullptr)
+        {
+            phoneRoll->refresh (song.findGenerator (selectedGeneratorId), selectedPatternId);
+            showPhoneView();   // a rename, or the pattern gone
+        }
+
         // Its Use button names the singers still there to be given a voice.
         if (soundLibraryWindow != nullptr)
             soundLibraryWindow->refreshUse();
@@ -163,6 +172,15 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     };
 
     transportBar->onOpenMixer = [this] { openMixer(); };
+    transportBar->onExport = [this] { openExport(); };
+    addChildComponent (windowTabs);
+    windowTabs.onWindowsChanged = [this]
+    {
+        windowTabs.setVisible (windowTabs.hasWindows());
+        resized();
+    };
+
+    transportBar->onBack = [this] { setPhoneView (PhoneView::playlist); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
     transportBar->onPlayModeChanged = [this] (bool on)
@@ -446,6 +464,13 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     bounceWindow.reset();
 
     generatorWindow.reset();
+
+    if (phoneRoll != nullptr)
+    {
+        phoneRoll->setGenerator ({}, {});   // lets go of the old song's pattern
+        phoneView = PhoneView::playlist;
+    }
+
     mixerWindow.reset();
     effectWindows.closeAll();
     videoWindow.reset();
@@ -486,8 +511,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // Cheap when nothing changed: setGenerator returns early.
     liveSync->onFilled = [this]
     {
-        if (generatorWindow != nullptr)
-            retargetGeneratorWindow();
+        retargetPatternEditors();
     };
 
     liveSync->onHostedPluginChanged = [this] (bool latencyChanged)
@@ -504,7 +528,8 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // mode, the only mode that plays anything in it. The switch's callback
     // re-runs the audition, so the call below only matters when the mode
     // was already right.
-    if (const auto wanted = song.getSavedPatternMode().value_or (song.getLengthBeats() <= 0.0);
+    // On a phone it is always Song mode (setPhoneLayout).
+    if (const auto wanted = ! phone && song.getSavedPatternMode().value_or (song.getLengthBeats() <= 0.0);
         wanted != patternMode)
     {
         const juce::ScopedValueSetter<bool> restoring (restoringPlayMode, true);
@@ -800,8 +825,7 @@ void MainComponent::selectionChanged (const juce::String& generatorId, const juc
     updateSidePanel();
     midiInput->setTarget (generatorId, patternId);
 
-    if (generatorWindow != nullptr)
-        retargetGeneratorWindow();   // retarget the open editor to the new selection
+    retargetPatternEditors();   // the open ones, to the new selection
 
     // In pattern mode the selection is what plays.
     if (patternMode)
@@ -871,6 +895,12 @@ double MainComponent::auditionLengthBeats() const
 
 void MainComponent::openPatternEditor()
 {
+    if (phone)
+    {
+        setPhoneView (PhoneView::pianoRoll);
+        return;
+    }
+
     openGeneratorWindow (GeneratorWindow::Tab::pianoRoll);
 }
 
@@ -917,13 +947,16 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
         };
     }
 
-    retargetGeneratorWindow();
+    retargetPatternEditors();
     generatorWindow->showTab (tab);
-    generatorWindow->toFront (true);
+    bringForward (*generatorWindow);
 }
 
-void MainComponent::retargetGeneratorWindow()
+void MainComponent::retargetPatternEditors()
 {
+    if (generatorWindow == nullptr && phoneRoll == nullptr)
+        return;
+
     auto generator = song.findGenerator (selectedGeneratorId);
 
     std::optional<model::Pattern> pattern;
@@ -935,8 +968,18 @@ void MainComponent::retargetGeneratorWindow()
 
     // Song before pattern: the roll counts its bars in the song's signature,
     // and this path is reached on load too.
-    generatorWindow->setSong (song);
-    generatorWindow->setGenerator (generator, std::move (pattern), title);
+    if (phoneRoll != nullptr)
+    {
+        phoneRoll->setSong (song);
+        phoneRoll->setGenerator (generator, pattern);
+        showPhoneView();
+    }
+
+    if (generatorWindow != nullptr)
+    {
+        generatorWindow->setSong (song);
+        generatorWindow->setGenerator (generator, std::move (pattern), title);
+    }
 }
 
 void MainComponent::previewNote (int pitch, int velocity)
@@ -1193,17 +1236,25 @@ void MainComponent::timerCallback()
 
     if (generatorWindow != nullptr)
         generatorWindow->setPlayheadPatternBeat (patternBeatOfPlayhead (songBeat), follow);
+
+    if (phoneRoll != nullptr && phoneRoll->isVisible())
+        phoneRoll->setPlayheadBeat (patternBeatOfPlayhead (songBeat), follow);
 }
 
 void MainComponent::resized()
 {
-    // The main window changes size when the iPad is turned; the others are
-    // brought along.
-    keepWindowsOnScreen();
-
     songDropOverlay.setBounds (getLocalBounds());
 
+    setPhoneLayout (PhoneLayout::appliesTo (getWidth()));
+
+    if (phone)
+    {
+        layOutForPhone();
+        return;
+    }
+
     auto area = getLocalBounds();
+    windowTabs.setBounds (area.removeFromTop (windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0));
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));
     helpBar.setBounds (area.removeFromBottom (ShortcutHelpBar::preferredHeight));
 
@@ -1218,12 +1269,18 @@ void MainComponent::resized()
 
     browser.setBounds (panes.browser);
     detailsPane.setBounds (panes.details);
-    strip.setBounds (panes.strip);
+    windowTabs.setWindowArea (localAreaToGlobal (panes.window));
+
+    // Under a window the playlist's tools have nothing to act on: the strip's
+    // background runs over them.
+    strip.setBounds (panes.stripInToolbar && windowTabs.isWindowUp() ? panes.strip.withWidth (panes.playlist.getWidth()) : panes.strip);
     playlist.setToolbarInset (panes.stripInToolbar ? stripWidth : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
 
-    if (panes.detailsAreDrawer)
+    detailsAreDrawer = panes.detailsAreDrawer;
+
+    if (detailsAreDrawer)
         detailsPane.toFront (false);
 
     playlist.hostViewportResized();   // its minimum width is the viewport's
@@ -1243,6 +1300,101 @@ void MainComponent::resized()
     activity.toFront (false);
 }
 
+void MainComponent::setPhoneLayout (bool shouldBePhone)
+{
+    if (std::exchange (phone, shouldBePhone) == shouldBePhone)
+        return;
+
+    transportBar->setPhoneLayout (phone);
+
+    if (phone && phoneRoll == nullptr)
+    {
+        phoneRoll = std::make_unique<GeneratorPianoRoll> (undoManager, *generatorController);
+        phoneRoll->setCompact (true);
+        phoneRoll->setPreviewNoteCallback ([this] (int pitch, int velocity) { previewNote (pitch, velocity); });
+        phoneRoll->onSeekPatternBeat = [this] (double beat) { seekToPatternBeat (beat); };
+        addChildComponent (*phoneRoll);
+        retargetPatternEditors();
+    }
+
+    if (phone)
+    {
+        // The Pattern / Song switch has no room here, and a song left in
+        // Pattern mode would play a loop with nothing on screen to say why.
+        // Not written to the song, which opens as it was left elsewhere.
+        const juce::ScopedValueSetter<bool> notTheUsers (restoringPlayMode, true);
+        transportBar->setPatternMode (false);
+    }
+
+    // What a phone has no place for, put back as it was on the way out.
+    browser.setVisible (! phone && browserSlide.isPresent());
+    helpBar.setVisible (! phone);
+
+    if (screenKeyboard != nullptr && phone)
+        setScreenKeyboardShown (false);
+
+    playlist.setCompact (phone);
+    phoneWindow() = phone ? this : nullptr;
+    showPhoneView();
+}
+
+void MainComponent::layOutForPhone()
+{
+    const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
+                                               .topBarHeight = transportBar->getHeightForWidth (getWidth()),
+                                               .tabsHeight = windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0,
+                                               .details = detailsSlide });
+    auto& strip = transportBar->getTransportStrip();
+
+    windowTabs.setBounds (places.tabs);
+    windowTabs.setWindowArea (localAreaToGlobal (places.window));
+    transportBar->setBounds (places.topBar);
+    playlist.setToolbarInset (0);
+    playlistViewport.setBounds (places.view);
+    playlist.hostViewportResized();
+    phoneRoll->setBounds (places.view);
+    detailsPane.setBounds (places.sheet);
+    strip.setBounds (places.transport);
+    transientMessage.setArea (places.view);
+    updateEmptyHint();
+
+    constexpr int size = touchTarget::minimum;
+    gestureHelpButton.setBounds (places.view.getRight() - size - 12, places.view.getBottom() - size - 12, size, size);
+    gestureHelpButton.toFront (false);
+    activity.setArea (places.view, touchTarget::minimum + 12);
+    activity.toFront (false);
+
+    // The sheet slides out from behind the transport.
+    detailsPane.toFront (false);
+    strip.toFront (false);
+}
+
+void MainComponent::setPhoneView (PhoneView view)
+{
+    phoneView = view;
+    showPhoneView();
+}
+
+void MainComponent::showPhoneView()
+{
+    // The roll only ever shows a pattern: with it gone -- its track deleted,
+    // the clip that made it undone -- there is nothing to stay for.
+    const auto generator = song.findGenerator (selectedGeneratorId);
+
+    if (! generator || ! generator->findPattern (selectedPatternId))
+        phoneView = PhoneView::playlist;
+
+    const bool roll = phone && phoneView == PhoneView::pianoRoll;
+    playlistViewport.setVisible (! roll);
+    gestureHelpButton.setVisible (isTouchUi && ! roll);   // what it lists is the playlist's
+    transportBar->setPhoneRollTitle (roll ? generator->getName() : juce::String());
+
+    if (phoneRoll != nullptr)
+        phoneRoll->setVisible (roll);
+
+    updateEmptyHint();
+}
+
 void MainComponent::updateEmptyHint()
 {
     using State = PlaylistEmptyHint::State;
@@ -1258,7 +1410,7 @@ void MainComponent::updateEmptyHint()
     if (area != emptyHint.getBounds())
         emptyHint.setBounds (area);
 
-    emptyHint.setState (area.getHeight() < 24 ? State::hidden : state);
+    emptyHint.setState (area.getHeight() < 24 || ! playlistViewport.isVisible() ? State::hidden : state);
 }
 
 void MainComponent::showSampleSongMenu (juce::Rectangle<int> screenArea)

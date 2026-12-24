@@ -19,7 +19,7 @@ void MainComponent::openExport()
 {
     if (exportWindow != nullptr)
     {
-        exportWindow->toFront (true);
+        bringForward (*exportWindow);
         return;
     }
 
@@ -126,7 +126,7 @@ void MainComponent::openSettings()
 {
     if (settingsWindow != nullptr)
     {
-        settingsWindow->toFront (true);
+        bringForward (*settingsWindow);
         return;
     }
 
@@ -196,7 +196,7 @@ SoundLibraryWindow& MainComponent::showSoundLibraryWindow()
         });
     }
 
-    soundLibraryWindow->toFront (true);
+    bringForward (*soundLibraryWindow);
     return *soundLibraryWindow;
 }
 
@@ -204,7 +204,7 @@ void MainComponent::openVideo()
 {
     if (videoWindow != nullptr)
     {
-        videoWindow->toFront (true);
+        bringForward (*videoWindow);
         return;
     }
 
@@ -299,7 +299,7 @@ void MainComponent::openMixer()
 {
     if (mixerWindow != nullptr)
     {
-        mixerWindow->toFront (true);
+        bringForward (*mixerWindow);
         return;
     }
 
@@ -419,6 +419,15 @@ void MainComponent::setScreenKeyboardShown (bool shown)
 
 void MainComponent::toggleProperties()
 {
+    // A drawer is part of what an open window covers, so it is the song that
+    // is asked for as much as its details.
+    if (windowTabs.isWindowUp() && detailsAreDrawer)
+    {
+        windowTabs.show (nullptr);
+        setPropertiesShown (true);
+        return;
+    }
+
     setPropertiesShown (! detailsSlide.isOpen());
 }
 
@@ -448,7 +457,7 @@ void MainComponent::panesMoved()
     const bool browserMoves = browserSlide.advance (now), detailsMove = detailsSlide.advance (now);
 
     // There until it has gone all the way. The browser remembers its own.
-    browser.setVisible (browserSlide.isPresent());
+    browser.setVisible (! phone && browserSlide.isPresent());
     detailsPane.setVisible (detailsSlide.isPresent());
     resized();
 
@@ -477,7 +486,7 @@ void MainComponent::openPluginManager()
    #else
     if (pluginScanWindow != nullptr)
     {
-        pluginScanWindow->toFront (true);
+        bringForward (*pluginScanWindow);
         return;
     }
     auto onClose = [safe = juce::Component::SafePointer (this)]

@@ -209,6 +209,13 @@ public:
     // a square of its own beside the meter, and the name keeps its length.
     static constexpr int labelWidth = forTouch (120, 152);
 
+    // For a phone (PhoneLayout.h), where that column is two fifths of the
+    // screen: the name, mute and solo alone. The volume is in the details, and
+    // the automation lanes stay shut; zooming is left to two fingers.
+    void setCompact (bool);
+    static constexpr int compactLabelWidth = 84;
+    int labelColumnWidth() const  { return compact ? compactLabelWidth : labelWidth; }
+
     // While MIDI is recorded, a red dot on the row it goes to: the selected
     // one, if it plays patterns.
     void setRecording (bool isRecording)
@@ -590,8 +597,8 @@ private:
     // The one funnel between beats and pixels: zoom only has to change
     // pixelsPerBeat for the grid, the clips, the ruler and every hit test to
     // follow.
-    float beatToX (double beat) const  { return (float) ((double) labelWidth + beat * pixelsPerBeat); }
-    double xToBeat (float x) const     { return ((double) x - (double) labelWidth) / pixelsPerBeat; }
+    float beatToX (double beat) const  { return (float) ((double) labelColumnWidth() + beat * pixelsPerBeat); }
+    double xToBeat (float x) const     { return ((double) x - (double) labelColumnWidth()) / pixelsPerBeat; }
 
     // Rows are no longer all one height: an expanded row carries its
     // automation lane under its clip band, pushing everything below it down.
@@ -739,7 +746,7 @@ private:
     // takes the row names off screen. Everything that used to test against
     // labelWidth tests against this edge instead.
     float labelBandLeft() const   { return (float) visibleOrigin().x; }
-    float labelBandRight() const  { return labelBandLeft() + (float) labelWidth; }
+    float labelBandRight() const  { return labelBandLeft() + (float) labelColumnWidth(); }
     bool inLabelBand (juce::Point<float> p) const  { return p.x < labelBandRight(); }
 
     juce::Rectangle<float> toolbarBounds() const  { return headerBounds().withHeight ((float) toolbarHeight); }
@@ -761,7 +768,7 @@ private:
     juce::Rectangle<float> headerCornerBounds() const
     {
         return headerBounds().withTrimmedTop ((float) toolbarHeight).withLeft (labelBandLeft())
-                             .withWidth ((float) labelWidth);
+                             .withWidth ((float) labelColumnWidth());
     }
 
     std::optional<model::Pattern> patternForRow (const model::Generator&) const;
@@ -949,6 +956,7 @@ private:
     void closeVolumePopup();
     bool isVolumePopupFor (int row) const;
     bool usesVolumePopup = isTouchUi;
+    bool compact = false;   // see setCompact
     std::unique_ptr<VolumeFaderPopup> volumePopup;
     void paintVolumeReadout (juce::Graphics&);
     juce::Rectangle<float> automationLaneBounds (int row) const;   // empty when collapsed
@@ -1034,6 +1042,10 @@ private:
     void beginRowDrag (const model::Generator&, juce::Point<float>);
     void dragRowTo (RowDrag&, const juce::MouseEvent&);
     void dropRow();
+    // The pattern's notes in each repeat, pitch upwards over the box: enough to
+    // tell a bassline from a beat at a glance.
+    void paintNotePreview (juce::Graphics&, const model::Pattern&, juce::Rectangle<float> box,
+                           double repeatBeats, double lengthBeats) const;
     void paintRowDrag (juce::Graphics&);
     void paintVisualClip (juce::Graphics&, const model::Generator&, const model::VisualClip&,
                           juce::Rectangle<float>, juce::Colour, bool selected, bool showGrip);

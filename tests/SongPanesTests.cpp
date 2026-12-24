@@ -169,3 +169,17 @@ TEST_CASE ("Each pane's button puts it away", "[panes][browser]")
     app::AppSettings::useFolder (before);
     folder.deleteRecursively();
 }
+
+TEST_CASE ("An open window has the playlist's place and leaves the transport in sight", "[panes]")
+{
+    for (const auto width : { 1180, 820 })   // an iPad held sideways, and upright
+        for (const bool open : { false, true })
+        {
+            const auto panes = layOut (width, PaneSlide (open), PaneSlide (open), true);
+            CHECK (panes.window.getWidth() == panes.playlist.getWidth());
+            CHECK (panes.window.getBottom() == panes.playlist.getBottom());
+            CHECK (panes.window.getY() >= panes.strip.getBottom());
+            CHECK (! panes.window.intersects (panes.strip));
+            CHECK (! panes.window.intersects (panes.browser));
+        }
+}

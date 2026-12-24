@@ -1536,7 +1536,7 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
     menu.addSeparator();
     menu.addItem (2, TRANS ("Clear pad"));
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+    menu.showMenuAsync (menuOptions (juce::PopupMenu::Options().withTargetScreenArea (screenArea)),
                         [this, generatorId, pad, chooseSample] (int result)
     {
         if (result == 1)
@@ -1944,7 +1944,7 @@ bool GeneratorController::closeFlipbook()
 
     if (! flipbookWindow->closeQuietly())
     {
-        flipbookWindow->toFront (true);
+        bringForward (*flipbookWindow);
         flipbookWindow->closeButtonPressed();   // asks what to do
         return false;
     }
@@ -1959,7 +1959,7 @@ bool GeneratorController::editFlipbook (const juce::File& file)
     // on disk may be a moment behind the one in the window.
     if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
     {
-        flipbookWindow->toFront (true);
+        bringForward (*flipbookWindow);
         return true;
     }
 

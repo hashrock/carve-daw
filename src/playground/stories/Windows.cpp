@@ -213,6 +213,20 @@ CARVE_STORY ("Windows", "SoundLibrary")
         h->getContent().setVoicebanksOnly (true);
         return h;
     });
+    // One pane at a time: the list, then the pack tapped.
+    story.add ("Phone: list", []
+    {
+        auto h = std::make_unique<SoundLibraryHarness> (LibraryOptions {});
+        h->setSize (390, 696);
+        return h;
+    });
+    story.add ("Phone: a pack", []
+    {
+        auto h = std::make_unique<SoundLibraryHarness> (LibraryOptions {});
+        h->setSize (390, 696);
+        h->getContent().select ("kasane-teto");
+        return h;
+    });
     story.add ("Offline", [] { return std::make_unique<SoundLibraryHarness> (LibraryOptions { .listed = false, .installed = 1 }); });
     story.add ("Empty list", [] { return std::make_unique<SoundLibraryHarness> (LibraryOptions { .installed = 0, .empty = true }); });
 }

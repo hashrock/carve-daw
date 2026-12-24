@@ -821,7 +821,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         if (e.mods.isPopupMenu() && onGeneratorMenu)
         {
             const juce::Rectangle<int> label ((int) labelBandLeft(), (int) rowY (row),
-                                              labelWidth, rowHeight);
+                                              labelColumnWidth(), rowHeight);
             onGeneratorMenu (generator.getId(), localAreaToGlobal (label));
         }
         else

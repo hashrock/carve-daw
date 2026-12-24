@@ -29,7 +29,7 @@ bool PlaylistComponent::isGeneratorExpanded (const juce::String& generatorId) co
 bool PlaylistComponent::isRowExpanded (int row) const
 {
     // Automation is the song's; the rack has no timeline to draw it against.
-    return ! rackMode && row >= 0 && row < song.getNumGenerators()
+    return ! rackMode && ! compact && row >= 0 && row < song.getNumGenerators()
                && isGeneratorExpanded (song.getGenerator (row).getId());
 }
 
@@ -59,10 +59,16 @@ std::vector<std::pair<PlaylistComponent::RowSwitch, juce::Rectangle<float>>> Pla
     const auto top = rowY (row) + (float) rowHeight - 17.0f;
     juce::Rectangle<float> box (labelBandLeft() + 8.0f, top, 18.0f, 13.0f);
 
-    if (song.getGenerator (row).isReference())
-        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (22.0f, 0.0f).withWidth (38.0f) } };
+    // With the volume and the disclosure away there is room for a finger's.
+    if (compact)
+        box = box.withTop (box.getY() - 3.0f).withWidth (28.0f);
 
-    return { { RowSwitch::mute, box }, { RowSwitch::solo, box.translated (22.0f, 0.0f) } };
+    const auto step = box.getWidth() + 4.0f;
+
+    if (song.getGenerator (row).isReference())
+        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (step, 0.0f).withWidth (38.0f) } };
+
+    return { { RowSwitch::mute, box }, { RowSwitch::solo, box.translated (step, 0.0f) } };
 }
 
 PlaylistComponent::RowSwitch PlaylistComponent::rowSwitchAt (int row, juce::Point<float> p) const
@@ -97,7 +103,7 @@ juce::Rectangle<float> PlaylistComponent::volumeKnobTouchTarget (int row) const
 
 juce::Rectangle<float> PlaylistComponent::volumeKnobBounds (int row) const
 {
-    if (row < 0 || row >= song.getNumGenerators() || ! song.getGenerator (row).makesSound())
+    if (compact || row < 0 || row >= song.getNumGenerators() || ! song.getGenerator (row).makesSound())
         return {};
 
     // In the middle of its own square (see volumeKnobAt).
@@ -196,7 +202,7 @@ void PlaylistComponent::showVolumePopup (const model::Generator& generator, int 
         closeVolumePopup();
     };
 
-    const juce::Rectangle<int> cell ((int) labelBandLeft(), (int) rowY (row), labelWidth, rowHeight);
+    const juce::Rectangle<int> cell ((int) labelBandLeft(), (int) rowY (row), labelColumnWidth(), rowHeight);
     volumePopup->showIn (*window, window->getLocalArea (this, cell));
 }
 
@@ -275,6 +281,9 @@ void PlaylistComponent::endVolumeDrag (const juce::MouseEvent& e)
 
 juce::Rectangle<float> PlaylistComponent::disclosureTarget (int row) const
 {
+    if (compact)
+        return {};
+
     // For a finger, all there is between the switches and the volume knob.
     if (isTouchUi)
         return { labelBandLeft() + 70.0f, rowY (row) + 20.0f, volumeKnobTouchTarget (row).getX() - labelBandLeft() - 70.0f, (float) rowHeight - 20.0f };
@@ -313,7 +322,7 @@ juce::Rectangle<float> PlaylistComponent::laneSelectorBounds (int row) const
     if (lane.isEmpty())
         return {};
 
-    return { labelBandLeft() + 6.0f, lane.getCentreY() - 9.0f, (float) labelWidth - 14.0f, 18.0f };
+    return { labelBandLeft() + 6.0f, lane.getCentreY() - 9.0f, (float) labelColumnWidth() - 14.0f, 18.0f };
 }
 
 std::vector<PlaylistComponent::AutomatableParamInfo> PlaylistComponent::automatableParamsFor (const juce::String& generatorId) const

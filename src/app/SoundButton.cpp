@@ -62,7 +62,7 @@ void SoundButton::showMenu (const std::vector<RecentMediaList::Item>& offered, c
     for (size_t i = 0; i < actions.size(); ++i)
         menu.addItem (firstAction + (int) i, actions[i].label);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+    menu.showMenuAsync (menuOptions (juce::PopupMenu::Options().withTargetComponent (this)),
                         [safe = juce::Component::SafePointer (this), sounds, actions, onChosen] (int result)
     {
         if (safe == nullptr || result == 0)

@@ -1057,6 +1057,8 @@ R"ja(
 "Reference track on or off" = "Reference track のオン / オフ"
 "Record" = "録音"
 "Playlist" = "Playlist"
+"Back to the Playlist" = "Playlist に戻る"
+"Velocity and the notes' other values" = "Velocity など、ノートごとの値"
 "Mastering mode on or off" = "Mastering モードのオン / オフ"
 "Clone the Pattern" = "Pattern を複製"
 "Duplicate the selection" = "選択したものを複製"
