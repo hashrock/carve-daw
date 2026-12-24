@@ -48,15 +48,22 @@ void PianoRollRuler::setLengthLabel (const juce::String& text)
     }
 }
 
+int PianoRollRuler::getLengthHandleWidth() const
+{
+    const auto font = juce::Font (uiFont (fonts::small, juce::Font::bold));
+    return (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, lengthLabel)) + 22;
+}
+
 // A tab hanging off the end line, on its right while there is room there and
-// on its left once the end is at the ruler's right edge.
+// on its left once the end is at the ruler's right edge. On a touch screen
+// always on its right: the roll scrolls far enough to show it, and on a phone
+// it would cover the last bar.
 juce::Rectangle<float> PianoRollRuler::lengthHandleBounds() const
 {
     const auto endX = roll.beatToX (roll.getLengthBeats()) - (float) scrollOffset;
-    const auto font = juce::Font (uiFont (fonts::small, juce::Font::bold));
-    const auto width = juce::GlyphArrangement::getStringWidth (font, lengthLabel) + 22.0f;
+    const auto width = (float) getLengthHandleWidth();
     const auto height = (float) getHeight() - 2.0f;
-    const bool onRight = endX + width <= (float) getWidth();
+    const bool onRight = isTouchUi || endX + width <= (float) getWidth();
 
     return { onRight ? endX : endX - width, 1.0f, width, height };
 }
@@ -111,9 +118,13 @@ void PianoRollRuler::mouseDrag (const juce::MouseEvent& e)
         onLengthDragged (beats);
 }
 
-void PianoRollRuler::mouseUp (const juce::MouseEvent&)
+void PianoRollRuler::mouseUp (const juce::MouseEvent& e)
 {
+    const bool tapped = isTouchUi && draggingLength && e.mouseWasClicked();
     draggingLength = false;
+
+    if (tapped && onLengthTapped)
+        onLengthTapped (lengthHandleBounds().getSmallestIntegerContainer().getIntersection (getLocalBounds()));
 }
 
 void PianoRollRuler::paint (juce::Graphics& g)

@@ -79,6 +79,59 @@ inline juce::String submenuMarker()
     return juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xba"));   // a single right-pointing angle quote
 }
 
+// Set on an alert that fitAlertToPhone has laid out, for the look and feel,
+// which draws it.
+inline const juce::Identifier alertFitsPhone { "fitsPhone" };
+
+// JUCE gives an alert at most 0.7 of the screen's width and one row for its
+// buttons, however wide they are: on a phone a box of three ran off both its
+// sides. There it gets nearly the whole width, and its buttons a line each
+// where they do not fit side by side. JUCE lays an alert out as it is put
+// together, so this comes after, when it is shown.
+inline void fitAlertToPhone (juce::AlertWindow& alert)
+{
+    constexpr int phoneWidth = 600;   // PhoneLayout::appliesTo's
+    constexpr int margin = 12, padding = 20, gap = 8;
+    const auto screenWidth = alert.getParentWidth();
+    const auto numButtons = alert.getNumButtons();
+
+    if (! isTouchUi || screenWidth >= phoneWidth || numButtons == 0 || alert.getProperties().contains (alertFitsPhone))
+        return;
+
+    const auto width = screenWidth - 2 * margin;
+    int widest = 0, top = alert.getHeight();
+
+    for (int i = 0; i < numButtons; ++i)
+    {
+        widest = juce::jmax (widest, alert.getButton (i)->getWidth());
+        top = juce::jmin (top, alert.getButton (i)->getY());
+    }
+
+    // The fields keep their heights, over the width there is now.
+    for (auto* child : alert.getChildren())
+        if (dynamic_cast<juce::Button*> (child) == nullptr)
+            child->setBounds (padding, child->getY(), width - 2 * padding, child->getHeight());
+
+    const auto rowWidth = (width - 2 * padding - (numButtons - 1) * gap) / numButtons;
+    const bool oneRow = widest <= rowWidth;
+
+    for (int i = 0; i < numButtons; ++i)
+        if (oneRow)
+            alert.getButton (i)->setBounds (padding + i * (rowWidth + gap), top, rowWidth, touchTarget::minimum);
+        else
+            alert.getButton (i)->setBounds (padding, top + i * (touchTarget::minimum + gap), width - 2 * padding, touchTarget::minimum);
+
+    const auto rows = oneRow ? 1 : numButtons;
+    const auto height = top + rows * (touchTarget::minimum + gap) - gap + padding;
+    const auto screenHeight = alert.getParentHeight();
+
+    // One with a field to type in keeps clear of the keyboard on the screen.
+    const auto y = alert.containsAnyExtraComponents() ? juce::jmin (screenHeight / 10, screenHeight - height)
+                                                      : (screenHeight - height) / 2;
+    alert.getProperties().set (alertFitsPhone, true);
+    alert.setBounds (margin, juce::jmax (0, y), width, height);
+}
+
 // A dialog brought up over everything else. On a touch screen the windows
 // from useSystemTitleBar stay above the main one, and a dialog that did not
 // would come up underneath them: modal, so nothing else answers, and out of
@@ -101,6 +154,9 @@ inline void keepAboveOtherWindows (juce::Component& dialog)
             {
                 c.setAlwaysOnTop (true);
                 c.toFront (true);
+
+                if (auto* alert = dynamic_cast<juce::AlertWindow*> (&c))
+                    fitAlertToPhone (*alert);
             }
         }
     };

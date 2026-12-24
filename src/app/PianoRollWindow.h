@@ -60,7 +60,7 @@ class LyricsPanel : public juce::Component
 {
 public:
     LyricsPanel (const juce::String& text, voice::lyrics::Reading readingToUse, int numNotesToFill,
-                 const juce::String& whichNotes);
+                 const juce::String& whichNotes, int hostWidth);
 
     ~LyricsPanel() override;
 
@@ -323,6 +323,13 @@ public:
 
     ~PianoRollContent() override;
 
+    // The lyrics in bulk (LyricsPanel), on a singer's pattern.
+    void showLyricsPanel();
+
+    // The pattern's length by presses (PatternLengthPanel), in a call-out from
+    // the ruler's handle, or with no place given from the toolbar.
+    void showLengthPanel (std::optional<juce::Rectangle<int>> pointAt = {});
+
     // fired after a rename so the window can refresh its title bar
     std::function<void (const juce::String&)> onPatternRenamed;
 
@@ -475,7 +482,6 @@ private:
     // Opened from the toolbar button or Cmd+L, on the notes the roll says the
     // lyrics are for -- picked now, so selecting while the box is open does not
     // move them.
-    void showLyricsPanel();
 
     // juce::Viewport only reports scrolling through this virtual, so the ruler
     // needs a subclass to hear about it.

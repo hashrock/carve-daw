@@ -6,6 +6,7 @@
 #include "app/DetailsPane.h"
 #include "app/PatternPicker.h"
 #include "app/PhoneLayout.h"
+#include "app/PianoRollRuler.h"
 #include "app/PianoRollWindow.h"
 #include "app/PlaylistComponent.h"
 #include "app/PlaylistEmptyHint.h"
@@ -26,6 +27,8 @@ namespace
         bool lane = false;    // the pitch tool, and the velocity lane under it
         bool empty = false;
         bool pattern = false;    // Pattern mode, so the rack
+        bool lyrics = false;     // the lyrics panel open on the roll
+        bool length = false;     // scrolled to the pattern's end, the length panel open on its handle
         int width = 362, height = 779;   // an iPhone's 390 x 844 inside the window's margins
     };
 
@@ -123,6 +126,13 @@ namespace
             roll.setBounds (places.view);
             roll.scrollToContent();
             pane.setBounds (places.sheet);
+
+            if (options.lyrics && ! std::exchange (lyricsShown, true))
+                roll.showLyricsPanel();
+
+            if (options.length)
+                showEnd();
+
             bar.getTransportStrip().setBounds (places.transport);
 
             if (options.empty && options.view == PhoneView::playlist)
@@ -133,7 +143,26 @@ namespace
         }
 
     private:
+        // A tap on the handle, as a finger's.
+        void showEnd()
+        {
+            juce::Timer::callAfterDelay (50, [safe = juce::Component::SafePointer (this)]
+            {
+                if (safe == nullptr)
+                    return;
+
+                for (auto* child : safe->roll.getChildren())
+                    if (auto* view = dynamic_cast<juce::Viewport*> (child); view != nullptr && view->isVisible())
+                        view->setViewPosition (view->getViewedComponent()->getWidth(), view->getViewPositionY());
+
+                for (auto* child : safe->roll.getChildren())
+                    if (auto* strip = dynamic_cast<PianoRollRuler*> (child))
+                        carve::playground::clickAt (*strip, { strip->getWidth() - 30, strip->getHeight() / 2 });
+            });
+        }
+
         PhoneOptions options;
+        bool lyricsShown = false;
         PaneSlide details;
         juce::UndoManager undo;
         model::Song song = model::Song::create ("Playground");
@@ -159,6 +188,9 @@ CARVE_STORY ("Song", "Phone")
     story.add ("Playlist", phone ({}));
     story.add ("Piano Roll", phone ({ .view = PhoneView::pianoRoll }));
     story.add ("Pitch and velocity", phone ({ .view = PhoneView::pianoRoll, .lane = true }));
+    story.add ("Lyrics panel", phone ({ .view = PhoneView::pianoRoll, .lyrics = true }));
+    story.add ("Small phone, Lyrics panel", phone ({ .view = PhoneView::pianoRoll, .lyrics = true, .width = 320, .height = 600 }));
+    story.add ("Pattern length", phone ({ .view = PhoneView::pianoRoll, .length = true }));
     story.add ("Details", phone ({ .sheet = true }));
     story.add ("Empty song", phone ({ .empty = true }));
     story.add ("Pattern mode", phone ({ .pattern = true }));

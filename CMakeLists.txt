@@ -1860,6 +1860,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        tests/PatternLengthTests.cpp
         src/app/PhoneLayout.cpp
         src/app/SampleBrowser.cpp
         src/app/SoundLibrary.cpp

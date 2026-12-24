@@ -36,6 +36,14 @@ public:
     std::function<void()> onLengthDragStarted;
     std::function<void (double lengthBeats)> onLengthDragged;
 
+    // Tapped rather than dragged, on a touch screen: the length by presses
+    // (PatternLengthPanel). Where it is, for what opens to point at.
+    std::function<void (juce::Rectangle<int> handle)> onLengthTapped;
+
+    // The room the handle takes past the pattern's end, which on a touch
+    // screen the roll leaves there (PianoRollComponent::setEndRoom).
+    int getLengthHandleWidth() const;
+
     // What the handle says, e.g. "2 bars  8 beats": the owner knows the song,
     // and so whether its bars vary.
     void setLengthLabel (const juce::String&);

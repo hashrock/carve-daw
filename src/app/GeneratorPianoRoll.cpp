@@ -1,6 +1,7 @@
 #include "GeneratorPianoRoll.h"
 
 #include "PhoneLayout.h"
+#include "TouchUi.h"
 
 #include "DrumPadGrid.h"
 #include "plugins/InstrumentData.h"
@@ -24,7 +25,17 @@ GeneratorPianoRoll::GeneratorPianoRoll (juce::UndoManager& um, EditorHost& host)
     patternPicker.onClonePattern = [&host] { host.clonePattern(); };
     patternPicker.onPatternMenu = [this, &host] (juce::Rectangle<int> screenArea)
     {
-        host.showPatternMenu (screenArea, [this] (juce::PopupMenu& menu) { addTransposeMenu (menu); });
+        host.showPatternMenu (screenArea, [this] (juce::PopupMenu& menu)
+        {
+            if (isTouchUi)
+                menu.addItem (TRANS ("Length..."), [safe = juce::Component::SafePointer (this)]
+                {
+                    if (safe != nullptr)
+                        safe->showLengthPanel();
+                });
+
+            addTransposeMenu (menu);
+        });
     };
 
     setToolbarLead (&patternPicker, PatternPicker::preferredWidth);
