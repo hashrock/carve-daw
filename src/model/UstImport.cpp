@@ -258,6 +258,9 @@ ImportedUst withTempos (const ImportedUst& ust, const std::vector<std::pair<doub
     for (auto& point : result.pitchDeviation)
         point.first = moved (point.first);
 
+    for (auto& point : result.dynamics)
+        point.first = moved (point.first);
+
     result.lengthBeats = moved (ust.lengthBeats);
     return result;
 }
@@ -734,6 +737,32 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
         pattern.replaceControllerPoints (Controller::singPitch, 0.0, pattern.getLengthBeats(), points, um);
 
     pattern.removeControllerIfResting (Controller::singPitch, um);
+
+    // The dynamics, point for point: both are straight lines in dB.
+    if (! ust.dynamics.empty())
+    {
+        std::vector<model::Pattern::ControllerPoint> dynamics;
+
+        for (const auto& [beat, db] : ust.dynamics)
+            dynamics.push_back ({ beat, model::Pattern::clampValue (Controller::singDynamics, (float) db) });
+
+        // What is past the pattern's end is not written; the line on its way
+        // there still is.
+        const auto end = pattern.getLengthBeats();
+
+        if (dynamics.front().beat < end && dynamics.back().beat > end)
+        {
+            const auto past = std::find_if (dynamics.begin(), dynamics.end(), [end] (const auto& point) { return point.beat >= end; });
+            const auto atEnd = model::Pattern::valueOn (dynamics, end);
+            dynamics.erase (past, dynamics.end());
+            dynamics.push_back ({ end, atEnd });
+        }
+
+        pattern.replaceControllerPoints (Controller::singDynamics, 0.0, end, dynamics, um);
+        pattern.removeControllerIfResting (Controller::singDynamics, um);
+        result.hasDynamics = pattern.hasControllerPoints (Controller::singDynamics);
+    }
+
     return result;
 }
 

@@ -502,21 +502,63 @@ namespace
             ++track.numWithEnvelope;
     }
 
-    // The PITD curve of a part: ticks from its start, cents.
-    void readDeviation (const Node& part, double partTick, std::vector<std::pair<double, double>>& out)
+    using Curve = std::vector<std::pair<double, double>>;   // beats, and the curve's own unit
+
+    // One of a part's drawn curves, its points by ticks from the part's start.
+    Curve readCurve (const Node& part, double partTick, const char* abbr, double low, double high)
     {
+        Curve points;
+
         for (const auto& curve : part["curves"].items)
         {
-            if (curve["abbr"].scalar != "pitd")
+            if (curve["abbr"].scalar != abbr)
                 continue;
 
             const auto& xs = curve["xs"].items;
             const auto& ys = curve["ys"].items;
 
             for (size_t i = 0; i < juce::jmin (xs.size(), ys.size()); ++i)
-                out.emplace_back ((partTick + ticksOf (xs[i])) / ticksPerBeat,
-                                  juce::jlimit (-2400.0, 2400.0, ys[i].number()) / 100.0);
+                points.emplace_back ((partTick + ticksOf (xs[i])) / ticksPerBeat, juce::jlimit (low, high, ys[i].number()));
         }
+
+        return points;
+    }
+
+    // In beat order, one point a beat.
+    void putInOrder (Curve& curve)
+    {
+        std::stable_sort (curve.begin(), curve.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+        curve.erase (std::unique (curve.begin(), curve.end(), [] (const auto& a, const auto& b) { return b.first - a.first < 1.0e-9; }),
+                     curve.end());
+    }
+
+    // PITD, in cents.
+    void readDeviation (const Node& part, double partTick, Curve& out)
+    {
+        for (const auto& [beat, cents] : readCurve (part, partTick, "pitd", -2400.0, 2400.0))
+            out.emplace_back (beat, cents / 100.0);
+    }
+
+    // DYN, in tenths of a dB. OpenUtau sings at 0 dB before a curve's first
+    // point and after its last; the track's curve is one line through all of
+    // its parts' and holds its last value, so each is put to rest a tick away.
+    void readDynamics (const Node& part, double partTick, Curve& out)
+    {
+        constexpr double tick = 1.0 / ticksPerBeat;
+        auto curve = readCurve (part, partTick, "dyn", -240.0, 120.0);
+        putInOrder (curve);
+
+        if (curve.empty())
+            return;
+
+        if (const auto [beat, value] = curve.front(); std::abs (value) > 0.0 && beat >= tick)
+            out.emplace_back (beat - tick, 0.0);
+
+        for (const auto& [beat, tenths] : curve)
+            out.emplace_back (beat, tenths / 10.0);
+
+        if (const auto [beat, value] = curve.back(); std::abs (value) > 0.0)
+            out.emplace_back (beat + tick, 0.0);
     }
 
     bool isHold (const juce::String& lyric)  { return lyric.startsWithChar ('+'); }
@@ -567,11 +609,8 @@ namespace
         for (const auto& note : track.notes)
             track.lengthBeats = juce::jmax (track.lengthBeats, note.start + note.length);
 
-        std::stable_sort (track.pitchDeviation.begin(), track.pitchDeviation.end(),
-                          [] (const auto& a, const auto& b) { return a.first < b.first; });
-        track.pitchDeviation.erase (std::unique (track.pitchDeviation.begin(), track.pitchDeviation.end(),
-                                                 [] (const auto& a, const auto& b) { return b.first - a.first < 1.0e-9; }),
-                                    track.pitchDeviation.end());
+        putInOrder (track.pitchDeviation);
+        putInOrder (track.dynamics);
     }
 
     std::vector<std::pair<double, double>> readTempos (const Node& root)
@@ -671,6 +710,7 @@ std::optional<ImportedProject> parseProject (const juce::String& text)
         }
 
         readDeviation (part, partTick, track.pitchDeviation);
+        readDynamics (part, partTick, track.dynamics);
 
         if (track.name.isEmpty())
             track.name = part["name"].scalar.trim();

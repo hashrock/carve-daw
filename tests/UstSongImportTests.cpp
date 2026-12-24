@@ -216,6 +216,56 @@ TEST_CASE ("What a project says that is not read is counted as a UST's is", "[us
     CHECK (app::describeUstLeftOut (project->tracks).size() == 3);
 }
 
+TEST_CASE ("A project's dynamics are the pattern's", "[ust]")
+{
+    using Controller = Pattern::Controller;
+
+    // Two parts on one track, two bars apart; the first's curve ends off its
+    // rest, and the second's runs past the last note and the pattern.
+    const auto part = [] (int position, const juce::String& xs, const juce::String& ys)
+    {
+        return "- track_no: 0\n  position: " + juce::String (position) + "\n  notes:\n"
+               "  - position: 0\n    duration: 1920\n    tone: 60\n    lyric: a\n"
+               "  curves:\n  - {xs: [" + xs + "], ys: [" + ys + "], abbr: dyn}\n";
+    };
+    const auto projectWith = [] (const juce::String& parts) { return voice::ust::parseProject ("tracks:\n- singer: Someone\nvoice_parts:\n" + parts); };
+    const auto project = projectWith (part (0, "480, 960, 1440", "0, -120, 60") + part (3840, "0, 2880", "-240, 120"));
+    REQUIRE (project);
+
+    auto song = Song::create ("Ustx");
+    const auto patternOf = [&song] (const voice::ust::ImportedUst& track)
+    {
+        auto pattern = song.addGenerator ("V", Generator::utauType, nullptr).createPattern (nullptr, 4.0);
+        voice::ust::applyToPattern (track, pattern, {}, nullptr);
+        return pattern;
+    };
+
+    const auto pattern = patternOf (project->tracks[0]);
+    const auto dbAt = [&pattern] (double beat) { return pattern.getControllerValue (Controller::singDynamics, beat); };
+    REQUIRE_THAT (pattern.getLengthBeats(), WithinAbs (12.0, 1e-9));
+
+    CHECK_THAT (dbAt (0.5), WithinAbs (0.0, 1e-4));
+    CHECK_THAT (dbAt (1.5), WithinAbs (-6.0, 1e-4));    // half way down
+    CHECK_THAT (dbAt (2.0), WithinAbs (-12.0, 1e-4));   // tenths of a dB
+    CHECK_THAT (dbAt (3.0), WithinAbs (6.0, 1e-4));
+    CHECK_THAT (dbAt (3.1), WithinAbs (0.0, 1e-4));     // past the curve's end
+    CHECK_THAT (dbAt (7.9), WithinAbs (0.0, 1e-4));     // and up to the next one's start
+    CHECK_THAT (dbAt (8.0), WithinAbs (-24.0, 1e-4));
+    CHECK_THAT (dbAt (11.0), WithinAbs (-6.0, 1e-4));   // on its way to a point past the end
+    CHECK_THAT (dbAt (12.0), WithinAbs (0.0, 1e-4));
+
+    // At half the tempo, on the same notes.
+    auto slower = project->tracks[0];
+    slower.tempos = { { 0.0, 60.0 } };
+    const auto moved = patternOf (voice::ust::withTempos (slower, { { 0.0, 120.0 } }));
+    CHECK_THAT (moved.getControllerValue (Controller::singDynamics, 4.0), WithinAbs (-12.0, 1e-4));
+
+    // One drawn flat at rest is none.
+    const auto flat = projectWith (part (0, "0, 480", "0, 0"));
+    REQUIRE (flat);
+    CHECK (! patternOf (flat->tracks[0]).hasControllerPoints (Controller::singDynamics));
+}
+
 TEST_CASE ("A project's pitch curve and offsets reach the singer's pattern", "[ust]")
 {
     const auto project = voice::ust::parseProject (ustx());

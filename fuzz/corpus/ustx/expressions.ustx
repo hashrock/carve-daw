@@ -17,4 +17,6 @@ voice_parts:
     - {index: 0, abbr: mod, value: 20}
     - {index: 0, abbr: gen, value: -5}
     - {index: 0, abbr: norm, value: 86}
+  curves:
+  - {xs: [0, 240, 9999], ys: [-240, 120, -50], abbr: dyn}
 wave_parts: []

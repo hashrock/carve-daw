@@ -86,6 +86,12 @@ struct ImportedUst
     std::vector<std::pair<double, double>> pitchDeviation;
     double deviationAt (double beat) const;
 
+    // A .ustx's drawn dynamics (OpenUtau's DYN), the same way: beats and dB,
+    // at 0 dB either side of each part's curve. It is the pattern's own
+    // (Pattern::Controller::singDynamics) in all but the units, and at the
+    // bottom: OpenUtau's -24 dB is silence, ours is -24 dB.
+    std::vector<std::pair<double, double>> dynamics;
+
     double lengthBeats = 0.0;
     juce::String name;                        // ProjectName, or the file's
 
@@ -161,9 +167,11 @@ struct ApplyOptions
 struct ApplyResult
 {
     int numNotes = 0, numWithPitch = 0, numWithVibrato = 0, numWithTiming = 0;
+    bool hasDynamics = false;
 };
 
-// Replaces the pattern's notes and its drawn pitch with the UST's. The
+// Replaces the pattern's notes and its drawn pitch with the UST's, and its
+// drawn dynamics where the UST has any (only a .ustx does). The
 // pattern grows to whole bars to hold it, and never shrinks.
 ApplyResult applyToPattern (const ImportedUst&, model::Pattern&, const ApplyOptions&, juce::UndoManager*);
 
