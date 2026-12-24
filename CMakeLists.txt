@@ -632,6 +632,15 @@ juce_add_binary_data(carve-instrument-data
         # writes it (see THIRD_PARTY_NOTICES.txt).
         assets/voice/en-dict.txt)
 
+# The sample songs made in the app rather than built in code, compiled in
+# (src/model/SampleSongs.cpp).
+juce_add_binary_data(carve-sample-songs
+    HEADER_NAME CarveSampleSongs.h
+    NAMESPACE CarveSampleSongs
+    SOURCES
+        assets/songs/upstream.carve
+        assets/songs/beyond-dusk.carve)
+
 # JUCE, compiled once. JUCE modules hand their .cpp files to whatever links
 # them, so the app, carve-render and carve-sync-tests would each compile them
 # over again: three times the work for identical objects. This is how JUCE's own plugin targets
@@ -1046,6 +1055,7 @@ target_link_libraries(carve-core
         carve-kernels
         carve-instrument-data
     PRIVATE
+        carve-sample-songs
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 carve_link_iconv(carve-core)
@@ -2105,6 +2115,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     carve_link_iconv(carve-playground)
     carve_strict_warnings(carve-playground)
 
+        carve-sample-songs
     # --- Dev host: the Wavetable synth on its own ---
     #
     # Its editor and kernel in a window, playing through the audio device

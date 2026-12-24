@@ -209,6 +209,8 @@ countries: jp
 "hip-hop beat, 88 BPM" = "ヒップホップのビート、88 BPM"
 "ambient, no drums, 72 BPM" = "ドラムなしのアンビエント、72 BPM"
 "recorded drums and electric bass, 96 BPM" = "生ドラムとエレキベース、96 BPM"
+"funk with vocals, 120 BPM" = "ボーカル入りのファンク、120 BPM"
+"trap with vocals, 97 BPM" = "ボーカル入りのトラップ、97 BPM"
 "the smallest song: bass, chords and a melody" = "いちばん小さな曲：ベース・コード・メロディー"
 
 // PlaylistEmptyHint.h
