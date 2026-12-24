@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 
 #include "Voicebank.h"
 
@@ -37,6 +38,57 @@ namespace
             return katakana ? 0x30f4 : 0x3094;
 
         return isHa || isKaToChi || isTsuToTo ? kana + 1 : 0;
+    }
+
+    // Letters with a mark, by the mark: each letter, then the two as one. From
+    // Unicode's own decompositions, for Latin (Vietnamese included).
+    struct Mark
+    {
+        juce::juce_wchar mark;
+        std::u32string_view pairs;
+    };
+
+    constexpr Mark latinMarks[] = {
+        { 0x0300, U"AÀEÈIÌOÒUÙaàeèiìoòuùÂẦâầĂẰăằÊỀêềÔỒôồƠỜơờƯỪưừYỲyỳ" },
+        { 0x0301, U"AÁEÉIÍOÓUÚYÝaáeéiíoóuúyýCĆcćLĹlĺNŃnńRŔrŕSŚsśZŹzźÂẤâấĂẮăắÊẾêếÔỐôốƠỚơớƯỨưứ" },
+        { 0x0302, U"AÂEÊIÎOÔUÛaâeêiîoôuûCĈcĉGĜgĝHĤhĥJĴjĵSŜsŝWŴwŵYŶyŷẠẬạậẸỆẹệỌỘọộ" },
+        { 0x0303, U"AÃNÑOÕaãnñoõIĨiĩUŨuũÂẪâẫĂẴăẵEẼeẽÊỄêễÔỖôỗƠỠơỡƯỮưữYỸyỹ" },
+        { 0x0304, U"AĀaāEĒeēIĪiīOŌoōUŪuū" },
+        { 0x0306, U"AĂaăEĔeĕGĞgğIĬiĭOŎoŏUŬuŭẠẶạặ" },
+        { 0x0307, U"CĊcċEĖeėGĠgġIİZŻzż" },
+        { 0x0308, U"AÄEËIÏOÖUÜaäeëiïoöuüyÿYŸ" },
+        { 0x0309, U"AẢaảÂẨâẩĂẲăẳEẺeẻÊỂêểIỈiỉOỎoỏÔỔôổƠỞơởUỦuủƯỬưửYỶyỷ" },
+        { 0x030a, U"AÅaåUŮuů" },
+        { 0x030b, U"OŐoőUŰuű" },
+        { 0x030c, U"CČcčDĎdďEĚeěLĽlľNŇnňRŘrřSŠsšTŤtťZŽzž" },
+        { 0x031b, U"OƠoơUƯuư" },
+        { 0x0323, U"AẠaạEẸeẹIỊiịOỌoọƠỢơợUỤuụƯỰưựYỴyỵ" },
+        { 0x0327, U"CÇcçGĢgģKĶkķLĻlļNŅnņRŖrŗSŞsşTŢtţ" },
+        { 0x0328, U"AĄaąEĘeęIĮiįUŲuų" }
+    };
+
+    // Two characters that are written as one, or 0: what Unicode's composed
+    // form (NFC) does, for the scripts singers are named in. By hand, as JUCE
+    // composes on Apple's systems only.
+    juce::juce_wchar composed (juce::juce_wchar first, juce::juce_wchar second)
+    {
+        if (second == 0x3099 || second == 0xff9e || second == 0x309a || second == 0xff9f)
+            return marked (first, second == 0x309a || second == 0xff9f);
+
+        // Hangul: a leading consonant and a vowel, then that and a trailing one.
+        if (first >= 0x1100 && first <= 0x1112 && second >= 0x1161 && second <= 0x1175)
+            return 0xac00 + ((first - 0x1100) * 21 + (second - 0x1161)) * 28;
+
+        if (first >= 0xac00 && first <= 0xd7a3 && (first - 0xac00) % 28 == 0 && second >= 0x11a8 && second <= 0x11c2)
+            return first + (second - 0x11a7);
+
+        for (const auto& [mark, pairs] : latinMarks)
+            if (mark == second)
+                for (size_t i = 0; i + 1 < pairs.size(); i += 2)
+                    if ((juce::juce_wchar) pairs[i] == first)
+                        return (juce::juce_wchar) pairs[i + 1];
+
+        return 0;
     }
 
     // A path's parts, folded. Split first: a full-width slash is a character
@@ -76,9 +128,8 @@ namespace
 juce::String folded (const juce::String& name)
 {
     std::vector<juce::juce_wchar> out;
-    const auto composed = name.convertToPrecomposedUnicode();
 
-    for (auto p = composed.getCharPointer(); ! p.isEmpty();)
+    for (auto p = name.getCharPointer(); ! p.isEmpty();)
     {
         auto c = p.getAndAdvance();
 
@@ -88,10 +139,8 @@ juce::String folded (const juce::String& name)
         else if (c == 0x2212)                        c = '-';   // decoders differ over which it is
         else if (c >= 0xff61 && c <= 0xff9d)         c = fullWidth[c - 0xff61];
 
-        const bool voiced = c == 0x3099 || c == 0xff9e, semiVoiced = c == 0x309a || c == 0xff9f;
-
-        if ((voiced || semiVoiced) && ! out.empty())
-            if (const auto one = marked (out.back(), semiVoiced); one != 0)
+        if (! out.empty())
+            if (const auto one = composed (out.back(), c); one != 0)
             {
                 out.back() = one;
                 continue;
