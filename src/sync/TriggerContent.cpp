@@ -444,8 +444,10 @@ void wantedBassContentFor (const model::Pattern& pattern, double patternLength, 
         }
     }
 
-    std::sort (entries.begin(), entries.end(),
-               [] (const Entry& a, const Entry& b) { return a.note.startBeats < b.note.startBeats; });
+    // Stable: which of two notes on one beat comes first is heard, and a
+    // plain sort leaves that to each platform's standard library.
+    std::stable_sort (entries.begin(), entries.end(),
+                      [] (const Entry& a, const Entry& b) { return a.note.startBeats < b.note.startBeats; });
 
     constexpr double maxGapBeats = 1.0;
 

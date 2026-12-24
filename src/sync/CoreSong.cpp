@@ -191,9 +191,11 @@ namespace
     // kept so songs play as they did: its MidiList, in beats from the clip's start
     // (MidiList::createDefaultPlaybackMidiSequence, beatsRaw). The list
     // keeps notes, controllers and SysEx each in the order they were added
-    // and sorts each by beat with std::sort -- not a stable sort, so events
-    // on one beat come out in the order its algorithm leaves them, and the
-    // same sort over the same order is what gives the same.
+    // and sorts each by beat. It did with std::sort, which leaves events on
+    // one beat in an order that is each standard library's own: a chord of
+    // Slate's, whose notes draw their phases in turn, came out as another
+    // sound on Linux than on a Mac. Here they stay in the order they were
+    // added, everywhere.
     juce::MidiMessageSequence playbackSequenceOf (const detail::CompiledClip& clip)
     {
         constexpr int channel = 1;   // a MidiList's own
@@ -239,7 +241,7 @@ namespace
             std::vector<const Event*> out;
             for (const auto& e : events)
                 out.push_back (&e);
-            std::sort (out.begin(), out.end(), [] (const Event* a, const Event* b) { return a->getBeatPosition() < b->getBeatPosition(); });
+            std::stable_sort (out.begin(), out.end(), [] (const Event* a, const Event* b) { return a->getBeatPosition() < b->getBeatPosition(); });
             return out;
         };
         const auto sortedNotes = sorted (notes);

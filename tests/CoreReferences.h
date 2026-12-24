@@ -21,12 +21,11 @@
 // both checks (their exports, and "playback / <song>"), so a change to how
 // they sound is written again by running both.
 //
-// They were rendered on a Mac. A scenario that sounds a little different on
-// Linux and Windows (Back Room's drums: the OS's libm) has an entry of its
-// own in tests/references/core-references-other-os.json, read there in
-// place of the shared one and rewritten there by
-// CARVE_WRITE_CORE_REFERENCES=core. A change to such a scenario's sound is
-// written again on a Mac and on Linux.
+// One file for every system: they were rendered on a Mac, and Linux and
+// Windows are held to the same 0.1 dB. Two songs once sounded different
+// there and had entries of their own, put down to the OS's libm; it was the
+// order of the notes on one beat, left to std::sort (sync/CoreSong.cpp).
+// A difference between systems is a bug to find, not an entry to add.
 namespace carve::test::references
 {
 
