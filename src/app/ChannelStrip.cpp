@@ -93,7 +93,7 @@ void showGroupMenu (juce::Component& owner, model::Song song, juce::UndoManager&
     menu.addSeparator();
     menu.addItem (newGroupId, TRANS ("New Group..."));
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+    menu.showMenuAsync (menuOptions (juce::PopupMenu::Options().withTargetScreenArea (screenArea)),
                         [safe = juce::Component::SafePointer (&owner), song, &undoManager, generatorId, groups] (int result) mutable
     {
         if (safe == nullptr || result == 0)

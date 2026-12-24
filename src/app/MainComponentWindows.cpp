@@ -448,7 +448,7 @@ void MainComponent::panesMoved()
     const bool browserMoves = browserSlide.advance (now), detailsMove = detailsSlide.advance (now);
 
     // There until it has gone all the way. The browser remembers its own.
-    browser.setVisible (browserSlide.isPresent());
+    browser.setVisible (! phone && browserSlide.isPresent());
     detailsPane.setVisible (detailsSlide.isPresent());
     resized();
 

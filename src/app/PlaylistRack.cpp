@@ -108,45 +108,8 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
         g.setColour (rowColour.withMultipliedAlpha (selectedRow ? 1.0f : 0.85f));
         g.fillRoundedRectangle (band, 3.0f);
 
-        // The pattern's notes, in each repeat across the loop, pitch upwards
-        // over the band: enough to tell a bassline from a beat at a glance.
-        const auto notes = pattern->getNotes();
         const auto patternLength = pattern->getLengthBeats();
-
-        if (! notes.empty() && patternLength > 0.0)
-        {
-            int lowest = 127, highest = 0;
-
-            for (const auto& note : notes)
-            {
-                lowest = juce::jmin (lowest, note.getPitch());
-                highest = juce::jmax (highest, note.getPitch());
-            }
-
-            // A floor on the span, so three notes a semitone apart do not
-            // fill the band like a chord chart.
-            const int span = juce::jmax (12, highest - lowest + 1);
-            const auto noteArea = band.reduced (2.0f, 4.0f).withTrimmedTop (16.0f);
-            const auto noteHeight = juce::jmax (1.5f, noteArea.getHeight() / (float) span);
-
-            juce::Graphics::ScopedSaveState clip (g);
-            g.reduceClipRegion (band.toNearestInt());
-            g.setColour (juce::Colours::black.withAlpha (0.45f));
-
-            for (double offset = 0.0; offset < rackLoopBeats - beatTolerance; offset += patternLength)
-                for (const auto& note : notes)
-                {
-                    const auto start = offset + note.getStart();
-
-                    if (start >= rackLoopBeats - beatTolerance)
-                        continue;
-
-                    const auto x = beatToX (start);
-                    const auto w = juce::jmax (1.5f, (float) (juce::jmin (note.getLength(), rackLoopBeats - start) * pixelsPerBeat) - 1.0f);
-                    const auto yNote = noteArea.getBottom() - (float) (note.getPitch() - lowest + 1) * noteArea.getHeight() / (float) span;
-                    g.fillRect (x, yNote, w, noteHeight);
-                }
-        }
+        paintNotePreview (g, *pattern, band, patternLength, rackLoopBeats);
 
         // Where each repeat starts, as on a clip that loops its pattern.
         if (patternLength > 0.0 && patternLength < rackLoopBeats - beatTolerance)
@@ -254,7 +217,7 @@ void PlaylistComponent::rackMouseDown (const juce::MouseEvent& e)
     {
         if (e.mods.isPopupMenu() && onGeneratorMenu)
         {
-            const juce::Rectangle<int> label ((int) labelBandLeft(), (int) rowY (row), labelWidth, rowHeight);
+            const juce::Rectangle<int> label ((int) labelBandLeft(), (int) rowY (row), labelColumnWidth(), rowHeight);
             onGeneratorMenu (generator.getId(), localAreaToGlobal (label));
         }
         else

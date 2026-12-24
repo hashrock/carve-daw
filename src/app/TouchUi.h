@@ -9,6 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "FirstFingerWait.h"
+#include "PhoneMenus.h"
 #include "TouchMetrics.h"
 
 namespace carve::app
@@ -667,13 +668,13 @@ inline void showMenuForThisPlatform (const juce::PopupMenu& menu,
 
     if (auto flat = flattenSubmenus (menu); flat.getNumItems() <= mostLinesLaidFlat)
     {
-        flat.showMenuAsync (options, std::move (callback));
+        flat.showMenuAsync (menuOptions (options), std::move (callback));
         return;
     }
 
     auto trail = std::make_shared<std::vector<detail::MenuLevel>>();
     trail->push_back ({ menu, {} });
-    detail::showMenuLevel (trail, options, std::move (callback));
+    detail::showMenuLevel (trail, menuOptions (options), std::move (callback));
 }
 
 } // namespace carve::app

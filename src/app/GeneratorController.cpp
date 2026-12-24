@@ -1536,7 +1536,7 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
     menu.addSeparator();
     menu.addItem (2, TRANS ("Clear pad"));
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+    menu.showMenuAsync (menuOptions (juce::PopupMenu::Options().withTargetScreenArea (screenArea)),
                         [this, generatorId, pad, chooseSample] (int result)
     {
         if (result == 1)

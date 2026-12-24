@@ -124,6 +124,9 @@ public:
 
     void setEnabledForPattern (bool enabled)  { field.setEnabled (enabled); }
 
+    // On a phone the lyrics get the room of the key that opens them.
+    void setCompact (bool shouldBeCompact);
+
     void paint (juce::Graphics& g) override;
 
     void resized() override;
@@ -138,12 +141,14 @@ private:
         Field() : juce::Button ("Lyrics")  { setMouseCursor (juce::MouseCursor::IBeamCursor); }
 
         juce::String text;
+        bool showsKey = true;
 
         void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
     };
 
     Field field;
     juce::Label status;
+    bool compact = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricsBar)
 };
@@ -381,6 +386,12 @@ public:
 
     void setPattern (std::optional<model::Pattern> newPattern);
 
+    // For a phone: the notes get the height the lane, the phoneme band and
+    // the sing bar take, and the toolbar only what a finger comes for often.
+    void setCompact (bool shouldBeCompact);
+    void setTool (PianoRollComponent::Tool tool)  { pianoRoll.setTool (tool); }
+    void setLaneShown (bool);   // the lane, which compact puts away until its button is pressed
+
     // Open where there is something to see: on the notes when the pattern
     // has any, on a drum or slicer generator's rows when it has none, and
     // around middle C otherwise. Asked for when the window opens and whenever
@@ -413,6 +424,8 @@ private:
     // too narrow for it all wraps whole groups rather than cutting the last
     // ones off.
     int toolbarRows = 1;
+    bool compact = false;   // see setCompact
+    int laneHeight() const  { return velocityLane.isVisible() ? PianoRollVelocityLane::preferredHeight : 0; }
     int toolbarHeight() const  { return toolbarRows * toolStrip::height; }
 
     static constexpr int separatorGap = 17;   // room for a divider between groups
@@ -562,6 +575,7 @@ private:
     void hideHint();
     void layOutHint();
     IconButton pitchToolButton { "", Icon::pitchCurve };
+    IconButton laneButton { "", Icon::noteLane };   // compact only, where the lane is away until asked for
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
     shortcuts::WithKeyInTooltip<juce::TextButton> quantiseButton { TRANS ("Quantise") };

@@ -211,7 +211,7 @@ void PlaylistComponent::setPlayheadBeats (double beats)
 void PlaylistComponent::followPlayhead (bool active)
 {
     if (auto* viewport = getViewport())
-        followPlayheadIn (*viewport, playheadFollower, active, (int) beatToX (playheadBeats), labelWidth);
+        followPlayheadIn (*viewport, playheadFollower, active, (int) beatToX (playheadBeats), labelColumnWidth());
 }
 
 void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juce::String> currentPatterns,
@@ -274,7 +274,7 @@ void PlaylistComponent::fitRackToView()
     if (auto* viewport = getViewport())
         available = (double) viewport->getMaximumVisibleWidth();
 
-    available -= labelWidth + 16;
+    available -= labelColumnWidth() + 16;
     pixelsPerBeat = juce::jlimit (minPixelsPerBeat, maxRackPixelsPerBeat, available / juce::jmax (1.0, rackLoopBeats));
 }
 
@@ -311,7 +311,7 @@ double PlaylistComponent::getContentLengthBeats() const
 
 void PlaylistComponent::updateSize()
 {
-    auto width = labelWidth + juce::roundToInt (getContentLengthBeats() * pixelsPerBeat);
+    auto width = labelColumnWidth() + juce::roundToInt (getContentLengthBeats() * pixelsPerBeat);
     auto height = contentHeight();
 
     if (auto* viewport = getViewport())
@@ -454,6 +454,24 @@ void PlaylistComponent::zoomBy (double factor)
     setPixelsPerBeat (pixelsPerBeat * factor, anchorX);
 }
 
+void PlaylistComponent::setCompact (bool shouldBeCompact)
+{
+    if (compact == shouldBeCompact)
+        return;
+
+    closeVolumePopup();
+    compact = shouldBeCompact;
+    zoomOutButton.setVisible (! compact);
+    zoomInButton.setVisible (! compact);
+
+    // The plus alone: with its word the button runs out over the first bar.
+    addTrackButton.setButtonText (compact ? juce::String() : TRANS ("Generator"));
+    addTrackButton.setTitle (TRANS ("Generator"));
+    updateSize();
+    layOutToolStrip();
+    repaint();
+}
+
 void PlaylistComponent::resized()
 {
     layOutToolStrip();
@@ -497,7 +515,7 @@ void PlaylistComponent::layOutToolStrip()
     const auto addHeight = addRowHeight - 12;
     addTrackButton.setBounds ((int) labelBandLeft() + 6,
                               (int) rowY (song.getNumGenerators()) + 6,
-                              juce::jmax (labelWidth - 12, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
+                              juce::jmax (labelColumnWidth() - 12, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
 
     layOutMeters();
     updateClipBar();
@@ -586,7 +604,7 @@ void PlaylistComponent::placeActionBar (juce::Component& bar, juce::Rectangle<fl
     if (auto* viewport = getViewport())
         view.setSize (viewport->getViewWidth(), viewport->getViewHeight());
 
-    view = view.withTrimmedTop (headerHeight()).withTrimmedLeft (labelWidth).reduced (4);
+    view = view.withTrimmedTop (headerHeight()).withTrimmedLeft (labelColumnWidth()).reduced (4);
 
     const auto area = target.toNearestInt();
     constexpr int gap = 6;

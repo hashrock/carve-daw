@@ -341,11 +341,11 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
     // time and belong to the labels as much as to the lanes.
     const auto gridTop = (float) headerHeight();
     g.setColour (labelGroundColour());
-    g.fillRect (left, gridTop, (float) labelWidth, (float) contentHeight() - gridTop);
+    g.fillRect (left, gridTop, (float) labelColumnWidth(), (float) contentHeight() - gridTop);
 
     g.setColour (juce::Colour (0xff3a3a40));
     for (int row = 0; row < numRows; ++row)
-        g.drawHorizontalLine ((int) rowY (row), left, left + (float) labelWidth);
+        g.drawHorizontalLine ((int) rowY (row), left, left + (float) labelColumnWidth());
 
     for (int row = 0; row < numRows; ++row)
     {
@@ -354,12 +354,13 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         const bool isSelectedRow = generator.getId() == selectedGeneratorId;
 
         g.setColour (labelCellColour (generator));
-        g.fillRect (left, y + 1.0f, (float) labelWidth - 2.0f, (float) rowHeight - 1.0f);
+        g.fillRect (left, y + 1.0f, (float) labelColumnWidth() - 2.0f, (float) rowHeight - 1.0f);
         g.setColour (isSelectedRow ? juce::Colours::white : juce::Colour (0xffb8b8c0));
         g.setFont (uiFont (rowLabelTextHeight));
         // Trimmed on the right so a long name never runs under what is there.
-        const auto rightEnd = isTouchUi ? RowMeters::width + touchTarget::minimum + 2 : 22;   // the knob's, or the disclosure's
-        g.drawText (generator.getName(), (int) left + 8, (int) y + 3, labelWidth - 8 - rightEnd, rowHeight - 20,
+        const auto rightEnd = compact ? RowMeters::width + 2
+                            : isTouchUi ? RowMeters::width + touchTarget::minimum + 2 : 22;   // the knob's, or the disclosure's
+        g.drawText (generator.getName(), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, rowHeight - 20,
                     juce::Justification::centredLeft);
 
         for (const auto& [kind, box] : rowSwitches (row))
@@ -388,7 +389,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
 
         // Disclosure for the row's automation lane: a chevron pointing right
         // when closed and down at the lane when open. The rack has no lanes.
-        if (! rackMode)
+        if (! rackMode && ! compact)
         {
             const auto d = disclosureBounds (row).getCentre();
             juce::Path tri;
@@ -419,7 +420,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         const auto lane = automationLaneBounds (row);
 
         g.setColour (juce::Colour (0xff26262c));
-        g.fillRect (left, lane.getY() + 1.0f, (float) labelWidth - 2.0f, lane.getHeight() - 1.0f);
+        g.fillRect (left, lane.getY() + 1.0f, (float) labelColumnWidth() - 2.0f, lane.getHeight() - 1.0f);
 
         const auto info = displayedParamFor (generator.getId());
         const auto selector = laneSelectorBounds (row);
@@ -544,7 +545,7 @@ void PlaylistComponent::paintRowDrag (juce::Graphics& g)
 
     // And what is being carried: its label, lifted, under the pointer.
     const auto label = juce::Rectangle<float> (left + 4.0f, row->y - (float) rowHeight * 0.5f,
-                                               (float) labelWidth - 8.0f, (float) rowHeight - 4.0f);
+                                               (float) labelColumnWidth() - 8.0f, (float) rowHeight - 4.0f);
     g.setColour (juce::Colour (0xff35353d).withAlpha (0.92f));
     g.fillRoundedRectangle (label, 4.0f);
     g.setColour (palette::accent());
@@ -623,7 +624,7 @@ void PlaylistComponent::paintHeaderCorner (juce::Graphics& g)
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (0xff6a6a74));
     g.drawText (TRANS ("TEMPO / SIG"), (int) lane.getX() + 8, (int) lane.getY(),
-                labelWidth - 12, (int) lane.getHeight(),
+                labelColumnWidth() - 12, (int) lane.getHeight(),
                 juce::Justification::centredLeft);
 }
 
@@ -695,6 +696,56 @@ void PlaylistComponent::paintRuler (juce::Graphics& g)
                         playheadX, ruler.getBottom());
     g.setColour (juce::Colours::orangered);
     g.fillPath (marker);
+}
+
+void PlaylistComponent::paintNotePreview (juce::Graphics& g, const model::Pattern& pattern, juce::Rectangle<float> box,
+                                          double repeatBeats, double lengthBeats) const
+{
+    const auto notes = pattern.getNotes();
+
+    if (notes.empty() || repeatBeats <= 0.0)
+        return;
+
+    int lowest = 127, highest = 0;
+
+    for (const auto& note : notes)
+    {
+        lowest = juce::jmin (lowest, note.getPitch());
+        highest = juce::jmax (highest, note.getPitch());
+    }
+
+    // A floor on the span, so three notes a semitone apart do not
+    // fill the box like a chord chart.
+    const int span = juce::jmax (12, highest - lowest + 1);
+    const auto noteArea = box.reduced (2.0f, 4.0f).withTrimmedTop (16.0f);
+    const auto noteHeight = juce::jmax (1.5f, noteArea.getHeight() / (float) span);
+
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (box.toNearestInt());
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    const auto wanted = g.getClipBounds().toFloat();
+
+    for (double offset = 0.0; offset < lengthBeats - beatTolerance; offset += repeatBeats)
+    {
+        const auto end = juce::jmin (offset + repeatBeats, lengthBeats);
+
+        for (const auto& note : notes)
+        {
+            const auto start = offset + note.getStart();
+
+            if (start >= end - beatTolerance)
+                continue;
+
+            const auto x = box.getX() + (float) (start * pixelsPerBeat);
+            const auto w = juce::jmax (1.5f, (float) (juce::jmin (note.getLength(), end - start) * pixelsPerBeat) - 1.0f);
+
+            if (x > wanted.getRight() || x + w < wanted.getX())
+                continue;
+
+            const auto top = noteArea.getBottom() - (float) (note.getPitch() - lowest + 1) * noteArea.getHeight() / (float) span;
+            g.fillRect (x, top, w, noteHeight);
+        }
+    }
 }
 
 void PlaylistComponent::paint (juce::Graphics& g)
@@ -861,6 +912,10 @@ void PlaylistComponent::paint (juce::Graphics& g)
                     g.fillRect (x, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
             }
 
+            // A phone has no Pattern mode, whose bands show these.
+            if (compact)
+                paintNotePreview (g, *pattern, r, patternLength, clipLength);
+
             // The grip that resizes the clip in bars, under the chevron so
             // the two never draw over each other.
             if (const auto grip = trimHandleBounds (r); controls && ! grip.isEmpty())
@@ -875,6 +930,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
             g.setFont (uiFont (timelineTextHeight));
             g.drawText (pattern->getName(),
                         r.withTrimmedRight (menuRect.isEmpty() ? 0.0f : r.getRight() - menuRect.getX())
+                         .withHeight (compact ? 18.0f : r.getHeight())
                          .reduced (4.0f, 0.0f).toNearestInt(),
                         juce::Justification::centredLeft);
 

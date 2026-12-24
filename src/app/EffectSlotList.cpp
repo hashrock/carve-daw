@@ -333,9 +333,9 @@ void EffectSlotList::showSlotMenu (int row)
     menu.addSeparator();
     menu.addItem (5, TRANS ("Remove"));
 
-    menu.showMenuAsync (juce::PopupMenu::Options()
+    menu.showMenuAsync (menuOptions (juce::PopupMenu::Options()
                             .withTargetComponent (this)
-                            .withTargetScreenArea (localAreaToGlobal (getRowBounds (row))),
+                            .withTargetScreenArea (localAreaToGlobal (getRowBounds (row)))),
                         [safe = juce::Component::SafePointer (this), row] (int result)
     {
         if (safe == nullptr)

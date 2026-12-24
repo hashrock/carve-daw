@@ -1,0 +1,48 @@
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "SongPanes.h"
+#include "TouchUi.h"
+
+namespace carve::app
+{
+
+// The two views a phone shows, one at a time: the Playlist, and the Piano Roll
+// on the pattern of a clip opened from it, with a button that goes back. Not
+// tabs: the roll is always some clip's, and a tab for it says neither whose
+// nor what it shows with none picked.
+enum class PhoneView { playlist, pianoRoll };
+
+// Where everything goes on a phone held upright: the document along the top,
+// one view, and under it, where a thumb is, the transport. The
+// details come up from the bottom as a sheet, and stop above the transport so
+// that what is being changed can be played and heard.
+//
+// Apart from the main component, as SongPanes is, so that a test and the
+// playground can lay out the same.
+struct PhoneLayout
+{
+    // By the width the app has now rather than by the device: TouchMetrics.h
+    // is decided at compile time, and one iOS build runs on both. No iPad is
+    // narrower than 744, and no phone held upright wider than 440.
+    static bool appliesTo (int width, bool touch = isTouchUi)  { return touch && width > 0 && width < 600; }
+
+    static constexpr int transportHeight = 60;
+
+    struct Request
+    {
+        juce::Rectangle<int> area;
+        int topBarHeight = 0;
+        const PaneSlide& details;
+    };
+
+    juce::Rectangle<int> topBar, view, transport;
+
+    // At its full height even on its way, slid down behind the transport.
+    juce::Rectangle<int> sheet;
+
+    static PhoneLayout layOut (const Request&);
+};
+
+} // namespace carve::app

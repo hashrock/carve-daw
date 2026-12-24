@@ -14,56 +14,14 @@
 #include "TouchUi.h"
 #include "IconButton.h"
 #include "InstrumentEditor.h"
-#include "PianoRollWindow.h"
+#include "GeneratorPianoRoll.h"
 #include "PresetManager.h"
 #include "RecentMediaList.h"
 #include "model/SongModel.h"
 #include "TouchUi.h"
 
-namespace carve::voice { class Voicebank; }
-
 namespace carve::app
 {
-
-// The pattern picker: which of the generator's patterns is being edited, and
-// the gestures that make more of them.
-//
-// Patterns are named things now rather than cells of a fixed A1..D9 grid, so
-// the list is as long as the user has made it and every entry says what it is.
-// What the grid was actually good for -- reaching another pattern, or a copy
-// of this one, without stopping to think -- is kept by the two buttons: New
-// and Clone both name their result themselves and select it on the spot, so
-// neither ever opens a dialog.
-class PatternPicker : public juce::Component
-{
-public:
-    PatternPicker();
-
-    std::function<void (const juce::String& patternId)> onPatternPicked;
-    std::function<void()> onNewPattern;
-    std::function<void()> onClonePattern;
-    std::function<void (juce::Rectangle<int> screenArea)> onPatternMenu;   // screen coords
-
-    // A finger's button on a touch screen; the toolbar is that tall there too.
-    static constexpr int buttonSize = forTouch (26, touchTarget::button);
-    static constexpr int preferredHeight = buttonSize;
-
-    void setFromGenerator (const std::optional<model::Generator>& generator,
-                           const juce::String& selectedPatternId);
-
-    // It sits at the head of the piano roll's toolbar, at this width.
-    static constexpr int preferredWidth = 190 + 4 + 3 * buttonSize;
-
-    void resized() override;
-
-private:
-    juce::ComboBox patterns;
-    IconButton newButton { "", Icon::plus }, cloneButton { "", Icon::clone },
-               menuButton { "", Icon::menu };
-    juce::StringArray patternIds;   // parallel to the combo's items
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PatternPicker)
-};
 
 //==============================================================================
 // The Inst tab's content: whichever editing surface the generator offers.
@@ -244,26 +202,6 @@ public:
     void updatePatterns (const std::optional<model::Generator>& generator,
                          const juce::String& selectedPatternId);
 
-    // The same, with the pronouncing dictionary handed to voice::vocal when
-    // it is an English bank: what its words are read with, in the roll as
-    // by the singer.
-    std::shared_ptr<const voice::Voicebank> voicebankWithDictionary (const juce::File& folder);
-
-    // The voicebank in a folder, parsed again only when the folder changes.
-    std::shared_ptr<const voice::Voicebank> voicebankAt (const juce::File& folder);
-
-    // What the roll marks silent notes by: the generator's voicebank, read
-    // from the model's folder rather than from the plugin, which only has it
-    // once the sync after a change has run. Parsed again only when the folder
-    // changes.
-    PianoRollComponent::LyricCheck lyricCheckFor (const std::optional<model::Generator>& generator);
-
-    // Which rows of the roll are sounds, for the two generators whose notes
-    // are not pitches. Rebuilt on every refresh, so a sample dropped on a pad
-    // names its lane straight away.
-    static std::map<int, PianoRollComponent::DrumRow>
-        buildDrumMap (const std::optional<model::Generator>& generator);
-
     // The whole retarget in one call: the picker's list, the Inst view's
     // editor, and the roll's pattern.
     void setGenerator (const std::optional<model::Generator>& generator,
@@ -327,8 +265,6 @@ private:
         InstrumentRollSplit body;
     };
 
-    juce::File checkedVoicebankFolder;
-    std::shared_ptr<const voice::Voicebank> checkedVoicebank;
     std::function<void()> onClose;
     std::function<bool (const juce::KeyPress&)> onKey;
     juce::String titlePrefix;
@@ -340,10 +276,9 @@ private:
     std::optional<juce::Point<int>> splitContentSize;   // once the split has been shown
     bool fitting = false;   // a resize of our own doing, not the user's
 
-    PatternPicker patternPicker;   // shown at the head of the roll's toolbar
     Content content;
     InstrumentView instrumentView;
-    PianoRollContent rollContent;
+    GeneratorPianoRoll rollContent;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GeneratorWindow)
 };

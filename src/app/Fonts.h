@@ -4,6 +4,7 @@
 
 #include "MenuLevel.h"
 #include "Palette.h"
+#include "PhoneMenus.h"
 #include "TouchMetrics.h"
 
 namespace carve::app
@@ -376,6 +377,15 @@ public:
 
         if (isTouchUi && ! isSeparator)
             idealHeight = juce::jmax (idealHeight, touchTarget::listRow);
+
+        // A long line is shortened rather than run off a phone's edge.
+        if (phoneWindow() != nullptr)
+            idealWidth = juce::jmin (idealWidth, phoneMenuWidth (phoneWindow()->getWidth()));
+    }
+
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override
+    {
+        return menuOptions (juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label));
     }
 
     juce::Font getTextButtonFont (juce::TextButton& button, int buttonHeight) override

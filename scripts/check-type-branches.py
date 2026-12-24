@@ -54,7 +54,8 @@ MODEL_HEADER = "src/model/SongModel.h"
 BASELINE = {
     "src/app/EffectSlotList.cpp": 1,
     "src/app/GeneratorController.cpp": 28,
-    "src/app/GeneratorWindow.cpp": 15,
+    "src/app/GeneratorPianoRoll.cpp": 12,
+    "src/app/GeneratorWindow.cpp": 3,
     "src/app/MainComponent.cpp": 1,
     "src/app/MainComponentReference.cpp": 3,
     "src/app/MainComponentWindows.cpp": 1,

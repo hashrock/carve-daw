@@ -53,11 +53,12 @@ namespace
         "followPlayhead",
         "minus", "cut", "check", "close",
         "move", "stretch", "duplicate", "openWindow",
-        "putAwayLeft", "putAwayRight"
+        "putAwayLeft", "putAwayRight",
+        "back", "noteLane"
     };
 
     // A new Icon has to be named above, or the captions slide off by one.
-    static_assert (std::size (iconNames) == (size_t) Icon::putAwayRight + 1);
+    static_assert (std::size (iconNames) == (size_t) Icon::noteLane + 1);
 }
 
 CARVE_STORY ("Controls", "Knob")

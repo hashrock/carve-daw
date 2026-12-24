@@ -39,7 +39,8 @@ enum class Icon
     followPlayhead,
     minus, cut, check, close,
     move, stretch, duplicate, openWindow,
-    putAwayLeft, putAwayRight
+    putAwayLeft, putAwayRight,
+    back, noteLane
 };
 
 namespace icons
@@ -55,6 +56,20 @@ namespace icons
             "M3.6 4H20.4C20.7314 4 21 4.26863 21 4.6V19.4C21 19.7314 20.7314 20 20.4 20H3.6"
             "C3.26863 20 3 19.7314 3 19.4V4.6C3 4.26863 3.26863 4 3.6 4Z M9 13V20 M15 13V20",
             "M8.25 4H9.75V12.5H8.25Z M14.25 4H15.75V12.5H14.25Z"
+        };
+
+        // Bars of different heights, one per note.
+        inline constexpr iconoir::Glyph noteLane
+        {
+            "M3 20H21 M6 16V11 M10 16V5 M14 16V9 M18 16V13",
+            ""
+        };
+
+        // The arrow every phone app goes back by.
+        inline constexpr iconoir::Glyph back
+        {
+            "M15 5L8 12L15 19",
+            ""
         };
 
         // The record dot, framed by the corners of a viewfinder: what was
@@ -162,6 +177,8 @@ namespace icons
             case Icon::stretch:          return iconoir::horizontalSplit;
             case Icon::duplicate:        return iconoir::multiplePagesPlus;
             case Icon::openWindow:       return iconoir::openNewWindow;
+            case Icon::back:             return drawn::back;
+            case Icon::noteLane:         return drawn::noteLane;
             case Icon::putAwayLeft:
             case Icon::putAwayRight:     return iconoir::sidebarCollapse;   // the right one turned round (make)
         }

@@ -41,10 +41,11 @@ public:
     // setting rather than only the #if, so the Playground can show both.
     void setShowsWord (bool shouldShow)  { showsWord = shouldShow; repaint(); }
    #if JUCE_MAC
-    bool showsWord = false;
+    static constexpr bool showsWordByDefault = false;
    #else
-    bool showsWord = true;   // JUCE_MAC is only defined on the Mac: "! JUCE_MAC" did not build elsewhere
+    static constexpr bool showsWordByDefault = true;   // JUCE_MAC is only defined on the Mac: "! JUCE_MAC" did not build elsewhere
    #endif
+    bool showsWord = showsWordByDefault;
 
     static juce::Font wordFont()  { return juce::Font (uiFont (fonts::normal)); }
 
@@ -301,6 +302,19 @@ public:
 
     static constexpr int preferredHeight = forTouch (44, touchTarget::minimum + 8);
 
+    // On a phone (PhoneLayout.h): the bar keeps the menu, the document, undo
+    // and Export, and the strip the bar counter, play and the loop, laid out
+    // for a thumb. The rest is out of sight, not gone: Save and the settings
+    // are in the menu, and the song keeps its tempo and mix.
+    void setPhoneLayout (bool);
+    std::function<void()> onExport;   // the Export button, a phone's alone
+
+    // On a phone, while the Piano Roll is up: whose it is, in the document's
+    // place, and the button back to the Playlist in the menu's. Empty for the
+    // Playlist itself.
+    void setPhoneRollTitle (const juce::String&);
+    std::function<void()> onBack;
+
     // The transport strip, for the owner to place (see the class comment),
     // and the width it wants; its height is the playlist toolbar's.
     juce::Component& getTransportStrip()  { return strip; }
@@ -320,7 +334,7 @@ public:
     // The window title is the authoritative place for this, but the title bar
     // is easy to lose behind the floating editors, so the transport bar shows
     // it too. Owned by MainComponent, which tracks the document.
-    void setDocumentState (const juce::String& documentName, bool hasUnsavedChanges);
+    void setDocumentState (const juce::String& name, bool hasUnsavedChanges);
 
     void togglePlay();
 
@@ -400,6 +414,15 @@ private:
     };
 
     void layOutStrip();
+    void layOutForPhone();
+    void layOutStripForPhone();
+    void showWhatFits();
+
+    bool phone = false;
+    juce::String phoneRollTitle;
+    juce::String documentName;
+    void showDocumentName();
+    bool videoAvailable = false, mastering = false;
 
     Strip strip { *this };
     bool unsaved = false;
@@ -436,6 +459,8 @@ private:
     IconButton mixerButton { TRANS ("Mixer"), Icon::mixer };
     IconButton videoButton { TRANS ("Video"), Icon::video };
 
+    IconButton backButton { "Playlist", Icon::back };
+    IconButton exportButton { "", Icon::exportFile };
     IconButton saveButton { TRANS ("Save"), Icon::save };
     IconButton browserButton { TRANS ("Browser"), Icon::folder };
     IconButton propertiesButton { TRANS ("Details"), Icon::sidePanel };
