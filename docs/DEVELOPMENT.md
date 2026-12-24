@@ -576,13 +576,17 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 
 ### iPhone と iPad のウィンドウ (`WindowTabs`)
 
-タッチの画面ではウィンドウを浮かせない。いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを
-並べる。タブで行き来して「×」で閉じる。ひとつも開いていなければ列ごと消える。
+iPhone ではウィンドウを浮かせず、いつもタブに入れる。iPad は既定では浮かせ (閉じるボタンのある
+タイトルバーを自分で描く)、設定の「ウィンドウをタブで開く」(`windowsInTabs`) を入れるとタブになる。
+切り替えはすぐ効き、開いているウィンドウもタブに入る・浮く (`WindowTabs::setActive`)。
+
+タブのときは、いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを並べる。タブで行き来して
+「×」で閉じる。ひとつも開いていなければ列ごと消える。
 
 - 出す場所は、iPhone ではタブの列とトランスポートの間いっぱい (`PhoneLayout::window`)、
   iPad では Playlist のところ (`SongPanes::window`)。iPad では上のバー、トランスポート、Browser、Details、
   画面の鍵盤がそのまま使える
-- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。大きさを自分で変えても、タブの場所に戻される
+- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。タブのときは、大きさを自分で変えてもタブの場所に戻される
 - 開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
 
 ### Pattern / Song のスイッチの場所
@@ -598,6 +602,7 @@ iPhone 用の別のアプリやターゲットは作らず、メインウィン�
 iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別できない。いまの幅を見て決める
 (`PhoneLayout::appliesTo`: タッチ版で 600 未満)。Mac のウィンドウは狭くしても変わらない。
 
+- 縦向きだけ (`CMakeLists.txt` の `IPHONE_SCREEN_ORIENTATIONS`)。横にすると幅が 600 を超えて iPad の並べ方になり、高さが足りない
 - 画面は Playlist。Clip を開くと同じ場所が Piano Roll になり、左上のボタンで戻る (`PhoneView`)。
   タブにはしない: Piano Roll はいつも何かの Clip のもので、何も選んでいないときに出すものがない。
   Piano Roll は Generator ウィンドウと同じもの (`GeneratorPianoRoll`) をメインウィンドウの中に置く

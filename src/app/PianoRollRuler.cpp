@@ -48,10 +48,10 @@ void PianoRollRuler::setLengthLabel (const juce::String& text)
     }
 }
 
-int PianoRollRuler::getLengthHandleWidth() const
+float PianoRollRuler::getLengthHandleWidth() const
 {
     const auto font = juce::Font (uiFont (fonts::small, juce::Font::bold));
-    return (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, lengthLabel)) + 22;
+    return juce::GlyphArrangement::getStringWidth (font, lengthLabel) + 22.0f;
 }
 
 // A tab hanging off the end line, on its right while there is room there and
@@ -61,7 +61,7 @@ int PianoRollRuler::getLengthHandleWidth() const
 juce::Rectangle<float> PianoRollRuler::lengthHandleBounds() const
 {
     const auto endX = roll.beatToX (roll.getLengthBeats()) - (float) scrollOffset;
-    const auto width = (float) getLengthHandleWidth();
+    const auto width = getLengthHandleWidth();
     const auto height = (float) getHeight() - 2.0f;
     const bool onRight = isTouchUi || endX + width <= (float) getWidth();
 

@@ -1850,7 +1850,7 @@ void PianoRollContent::updateLengthUnit()
     ruler.setLengthLabel (label);
 
     if (isTouchUi)
-        pianoRoll.setEndRoom (ruler.getLengthHandleWidth() + 8);
+        pianoRoll.setEndRoom ((int) std::ceil (ruler.getLengthHandleWidth()) + 8);
 }
 
 void PianoRollContent::showLengthPanel (std::optional<juce::Rectangle<int>> pointAt)

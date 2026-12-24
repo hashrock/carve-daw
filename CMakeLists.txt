@@ -1236,6 +1236,9 @@ juce_add_gui_app(carve
     # in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
     TARGETED_DEVICE_FAMILY "2"
+    # An iPhone is held upright: its layout (PhoneLayout.h) goes by a narrow
+    # screen, and on its side there is no height for either layout.
+    IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
                              UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     REQUIRES_FULL_SCREEN TRUE
@@ -1304,6 +1307,7 @@ target_sources(carve PRIVATE
     src/app/PhoneScreen.h
     src/app/WindowHost.h
     src/app/WindowTabs.h
+    src/app/WindowTabsSettings.h
     src/app/GeneratorSplit.h
     src/app/GeneratorSplitLayout.h
     src/app/KnobFlow.h
@@ -2111,11 +2115,11 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_link_libraries(carve-playground PRIVATE
         carve-playground-juce
         carve-kernels
+        carve-sample-songs
         juce::juce_recommended_warning_flags)
     carve_link_iconv(carve-playground)
     carve_strict_warnings(carve-playground)
 
-        carve-sample-songs
     # --- Dev host: the Wavetable synth on its own ---
     #
     # Its editor and kernel in a window, playing through the audio device

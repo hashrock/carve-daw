@@ -5,8 +5,8 @@
 namespace carve::app
 {
 
-// What takes the app's other windows in on a touch screen (WindowTabs); null
-// on the desktop. An interface, so that the windows need not link it.
+// What takes the app's other windows in (WindowTabs); null where they
+// float. An interface, so that the windows need not link it.
 struct WindowHost
 {
     virtual ~WindowHost() = default;

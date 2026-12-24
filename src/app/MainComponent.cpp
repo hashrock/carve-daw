@@ -174,6 +174,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onExport = [this] { openExport(); };
     addChildComponent (windowTabs);
+    AppSettings::get().addChangeListener (this);   // Settings > Windows
     windowTabs.onWindowsChanged = [this]
     {
         windowTabs.setVisible (windowTabs.hasWindows());
@@ -437,6 +438,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
 MainComponent::~MainComponent()
 {
+    AppSettings::get().removeChangeListener (this);
     song.state.removeListener (this);
     transportBar->getTransport().stop();
     // Before the song whose plugins it plays, and before the bar stops
@@ -1239,11 +1241,27 @@ void MainComponent::timerCallback()
         phoneRoll->setPlayheadBeat (patternBeatOfPlayhead (songBeat), follow);
 }
 
+bool MainComponent::windowsGoInTabs() const
+{
+    return phone || (isTouchUi && AppSettings::get().getBoolValue (windowsInTabsSettingKey, false));
+}
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (windowTabs.isActive() != windowsGoInTabs())
+        resized();
+}
+
 void MainComponent::resized()
 {
+    // The main window changes size when the iPad is turned; the others are
+    // brought along.
+    keepWindowsOnScreen();
+
     songDropOverlay.setBounds (getLocalBounds());
 
     setPhoneLayout (PhoneLayout::appliesTo (getWidth()));
+    windowTabs.setActive (windowsGoInTabs());
 
     if (phone)
     {

@@ -56,7 +56,8 @@ class MainComponent : public juce::Component,
                       public MainComponentActions,
                       public juce::FileDragAndDropTarget,
                       private juce::Timer,
-                      private juce::ValueTree::Listener
+                      private juce::ValueTree::Listener,
+                      private juce::ChangeListener
 {
 public:
     explicit MainComponent (AudioDevices& devicesToUse);
@@ -198,7 +199,9 @@ private:
     void showPhoneView();
     bool phone = false;
     PhoneView phoneView = PhoneView::playlist;
-    WindowTabs windowTabs;   // a touch screen's; before every window it lists
+    bool windowsGoInTabs() const;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;   // the settings file
+    WindowTabs windowTabs;   // a phone's, or an iPad's set to them; before every window it lists
     void openMixer();
     void openExport();
 

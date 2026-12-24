@@ -1,6 +1,7 @@
 #include "WindowTabs.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "Fonts.h"
 #include "IconButton.h"
@@ -109,9 +110,6 @@ WindowTabs::WindowTabs()
     viewport.setScrollBarsShown (false, false, false, true);
     viewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
     addAndMakeVisible (viewport);
-
-    if (isTouchUi)
-        windowHost() = this;
 }
 
 WindowTabs::~WindowTabs()
@@ -123,9 +121,71 @@ WindowTabs::~WindowTabs()
         entry.window->removeComponentListener (this);
 }
 
+void WindowTabs::setActive (bool shouldBeActive)
+{
+    if (std::exchange (active, shouldBeActive) == shouldBeActive)
+        return;
+
+    windowHost() = active ? this : nullptr;
+
+    if (active)
+    {
+        // The ones useSystemTitleBar made while they floated, from the back to
+        // the front: the last taken is the one that stays up, which is
+        // Settings when this was switched there.
+        std::vector<juce::Component::SafePointer<juce::DocumentWindow>> floating;
+        const auto& desktop = juce::Desktop::getInstance();
+
+        for (int i = 0; i < desktop.getNumComponents(); ++i)
+            if (auto* window = dynamic_cast<juce::DocumentWindow*> (desktop.getComponent (i)); window != nullptr && window->isAlwaysOnTop())
+                floating.emplace_back (window);
+
+        for (const auto& window : floating)
+            if (window != nullptr)
+                adopt (*window);
+    }
+    else
+    {
+        const juce::ScopedValueSetter<bool> ours (arranging, true);
+
+        for (auto& entry : entries)
+        {
+            entry.window->removeComponentListener (this);
+            entry.window->setTitleBarHeight (touchTarget::minimum);
+
+            if (entry.limits != nullptr)
+                entry.window->setConstrainer (entry.limits);
+
+            entry.window->setBounds (entry.floating.isEmpty() ? entry.window->getBounds() : entry.floating);
+            entry.window->setVisible (entry.opened);
+        }
+
+        entries.clear();
+        current = covering = nullptr;
+        keepWindowsOnScreen();
+    }
+
+    triggerAsyncUpdate();
+}
+
 juce::Rectangle<int> WindowTabs::placeFor (const juce::DocumentWindow* window) const
 {
     return window != nullptr && window == covering ? usableScreenArea() : windowArea;
+}
+
+// Whatever sizes it allows itself while it floats: held to those, one would
+// leave part of the place empty or hang out of it. Looked for each time, as a
+// window may set them after it was taken over.
+void WindowTabs::putInPlace (juce::DocumentWindow& window)
+{
+    if (auto* limits = window.getConstrainer())
+        if (auto* entry = entryFor (window))
+        {
+            entry->limits = limits;
+            window.setConstrainer (nullptr);
+        }
+
+    window.setBounds (placeFor (&window));
 }
 
 void WindowTabs::setCoversScreen (juce::DocumentWindow& window, bool shouldCover)
@@ -141,7 +201,7 @@ void WindowTabs::setWindowArea (juce::Rectangle<int> area)
     if (current != nullptr)
     {
         const juce::ScopedValueSetter<bool> ours (arranging, true);
-        current->setBounds (placeFor (current));
+        putInPlace (*current);
     }
 }
 
@@ -156,7 +216,7 @@ void WindowTabs::adopt (juce::DocumentWindow& window)
         return;
 
     const auto up = window.isVisible();
-    entries.push_back ({ &window, up });
+    entries.push_back ({ .window = &window, .floating = up ? window.getBounds() : juce::Rectangle<int>(), .opened = up });
     window.setTitleBarHeight (0);   // its tab has the name and the cross
     window.addComponentListener (this);
 
@@ -175,7 +235,7 @@ void WindowTabs::show (juce::DocumentWindow* window)
         // between them.
         if (current != nullptr)
         {
-            current->setBounds (placeFor (current));
+            putInPlace (*current);
             current->setVisible (true);
             current->toFront (true);
         }
@@ -199,7 +259,10 @@ void WindowTabs::componentVisibilityChanged (juce::Component& component)
         return;
 
     if (! std::exchange (entry->opened, true))
+    {
+        entry->floating = component.getBounds();
         triggerAsyncUpdate();
+    }
 
     show (entry->window);
 }
@@ -211,7 +274,7 @@ void WindowTabs::componentMovedOrResized (juce::Component& component, bool, bool
         return;
 
     const juce::ScopedValueSetter<bool> ours (arranging, true);
-    component.setBounds (placeFor (current));
+    putInPlace (*current);
 }
 
 void WindowTabs::componentNameChanged (juce::Component&)  { triggerAsyncUpdate(); }

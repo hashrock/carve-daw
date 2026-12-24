@@ -42,7 +42,7 @@ public:
 
     // The room the handle takes past the pattern's end, which on a touch
     // screen the roll leaves there (PianoRollComponent::setEndRoom).
-    int getLengthHandleWidth() const;
+    float getLengthHandleWidth() const;
 
     // What the handle says, e.g. "2 bars  8 beats": the owner knows the song,
     // and so whether its bars vary.

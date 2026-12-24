@@ -90,12 +90,15 @@ inline const juce::Identifier alertFitsPhone { "fitsPhone" };
 // together, so this comes after, when it is shown.
 inline void fitAlertToPhone (juce::AlertWindow& alert)
 {
+    if (! isTouchUi)
+        return;
+
     constexpr int phoneWidth = 600;   // PhoneLayout::appliesTo's
     constexpr int margin = 12, padding = 20, gap = 8;
     const auto screenWidth = alert.getParentWidth();
     const auto numButtons = alert.getNumButtons();
 
-    if (! isTouchUi || screenWidth >= phoneWidth || numButtons == 0 || alert.getProperties().contains (alertFitsPhone))
+    if (screenWidth >= phoneWidth || numButtons == 0 || alert.getProperties().contains (alertFitsPhone))
         return;
 
     const auto width = screenWidth - 2 * margin;
