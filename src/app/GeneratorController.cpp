@@ -20,6 +20,7 @@
 #include "SandboxAccess.h"
 #include "AppFiles.h"
 #include "TouchUi.h"
+#include "UstVoiceReport.h"
 #include "plugins/PluginHost.h"
 #include "plugins/SfzPlugin.h"
 #include "sync/InstrumentTypes.h"
@@ -2955,11 +2956,7 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
                            .replace ("<ust>", juce::String (imported->getTempo(), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."))
                            .replace ("<song>", juce::String (song.getTempoAt (0.0), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")));
 
-        if (imported->numWithFlags > 0)
-            notes.add (TRANS ("Flags on <n> notes were not read.").replace ("<n>", juce::String (imported->numWithFlags)));
-
-        if (imported->numWithMode1Pitch > 0)
-            notes.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (imported->numWithMode1Pitch)));
+        notes.addArray (describeUstLeftOut ({ *imported }));
 
         if (! options.otoTiming
             && voice::ust::needsOtoTiming (*imported))

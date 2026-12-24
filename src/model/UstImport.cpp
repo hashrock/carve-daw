@@ -75,6 +75,100 @@ namespace
         return it != keys.end() ? it->second : juce::String();
     }
 
+    // What a note's Envelope does to it: how long it takes to come in and to go
+    // out, and whether it is as loud as recorded in between.
+    //
+    //   p1,p2,p3,v1,v2,v3,v4,%,p4,p5,v5   ms and percent
+    //
+    // p1 is from the note's start and p2 from p1; p4 back from its end and p3
+    // back from p4; p5, a point in the middle, from p2. What is after v4 may be
+    // missing, the % too (empty, or a number in UTAU-Synth's files, which go on
+    // past v5 with points of their own: those are not looked at).
+    struct EnvelopeShape
+    {
+        double fadeInMs = 0.0, fadeOutMs = 0.0;
+        bool isLevel = true;
+    };
+
+    std::optional<EnvelopeShape> envelopeShapeOf (const juce::String& text)
+    {
+        const auto numbers = numbersIn (text);
+
+        if (numbers.size() < 7)
+            return std::nullopt;
+
+        // Half a dB: tools leave 96 or 101 on every note they write, and
+        // nobody hears it.
+        constexpr double levelTolerance = 5.0;
+        const auto isFull = [] (double percent) { return std::abs (percent - 100.0) <= levelTolerance; };
+        const auto isFade = [] (double percent) { return percent <= 100.0 + levelTolerance; };
+
+        const auto p1 = numbers[0], p2 = numbers[1], p3 = numbers[2];
+        const auto v1 = numbers[3], v2 = numbers[4], v3 = numbers[5], v4 = numbers[6];
+        const auto p4 = numbers.size() > 8 ? numbers[8] : 0.0;
+        const auto v5 = numbers.size() > 10 ? numbers[10] : 100.0;
+
+        EnvelopeShape shape;
+        shape.fadeInMs = isFull (v1) ? p1 : p1 + p2;
+        shape.fadeOutMs = isFull (v4) ? p4 : p4 + p3;
+        shape.isLevel = isFull (v2) && isFull (v3) && isFull (v5) && isFade (v1) && isFade (v4);
+        return shape;
+    }
+
+    // How many notes have an Envelope that is lost by not reading it. One that
+    // only fades a level note in and out is not, when the fades are
+    //
+    //   - UTAU's own (0,5,35,0,100,100,0), or as short;
+    //   - as long as the overlap the note, or the one after it, asks for; or
+    //   - as long as the fade they meet on the note next to it: what UTAU's
+    //     crossfade buttons (P2P3, P1P4) write, from the oto.ini's overlaps.
+    //
+    // Those are the crossfades the singer makes of the overlaps by itself.
+    // `shapes` has one for each note.
+    int countEnvelopes (const std::vector<ImportedUst::Note>& notes, const std::vector<std::optional<EnvelopeShape>>& shapes)
+    {
+        constexpr double plainFadeMs = 35.0, toleranceMs = 1.0;
+        int count = 0;
+
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            if (! shapes[i])
+                continue;
+
+            const auto follows = [&notes] (size_t next)
+            {
+                return next > 0 && next < notes.size()
+                    && model::singing::followsOn (notes[next - 1].start, notes[next - 1].length, notes[next].start);
+            };
+
+            const auto isCrossfade = [] (double ms, const std::optional<double>& overlapMs, const std::optional<double>& metMs)
+            {
+                return ms <= juce::jmax (plainFadeMs, overlapMs.value_or (0.0)) + toleranceMs
+                    || (metMs && std::abs (ms - *metMs) <= toleranceMs);
+            };
+
+            std::optional<double> fadeOutBefore, fadeInAfter, overlapAfter;
+
+            if (follows (i) && shapes[i - 1])
+                fadeOutBefore = shapes[i - 1]->fadeOutMs;
+
+            if (follows (i + 1))
+            {
+                overlapAfter = notes[i + 1].overlapMs;
+
+                if (shapes[i + 1])
+                    fadeInAfter = shapes[i + 1]->fadeInMs;
+            }
+
+            if (! shapes[i]->isLevel
+                || ! isCrossfade (shapes[i]->fadeInMs, notes[i].overlapMs, fadeOutBefore)
+                || ! isCrossfade (shapes[i]->fadeOutMs, overlapAfter, fadeInAfter))
+                ++count;
+        }
+
+        return count;
+    }
+
     // How the line leaves a point for the next (t from 0 to 1), as UTAU's
     // PBM letters name them: OpenUtau reads them the same way.
     double eased (char shape, double t)
@@ -250,6 +344,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
     // Whether a note sits straight after the one before (no rest between):
     // its pitch's first point starts from that note's pitch, as UTAU draws it.
     std::optional<int> pitchBefore;
+    std::vector<std::optional<EnvelopeShape>> envelopes;
 
     for (const auto& [name, keys] : sections)
     {
@@ -361,6 +456,10 @@ std::optional<ImportedUst> parse (const juce::String& text)
         if (valueOf (keys, "PitchBend").trim().isNotEmpty() && note.pitchPoints.empty())
             ++ust.numWithMode1Pitch;
 
+        if (std::abs (numberIfSet (keys, "StartPoint").value_or (0.0)) > 1.0e-9)
+            ++ust.numWithStartPoint;
+
+        envelopes.push_back (envelopeShapeOf (valueOf (keys, "Envelope")));
         ust.notes.push_back (note);
         pitchBefore = note.pitch;
     }
@@ -368,6 +467,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
     if (ust.notes.empty())
         return std::nullopt;
 
+    ust.numWithEnvelope = countEnvelopes (ust.notes, envelopes);
     ust.lengthBeats = tick / ticksPerBeat;
     return ust;
 }

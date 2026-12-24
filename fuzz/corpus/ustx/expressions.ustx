@@ -1,0 +1,20 @@
+ustx_version: "0.6"
+bpm: 120
+tracks:
+- singer: Someone
+voice_parts:
+- name: New Part
+  track_no: 0
+  position: 0
+  notes:
+  - position: 0
+    duration: 480
+    tone: 60
+    lyric: a
+    phoneme_expressions:
+    - {index: 0, abbr: atk, value: 40}
+    - {index: 1, abbr: dec, value: 30}
+    - {index: 0, abbr: mod, value: 20}
+    - {index: 0, abbr: gen, value: -5}
+    - {index: 0, abbr: norm, value: 86}
+wave_parts: []

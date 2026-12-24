@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "app/UstVoiceReport.h"
 #include "model/Singing.h"
 #include "model/UstImport.h"
 
@@ -200,6 +201,93 @@ TEST_CASE ("A UST's preutterance and overlap, against the oto.ini's", "[ust]")
     CHECK (notes[0].getSingParam (P::overlap) == -20);
     CHECK (notes[1].getSingParam (P::preutter) == 0);   // the same as the oto.ini
     CHECK (notes[1].getSingParam (P::overlap) == 0);    // not in the UST
+}
+
+namespace
+{
+// Notes straight after each other, each with these lines of its own; an empty
+// one is a rest.
+juce::String notesWith (const juce::StringArray& extras)
+{
+    auto text = juce::String ("[#SETTING]\nTempo=120\n");
+
+    for (int i = 0; i < extras.size(); ++i)
+        text << "[#" << juce::String (i).paddedLeft ('0', 4) << "]\nLength=480\nNoteNum=60\nLyric=" << (extras[i].isEmpty() ? "R" : "a") << "\n"
+             << extras[i] << "\n";
+
+    return text + "[#TRACKEND]\n";
+}
+
+int envelopesIn (const juce::StringArray& envelopes)
+{
+    juce::StringArray extras;
+
+    for (const auto& envelope : envelopes)
+        extras.add (envelope.isEmpty() ? envelope : "Envelope=" + envelope);
+
+    const auto parsed = voice::ust::parse (notesWith (extras));
+    REQUIRE (parsed);
+    return parsed->numWithEnvelope;
+}
+} // namespace
+
+TEST_CASE ("A UST's envelopes are counted where not reading them loses something", "[ust]")
+{
+    // UTAU's own, however much of it is written.
+    CHECK (envelopesIn ({ "0,5,35,0,100,100,0" }) == 0);
+    CHECK (envelopesIn ({ "0,5,35,0,100,100,0,%" }) == 0);
+    CHECK (envelopesIn ({ "0,5,35,0,100,100,0,%,0,10,100" }) == 0);
+
+    // Said nothing, or cut short: UTAU sings its own.
+    CHECK (envelopesIn ({ " ", "0,5,35" }) == 0);
+
+    // What tools write on every note, half a dB from level.
+    CHECK (envelopesIn ({ "0,0,10,0,100,96,0", "0,0,10,0,100,96,0" }) == 0);
+
+    // UTAU's crossfade buttons: P2P3, P1P4, and UTAU-Synth's.
+    CHECK (envelopesIn ({ "0,5,153.4,0,100,100,0", "0,153.4,35,0,100,100,0" }) == 0);
+    CHECK (envelopesIn ({ "0,5,20,0,100,100,100,%,68", "68,5,35,100,100,100,0" }) == 0);
+    CHECK (envelopesIn ({ "5.0,1.0,0.0,100.0,100.0,100.0,100.0,7.0,80.0,1.0,100.0,0.0,1.0,100.0,1.0,100.0",
+                          "80.0,0.0,1.0,100.0,100.0,100.0,100.0,7.0,35.0,1.0,100.0,0.0,1.0,100.0,1.0,100.0" }) == 0);
+
+    // A level of its own, at any of the points.
+    CHECK (envelopesIn ({ "0,5,35,0,60,100,0" }) == 1);
+    CHECK (envelopesIn ({ "0,5,35,0,100,60,0" }) == 1);
+    CHECK (envelopesIn ({ "0,5,35,0,100,100,0,%,0,200,40" }) == 1);
+    CHECK (envelopesIn ({ "5,5,35,150,100,100,0" }) == 1);
+    CHECK (envelopesIn ({ "0,5,35,0,100,100,150,%,20" }) == 1);
+
+    // A fade by hand: into the rest after it, out of the one before, and one
+    // the next note does not come in under.
+    CHECK (envelopesIn ({ "0,5,300,0,100,100,0", "", "0,300,35,0,100,100,0" }) == 2);
+    CHECK (envelopesIn ({ "0,5,300,0,100,100,0", "0,5,35,0,100,100,0" }) == 1);
+
+    // As long as the overlap the file states is the overlap, not a fade.
+    const auto stated = voice::ust::parse (notesWith ({ "Envelope=0,5,90,0,100,100,0", "VoiceOverlap=90\nEnvelope=0,5,35,0,100,100,0",
+                                                        "VoiceOverlap=80\nEnvelope=0,80,35,0,100,100,0" }));
+    REQUIRE (stated);
+    CHECK (stated->numWithEnvelope == 0);
+}
+
+TEST_CASE ("What a UST says that is not read is said, with how many notes", "[ust]")
+{
+    const auto plain = voice::ust::parse (notesWith ({ "StartPoint=0.00\nModulation=0\nFlags=", "StartPoint=\nModuration=0" }));
+    REQUIRE (plain);
+    CHECK (plain->numWithStartPoint == 0);
+    CHECK (plain->numWithModulation == 0);
+    CHECK (app::describeUstLeftOut ({ *plain }).isEmpty());
+
+    const auto parsed = voice::ust::parse (notesWith ({ "StartPoint=42\nModulation=40", "StartPoint=-3.5\nModuration=30", "Modulation=-20",
+                                                        "Envelope=0,5,35,0,60,60,0" }));
+    REQUIRE (parsed);
+    CHECK (parsed->numWithStartPoint == 2);
+    CHECK (parsed->numWithModulation == 3);
+
+    // One line for each kind, over all the parts.
+    CHECK (app::describeUstLeftOut ({ *parsed, *plain, *parsed })
+           == juce::StringArray { "The volume envelope (Envelope) on 2 notes was not read.",
+                                  "The start point (STP) on 4 notes was not read.",
+                                  "Modulation on 6 notes was not read." });
 }
 
 // Found by the UST fuzzer (fuzz/corpus/ust): numbers no UTAU writes, which

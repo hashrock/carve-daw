@@ -62,6 +62,33 @@ inline juce::StringArray describeUstVoices (const std::vector<voice::ust::Import
     return said;
 }
 
+// What the UST says of its notes that Carve has no place for, a line for each
+// kind of it, with how many notes: said the same whether it went into a pattern
+// or began a song. Nothing for what no note says.
+inline juce::StringArray describeUstLeftOut (const std::vector<voice::ust::ImportedUst>& parts)
+{
+    using Ust = voice::ust::ImportedUst;
+    juce::StringArray said;
+
+    const auto say = [&parts, &said] (int Ust::* count, const juce::String& text)
+    {
+        int notes = 0;
+
+        for (const auto& part : parts)
+            notes += part.*count;
+
+        if (notes > 0)
+            said.add (text.replace ("<n>", juce::String (notes)));
+    };
+
+    say (&Ust::numWithEnvelope, TRANS ("The volume envelope (Envelope) on <n> notes was not read."));
+    say (&Ust::numWithStartPoint, TRANS ("The start point (STP) on <n> notes was not read."));
+    say (&Ust::numWithModulation, TRANS ("Modulation on <n> notes was not read."));
+    say (&Ust::numWithFlags, TRANS ("Flags on <n> notes were not read."));
+    say (&Ust::numWithMode1Pitch, TRANS ("The old-style (Mode1) pitch on <n> notes was not read."));
+    return said;
+}
+
 // What became of the audio that came along with a UST: `problems` to be read,
 // or else the one line saying which file is the backing. Said to be in only
 // when it is.

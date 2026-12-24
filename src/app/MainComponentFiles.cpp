@@ -504,13 +504,7 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
     for (const auto& name : outcome.reading.unreadable)
         left.add (TRANS ("Could not read <file> as a UTAU sequence.").replace ("<file>", name));
 
-    int numWithMode1Pitch = 0;
-
-    for (const auto& part : outcome.reading.parts)
-        numWithMode1Pitch += part.numWithMode1Pitch;
-
-    if (numWithMode1Pitch > 0)
-        left.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (numWithMode1Pitch)));
+    left.addArray (describeUstLeftOut (outcome.reading.parts));
 
     // Which voicebank each part got, and what became of the backing.
     const auto& parts = outcome.reading.parts;

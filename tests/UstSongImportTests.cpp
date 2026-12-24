@@ -195,6 +195,27 @@ TEST_CASE ("An OpenUtau project's tracks, tempo changes and signatures", "[ust]"
     CHECK (! voice::ust::parseProject ("voice_parts: [[[[{{{{"));
 }
 
+TEST_CASE ("What a project says that is not read is counted as a UST's is", "[ust]")
+{
+    const auto noteWith = [] (const juce::String& expressions)
+    {
+        return "  - position: 0\n    duration: 480\n    tone: 60\n    lyric: a\n    phoneme_expressions: [" + expressions + "]\n";
+    };
+    const auto project = voice::ust::parseProject ("tracks:\n- singer: Someone\nvoice_parts:\n- track_no: 0\n  position: 0\n  notes:\n"
+                                                   // Where OpenUtau starts them, and one that is read.
+                                                   + noteWith ("{index: 0, abbr: atk, value: 100}, {index: 0, abbr: dec, value: 0}, "
+                                                               "{index: 0, abbr: norm, value: 86}, {index: 0, abbr: mod, value: 0}, {index: 0, abbr: vol, value: 50}")
+                                                   + noteWith ("{index: 0, abbr: atk, value: 40}, {index: 1, abbr: dec, value: 30}")
+                                                   + noteWith ("{index: 0, abbr: gen, value: -5}, {index: 0, abbr: mod, value: 20}"));
+    REQUIRE (project);
+    REQUIRE (project->tracks.size() == 1);
+    CHECK (project->tracks[0].notes.size() == 3);
+    CHECK (project->tracks[0].numWithEnvelope == 1);
+    CHECK (project->tracks[0].numWithFlags == 1);
+    CHECK (project->tracks[0].numWithModulation == 1);
+    CHECK (app::describeUstLeftOut (project->tracks).size() == 3);
+}
+
 TEST_CASE ("A project's pitch curve and offsets reach the singer's pattern", "[ust]")
 {
     const auto project = voice::ust::parseProject (ustx());

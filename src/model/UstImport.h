@@ -37,7 +37,10 @@
 // tracks (parseProject, UstxImport.cpp).
 //
 // Not read: Modulation, Flags, Envelope, StartPoint, and the old Mode1 pitch
-// (PitchBend=) -- counted, so the importer can say so.
+// (PitchBend=) -- counted, so the importer can say so (app::describeUstLeftOut).
+// Only on the notes where they say something: UTAU writes Modulation=0 on every
+// note, and its crossfade buttons write an Envelope on every note that does no
+// more than the overlaps do (EnvelopeShape, UstImport.cpp).
 namespace carve::voice::ust
 {
 
@@ -100,6 +103,7 @@ struct ImportedUst
 
     // What was left out, for the importer to say.
     int numRests = 0, numWithFlags = 0, numWithModulation = 0, numWithMode1Pitch = 0;
+    int numWithEnvelope = 0, numWithStartPoint = 0;
 };
 
 // The text of a .ust (Shift_JIS or UTF-8, as the voicebank files are).

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <map>
 #include <utility>
 
@@ -471,6 +472,36 @@ namespace
         return note;
     }
 
+    // Whether a note states one of these expressions away from what OpenUtau
+    // starts it at, on any of its phonemes.
+    bool states (const Node& note, std::initializer_list<std::pair<const char*, double>> defaults)
+    {
+        const auto& expressions = note["phoneme_expressions"].items;
+        return std::any_of (expressions.begin(), expressions.end(), [&defaults] (const Node& expression)
+        {
+            return std::any_of (defaults.begin(), defaults.end(), [&expression] (const auto& known)
+            {
+                return expression["abbr"].scalar == known.first
+                    && std::abs (expression["value"].number (known.second) - known.second) > 1.0e-9;
+            });
+        });
+    }
+
+    // What is left out, counted under the names a .ust has for it: OpenUtau's
+    // attack and decay are its envelope, and gender, breath, lowpass and
+    // normalize its flags. It has no StartPoint.
+    void countLeftOut (const Node& note, ImportedUst& track)
+    {
+        if (states (note, { { "gen", 0.0 }, { "bre", 0.0 }, { "lpf", 0.0 }, { "norm", 86.0 } }))
+            ++track.numWithFlags;
+
+        if (states (note, { { "mod", 0.0 } }))
+            ++track.numWithModulation;
+
+        if (states (note, { { "atk", 100.0 }, { "dec", 0.0 } }))
+            ++track.numWithEnvelope;
+    }
+
     // The PITD curve of a part: ticks from its start, cents.
     void readDeviation (const Node& part, double partTick, std::vector<std::pair<double, double>>& out)
     {
@@ -634,6 +665,7 @@ std::optional<ImportedProject> parseProject (const juce::String& text)
                 continue;
             }
 
+            countLeftOut (from, track);
             track.notes.push_back (std::move (note));
             snaps.push_back (from["pitch"]["snap_first"].scalar != "false");
         }
