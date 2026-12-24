@@ -13,9 +13,9 @@
 - [x] **キュー満杯時にも Stop と NoteOff を失わない**
   [64 件のキュー](https://github.com/hashrock/carve-daw/blob/9c06f1f/carve-core/src/player.rs#L1233) に対し、[再生制御](https://github.com/hashrock/carve-daw/blob/9c06f1f/src/sync/CoreRender.cpp#L1601-L1622) は送信結果を無視し、ガイドノートは解放失敗時も記録を消す。消費を止めてキューを満杯にし、再開後に停止と消音が完了し UI と Player が一致することを確認する。Seek と Loop は最新値への集約を検討する。
   状況: 対応済み (fdf5d78b、2a360753)。入らないコマンドは Controller が順に持って待つ。続いた Seek と Loop は最新だけを残す。`spec/transport.qnt` にもモデルがある。
-- [ ] **ロード失敗時に再生中の曲と編集内容を区別する**
+- [x] **ロード失敗時に再生中の曲と編集内容を区別する**
   [CorePlayback::load](https://github.com/hashrock/carve-daw/blob/9c06f1f/src/sync/CoreRender.cpp#L1576-L1599) は成功前に song と listening を更新する。通常の再ロード失敗はログのみで、デバイスのレート変更時はロード結果を確認せず再生を再開する。失敗を注入し、適用済みの状態を識別でき、ユーザーに通知され、再試行で復旧することを確認する。
-  状況: 未対応。
+  状況: 対応済み。失敗の理由は `CorePlayback::getLoadError`、鳴らせる曲があるかは `hasSong` でわかる。編集の反映に失敗したら前の版が鳴り続け、別の曲を開いて失敗したら前の曲は残さず無音にする。レート変更後の失敗では再生を止める。どの場合もアプリが理由と「再試行」を出し、次の編集・Play・Reset Sound でも読み直す。`tests/LoadFailureTests.cpp` が、読めない WAV で失敗させて確かめる。残り: `.wav` のファイルが 1 つ読めないだけで曲全体のロードが失敗する。
 
 ## 続けて整理する項目
 

@@ -201,6 +201,8 @@ countries: jp
 "The computer keyboard is back to shortcuts" = "PC キーボードをショートカットに戻しました"
 "No reference track: add one with + Generator > Reference track" = "Reference track がありません。+ Generator > Reference track で追加できます"
 "No audio output device, so nothing can be heard" = "オーディオの出力デバイスがないため、音が出ません"
+"The latest changes are not heard: <error>" = "最新の変更は音に反映されていません: <error>"
+"The song cannot be played: <error>" = "曲を再生できません: <error>"
 "Gestures" = "操作のヒント"
 "Nothing to paste: copy clips first (Cmd+C)" = "貼り付けるものがありません。先に Clip をコピーしてください (Cmd+C)"
 

@@ -214,7 +214,15 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onAboutToPlay = [this]
     {
         if (devices.getDeviceManager().getCurrentAudioDevice() != nullptr)
+        {
+            // Not the song on screen: what was in the way may be gone by now.
+            if (corePlayback != nullptr && corePlayback->getLoadError().isNotEmpty())
+            {
+                retryCorePlayback();
+                return corePlayback->hasSong();
+            }
             return true;
+        }
 
         showTransientMessage (TRANS ("No audio output device, so nothing can be heard"), TRANS ("Settings..."),
                               [this] { openSettings(); });
@@ -585,6 +593,7 @@ bool MainComponent::startCorePlayback()
         return false;
     }
 
+    corePlayback->onLoaded = [this] { corePlaybackLoaded(); };
     coreTransport = std::make_unique<CoreTransport> (*corePlayback);
     transportBar->getTransport().use (coreTransport.get());
     // Keys sound through carve-core, and a recording follows its playhead.
@@ -616,8 +625,7 @@ void MainComponent::reloadCorePlayback()
     // How the user listens -- Pattern mode, mastering: carve-core reads the
     // song and what LiveSync keeps beside it. (An export, the one time the
     // mastering differs, suspends the playback.)
-    if (! corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, coreMonitors }))
-        juce::Logger::writeToLog ("carve-core playback: " + error);
+    corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, coreMonitors });
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
     if (perf::enabled())
@@ -628,6 +636,24 @@ void MainComponent::reloadCorePlayback()
         perf::record ("core.reload.prepare", times.prepare);
         perf::record ("core.reload.replace", times.replace);
     }
+}
+
+void MainComponent::corePlaybackLoaded()
+{
+    const auto error = corePlayback->getLoadError();
+    if (error == std::exchange (shownLoadError, error) || error.isEmpty())
+        return;
+
+    juce::Logger::writeToLog ("carve-core playback: " + error);
+    const auto text = corePlayback->hasSong() ? TRANS ("The latest changes are not heard: <error>")
+                                              : TRANS ("The song cannot be played: <error>");
+    showTransientMessage (text.replace ("<error>", error), TRANS ("Retry"), [this] { retryCorePlayback(); });
+}
+
+void MainComponent::retryCorePlayback()
+{
+    shownLoadError.clear();
+    reloadCorePlayback();
 }
 
 void MainComponent::checkForMissingMedia()

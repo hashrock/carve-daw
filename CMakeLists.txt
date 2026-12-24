@@ -1862,6 +1862,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # the playlist's row names (TrackPanelTests.cpp).
         # Where a loop turns round, over the real transport bar.
         tests/LoopTempoTests.cpp
+        tests/LoadFailureTests.cpp
         tests/TransportTraceReplay.cpp
         src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
