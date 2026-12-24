@@ -1,4 +1,4 @@
-#include "PhoneWindowTabs.h"
+#include "WindowTabs.h"
 
 #include <algorithm>
 
@@ -14,7 +14,7 @@ namespace
     const juce::Colour selectedColour { 0xff26262c };
 }
 
-struct PhoneWindowTabs::Tab : juce::Component
+struct WindowTabs::Tab : juce::Component
 {
     // Only its words: the tab behind it is what lights up.
     struct Name : juce::Button
@@ -29,7 +29,7 @@ struct PhoneWindowTabs::Tab : juce::Component
         }
     };
 
-    Tab (PhoneWindowTabs& o, juce::DocumentWindow* w) : window (w)
+    Tab (WindowTabs& o, juce::DocumentWindow* w) : window (w)
     {
         name.setWantsKeyboardFocus (false);
         name.setMouseClickGrabsKeyboardFocus (false);
@@ -103,81 +103,60 @@ struct PhoneWindowTabs::Tab : juce::Component
     bool selected = false, divider = false;
 };
 
-PhoneWindowTabs::PhoneWindowTabs()
+WindowTabs::WindowTabs()
 {
     viewport.setViewedComponent (&row, false);
     viewport.setScrollBarsShown (false, false, false, true);
     viewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
     addAndMakeVisible (viewport);
+
+    if (isTouchUi)
+        windowHost() = this;
 }
 
-PhoneWindowTabs::~PhoneWindowTabs()
+WindowTabs::~WindowTabs()
 {
-    if (phoneWindowHost() == this)
-        phoneWindowHost() = nullptr;
+    if (windowHost() == this)
+        windowHost() = nullptr;
 
     for (auto& entry : entries)
         entry.window->removeComponentListener (this);
 }
 
-void PhoneWindowTabs::setActive (bool shouldBeActive)
+juce::Rectangle<int> WindowTabs::placeFor (const juce::DocumentWindow* window) const
 {
-    if (std::exchange (active, shouldBeActive) == shouldBeActive)
-        return;
-
-    phoneWindowHost() = active ? this : nullptr;
-
-    if (active)
-    {
-        // The ones useSystemTitleBar made before the screen got this narrow.
-        for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
-            if (auto* window = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i)))
-                if (window->isAlwaysOnTop())
-                    adopt (*window);
-    }
-    else
-    {
-        const juce::ScopedValueSetter<bool> ours (arranging, true);
-
-        for (auto& entry : entries)
-        {
-            entry.window->removeComponentListener (this);
-            entry.window->setTitleBarHeight (touchTarget::minimum);
-            entry.window->setBounds (entry.floating.isEmpty() ? entry.window->getBounds() : entry.floating);
-            entry.window->setVisible (entry.opened);
-        }
-
-        entries.clear();
-        current = nullptr;
-        keepWindowsOnScreen();
-    }
-
-    triggerAsyncUpdate();
+    return window != nullptr && window == covering ? usableScreenArea() : windowArea;
 }
 
-void PhoneWindowTabs::setWindowArea (juce::Rectangle<int> area)
+void WindowTabs::setCoversScreen (juce::DocumentWindow& window, bool shouldCover)
+{
+    covering = shouldCover ? &window : nullptr;
+    show (&window);
+}
+
+void WindowTabs::setWindowArea (juce::Rectangle<int> area)
 {
     windowArea = area;
 
     if (current != nullptr)
     {
         const juce::ScopedValueSetter<bool> ours (arranging, true);
-        current->setBounds (windowArea);
+        current->setBounds (placeFor (current));
     }
 }
 
-bool PhoneWindowTabs::hasWindows() const
+bool WindowTabs::hasWindows() const
 {
     return std::any_of (entries.begin(), entries.end(), [] (const Entry& e) { return e.opened; });
 }
 
-void PhoneWindowTabs::adopt (juce::DocumentWindow& window)
+void WindowTabs::adopt (juce::DocumentWindow& window)
 {
     if (entryFor (window) != nullptr)
         return;
 
     const auto up = window.isVisible();
-    entries.push_back ({ &window, up ? window.getBounds() : juce::Rectangle<int>(), up });
+    entries.push_back ({ &window, up });
     window.setTitleBarHeight (0);   // its tab has the name and the cross
     window.addComponentListener (this);
 
@@ -185,9 +164,9 @@ void PhoneWindowTabs::adopt (juce::DocumentWindow& window)
         show (&window);
 }
 
-void PhoneWindowTabs::show (juce::DocumentWindow* window)
+void WindowTabs::show (juce::DocumentWindow* window)
 {
-    current = window;
+    const bool changed = std::exchange (current, window) != window;
 
     {
         const juce::ScopedValueSetter<bool> ours (arranging, true);
@@ -196,7 +175,7 @@ void PhoneWindowTabs::show (juce::DocumentWindow* window)
         // between them.
         if (current != nullptr)
         {
-            current->setBounds (windowArea);
+            current->setBounds (placeFor (current));
             current->setVisible (true);
             current->toFront (true);
         }
@@ -207,9 +186,12 @@ void PhoneWindowTabs::show (juce::DocumentWindow* window)
     }
 
     updateSelection();
+
+    if (changed)
+        triggerAsyncUpdate();
 }
 
-void PhoneWindowTabs::componentVisibilityChanged (juce::Component& component)
+void WindowTabs::componentVisibilityChanged (juce::Component& component)
 {
     auto* entry = entryFor (component);
 
@@ -217,31 +199,31 @@ void PhoneWindowTabs::componentVisibilityChanged (juce::Component& component)
         return;
 
     if (! std::exchange (entry->opened, true))
-    {
-        entry->floating = component.getBounds();
         triggerAsyncUpdate();
-    }
 
     show (entry->window);
 }
 
-void PhoneWindowTabs::componentMovedOrResized (juce::Component& component, bool, bool)
+void WindowTabs::componentMovedOrResized (juce::Component& component, bool, bool)
 {
     // Several size themselves to what they show, whenever that changes.
-    if (arranging || &component != current || component.getBounds() == windowArea)
+    if (arranging || &component != current || component.getBounds() == placeFor (current))
         return;
 
     const juce::ScopedValueSetter<bool> ours (arranging, true);
-    component.setBounds (windowArea);
+    component.setBounds (placeFor (current));
 }
 
-void PhoneWindowTabs::componentNameChanged (juce::Component&)  { triggerAsyncUpdate(); }
+void WindowTabs::componentNameChanged (juce::Component&)  { triggerAsyncUpdate(); }
 
-void PhoneWindowTabs::componentBeingDeleted (juce::Component& component)
+void WindowTabs::componentBeingDeleted (juce::Component& component)
 {
     std::erase_if (entries, [&component] (const Entry& e) { return e.window == &component; });
     // Before the tab can be pressed again.
     std::erase_if (tabs, [&component] (const std::unique_ptr<Tab>& t) { return t->window == &component; });
+
+    if (covering == &component)
+        covering = nullptr;
 
     if (current == &component)
         show (nullptr);
@@ -249,14 +231,14 @@ void PhoneWindowTabs::componentBeingDeleted (juce::Component& component)
     triggerAsyncUpdate();
 }
 
-PhoneWindowTabs::Entry* PhoneWindowTabs::entryFor (const juce::Component& component)
+WindowTabs::Entry* WindowTabs::entryFor (const juce::Component& component)
 {
     const auto found = std::find_if (entries.begin(), entries.end(), [&component] (const Entry& e) { return e.window == &component; });
     return found != entries.end() ? &*found : nullptr;
 }
 
 // Later than what asked for it, which may be a press on one of the tabs.
-void PhoneWindowTabs::handleAsyncUpdate()
+void WindowTabs::handleAsyncUpdate()
 {
     tabs.clear();
 
@@ -285,7 +267,7 @@ void PhoneWindowTabs::handleAsyncUpdate()
     updateSelection();
 }
 
-void PhoneWindowTabs::updateSelection()
+void WindowTabs::updateSelection()
 {
     for (size_t i = 0; i < tabs.size(); ++i)
     {
@@ -302,12 +284,12 @@ void PhoneWindowTabs::updateSelection()
     }
 }
 
-void PhoneWindowTabs::paint (juce::Graphics& g)
+void WindowTabs::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff101013));
 }
 
-void PhoneWindowTabs::resized()
+void WindowTabs::resized()
 {
     auto area = getLocalBounds();
     int x = 0;

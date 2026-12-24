@@ -742,7 +742,6 @@ private:
     FirstFingerWait firstFinger;
     void beginCanvasPress (const juce::MouseEvent&);
 
-    juce::Rectangle<int> boundsBeforeFullScreen;
 
     CallbackTimer saveLater;
 

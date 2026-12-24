@@ -5,45 +5,46 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include "PhoneScreen.h"
+#include "WindowHost.h"
 
 namespace carve::app
 {
 
-// A phone's windows: the mixer, export, settings and the rest, which on wider
-// screens float over the main window. Here a floating one covers half of what
-// is under it and hangs off the edge, so each takes the whole screen between
-// this row of tabs and the transport, and the tabs list what is open: the
-// song first, then every window with a cross to close it by. One is up at a
-// time; the others are hidden, not closed, and come back as they were left.
+// A touch screen's windows: the mixer, export, settings and the rest, which on
+// the desktop float over the main window. A floating one there covers what is
+// under it and is moved about with a finger, so each takes one place in the main
+// window's layout instead (setWindowArea), and this row of tabs lists what is
+// open: the song first, then every window with a cross to close it by. One is up
+// at a time; the others are hidden, not closed, and come back as they were left.
 //
 // The windows themselves know nothing of it. They all pass through
-// useSystemTitleBar, which hands them over (PhoneWindowHost).
-class PhoneWindowTabs final : public juce::Component,
-                              public PhoneWindowHost,
+// useSystemTitleBar, which hands them over (WindowHost).
+class WindowTabs final : public juce::Component,
+                              public WindowHost,
                               private juce::ComponentListener,
                               private juce::AsyncUpdater
 {
 public:
-    PhoneWindowTabs();
-    ~PhoneWindowTabs() override;
+    WindowTabs();
+    ~WindowTabs() override;
 
     static constexpr int preferredHeight = 44;
-
-    // On, takes over the windows already open; off, gives them all back
-    // their title bars and floating places.
-    void setActive (bool);
 
     // Where the windows go, in screen coordinates.
     void setWindowArea (juce::Rectangle<int>);
 
     bool hasWindows() const;   // so whether the row is there at all
 
-    // A window opened or closed: the row came or went.
+    // Whether a window is up, rather than the song.
+    bool isWindowUp() const  { return current != nullptr; }
+
+    // Which is up changed, or the row came or went.
     std::function<void()> onWindowsChanged;
 
     void adopt (juce::DocumentWindow&) override;
     void show (juce::DocumentWindow*) override;   // null for the song
+    void setCoversScreen (juce::DocumentWindow&, bool) override;
+    bool coversScreen (const juce::DocumentWindow& window) const override  { return covering == &window; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -51,9 +52,8 @@ public:
 private:
     struct Entry
     {
-        juce::DocumentWindow* window;    // taken out in componentBeingDeleted
-        juce::Rectangle<int> floating;   // where it was when it was taken over
-        bool opened = false;             // has been on screen: some are made before they are shown
+        juce::DocumentWindow* window;   // taken out in componentBeingDeleted
+        bool opened = false;            // has been on screen: some are made before they are shown
     };
 
     struct Tab;
@@ -66,18 +66,19 @@ private:
 
     Entry* entryFor (const juce::Component&);
     void updateSelection();
+    juce::Rectangle<int> placeFor (const juce::DocumentWindow*) const;
 
     std::vector<Entry> entries;
     juce::DocumentWindow* current = nullptr;   // null for the song
     juce::Rectangle<int> windowArea;
-    bool active = false;
+    juce::DocumentWindow* covering = nullptr;  // the one that has the whole screen, if any
     bool arranging = false;   // what the windows report then is our own doing
 
     juce::Component row;
     juce::Viewport viewport;
     std::vector<std::unique_ptr<Tab>> tabs;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhoneWindowTabs)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WindowTabs)
 };
 
 } // namespace carve::app

@@ -419,6 +419,15 @@ void MainComponent::setScreenKeyboardShown (bool shown)
 
 void MainComponent::toggleProperties()
 {
+    // A drawer is part of what an open window covers, so it is the song that
+    // is asked for as much as its details.
+    if (windowTabs.isWindowUp() && detailsAreDrawer)
+    {
+        windowTabs.show (nullptr);
+        setPropertiesShown (true);
+        return;
+    }
+
     setPropertiesShown (! detailsSlide.isOpen());
 }
 

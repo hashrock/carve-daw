@@ -574,6 +574,17 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 - オーディオクリップは `start` が拍 (音楽的)、`length`/`offset` が秒 (物理的)。
   テンポ変更で位置は動くが、音は伸び縮みしない
 
+### iPhone と iPad のウィンドウ (`WindowTabs`)
+
+タッチの画面ではウィンドウを浮かせない。いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを
+並べる。タブで行き来して「×」で閉じる。ひとつも開いていなければ列ごと消える。
+
+- 出す場所は、iPhone ではタブの列とトランスポートの間いっぱい (`PhoneLayout::window`)、
+  iPad では Playlist のところ (`SongPanes::window`)。iPad では上のバー、トランスポート、Browser、Details、
+  画面の鍵盤がそのまま使える
+- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。大きさを自分で変えても、タブの場所に戻される
+- 開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
+
 ### iPhone の画面 (`PhoneLayout`)
 
 iPhone 用の別のアプリやターゲットは作らず、メインウィンドウの並べ方だけを変える。
@@ -585,9 +596,7 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
   Piano Roll は Generator ウィンドウと同じもの (`GeneratorPianoRoll`) をメインウィンドウの中に置く
 - `PlaylistComponent::setCompact` でトラック名の列を細くし、音量のノブとオートメーションのレーンを出さない。
   ズームのボタンも出さない (2 本指でできる)
-- ウィンドウは浮かせない。Mixer や書き出しは、上のタブの列と下のトランスポートの間いっぱいに出し、
-  タブで行き来して「×」で閉じる (`PhoneWindowTabs`)。ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。
-  開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
+- ウィンドウは上のタブの列と下のトランスポートの間いっぱいに出す (前の節)
 - メニューは画面の下に全幅で出す (`menuOptions`)。新しく `showMenuAsync` を呼ぶときは
   `showMenuForThisPlatform` を使うか、オプションを `menuOptions` に通す
 - 詳細 (`DetailsPane`) は下から出るシートになる。再生の帯は隠さない

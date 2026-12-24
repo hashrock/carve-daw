@@ -1707,26 +1707,15 @@ juce::Rectangle<int> FlipbookEditor::zoomLabelBounds() const
 
 void FlipbookEditor::toggleFullScreen()
 {
-    auto* window = findParentComponentOfClass<juce::ResizableWindow>();
+    auto* window = findParentComponentOfClass<juce::DocumentWindow>();
 
     if (window == nullptr)
         return;
 
-    if (isTouchUi)
+    // No system full screen for a window of ours on a touch screen.
+    if (auto* host = windowHost())
     {
-        // No system full screen for a window of ours there: it is made
-        // as large as the screen, and back.
-        if (boundsBeforeFullScreen.isEmpty())
-        {
-            boundsBeforeFullScreen = window->getBounds();
-            window->setBounds (usableScreenArea());
-        }
-        else
-        {
-            window->setBounds (boundsBeforeFullScreen);
-            boundsBeforeFullScreen = {};
-        }
-
+        host->setCoversScreen (*window, ! host->coversScreen (*window));
         return;
     }
 

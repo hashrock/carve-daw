@@ -28,7 +28,7 @@
 #include "TransientMessage.h"
 #include "PlaylistEmptyHint.h"
 #include "PhoneLayout.h"
-#include "PhoneWindowTabs.h"
+#include "WindowTabs.h"
 #include "CloseShortcut.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
@@ -194,7 +194,7 @@ private:
     void showPhoneView();
     bool phone = false;
     PhoneView phoneView = PhoneView::playlist;
-    PhoneWindowTabs phoneWindows;   // before every window it lists
+    WindowTabs windowTabs;   // a touch screen's; before every window it lists
     void openMixer();
     void openExport();
 
@@ -283,6 +283,7 @@ private:
     void panesMoved();   // a frame of either
 
     PaneSlide browserSlide { false }, detailsSlide { false };
+    bool detailsAreDrawer = false;   // as last laid out (SongPanes)
     juce::VBlankAttachment paneFrames;   // while either moves
 
     // The touch build's piano along the bottom (see OnScreenKeyboard.h).

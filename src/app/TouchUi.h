@@ -10,6 +10,7 @@
 
 #include "FirstFingerWait.h"
 #include "PhoneScreen.h"
+#include "WindowHost.h"
 #include "TouchMetrics.h"
 
 namespace carve::app
@@ -360,10 +361,10 @@ struct BarScrolledViewport : juce::Viewport
 // The title bar of every window but the main one. On the desktop it is the
 // system's. iOS has no system title bar to ask for -- a second window would
 // come up as a bare rectangle with nothing to close it by or move it with --
-// so there the window draws its own, tall enough for a finger, and stays
-// above the main window, which fills the screen and would otherwise swallow
-// it at the first tap. It is also made to fit the screen, since nothing there
-// can be dragged back from beyond the edge.
+// so there it goes under a tab of the main window, which has its name and a
+// cross (WindowTabs), and stays above that window, which fills the screen and
+// would otherwise swallow it at the first tap. With no tabs to go to, as in
+// the Playground, it draws a bar of its own.
 //
 // Call it where setUsingNativeTitleBar (true) would have gone.
 inline void useSystemTitleBar (juce::DocumentWindow& window)
@@ -379,48 +380,8 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     window.setTitleBarButtonsRequired (juce::DocumentWindow::closeButton, true);
     window.setAlwaysOnTop (true);
 
-    // A phone has no room for one that floats.
-    if (auto* host = phoneWindowHost())
-    {
+    if (auto* host = windowHost())
         host->adopt (window);
-        return;
-    }
-
-    // After the constructor that called this has finished sizing and placing
-    // the window, whatever order it does that in.
-    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<juce::DocumentWindow> (&window)]
-    {
-        if (safe == nullptr)
-            return;
-
-        if (const auto area = usableScreenArea(); ! area.isEmpty())
-            safe->setBounds (safe->getBounds().constrainedWithin (area));
-    });
-}
-
-// After the screen turns, every window from useSystemTitleBar brought back
-// inside it. iOS moves such a window so its centre keeps its place but keeps
-// its size, so one laid out for the screen held sideways can hang off the
-// edge of the screen held upright, with nothing to drag it back by. The main
-// window, which is the whole screen, follows the turn by itself.
-inline void keepWindowsOnScreen()
-{
-    if (! isTouchUi || phoneWindowHost() != nullptr)
-        return;
-
-    // After iOS has moved them, whichever of us hears of the turn first.
-    juce::MessageManager::callAsync ([]
-    {
-        const auto area = usableScreenArea();
-
-        if (area.isEmpty())
-            return;
-
-        for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
-            if (auto* window = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i)))
-                if (window->isOnDesktop() && window->isAlwaysOnTop() && ! window->isFullScreen())
-                    window->setBounds (window->getBounds().constrainedWithin (area));
-    });
 }
 
 // A menu's submenus laid out in place, each under a header carrying its

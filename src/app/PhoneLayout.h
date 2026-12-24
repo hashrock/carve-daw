@@ -38,7 +38,7 @@ struct PhoneLayout
     {
         juce::Rectangle<int> area;
         int topBarHeight = 0;
-        int tabsHeight = 0;   // the open windows' (PhoneWindowTabs), while there are any
+        int tabsHeight = 0;   // the open windows' (WindowTabs), while there are any
         const PaneSlide& details;
     };
 

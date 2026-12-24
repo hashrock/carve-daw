@@ -173,10 +173,10 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onExport = [this] { openExport(); };
-    addChildComponent (phoneWindows);
-    phoneWindows.onWindowsChanged = [this]
+    addChildComponent (windowTabs);
+    windowTabs.onWindowsChanged = [this]
     {
-        phoneWindows.setVisible (phone && phoneWindows.hasWindows());
+        windowTabs.setVisible (windowTabs.hasWindows());
         resized();
     };
 
@@ -1243,10 +1243,6 @@ void MainComponent::timerCallback()
 
 void MainComponent::resized()
 {
-    // The main window changes size when the iPad is turned; the others are
-    // brought along.
-    keepWindowsOnScreen();
-
     songDropOverlay.setBounds (getLocalBounds());
 
     setPhoneLayout (PhoneLayout::appliesTo (getWidth()));
@@ -1258,6 +1254,7 @@ void MainComponent::resized()
     }
 
     auto area = getLocalBounds();
+    windowTabs.setBounds (area.removeFromTop (windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0));
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));
     helpBar.setBounds (area.removeFromBottom (ShortcutHelpBar::preferredHeight));
 
@@ -1272,12 +1269,18 @@ void MainComponent::resized()
 
     browser.setBounds (panes.browser);
     detailsPane.setBounds (panes.details);
-    strip.setBounds (panes.strip);
+    windowTabs.setWindowArea (localAreaToGlobal (panes.window));
+
+    // Under a window the playlist's tools have nothing to act on: the strip's
+    // background runs over them.
+    strip.setBounds (panes.stripInToolbar && windowTabs.isWindowUp() ? panes.strip.withWidth (panes.playlist.getWidth()) : panes.strip);
     playlist.setToolbarInset (panes.stripInToolbar ? stripWidth : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
 
-    if (panes.detailsAreDrawer)
+    detailsAreDrawer = panes.detailsAreDrawer;
+
+    if (detailsAreDrawer)
         detailsPane.toFront (false);
 
     playlist.hostViewportResized();   // its minimum width is the viewport's
@@ -1332,8 +1335,6 @@ void MainComponent::setPhoneLayout (bool shouldBePhone)
 
     playlist.setCompact (phone);
     phoneWindow() = phone ? this : nullptr;
-    phoneWindows.setActive (phone);
-    phoneWindows.setVisible (phone && phoneWindows.hasWindows());
     showPhoneView();
 }
 
@@ -1341,12 +1342,12 @@ void MainComponent::layOutForPhone()
 {
     const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
                                                .topBarHeight = transportBar->getHeightForWidth (getWidth()),
-                                               .tabsHeight = phoneWindows.hasWindows() ? PhoneWindowTabs::preferredHeight : 0,
+                                               .tabsHeight = windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0,
                                                .details = detailsSlide });
     auto& strip = transportBar->getTransportStrip();
 
-    phoneWindows.setBounds (places.tabs);
-    phoneWindows.setWindowArea (localAreaToGlobal (places.window));
+    windowTabs.setBounds (places.tabs);
+    windowTabs.setWindowArea (localAreaToGlobal (places.window));
     transportBar->setBounds (places.topBar);
     playlist.setToolbarInset (0);
     playlistViewport.setBounds (places.view);

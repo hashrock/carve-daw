@@ -105,6 +105,8 @@ SongPanes SongPanes::layOut (const Request& request)
     if (result.stripInToolbar)
         result.strip = area.withSize (request.stripWidth, toolStrip::height);
 
+    result.window = area.withTrimmedTop (result.stripInToolbar ? toolStrip::height : 0);
+
     return result;
 }
 
