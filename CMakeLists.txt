@@ -2027,6 +2027,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/AppSettings.cpp
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
+        src/app/AnalyzerWindow.cpp
+        src/plugins/MasterAnalyzerKernel.cpp   # what it reads
+        src/plugins/ReferencePlayer.cpp
         src/app/LayoutPage.cpp
         src/app/EffectPreviewGraphs.cpp   # Foresight's pictures
         src/app/EqualiserGraph.cpp

@@ -14,6 +14,7 @@
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::analysis::{self, Settings, StemMeasure};
 use crate::ffi_song::CarveSong;
@@ -21,6 +22,7 @@ use crate::ffi_util::{guard, read_str};
 use crate::instruments::hosted::CarveInstrumentHost;
 use crate::kept::KeptSignal;
 use crate::player::Arrangement;
+use crate::preview::CANCELLED;
 use crate::render::{self, BLOCK_SIZE, Keep, Played, Rendered, Stem};
 use crate::song::Song;
 
@@ -91,19 +93,27 @@ pub extern "C" fn carve_analysis_new_song(song: *const CarveSong, host: *const C
 
 /// Renders and measures, once: the report as JSON (free it with
 /// carve_string_free), or null with `err` filled. Any thread, but not two at
-/// once with the same analysis.
+/// once with the same analysis. `cancel`: null, or an int another thread may
+/// set non-zero to stop it (between blocks, and before it measures), which
+/// fails with "cancelled".
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_analysis_run(a: *mut CarveAnalysis, err: *mut c_char, err_len: usize) -> *mut c_char {
+pub extern "C" fn carve_analysis_run(a: *mut CarveAnalysis, cancel: *const i32, err: *mut c_char, err_len: usize) -> *mut c_char {
     guard(
         || {
             // SAFETY: the caller passes a live analysis it is not using elsewhere.
             let a = unsafe { a.as_mut() }.ok_or("null analysis")?;
             let arrangement = a.arrangement.take().ok_or("analysis already run")?;
             let t0 = std::time::Instant::now();
-            let (mix, stems, played, kept) = render::render_prepared_stems_with(&a.song, arrangement, a.keep)?;
+            let cancelled = || {
+                // SAFETY: the caller keeps the int alive, aligned, and only
+                // touched atomically, until this returns.
+                !cancel.is_null() && unsafe { AtomicI32::from_ptr(cancel.cast_mut()) }.load(Ordering::Relaxed) != 0
+            };
+            let (result, played) = render::render_prepared_stems_until(&a.song, arrangement, a.keep, cancelled)?;
             let rendered = t0.elapsed();
             // Kept for carve_analysis_free, which drops the instruments.
             a.played = Some(played);
+            let (mix, stems, kept) = result.filter(|_| !cancelled()).ok_or(CANCELLED)?;
             let reuse: Vec<Option<&StemMeasure>> = match &a.reuse {
                 Some((measured, redone)) => (0..stems.len()).map(|i| if redone.contains(&i) { None } else { measured.get(i) }).collect(),
                 None => Vec::new(),

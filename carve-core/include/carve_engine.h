@@ -296,10 +296,11 @@ void carve_engine_audio_free (CarveEngineAudio*);
 // create and prepare run in it) and carve_analysis_free destroys its
 // instruments, both on the UI thread; carve_analysis_run, once, renders and
 // measures on any thread and returns the report as JSON, to free with
-// carve_string_free (or NULL with err filled). `host` as for carve_engine_new.
+// carve_string_free (or NULL with err filled). `cancel` as for
+// carve_preview_run. `host` as for carve_engine_new.
 typedef struct CarveAnalysis CarveAnalysis;
 CarveAnalysis* carve_analysis_new (const char* song_json, const CarveInstrumentHost* host, char* err, size_t err_len);
-char* carve_analysis_run (CarveAnalysis*, char* err, size_t err_len);
+char* carve_analysis_run (CarveAnalysis*, const int32_t* cancel, char* err, size_t err_len);
 void carve_analysis_free (CarveAnalysis*);
 void carve_string_free (char*);
 

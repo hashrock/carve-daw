@@ -100,7 +100,22 @@ pub struct Kept {
 }
 
 /// `render_prepared_stems`, keeping what `keep` asks for of every track.
-pub fn render_prepared_stems_with(song: &Song, mut arrangement: Arrangement, keep: Keep) -> Result<(Rendered, Vec<Stem>, Played, Kept), String> {
+pub fn render_prepared_stems_with(song: &Song, arrangement: Arrangement, keep: Keep) -> Result<(Rendered, Vec<Stem>, Played, Kept), String> {
+    let (rendered, played) = render_prepared_stems_until(song, arrangement, keep, || false)?;
+    let (mix, stems, kept) = rendered.ok_or("cancelled")?;
+    Ok((mix, stems, played, kept))
+}
+
+/// `render_prepared_stems_with`, stopping when `cancelled` says so (asked
+/// between blocks): then there is no render, but what was playing is still
+/// handed back, as its instruments are the host's UI thread's to drop.
+#[allow(clippy::type_complexity)]
+pub fn render_prepared_stems_until(
+    song: &Song,
+    mut arrangement: Arrangement,
+    keep: Keep,
+    cancelled: impl Fn() -> bool,
+) -> Result<(Option<(Rendered, Vec<Stem>, Kept)>, Played), String> {
     let latency = arrangement.latency();
     let track_latency = latency - arrangement.master_latency();
     let total = usize::try_from(arrangement.export_length()).map_err(|_| "song too long".to_string())? + latency;
@@ -126,6 +141,9 @@ pub fn render_prepared_stems_with(song: &Song, mut arrangement: Arrangement, kee
     let mut right = vec![0.0f32; total];
     let mut at = 0;
     for (l, r) in left.chunks_mut(BLOCK_SIZE).zip(right.chunks_mut(BLOCK_SIZE)) {
+        if cancelled() {
+            return Ok((None, (controller, player)));
+        }
         let n = l.len();
         let (bl, br) = (&mut block_l[..n * tracks.len()], &mut block_r[..n * tracks.len()]);
         assert_no_alloc::assert_no_alloc(|| player.process_with_stems(l, r, bl, br));
@@ -147,5 +165,5 @@ pub fn render_prepared_stems_with(song: &Song, mut arrangement: Arrangement, kee
     }
 
     let kept = Kept { dry: if keep.dry { player.take_dry() } else { Vec::new() }, wet: if keep.wet { player.take_wet() } else { Vec::new() } };
-    Ok((Rendered { sample_rate: song.sample_rate, left, right }, stems, (controller, player), kept))
+    Ok((Some((Rendered { sample_rate: song.sample_rate, left, right }, stems, kept)), (controller, player)))
 }

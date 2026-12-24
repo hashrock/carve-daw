@@ -156,13 +156,30 @@ public:
     // chain is heard.
     static std::unique_ptr<CoreAnalysis> prepare (const model::Song& song, double sampleRate, juce::String& error,
                                                   bool mastering = true);
+
+    // `prepare` in steps, for a window that must not stand still while the
+    // song's singers synthesise their notes, which takes as long as it takes:
+    // the request, then -- asked again and again -- whether they are done,
+    // then the analysis. All on the message thread.
+    struct Request
+    {
+        std::shared_ptr<const CoreSong> coreSong;
+        std::optional<model::Song> song;
+        double sampleRate = 0.0;
+        juce::StringArray skipped;
+    };
+    static Request request (const model::Song& song, double sampleRate, bool mastering = true);
+    static bool singersReady (const Request&, int timeoutMs);
+    static std::unique_ptr<CoreAnalysis> prepare (const Request&, juce::String& error);
+
     ~CoreAnalysis();
 
     CoreAnalysis (const CoreAnalysis&) = delete;
     CoreAnalysis& operator= (const CoreAnalysis&) = delete;
 
-    // Renders and measures, once: the report as carve-core's JSON.
-    std::optional<juce::String> run (juce::String& error);
+    // Renders and measures, once: the report as carve-core's JSON. Another
+    // thread may set `cancel` non-zero to stop it: then nothing, and `error`.
+    std::optional<juce::String> run (juce::String& error, const std::atomic<std::int32_t>* cancel = nullptr);
 
     // What the analysis leaves out, and why (as CoreRender::skipped).
     const juce::StringArray& getSkipped() const  { return skipped; }

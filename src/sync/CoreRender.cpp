@@ -1383,18 +1383,33 @@ bool CoreExport::renderNext()
 }
 
 //==============================================================================
-std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, double sampleRate, juce::String& error,
-                                                     bool mastering)
+CoreAnalysis::Request CoreAnalysis::request (const model::Song& song, double sampleRate, bool mastering)
 {
+    Request r;
+    r.song = song;
+    r.sampleRate = sampleRate;
+    r.coreSong = std::make_shared<const CoreSong> (toCoreSong (song, sampleRate, { {}, mastering }, r.skipped));
+    return r;
+}
+
+// The song's singers have just prepared their notes (toCoreSong), and a
+// render started before they are synthesised has holes where they go.
+bool CoreAnalysis::singersReady (const Request& r, int timeoutMs)
+{
+    return r.song == std::nullopt || waitForVoiceRenders (*r.song, timeoutMs);
+}
+
+std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const Request& r, juce::String& error)
+{
+    if (r.song == std::nullopt || r.coreSong == nullptr)
+        return nullptr;
+
     std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
-    pointHostAt (analysis->host->host, song, sampleRate, false);
-    const auto coreSong = toCoreSong (song, sampleRate, { {}, mastering }, analysis->skipped);
-    // The song's singers have just prepared their notes (toCoreSong), and a
-    // render started before they are synthesised has holes where they go.
-    waitForVoiceRenders (song, 300000);
+    pointHostAt (analysis->host->host, *r.song, r.sampleRate, false);
+    analysis->skipped = r.skipped;
 
     char err[512] {};
-    const auto handed = handOver (coreSong, error);
+    const auto handed = handOver (*r.coreSong, error);
     if (handed == nullptr)
         return nullptr;
     analysis->handle = carve_analysis_new_song (handed.get(), &analysis->host->table, err, sizeof (err));
@@ -1406,6 +1421,14 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, do
     return analysis;
 }
 
+std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, double sampleRate, juce::String& error,
+                                                     bool mastering)
+{
+    const auto r = request (song, sampleRate, mastering);
+    singersReady (r, 300000);
+    return prepare (r, error);
+}
+
 CoreAnalysis::CoreAnalysis() : host (std::make_unique<CoreHost>()) {}
 
 CoreAnalysis::~CoreAnalysis()
@@ -1413,10 +1436,13 @@ CoreAnalysis::~CoreAnalysis()
     carve_analysis_free (handle);
 }
 
-std::optional<juce::String> CoreAnalysis::run (juce::String& error)
+std::optional<juce::String> CoreAnalysis::run (juce::String& error, const std::atomic<std::int32_t>* cancel)
 {
+    static_assert (sizeof (std::atomic<std::int32_t>) == sizeof (std::int32_t)
+                   && std::atomic<std::int32_t>::is_always_lock_free);
     char err[512] {};
-    auto* json = carve_analysis_run (handle, err, sizeof (err));
+    auto* json = carve_analysis_run (handle, cancel != nullptr ? reinterpret_cast<const std::int32_t*> (cancel) : nullptr,
+                                     err, sizeof (err));
     if (json == nullptr)
     {
         error = err;

@@ -130,3 +130,24 @@ fn replaying_the_dry_signals_renders_the_same_and_follows_a_fader() {
     let (fast, _, _, _) = render_prepared_stems_with(&m, a, Keep::default()).unwrap();
     assert!(fast.left == full.left && fast.right == full.right, "a fader change differs from a full render");
 }
+
+#[test]
+fn a_cancelled_render_stops_between_blocks_and_hands_back_what_played() {
+    use carve_core::player::Arrangement;
+    use carve_core::render::{BLOCK_SIZE, Keep, render_prepared_stems_until};
+    use std::cell::Cell;
+
+    let s = song(&demo());
+    let prepare = || Arrangement::prepare(&s, s.sample_rate, BLOCK_SIZE).unwrap();
+    let asked = Cell::new(0);
+    let (result, _played) = render_prepared_stems_until(&s, prepare(), Keep::default(), || {
+        asked.set(asked.get() + 1);
+        asked.get() == 3
+    })
+    .unwrap();
+    assert!(result.is_none());
+    assert_eq!(asked.get(), 3, "went on after it was cancelled");
+
+    let (result, _played) = render_prepared_stems_until(&s, prepare(), Keep::default(), || false).unwrap();
+    assert!(result.is_some());
+}
