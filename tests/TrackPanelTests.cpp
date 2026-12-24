@@ -5,6 +5,8 @@
 
 #include <cmath>
 
+#include "ManualGestureClock.h"
+#include "MessagePump.h"
 #include "WindowlessPeer.h"
 #include "app/ChosenFile.h"
 #include "app/ClipPropertiesPanel.h"
@@ -52,7 +54,7 @@ juce::Slider& sliderFrom (juce::Component& panel, double minimum, double maximum
     throw std::logic_error ("unreachable");
 }
 
-void pump()  { juce::MessageManager::getInstance()->runDispatchLoopUntil (30); }
+void pump()  { test::deliverMessages(); }
 
 void clickOn (juce::Component& on, juce::Point<float> at, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
 {
@@ -91,6 +93,7 @@ struct Playlist
     ~Playlist()  { viewport.setViewedComponent (nullptr, false); }
 
 
+    test::ManualGestureClock clock;   // before all it times
     juce::UndoManager undo;
     model::Song song = model::Song::create ("Test");
     PlaylistComponent playlist { undo };
@@ -738,7 +741,7 @@ namespace
 // app -- even of a press whose component goes away under it.
 struct PressedWindow
 {
-    explicit PressedWindow (Playlist& p) : playlist (p.playlist)
+    explicit PressedWindow (Playlist& p) : playlist (p.playlist), clock (p.clock)
     {
         window.setBounds (0, 0, 900, 400);
         window.addAndMakeVisible (p.viewport);
@@ -771,9 +774,9 @@ struct PressedWindow
     {
         const auto before = window.getNumChildComponents();
         bool seen = false;
-        for (const auto until = juce::Time::getMillisecondCounter() + (juce::uint32) ms; juce::Time::getMillisecondCounter() < until;)
+        for (int held = 0; held < ms; held += 10)
         {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            clock.pass (10);
             seen = seen || window.getNumChildComponents() > before;
         }
         return seen;
@@ -788,6 +791,7 @@ struct PressedWindow
     };
 
     PlaylistComponent& playlist;
+    test::ManualGestureClock& clock;
     app::LongPressAsRightClick longPress;
     Window window;
     juce::Point<float> last;

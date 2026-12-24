@@ -742,6 +742,8 @@ void TransportBar::togglePlay()
     if (isPatternMode())
         transport.setPositionBeat (0.0);
 
+    // The song may be one the timer has not seen yet: whether it loops too.
+    followLoopRange();
     syncLoopRange (false);
     transport.play();
 }
@@ -810,7 +812,7 @@ void TransportBar::refreshPatternLoop()
     syncLoopRange (true);
 }
 
-void TransportBar::timerCallback()
+void TransportBar::update()
 {
     carve::perf::Scope perfProbe ("transport.timer");
     const bool playing = transport.isPlaying();

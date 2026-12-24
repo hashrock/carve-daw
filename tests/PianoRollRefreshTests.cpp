@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "MessagePump.h"
 #include "app/PianoRollComponent.h"
 #include "model/UstImport.h"
 
@@ -55,6 +56,6 @@ TEST_CASE ("A UST import tells an open piano roll once, not once for each point"
 
     // ...and the roll says so once, when the import is done.
     CHECK (told == 0);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    test::deliverMessages();
     CHECK (told == 1);
 }

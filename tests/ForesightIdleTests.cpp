@@ -159,23 +159,34 @@ TEST_CASE ("A dynamics picture runs its effect only while Foresight is on and it
     // A knob turned and a half bar passed, which are what it works out again for.
     const auto disturb = [&]
     {
+        knob += 1.0f;
+        feed->playhead += 1.0;
+    };
+
+    // Four times, with time for a tick after each.
+    const auto disturbUnseen = [&]
+    {
         for (int i = 0; i < 4; ++i)
         {
-            knob += 1.0f;
-            feed->playhead += 1.0;
+            disturb();
             pump (80);
         }
     };
 
-    disturb();
-    REQUIRE (runs >= 4);
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto before = runs;
+        disturb();
+        REQUIRE (pumpUntil ([&] { return runs > before; }));
+    }
+
     CHECK (feed->wanted);
 
     SECTION ("off")
     {
         strip.setOn (false);
         runs = 0;
-        disturb();
+        disturbUnseen();
         CHECK (runs == 0);
         CHECK_FALSE (feed->wanted);
 
@@ -187,9 +198,9 @@ TEST_CASE ("A dynamics picture runs its effect only while Foresight is on and it
     SECTION ("out of sight")
     {
         seen = false;
-        REQUIRE (pumpUntil ([&] { return ! feed->wanted; }, 2000));
+        REQUIRE (pumpUntil ([&] { return ! feed->wanted; }));
         runs = 0;
-        disturb();
+        disturbUnseen();
         CHECK (runs == 0);
 
         // Off meanwhile, it stays so when the window is back.
@@ -202,11 +213,11 @@ TEST_CASE ("A dynamics picture runs its effect only while Foresight is on and it
         strip.setOn (true);
         CHECK (runs > 0);
         seen = false;
-        REQUIRE (pumpUntil ([&] { return ! feed->wanted; }, 2000));
+        REQUIRE (pumpUntil ([&] { return ! feed->wanted; }));
         runs = 0;
         seen = true;
         knob += 1.0f;
-        CHECK (pumpUntil ([&] { return feed->wanted && runs > 0; }, 2000));
+        CHECK (pumpUntil ([&] { return feed->wanted && runs > 0; }));
     }
 }
 

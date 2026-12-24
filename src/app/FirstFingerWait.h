@@ -6,6 +6,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "GestureTimer.h"
+
 namespace carve::app
 {
 
@@ -21,7 +23,7 @@ namespace carve::app
 // One that would draw is held for longer: until it lifts or moves off. Held
 // still it may yet be a long press, and what is drawn first and taken away
 // again has cost whatever there was to redo, and leaves itself there.
-class FirstFingerWait : private juce::Timer
+class FirstFingerWait : private GestureTimer
 {
 public:
     // Long enough for the second finger of a hand put down without care,
@@ -45,7 +47,7 @@ public:
         waitIsOver = false;
         steps.clear();
         steps.emplace_back (Step::press, press);
-        heldAt = juce::Time::getMillisecondCounter();
+        heldAt = now();
         startTimer (waitMs);
     }
 
@@ -84,7 +86,7 @@ private:
     // started since, so after a quiet spell this comes early -- at once, even.
     void timerCallback() override
     {
-        const auto left = waitMs - (int) (juce::Time::getMillisecondCounter() - heldAt);
+        const auto left = waitMs - (int) (now() - heldAt);
 
         if (left > 0)
         {

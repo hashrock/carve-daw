@@ -50,8 +50,9 @@ struct App
         process();   // the device takes it
     }
 
-    // The bar's timer, which hands over the loop.
-    void tick()  { juce::MessageManager::getInstance()->runDispatchLoopUntil (100); }
+    // The bar's timer, which hands over the loop. The message loop never runs
+    // here, so it comes round only when told to.
+    void tick()  { bar.update(); }
 
     void open (model::Song next, bool barFirst)
     {
@@ -133,6 +134,25 @@ TEST_CASE ("A song opened at another tempo loops where its range ends", "[loop-t
             a.open (songAt (97.0, 8.0, 24.0), barFirst);
             a.checkTurns (8.0, 24.0);
         }
+}
+
+TEST_CASE ("Play pressed before the bar's timer has come round loops as the song asks", "[loop-tempo]")
+{
+    App a;
+    a.open (songAt (120.0, 0.0, 0.0), false);
+    REQUIRE (! a.bar.getTransport().isLooping());
+
+    // A song with a loop, and one without, each played as soon as it is here.
+    for (const bool hasLoop : { true, false })
+    {
+        a.song = songAt (97.0, 8.0, hasLoop ? 24.0 : 0.0);
+        a.bar.setSong (a.song);
+        a.load();
+        a.bar.togglePlay();
+        CHECK (a.bar.getTransport().isLooping() == hasLoop);
+        a.bar.togglePlay();
+        a.process();
+    }
 }
 
 TEST_CASE ("A song with no range loops at its own end, at any tempo", "[loop-tempo]")

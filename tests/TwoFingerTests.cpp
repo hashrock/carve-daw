@@ -7,6 +7,8 @@
 #include <functional>
 #include <vector>
 
+#include "ManualGestureClock.h"
+#include "MessagePump.h"
 #include "app/PianoRollComponent.h"
 #include "app/PlaylistComponent.h"
 #include "app/TouchUi.h"
@@ -15,15 +17,14 @@ using namespace carve;
 
 namespace
 {
+// Time goes by only here, on the test's own clock.
 void waitFor (int ms)
 {
-    if (ms > 0)
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
+    test::ManualGestureClock::current().pass (ms);
+    test::deliverMessages();
 }
 
-// Before the wait is over, whatever else the machine is busy with: the
-// message loop does not run at all.
-constexpr int early = 0;                                    // a hand's second finger
+constexpr int early = app::FirstFingerWait::waitMs - 1;     // a hand's second finger
 constexpr int late = app::FirstFingerWait::waitMs + 60;     // one that took its time
 
 // Fingers on an editor. The desktop a test runs on has no touch source to
@@ -99,6 +100,7 @@ struct Roll
 
 TEST_CASE ("The first finger of two draws no note, plays none and leaves nothing to undo", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
 
     // Something to redo: a scroll does not cost it.
@@ -130,6 +132,7 @@ TEST_CASE ("The first finger of two draws no note, plays none and leaves nothing
 
 TEST_CASE ("One finger still draws: at once on a tap, after the wait when moving", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
     r.fingers.down (0, r.at (1.0, 0));
     CHECK (r.pattern.getNumNotes() == 0);
@@ -156,6 +159,7 @@ TEST_CASE ("One finger still draws: at once on a tap, after the wait when moving
 
 TEST_CASE ("A finger held still draws once it lifts or moves off", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
     r.fingers.down (0, r.at (1.0, 0));
     r.fingers.move (0, r.at (1.0, 0).translated (3.0f, 0.0f));   // never quite still
@@ -177,6 +181,7 @@ TEST_CASE ("A finger held still draws once it lifts or moves off", "[two-finger]
 
 TEST_CASE ("A pencil and a mouse are not waited for, but where they would draw", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
     r.fingers.isFinger = false;
     r.fingers.down (0, r.at (1.0, 0));
@@ -192,6 +197,7 @@ TEST_CASE ("A pencil and a mouse are not waited for, but where they would draw",
 
 TEST_CASE ("A long press where it would draw leaves nothing, and what there was to redo", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     // As LongPressAsRightClick ends one.
     const auto longPress = [] (auto& editor, Fingers& fingers, juce::Point<float> at)
     {
@@ -270,6 +276,7 @@ TEST_CASE ("A long press where it would draw leaves nothing, and what there was 
 
 TEST_CASE ("Whatever the first finger was on, a second takes it back", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     for (const auto wait : { early, late })
     {
         // Each on a pattern with two notes, both selected.
@@ -323,6 +330,7 @@ TEST_CASE ("Whatever the first finger was on, a second takes it back", "[two-fin
 
 TEST_CASE ("A finger lifted and put back goes on scrolling", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
     r.fingers.down (0, r.at (1.0, 0));
     r.fingers.down (1, r.at (3.0, 0));
@@ -345,6 +353,7 @@ TEST_CASE ("A finger lifted and put back goes on scrolling", "[two-finger]")
 
 TEST_CASE ("A finger whose first is elsewhere takes nothing back", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
     r.fingers.down (0, r.at (1.0, 0));
     r.fingers.up (0, r.at (1.0, 0));
@@ -365,6 +374,7 @@ TEST_CASE ("A finger whose first is elsewhere takes nothing back", "[two-finger]
 
 TEST_CASE ("A press kept back is not played into another pattern", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     Roll r;
     auto other = r.synth.addPattern ("B", 16.0, nullptr);
     r.fingers.down (0, r.at (1.0, 0));
@@ -382,6 +392,7 @@ TEST_CASE ("A press kept back is not played into another pattern", "[two-finger]
 
 TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-finger]")
 {
+    test::ManualGestureClock clock;
     constexpr float firstRow = (float) app::PlaylistComponent::fullHeaderHeight;
 
     for (const auto wait : { early, late })
@@ -428,6 +439,7 @@ TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-fing
     }
 }
 
+// On JUCE's own timer: the one test here that is.
 TEST_CASE ("The wait is as long as it says, after a quiet spell too", "[two-finger]")
 {
     Roll r;
@@ -442,8 +454,8 @@ TEST_CASE ("The wait is as long as it says, after a quiet spell too", "[two-fing
         const auto held = juce::Time::getMillisecondCounterHiRes();
         wait.hold (r.fingers.event (0, {}, false));
 
-        for (int i = 0; i < 200 && wait.isHolding(); ++i)
-            waitFor (5);
+        for (int i = 0; i < 4000 && wait.isHolding(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
 
         CHECK (played - held > app::FirstFingerWait::waitMs - 2.0);
     }

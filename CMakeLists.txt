@@ -1387,6 +1387,7 @@ target_sources(carve PRIVATE
     src/app/TouchMetrics.h
     src/app/TouchUi.h
     src/app/FirstFingerWait.h
+    src/app/GestureTimer.h
     src/app/SandboxAccess.h
     src/app/SoundLibrary.h
     src/app/SoundLibraryPack.h

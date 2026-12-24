@@ -5,6 +5,8 @@
 #include <functional>
 #include <utility>
 
+#include "GestureTimer.h"
+
 namespace carve::app
 {
 
@@ -15,7 +17,7 @@ namespace carve::app
 // mouse does not do: on an iPad an Apple Pencil is another source than a
 // finger, and once a trackpad has been used the main one is the trackpad, so
 // the press being held never looked held.
-class PressHold : private juce::Timer
+class PressHold : private GestureTimer
 {
 public:
     static constexpr int holdMs = 500;

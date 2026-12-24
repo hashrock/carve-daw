@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "MessagePump.h"
 #include "app/EffectPreviewGraphs.h"
 #include "app/EffectWindowLayout.h"
 #include "app/InstrumentFxPanels.h"
@@ -41,7 +42,7 @@ namespace
         return nullptr;
     }
 
-    void pump()  { juce::MessageManager::getInstance()->runDispatchLoopUntil (30); }
+    void pump()  { test::deliverMessages(); }
 }
 
 TEST_CASE ("The curve beside the Bus Compressor's knobs sets the threshold and the ratio", "[bus-compressor-window]")

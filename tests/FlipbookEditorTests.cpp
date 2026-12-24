@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "ManualGestureClock.h"
 #include "app/FlipbookEditor.h"
 
 using carve::app::FlipbookEditor;
@@ -330,6 +331,7 @@ TEST_CASE ("Choosing the onion skin is told to whoever keeps it, and saves nothi
 
 TEST_CASE ("Holding the onion skin's button opens its menu and is no click", "[flipbook]")
 {
+    carve::test::ManualGestureClock clock;
     carve::app::HoldForMenuButton button ("", Icon::onionSkin);
     button.setSize (30, 30);
     int menus = 0;
@@ -350,7 +352,9 @@ TEST_CASE ("Holding the onion skin's button opens its menu and is no click", "[f
     CHECK (! button.getToggleState());
 
     button.mouseDown (event (juce::ModifierKeys::leftButtonModifier));
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (carve::app::PressHold::holdMs + 300);
+    clock.pass (carve::app::PressHold::holdMs - 1);
+    CHECK (menus == 1);
+    clock.pass (1);
     CHECK (menus == 2);
     button.mouseUp (event (juce::ModifierKeys::leftButtonModifier));
     CHECK (! button.getToggleState());

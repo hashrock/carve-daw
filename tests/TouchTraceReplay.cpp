@@ -19,6 +19,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "ManualGestureClock.h"
+#include "MessagePump.h"
 #include "WindowlessPeer.h"
 #include "app/FaderTaper.h"
 #include "app/LongPress.h"
@@ -169,7 +171,12 @@ struct Replay
 
     void turn()  { window.setSize (window.getWidth() == width ? width + 40 : width, 700); }
 
-    static void waitFor (int ms)  { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+    // Time goes by only here, so a press is as long as the trace has it.
+    void waitFor (int ms)
+    {
+        clock.pass (ms);
+        test::deliverMessages();
+    }
 
     void compare (const juce::var& state)
     {
@@ -295,6 +302,7 @@ struct Replay
                  on->getLocalPoint (&window, second.pressedAt), now, 1, dragged };
     }
 
+    test::ManualGestureClock clock;   // before all it times
     juce::UndoManager undo;
     model::Song song = model::Song::create ("Test");
     test::WindowlessComponent window;
@@ -327,9 +335,9 @@ void replay (const juce::Array<juce::var>& states)
         else if (action == "lift")
             r.lift (finger);
         else if (action == "wait")
-            Replay::waitFor (pastWait);
+            r.waitFor (pastWait);
         else if (action == "longPress")
-            Replay::waitFor (pastLongPress);
+            r.waitFor (pastLongPress);
         else if (action == "escape")
             r.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
         else if (action == "turn")
@@ -354,9 +362,9 @@ void replay (const juce::Array<juce::var>& states)
     {
         INFO ("held after the last step");
         const auto shown = r.window.getNumChildComponents();
-        Replay::waitFor (pastLongPress / 2);
+        r.waitFor (pastLongPress / 2);
         CHECK (r.window.getNumChildComponents() == shown);
-        Replay::waitFor (pastLongPress / 2);
+        r.waitFor (pastLongPress / 2);
         r.compare (last);
     }
 }

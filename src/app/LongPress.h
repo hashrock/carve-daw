@@ -6,6 +6,7 @@
 
 #include "AccentColour.h"
 #include "FirstFingerWait.h"
+#include "GestureTimer.h"
 #include "Haptics.h"
 
 namespace carve::app
@@ -58,7 +59,7 @@ struct KeepsPressesBack
 // global listener) and does nothing until a press has stayed put for the
 // hold time.
 class LongPressAsRightClick : public juce::MouseListener,
-                              private juce::Timer
+                              private GestureTimer
 {
 public:
     LongPressAsRightClick() = default;
@@ -113,7 +114,7 @@ public:
         target = e.eventComponent;
         position = e.position;
         source = e.source.getIndex();
-        pressedAt = juce::Time::getMillisecondCounter();
+        pressedAt = now();
         startTimer (tickMs);
     }
 
@@ -205,7 +206,7 @@ private:
             return;
         }
 
-        const auto held = (int) (juce::Time::getMillisecondCounter() - pressedAt);
+        const auto held = (int) (now() - pressedAt);
 
         if (held < holdMs)
         {
@@ -224,7 +225,7 @@ private:
             return;
 
         const juce::ScopedValueSetter<bool> scope (sending, true);
-        const auto now = juce::Time::getCurrentTime();
+        const auto sentAt = juce::Time::getCurrentTime();
 
         auto event = [&] (juce::ModifierKeys mods)
         {
@@ -232,7 +233,7 @@ private:
                                      juce::MouseInputSource::defaultOrientation,
                                      juce::MouseInputSource::defaultRotation,
                                      juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
-                                     target.getComponent(), target.getComponent(), now, position, now, 1, false);
+                                     target.getComponent(), target.getComponent(), sentAt, position, sentAt, 1, false);
         };
 
         const auto keys = juce::ModifierKeys::currentModifiers.withoutMouseButtons();

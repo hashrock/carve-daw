@@ -324,6 +324,10 @@ public:
 
     void togglePlay();
 
+    // What its timer does, some thirty times a second: reads the transport
+    // and the song back, and hands the transport the loop the song asks for.
+    void update();
+
     // What plays the song: carve-core's playback, once the owner hands it
     // over (Transport::use). Everything here plays through it.
     Transport& getTransport()  { return transport; }
@@ -342,7 +346,7 @@ public:
     int getHeightForWidth (int)  { return preferredHeight; }
 
 private:
-    void timerCallback() override;
+    void timerCallback() override  { update(); }
     void showFileMenu();
     double getSongLengthBeats() const;
 
