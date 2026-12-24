@@ -29,11 +29,11 @@ void TransposeMenu::addTo (juce::PopupMenu& menu)
     juce::PopupMenu sub;
     int id = firstItemId;
 
-    const auto add = [&] (const juce::String& text, std::function<void (TransposeMenu&)> action)
+    const auto add = [&] (const juce::String& text, std::function<void (TransposeMenu&)> act)
     {
         juce::PopupMenu::Item item (text);
         item.itemID = id++;
-        item.action = [self = juce::WeakReference<TransposeMenu> (this), action = std::move (action)]
+        item.action = [self = juce::WeakReference<TransposeMenu> (this), action = std::move (act)]
         {
             if (self != nullptr)
                 action (*self);

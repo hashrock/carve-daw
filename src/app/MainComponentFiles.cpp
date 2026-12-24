@@ -543,9 +543,9 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
     else
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"), news.joinIntoString ("\n\n"),
                                             TRANS ("Choose Voicebank..."), TRANS ("Close"), this,
-                                            juce::ModalCallbackFunction::create ([change] (int result)
+                                            juce::ModalCallbackFunction::create ([change] (int button)
         {
-            if (result == 1)
+            if (button == 1)
                 change();
         }));
 }
