@@ -25,6 +25,10 @@
 //   VBR                      its vibrato, drawn the same way (exactly as
 //                            UTAU shapes it, which the voice's own vibrato
 //                            does not), with the note's own vibrato off
+//   Envelope                 the pattern's drawn dynamics (singDynamics), on the
+//                            notes where it does more than the crossfades the
+//                            singer makes by itself: UTAU's buttons write one
+//                            of those on every note
 //   Tempo                    for turning the pitch's milliseconds into beats
 //
 // The pitch goes in as a drawn pitch (Pattern::Controller::singPitch): the
@@ -36,11 +40,9 @@
 // An OpenUtau project (.ustx) is read into the same thing, one for each of its
 // tracks (parseProject, UstxImport.cpp).
 //
-// Not read: Modulation, Flags, Envelope, StartPoint, and the old Mode1 pitch
-// (PitchBend=) -- counted, so the importer can say so (app::describeUstLeftOut).
-// Only on the notes where they say something: UTAU writes Modulation=0 on every
-// note, and its crossfade buttons write an Envelope on every note that does no
-// more than the overlaps do (EnvelopeShape, UstImport.cpp).
+// Not read: Modulation, Flags, StartPoint, and the old Mode1 pitch (PitchBend=)
+// -- counted, so the importer can say so (app::describeUstLeftOut). Only on the
+// notes where they say something: UTAU writes Modulation=0 on every note.
 namespace carve::voice::ust
 {
 
@@ -66,6 +68,21 @@ struct ImportedUst
         double fadeInPercent = 0.0, fadeOutPercent = 0.0, phasePercent = 0.0, heightPercent = 0.0;
     };
 
+    // Envelope=p1,p2,p3,v1,v2,v3,v4,%,p4,p5,v5: ms, and gains (1 = 100%), over
+    // the note's whole sound, preutterance and all. p1 is from its start and p2
+    // from p1; p4 back from its end and p3 back from p4; p5, a point in the
+    // middle that not every file has, from p2.
+    struct Envelope
+    {
+        double p1 = 0.0, p2 = 0.0, p3 = 0.0, p4 = 0.0, p5 = 0.0;
+        double v1 = 0.0, v2 = 1.0, v3 = 1.0, v4 = 0.0;
+        std::optional<double> v5;
+
+        // Whether its two ends are drawn, or are only the crossfades with the
+        // notes either side, which the singer makes by itself.
+        bool drawsFadeIn = false, drawsFadeOut = false;
+    };
+
     struct Note
     {
         double start = 0.0, length = 0.0;     // beats
@@ -77,6 +94,7 @@ struct ImportedUst
         int preutterDelta = 0, overlapDelta = 0;   // ms away from the oto.ini's: how a .ustx says it
         std::vector<PitchPoint> pitchPoints;  // empty: none of its own
         std::optional<Vibrato> vibrato;
+        std::optional<Envelope> envelope;     // only one that does more than the crossfades
     };
 
     std::vector<Note> notes;
@@ -107,7 +125,8 @@ struct ImportedUst
     double msAt (double beat) const;
     double beatAt (double ms) const;
 
-    // What was left out, for the importer to say.
+    // What was left out, for the importer to say. The envelope is a .ustx's
+    // (attack and decay): a .ust's is read.
     int numRests = 0, numWithFlags = 0, numWithModulation = 0, numWithMode1Pitch = 0;
     int numWithEnvelope = 0, numWithStartPoint = 0;
 };
@@ -171,7 +190,10 @@ struct ApplyResult
 };
 
 // Replaces the pattern's notes and its drawn pitch with the UST's, and its
-// drawn dynamics where the UST has any (only a .ustx does). The
+// drawn dynamics where the UST has any (a .ustx's curve, a .ust's envelopes).
+// An envelope starts with the note's sound, which is its preutterance before
+// the note: with neither the file nor a voicebank to say how long that is, it
+// is drawn from the note's start. The
 // pattern grows to whole bars to hold it, and never shrinks.
 ApplyResult applyToPattern (const ImportedUst&, model::Pattern&, const ApplyOptions&, juce::UndoManager*);
 

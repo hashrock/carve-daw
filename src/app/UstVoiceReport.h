@@ -81,7 +81,7 @@ inline juce::StringArray describeUstLeftOut (const std::vector<voice::ust::Impor
             said.add (text.replace ("<n>", juce::String (notes)));
     };
 
-    say (&Ust::numWithEnvelope, TRANS ("The volume envelope (Envelope) on <n> notes was not read."));
+    say (&Ust::numWithEnvelope, TRANS ("Attack and decay on <n> notes were not read."));
     say (&Ust::numWithStartPoint, TRANS ("The start point (STP) on <n> notes was not read."));
     say (&Ust::numWithModulation, TRANS ("Modulation on <n> notes was not read."));
     say (&Ust::numWithFlags, TRANS ("Flags on <n> notes were not read."));

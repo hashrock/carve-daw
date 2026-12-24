@@ -488,8 +488,8 @@ namespace
     }
 
     // What is left out, counted under the names a .ust has for it: OpenUtau's
-    // attack and decay are its envelope, and gender, breath, lowpass and
-    // normalize its flags. It has no StartPoint.
+    // gender, breath, lowpass and normalize are its flags. Attack and decay have
+    // no name there; they shape a note's volume as its Envelope does.
     void countLeftOut (const Node& note, ImportedUst& track)
     {
         if (states (note, { { "gen", 0.0 }, { "bre", 0.0 }, { "lpf", 0.0 }, { "norm", 86.0 } }))

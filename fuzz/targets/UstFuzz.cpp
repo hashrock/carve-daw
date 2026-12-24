@@ -92,14 +92,17 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
         }
     }
 
-    const auto points = pattern.getControllerPoints (model::Pattern::Controller::singPitch);
-
-    for (size_t i = 0; i < points.size(); ++i)
+    for (const auto controller : { model::Pattern::Controller::singPitch, model::Pattern::Controller::singDynamics })
     {
-        CARVE_FUZZ_CHECK (std::isfinite (points[i].beat) && std::isfinite (points[i].value));
+        const auto points = pattern.getControllerPoints (controller);
 
-        if (i > 0)
-            CARVE_FUZZ_CHECK (points[i].beat >= points[i - 1].beat);
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            CARVE_FUZZ_CHECK (std::isfinite (points[i].beat) && std::isfinite (points[i].value));
+
+            if (i > 0)
+                CARVE_FUZZ_CHECK (points[i].beat >= points[i - 1].beat);
+        }
     }
 
     // And undone, as the import's one transaction would be: back to empty.

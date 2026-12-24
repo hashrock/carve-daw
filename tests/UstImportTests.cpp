@@ -5,6 +5,7 @@
 // Kana are spelled out in UTF-8 bytes, so the file compiles the same whatever
 // the compiler's source encoding.
 
+#include <algorithm>
 #include <cmath>
 
 #include <catch2/catch_test_macros.hpp>
@@ -227,11 +228,11 @@ int envelopesIn (const juce::StringArray& envelopes)
 
     const auto parsed = voice::ust::parse (notesWith (extras));
     REQUIRE (parsed);
-    return parsed->numWithEnvelope;
+    return (int) std::count_if (parsed->notes.begin(), parsed->notes.end(), [] (const auto& note) { return note.envelope.has_value(); });
 }
 } // namespace
 
-TEST_CASE ("A UST's envelopes are counted where not reading them loses something", "[ust]")
+TEST_CASE ("A UST's envelopes are read where they are more than crossfades", "[ust]")
 {
     // UTAU's own, however much of it is written.
     CHECK (envelopesIn ({ "0,5,35,0,100,100,0" }) == 0);
@@ -266,7 +267,73 @@ TEST_CASE ("A UST's envelopes are counted where not reading them loses something
     const auto stated = voice::ust::parse (notesWith ({ "Envelope=0,5,90,0,100,100,0", "VoiceOverlap=90\nEnvelope=0,5,35,0,100,100,0",
                                                         "VoiceOverlap=80\nEnvelope=0,80,35,0,100,100,0" }));
     REQUIRE (stated);
-    CHECK (stated->numWithEnvelope == 0);
+    CHECK (std::none_of (stated->notes.begin(), stated->notes.end(), [] (const auto& note) { return note.envelope.has_value(); }));
+}
+
+TEST_CASE ("A UST's envelopes are the pattern's dynamics", "[ust]")
+{
+    // At 120 BPM a note is 500 ms, a beat.
+    Fixture f;
+    const auto apply = [&f] (const juce::StringArray& extras, const voice::ust::OtoTiming& otoTiming = {})
+    {
+        const auto parsed = voice::ust::parse (notesWith (extras));
+        REQUIRE (parsed);
+        auto pattern = f.singer.createPattern (nullptr, 4.0);
+        voice::ust::ApplyOptions options;
+        options.otoTiming = otoTiming;
+        voice::ust::applyToPattern (*parsed, pattern, options, nullptr);
+        return pattern;
+    };
+    const auto dbAt = [] (const model::Pattern& pattern, double ms) { return pattern.getControllerValue (Controller::singDynamics, ms / 500.0); };
+    const auto gainAt = [&dbAt] (const model::Pattern& pattern, double ms) { return juce::Decibels::decibelsToGain ((double) dbAt (pattern, ms)); };
+
+    // Only crossfades: nothing is drawn, and what was drawn before stays.
+    CHECK (! apply ({ "Envelope=0,5,35,0,100,100,0", "Envelope=0,5,35,0,100,100,0" }).hasControllerPoints (Controller::singDynamics));
+
+    // Swelling to 200% over the note, level before it and after. The ends are
+    // the singer's crossfades, not the envelope's 5 and 35 ms fades.
+    {
+        const auto pattern = apply ({ "", "Envelope=0,5,35,0,100,100,0", "Envelope=0,5,35,0,50,200,0", "Envelope=0,5,35,0,100,100,0", "" });
+        CHECK_THAT (dbAt (pattern, 700.0), WithinAbs (0.0, 1e-3));
+        CHECK_THAT (gainAt (pattern, 1003.0), WithinAbs (0.5, 0.01));
+        CHECK_THAT (gainAt (pattern, 1235.0), WithinAbs (1.25, 0.03));   // straight in gain, as UTAU draws it
+        CHECK_THAT (gainAt (pattern, 1480.0), WithinAbs (2.0, 0.01));
+        CHECK_THAT (dbAt (pattern, 1510.0), WithinAbs (0.0, 1e-3));
+        CHECK_THAT (dbAt (pattern, 1900.0), WithinAbs (0.0, 1e-3));
+    }
+
+    // A fade out by hand into the rest after it, to the lowest there is, and
+    // back at rest for the next phrase.
+    {
+        const auto pattern = apply ({ "Envelope=0,5,300,0,100,100,0", "", "Envelope=0,5,35,0,100,100,0" });
+        CHECK_THAT (dbAt (pattern, 190.0), WithinAbs (0.0, 1e-3));
+        CHECK_THAT (gainAt (pattern, 350.0), WithinAbs (0.5, 0.02));
+        CHECK_THAT (dbAt (pattern, 500.0), WithinAbs (-24.0, 1e-3));
+        CHECK_THAT (dbAt (pattern, 520.0), WithinAbs (0.0, 1e-3));
+    }
+
+    // The point in the middle, and a fade in after a rest: no ramp towards it
+    // over the notes before.
+    {
+        const auto pattern = apply ({ "Envelope=0,5,35,0,100,100,0", "", "Envelope=0,200,35,0,100,100,0,%,0,150,50" });
+        CHECK_THAT (dbAt (pattern, 400.0), WithinAbs (0.0, 1e-3));
+        CHECK_THAT (dbAt (pattern, 980.0), WithinAbs (0.0, 1e-3));
+        CHECK_THAT (dbAt (pattern, 1003.0), WithinAbs (-24.0, 1e-3));
+        CHECK_THAT (gainAt (pattern, 1100.0), WithinAbs (0.5, 0.02));
+        CHECK_THAT (gainAt (pattern, 1200.0), WithinAbs (1.0, 0.02));
+        CHECK_THAT (gainAt (pattern, 1350.0), WithinAbs (0.5, 0.02));
+    }
+
+    // From where the sound starts, its preutterance before the note, once the
+    // one before is gone (its overlap): the file's, or the oto.ini's.
+    const auto fromOto = [] (const juce::String&, const juce::String&, int) { return std::optional (std::pair (100.0, 40.0)); };
+
+    for (const auto& pattern : { apply ({ "Envelope=0,5,35,0,100,100,0", "PreUtterance=100\nVoiceOverlap=40\nEnvelope=0,5,35,0,50,50,0" }),
+                                 apply ({ "Envelope=0,5,35,0,100,100,0", "Envelope=0,5,35,0,50,50,0" }, fromOto) })
+    {
+        CHECK_THAT (dbAt (pattern, 399.0), WithinAbs (0.0, 1e-2));
+        CHECK_THAT (gainAt (pattern, 441.0), WithinAbs (0.5, 0.01));
+    }
 }
 
 TEST_CASE ("What a UST says that is not read is said, with how many notes", "[ust]")
@@ -285,8 +352,7 @@ TEST_CASE ("What a UST says that is not read is said, with how many notes", "[us
 
     // One line for each kind, over all the parts.
     CHECK (app::describeUstLeftOut ({ *parsed, *plain, *parsed })
-           == juce::StringArray { "The volume envelope (Envelope) on 2 notes was not read.",
-                                  "The start point (STP) on 4 notes was not read.",
+           == juce::StringArray { "The start point (STP) on 4 notes was not read.",
                                   "Modulation on 6 notes was not read." });
 }
 

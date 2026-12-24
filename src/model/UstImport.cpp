@@ -75,98 +75,98 @@ namespace
         return it != keys.end() ? it->second : juce::String();
     }
 
-    // What a note's Envelope does to it: how long it takes to come in and to go
-    // out, and whether it is as loud as recorded in between.
-    //
-    //   p1,p2,p3,v1,v2,v3,v4,%,p4,p5,v5   ms and percent
-    //
-    // p1 is from the note's start and p2 from p1; p4 back from its end and p3
-    // back from p4; p5, a point in the middle, from p2. What is after v4 may be
-    // missing, the % too (empty, or a number in UTAU-Synth's files, which go on
-    // past v5 with points of their own: those are not looked at).
-    struct EnvelopeShape
+    // Whether a note is sung straight after the one before it.
+    bool followsOnAt (const std::vector<ImportedUst::Note>& notes, size_t index)
     {
-        double fadeInMs = 0.0, fadeOutMs = 0.0;
-        bool isLevel = true;
-    };
+        return index > 0 && index < notes.size()
+            && model::singing::followsOn (notes[index - 1].start, notes[index - 1].length, notes[index].start);
+    }
 
-    std::optional<EnvelopeShape> envelopeShapeOf (const juce::String& text)
+    // What is after v4 may be missing, the % too (empty, or a number in
+    // UTAU-Synth's files, which go on past v5 with points of their own: those
+    // are not looked at). Fewer than that is none.
+    std::optional<ImportedUst::Envelope> envelopeIn (const juce::String& text)
     {
         const auto numbers = numbersIn (text);
 
         if (numbers.size() < 7)
             return std::nullopt;
 
-        // Half a dB: tools leave 96 or 101 on every note they write, and
-        // nobody hears it.
-        constexpr double levelTolerance = 5.0;
-        const auto isFull = [] (double percent) { return std::abs (percent - 100.0) <= levelTolerance; };
-        const auto isFade = [] (double percent) { return percent <= 100.0 + levelTolerance; };
+        const auto ms = [&numbers] (size_t i) { return i < numbers.size() ? juce::jmax (0.0, numbers[i]) : 0.0; };
+        const auto gain = [&numbers] (size_t i) { return juce::jmax (0.0, numbers[i] / 100.0); };
 
-        const auto p1 = numbers[0], p2 = numbers[1], p3 = numbers[2];
-        const auto v1 = numbers[3], v2 = numbers[4], v3 = numbers[5], v4 = numbers[6];
-        const auto p4 = numbers.size() > 8 ? numbers[8] : 0.0;
-        const auto v5 = numbers.size() > 10 ? numbers[10] : 100.0;
+        ImportedUst::Envelope e;
+        e.p1 = ms (0);
+        e.p2 = ms (1);
+        e.p3 = ms (2);
+        e.v1 = gain (3);
+        e.v2 = gain (4);
+        e.v3 = gain (5);
+        e.v4 = gain (6);
+        e.p4 = ms (8);
+        e.p5 = ms (9);
 
-        EnvelopeShape shape;
-        shape.fadeInMs = isFull (v1) ? p1 : p1 + p2;
-        shape.fadeOutMs = isFull (v4) ? p4 : p4 + p3;
-        shape.isLevel = isFull (v2) && isFull (v3) && isFull (v5) && isFade (v1) && isFade (v4);
-        return shape;
+        if (numbers.size() > 10)
+            e.v5 = gain (10);
+
+        return e;
     }
 
-    // How many notes have an Envelope that is lost by not reading it. One that
-    // only fades a level note in and out is not, when the fades are
+    // Half a dB: tools leave 96 or 101 on every note they write, and nobody
+    // hears it.
+    constexpr double fullTolerance = 0.05;
+    bool isFull (double gain)  { return std::abs (gain - 1.0) <= fullTolerance; }
+
+    double fadeInMsOf (const ImportedUst::Envelope& e)   { return isFull (e.v1) ? e.p1 : e.p1 + e.p2; }
+    double fadeOutMsOf (const ImportedUst::Envelope& e)  { return isFull (e.v4) ? e.p4 : e.p4 + e.p3; }
+
+    // Leaves the notes only the envelopes that do more than fade a level note
+    // in and out as the singer does by itself, and says of those which of their
+    // ends are fades of their own. One is not when it is
     //
     //   - UTAU's own (0,5,35,0,100,100,0), or as short;
     //   - as long as the overlap the note, or the one after it, asks for; or
-    //   - as long as the fade they meet on the note next to it: what UTAU's
+    //   - as long as the fade it meets on the note next to it: what UTAU's
     //     crossfade buttons (P2P3, P1P4) write, from the oto.ini's overlaps.
-    //
-    // Those are the crossfades the singer makes of the overlaps by itself.
-    // `shapes` has one for each note.
-    int countEnvelopes (const std::vector<ImportedUst::Note>& notes, const std::vector<std::optional<EnvelopeShape>>& shapes)
+    void keepDrawnEnvelopes (std::vector<ImportedUst::Note>& notes)
     {
         constexpr double plainFadeMs = 35.0, toleranceMs = 1.0;
-        int count = 0;
+
+        const auto isCrossfade = [] (double ms, const std::optional<double>& overlapMs, const std::optional<double>& metMs)
+        {
+            return ms <= juce::jmax (plainFadeMs, overlapMs.value_or (0.0)) + toleranceMs
+                || (metMs && std::abs (ms - *metMs) <= toleranceMs);
+        };
 
         for (size_t i = 0; i < notes.size(); ++i)
         {
-            if (! shapes[i])
+            if (! notes[i].envelope)
                 continue;
 
-            const auto follows = [&notes] (size_t next)
-            {
-                return next > 0 && next < notes.size()
-                    && model::singing::followsOn (notes[next - 1].start, notes[next - 1].length, notes[next].start);
-            };
-
-            const auto isCrossfade = [] (double ms, const std::optional<double>& overlapMs, const std::optional<double>& metMs)
-            {
-                return ms <= juce::jmax (plainFadeMs, overlapMs.value_or (0.0)) + toleranceMs
-                    || (metMs && std::abs (ms - *metMs) <= toleranceMs);
-            };
-
+            auto& e = *notes[i].envelope;
             std::optional<double> fadeOutBefore, fadeInAfter, overlapAfter;
 
-            if (follows (i) && shapes[i - 1])
-                fadeOutBefore = shapes[i - 1]->fadeOutMs;
+            if (followsOnAt (notes, i) && notes[i - 1].envelope)
+                fadeOutBefore = fadeOutMsOf (*notes[i - 1].envelope);
 
-            if (follows (i + 1))
+            if (followsOnAt (notes, i + 1))
             {
                 overlapAfter = notes[i + 1].overlapMs;
 
-                if (shapes[i + 1])
-                    fadeInAfter = shapes[i + 1]->fadeInMs;
+                if (notes[i + 1].envelope)
+                    fadeInAfter = fadeInMsOf (*notes[i + 1].envelope);
             }
 
-            if (! shapes[i]->isLevel
-                || ! isCrossfade (shapes[i]->fadeInMs, notes[i].overlapMs, fadeOutBefore)
-                || ! isCrossfade (shapes[i]->fadeOutMs, overlapAfter, fadeInAfter))
-                ++count;
+            // An end louder than the recording is no fade, however short.
+            e.drawsFadeIn = e.v1 > 1.0 + fullTolerance || ! isCrossfade (fadeInMsOf (e), notes[i].overlapMs, fadeOutBefore);
+            e.drawsFadeOut = e.v4 > 1.0 + fullTolerance || ! isCrossfade (fadeOutMsOf (e), overlapAfter, fadeInAfter);
         }
 
-        return count;
+        // Once every note has been compared with the ones beside it.
+        for (auto& note : notes)
+            if (const auto& e = note.envelope; e && ! e->drawsFadeIn && ! e->drawsFadeOut
+                                                 && isFull (e->v2) && isFull (e->v3) && isFull (e->v5.value_or (1.0)))
+                note.envelope.reset();
     }
 
     // How the line leaves a point for the next (t from 0 to 1), as UTAU's
@@ -347,7 +347,6 @@ std::optional<ImportedUst> parse (const juce::String& text)
     // Whether a note sits straight after the one before (no rest between):
     // its pitch's first point starts from that note's pitch, as UTAU draws it.
     std::optional<int> pitchBefore;
-    std::vector<std::optional<EnvelopeShape>> envelopes;
 
     for (const auto& [name, keys] : sections)
     {
@@ -462,7 +461,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
         if (std::abs (numberIfSet (keys, "StartPoint").value_or (0.0)) > 1.0e-9)
             ++ust.numWithStartPoint;
 
-        envelopes.push_back (envelopeShapeOf (valueOf (keys, "Envelope")));
+        note.envelope = envelopeIn (valueOf (keys, "Envelope"));
         ust.notes.push_back (note);
         pitchBefore = note.pitch;
     }
@@ -470,7 +469,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
     if (ust.notes.empty())
         return std::nullopt;
 
-    ust.numWithEnvelope = countEnvelopes (ust.notes, envelopes);
+    keepDrawnEnvelopes (ust.notes);
     ust.lengthBeats = tick / ticksPerBeat;
     return ust;
 }
@@ -530,6 +529,192 @@ namespace
         const auto wrotePreutter = write (preutter, SingParam::preutter);
         const auto wroteOverlap = write (overlap, SingParam::overlap);
         return wrotePreutter || wroteOverlap;
+    }
+
+    // An envelope over a sound this long: ms from its start, and gains. A time
+    // past the others gives way to them, and an end that is the singer's own
+    // crossfade stays at the level it fades from or to.
+    using Gains = std::vector<std::pair<double, double>>;
+
+    Gains gainsOf (const ImportedUst::Envelope& e, double lengthMs)
+    {
+        const auto first = juce::jmin (e.p1, lengthMs);
+        const auto second = juce::jmin (first + e.p2, lengthMs);
+        const auto fourth = juce::jmax (second, lengthMs - e.p4);
+        const auto third = juce::jmax (second, fourth - e.p3);
+
+        Gains gains;
+
+        if (e.drawsFadeIn)
+            gains.insert (gains.end(), { { 0.0, 0.0 }, { first, e.v1 } });
+        else
+            gains.push_back ({ 0.0, e.v2 });
+
+        gains.push_back ({ second, e.v2 });
+
+        if (e.v5)
+            gains.push_back ({ juce::jmin (second + e.p5, third), *e.v5 });
+
+        gains.push_back ({ third, e.v3 });
+
+        if (e.drawsFadeOut)
+            gains.insert (gains.end(), { { fourth, e.v4 }, { lengthMs, 0.0 } });
+        else
+            gains.push_back ({ lengthMs, e.v3 });
+
+        return gains;
+    }
+
+    double gainAt (const Gains& gains, double ms)
+    {
+        const auto after = std::upper_bound (gains.begin(), gains.end(), ms, [] (double t, const auto& point) { return t < point.first; });
+
+        if (after == gains.begin() || after == gains.end())
+            return after == gains.begin() ? gains.front().second : gains.back().second;
+
+        const auto& a = *std::prev (after);
+        return a.second + (after->second - a.second) * (ms - a.first) / (after->first - a.first);
+    }
+
+    // The notes' envelopes as one line of dynamics (beats and dB).
+    //
+    // Two notes sound at once where they overlap, and there is one line for
+    // both. The singer fades one into the other there, so each note's envelope
+    // is drawn from where the sound before it is gone to where the next one
+    // comes in, and the line goes straight from the one to the other between.
+    std::vector<std::pair<double, double>> dynamicsOfEnvelopes (const ImportedUst& ust, const OtoTiming& otoTiming)
+    {
+        const auto& notes = ust.notes;
+        std::vector<std::pair<double, double>> line;
+
+        if (std::none_of (notes.begin(), notes.end(), [] (const auto& note) { return note.envelope.has_value(); }))
+            return line;
+
+        // Where a note's sound starts, and how long it overlaps the one before:
+        // the file's own, or the oto.ini's, as voice::utau::layoutNote has them.
+        struct Head
+        {
+            double startMs = 0.0, overlapMs = 0.0;
+        };
+
+        std::vector<Head> heads;
+
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            const auto& note = notes[i];
+            const auto follows = followsOnAt (notes, i);
+            auto preutter = note.preutterMs.value_or (0.0), overlap = note.overlapMs.value_or (0.0);
+
+            if (otoTiming && ! (note.preutterMs && note.overlapMs))
+                if (const auto oto = otoTiming (note.lyric, follows ? notes[i - 1].lyric : juce::String(), note.pitch))
+                {
+                    preutter = note.preutterMs.value_or (oto->first);
+                    overlap = note.overlapMs.value_or (oto->second);
+                }
+
+            const auto stretch = std::pow (2.0, juce::jlimit (-100, 100, note.consonant) / 100.0);
+            preutter = juce::jmax (0.0, preutter * stretch);
+            overlap *= stretch;
+            const auto startMs = ust.msAt (note.start);
+
+            // UTAU's rule: at most half of the note before is taken.
+            if (follows)
+                if (const auto taken = preutter - overlap, allowed = (startMs - ust.msAt (notes[i - 1].start)) * 0.5; taken > allowed && taken > 0.0)
+                {
+                    preutter *= allowed / taken;
+                    overlap *= allowed / taken;
+                }
+
+            heads.push_back ({ startMs - preutter, follows ? juce::jmax (0.0, overlap) : 0.0 });
+        }
+
+        // One after another whatever the numbers: a jump is two points a tick
+        // apart. What is before the pattern leaves only what it comes to there.
+        const auto put = [&line] (double beat, double db)
+        {
+            if (beat <= 0.0 && (line.empty() || line.back().first <= 0.0))
+                line.clear();
+            else if (! line.empty())
+                beat = juce::jmax (beat, line.back().first + 1.0 / ticksPerBeat);
+
+            line.emplace_back (juce::jmax (0.0, beat), db);
+        };
+
+        constexpr double floorDb = model::Pattern::minDynamicsDb;
+        const auto dbOf = [] (double gain) { return juce::jmin ((double) model::Pattern::maxDynamicsDb, juce::Decibels::gainToDecibels (gain, floorDb)); };
+
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            const auto follows = followsOnAt (notes, i), followed = followsOnAt (notes, i + 1);
+            const auto startMs = heads[i].startMs;
+            const auto endMs = followed ? heads[i + 1].startMs + heads[i + 1].overlapMs : ust.msAt (notes[i].start + notes[i].length);
+            const auto lengthMs = juce::jmax (1.0, endMs - startMs);
+            const auto from = juce::jmin (heads[i].overlapMs, lengthMs);
+            const auto to = juce::jmax (from, lengthMs - (followed ? heads[i + 1].overlapMs : 0.0));
+            const auto beatOf = [&ust, startMs] (double ms) { return ust.beatAt (startMs + ms); };
+
+            if (! notes[i].envelope)
+            {
+                // At rest, where the line would otherwise go on to or from a
+                // note beside it.
+                if (follows && notes[i - 1].envelope)
+                    put (beatOf (from), 0.0);
+
+                if (followed && notes[i + 1].envelope)
+                    put (beatOf (to), 0.0);
+
+                continue;
+            }
+
+            if (! follows)
+                if (const auto rest = beatOf (from) - pointSpacingBeats; rest > (line.empty() ? 0.0 : line.back().first))
+                    put (rest, 0.0);
+
+            const auto gains = gainsOf (*notes[i].envelope, lengthMs);
+            Gains drawn { { from, gainAt (gains, from) } };
+
+            for (const auto& point : gains)
+                if (point.first > from && point.first < to)
+                    drawn.push_back (point);
+
+            if (to > from)
+                drawn.push_back ({ to, gainAt (gains, to) });
+
+            put (beatOf (from), dbOf (drawn.front().second));
+
+            // UTAU goes from one gain to the next in a straight line, and the
+            // dynamics from one dB to the next: a point every few dB keeps the
+            // two together, and one where it leaves or meets the lowest.
+            for (size_t k = 1; k < drawn.size(); ++k)
+            {
+                constexpr double stepDb = 3.0;
+                const auto [aMs, aGain] = drawn[k - 1];
+                const auto [bMs, bGain] = drawn[k];
+                const auto aDb = dbOf (aGain), bDb = dbOf (bGain);
+                const auto steps = (int) std::ceil (std::abs (bDb - aDb) / stepDb);
+
+                for (int step = 0; step < steps; ++step)
+                {
+                    const auto db = aDb + (bDb - aDb) * step / steps;
+                    const auto t = (juce::Decibels::decibelsToGain (db, -100.0) - aGain) / (bGain - aGain);
+
+                    if (t > 0.0 && t < 1.0)
+                        put (beatOf (aMs + (bMs - aMs) * t), db);
+                }
+
+                // Down to nothing, the lowest is met on the way there.
+                if (bGain < aGain && bDb <= floorDb)
+                    if (const auto t = (juce::Decibels::decibelsToGain (floorDb, -100.0) - aGain) / (bGain - aGain); t > 0.0 && t < 1.0)
+                        put (beatOf (aMs + (bMs - aMs) * t), floorDb);
+
+                put (beatOf (bMs), bDb);
+            }
+
+            if (! followed)
+                put (beatOf (to) + pointSpacingBeats, 0.0);
+        }
+
+        return line;
     }
 }
 
@@ -738,12 +923,13 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
 
     pattern.removeControllerIfResting (Controller::singPitch, um);
 
-    // The dynamics, point for point: both are straight lines in dB.
-    if (! ust.dynamics.empty())
+    // The dynamics: a .ustx's curve point for point, both being straight lines
+    // in dB, or a .ust's envelopes. No file has the two.
+    if (const auto drawn = ust.dynamics.empty() ? dynamicsOfEnvelopes (ust, options.otoTiming) : ust.dynamics; ! drawn.empty())
     {
         std::vector<model::Pattern::ControllerPoint> dynamics;
 
-        for (const auto& [beat, db] : ust.dynamics)
+        for (const auto& [beat, db] : drawn)
             dynamics.push_back ({ beat, model::Pattern::clampValue (Controller::singDynamics, (float) db) });
 
         // What is past the pattern's end is not written; the line on its way
