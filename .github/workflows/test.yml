@@ -21,18 +21,15 @@ concurrency:
 
 jobs:
   carve-tests:
-    # The job id is still the name of the one target it used to build, so a
-    # branch protection rule that requires it keeps working.
-    name: carve-tests (and the engine checks)
-
-    # macOS rather than Ubuntu: macOS is what the project is built and
-    # rendered on, so it is the platform whose green is worth something.
-    # build-linux.yml builds the Linux side.
-    runs-on: macos-latest
-    # A cold cache compiles JUCE and carve-core as well as the tests now
-    # (the sync tests and the renderer link them): about half an hour on a
-    # three-core runner. A warm one is minutes.
-    timeout-minutes: 75
+    # Ubuntu, like every job that runs on a push. The Mac is where the project
+    # is built and rendered, but a push is only merged after that build and
+    # `./run.sh --check` passed on one, and GitHub's macOS runners were often
+    # not to be had: from 2026-12-22 to 24, 20 of this workflow's 49 runs
+    # failed for nothing but a runner that never came. What only passes on a
+    # Mac, the sync tests and the checks of the sound, runs in macos.yml,
+    # before a DMG is made.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
@@ -93,27 +90,36 @@ jobs:
       - name: Check type branches
         run: python3 scripts/check-type-branches.py
 
+      # What build-linux.yml installs for JUCE.
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
+
       # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core -> ../build-tests/carve-core-target
+
       # 1G is room for all of this job's targets: -O1 with no -g (the flags
-      # below) makes small objects, ~120MB for everything uncompressed, and
-      # the three precompiled headers are most of the rest.
+      # below) makes small objects. The action restores the newest cache whose
+      # key *starts* with this one, so no job's key may be the start of
+      # another's: as plain "macOS", this job used to get the cache of
+      # "macOS-no-pch" one time in four, and rebuilt nearly everything.
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: ${{ runner.os }}
+          key: tests-${{ runner.os }}
           max-size: 1G
 
       # Optimised a little rather than Debug's -O0: the DSP tests ran three
       # times slower without it (97 s against 32 s on a desk). A build type
       # JUCE does not count as Debug, so its -O0 is not added, with
-      # JUCE_FORCE_DEBUG keeping jassert and the rest of JUCE_DEBUG on --
-      # which for the sync tests also means sync::findSyncProblems is
-      # asserted after every sync, as in a Debug build of the app.
-      #
-      # One directory for every target below, so JUCE and carve-core are
-      # compiled once for the sync tests and the renderer together.
+      # JUCE_FORCE_DEBUG keeping jassert and the rest of JUCE_DEBUG on.
+      # macos.yml builds the sync tests and the renderer the same way.
       - name: Configure
         id: configure
         run: |
@@ -131,10 +137,9 @@ jobs:
       # their verdict comes before the long compile below rather than after.
       #
       # An explicit job count: bare --parallel hands make a -j with no number,
-      # which is unlimited, and a JUCE link step is not something to run
-      # unbounded on a three-core runner.
+      # which is unlimited.
       - name: Build carve-tests
-        run: cmake --build build-tests --target carve-tests --parallel $(sysctl -n hw.ncpu)
+        run: cmake --build build-tests --target carve-tests --parallel $(nproc)
 
       # Not ctest: the suites are Catch2 programs with options of their own.
       # See the comment in CMakeLists.txt.
@@ -150,8 +155,8 @@ jobs:
 
       # The .cpp files this PR changed, through .clang-tidy (bugprone-*, the
       # static analyser). The tree is clean, so anything reported is the
-      # PR's own: fix it, or NOLINT it with the reason. Apple's toolchain has
-      # no clang-tidy; Homebrew's LLVM, the one the script was checked with.
+      # PR's own: fix it, or NOLINT it with the reason. From PyPI, because
+      # Ubuntu's clang-tidy is older than the one the script was checked with.
       # The configure above wrote the compile database it reads.
       - name: clang-tidy on the changed files
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.configure.outcome == 'success' }}
@@ -159,79 +164,25 @@ jobs:
           CARVE_TIDY_BUILD_DIR: build-tests
           CARVE_FORMAT_BASE: origin/${{ github.base_ref }}
         run: |
-          brew install llvm
+          pipx install clang-tidy
           scripts/check-tidy.sh
 
-      # Everything that links the engine or opens a window. Still run after a
-      # failed test above (but not after a failed configure, or a cancel): a
-      # broken property should not hide a broken build. The playground and the
-      # Wavetable host are only built -- what they would catch is a component
-      # or kernel whose API changed under them (docs/DEVELOPMENT.md).
-      - name: Build the engine targets
-        id: engine
+      # Nothing here is run: what these would catch is a component or a kernel
+      # whose API changed under them (docs/DEVELOPMENT.md). Still built after a
+      # failed test above, but not after a failed configure, or a cancel: a
+      # broken property should not hide a broken build.
+      - name: Build the playground and the Wavetable host
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        run: |
-          cmake --build build-tests \
-            --target carve-sync-tests carve-render carve-playground carve-wavetable-host \
-            --parallel $(sysctl -n hw.ncpu)
-
-      # The same properties one layer out: what the sync makes of a song
-      # (docs/DEVELOPMENT.md, テスト). The RapidCheck lines above apply.
-      - name: Sync tests
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-sync-tests_artefacts/RelWithDebInfo/carve-sync-tests
-
-      # Test signals through the mixer, the resamplers and the effects,
-      # compared with what went in. The exit status is the number of failed
-      # cases; each case's comment in tests/SignalPathChecks.cpp says what
-      # once broke there.
-      - name: Check the signal path
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-signal-path
-
-      # Notes, clips and patterns deleted while they sound, played by
-      # carve-core block by block on a hosted device: each must stop. The
-      # exit status is the number of scenarios that failed.
-      - name: Check note-offs
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-note-offs
-
-      # The export window's path for the sample songs, held to the references
-      # kept for them (tests/references, tests/CoreReferences.h).
-      - name: Check exports against the references
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-export
-
-      # The sample songs played block by block on a hosted device, held to
-      # the same references (their "playback / <song>" entries): a sound
-      # changed on purpose has both its export and its playback written again.
-      - name: Check playback against the references
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-playback
-
-      # Every instrument and internal effect rendered again after a reset,
-      # and by a second instance: the same samples, or Mix Check's kept Edit
-      # measures the same song differently. The exit status is the number of
-      # plugin types that differ.
-      - name: Check plugins reset to new
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-reinitialise
-
-      # Slate's default, factory presets and an old song's 4OSC patch, each
-      # within 0.5 dB of the level v0.34's 4OSC played it at. The exit
-      # status is the number of cases further off (tests/PresetAudition.cpp).
-      - name: Check Slate's level against 0.34
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-slate-level
+        run: cmake --build build-tests --target carve-playground carve-wavetable-host --parallel $(nproc)
 
   # Every input in fuzz/corpus through the parsers and decoders it was found
   # in, under ASan and UBSan: the seeds, and the reproducer of each bug the
   # fuzzers found (docs/DEVELOPMENT.md, ファジング). Seconds of running; the
   # cost is the build, which links no engine -- the model sources and a
-  # cut-down JUCE -- and needs no libFuzzer, so Apple's clang will do. The
+  # cut-down JUCE -- and needs no libFuzzer, so Ubuntu's GCC will do. The
   # fuzzing itself is in nightly.yml.
   fuzz-replay:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     steps:
@@ -243,6 +194,13 @@ jobs:
           path: build-fuzz-replay/_deps
           key: deps-fuzz-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-fuzz-${{ runner.os }}-${{ github.repository }}-
+
+      # What build-linux.yml installs for JUCE.
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
 
       # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
@@ -265,11 +223,11 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build the replay programs
-        run: cmake --build build-fuzz-replay --target carve-fuzz-replays --parallel $(sysctl -n hw.ncpu)
+        run: cmake --build build-fuzz-replay --target carve-fuzz-replays --parallel $(nproc)
 
       - name: Replay the corpora
         run: |
-          for t in song ust ustx midi gif voicebank; do
+          for t in song ust ustx midi gif voicebank zip sfz; do
             build-fuzz-replay/fuzz/carve-fuzz-$t-replay fuzz/corpus/$t
           done
 

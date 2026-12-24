@@ -2148,9 +2148,11 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_precompile_headers(carve-wavetable-host PRIVATE
         <juce_gui_basics/juce_gui_basics.h>
         <juce_audio_utils/juce_audio_utils.h>)
+    # The kernels first: GNU ld takes from a static library only what is
+    # already wanted, and here only the kernels want JUCE's FFT.
     target_link_libraries(carve-wavetable-host PRIVATE
-        carve-playground-juce
         carve-kernels
+        carve-playground-juce
         juce::juce_recommended_warning_flags)
     carve_strict_warnings(carve-wavetable-host)
 endif()

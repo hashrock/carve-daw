@@ -7,7 +7,7 @@
 
 迷ったら `./run.sh --check-full`。
 
-**main へは PR を作らず直接マージしてよい。** Mac でビルドが通り、`./run.sh --check` が通れば、`git merge origin/main` (rebase はしない) のうえで main に push する。CI の結果は待たない。Linux / Windows でしか落ちないもの (PCH が隠す `#include` 漏れ、基底クラスのメンバーと同名のローカル変数) は `--check` が手元で落とすので、CI は後追いの確認になる。CI が落ちたら、気づいた人がすぐ main で直す。
+**main へは PR を作らず直接マージしてよい。** Mac でビルドが通り、`./run.sh --check` が通れば、`git merge origin/main` (rebase はしない) のうえで main に push する。CI の結果は待たない。Linux / Windows でしか落ちないもの (PCH が隠す `#include` 漏れ、基底クラスのメンバーと同名のローカル変数) は `--check` が手元で落とすので、CI は後追いの確認になる。push ごとの CI に macOS はない: `carve-sync-tests` と音の検査 (`carve-render --check-...`) は dmg を作るとき (`macos.yml`) まで CI では回らないので、下の表のとおり手元で回す。CI が落ちたら、気づいた人がすぐ main で直す。
 
 | 変えたもの | 回すもの |
 |---|---|
@@ -45,10 +45,10 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 下の層から上の層を `#include` しない | `scripts/check-layers.py` (`--check`、CI) |
 | 型ごとの違いは表に書く | `scripts/check-type-branches.py` (`--check`、CI)。ファイルごとの数が増えたら落ちるラチェット |
 | ビルドのジョブ数は必ず書く | `scripts/check-build-jobs.py` (`--check`、CI) |
-| `#include` の書き忘れ (PCH で隠れる) | `scripts/check-no-pch.py` (`--check`。変えたソースだけ)。全部は CI の `no-pch.yml` |
+| `#include` の書き忘れ (PCH で隠れる) | `scripts/check-no-pch.py` (`--check`。変えたソースだけ)。全部は CI の `build-linux.yml` (Linux は PCH なし。main への push ごと) |
 | switch・return-type・uninitialized・shadow | コンパイラ (自前のターゲットではエラー) |
 | 基底クラス・囲むクラスのメンバーと同じ名前のローカル変数・引数 (GCC と MSVC だけが shadow にする) | `scripts/check-shadow.py` (`--check`。変えたソースだけで、`git add` 前の新しいファイルも入る。libclang で GCC と MSVC の規則を合わせたもの。ラムダの引数が外のローカルと同じ名前なのは**見つけない**: GCC だけがエラーにする)。全部は CI の Linux / Windows のビルド |
-| JUCE の Mac / iOS だけの API (`String::convertToPrecomposedUnicode` など) は、`#if` の外で使わない | 手元では**なし** (Mac ではビルドが通る)。CI の Linux / Windows のビルドだけで、それは手動かタグで回る。リリースの前に `gh workflow run` で回す |
+| JUCE の Mac / iOS だけの API (`String::convertToPrecomposedUnicode` など) は、`#if` の外で使わない | 手元では**なし** (Mac ではビルドが通る)。CI の `build-linux.yml` が main への push ごとに落とす。Windows でだけ落ちるものは、手動かタグの `windows.yml` だけ |
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
 | 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |

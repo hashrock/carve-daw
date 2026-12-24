@@ -288,7 +288,7 @@ CI の Linux / Windows のビルドでしか落ちなかったものは、`--che
   ツリー全体で指摘ゼロの状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする
 - `scripts/check-no-pch.py`: origin/main から変えたソース (変えたヘッダは隣の `.cpp` で) を、
   ビルドと同じコマンドから PCH だけ抜いて `-fsyntax-only` でコンパイルする。Mac の PCH が隠す
-  `#include` 漏れを、CI の `no-pch.yml` や Linux / Windows のビルドより先に見つける。
+  `#include` 漏れを、CI の Linux / Windows のビルドより先に見つける。
   `build/compile_commands.json` とビルドが生成するヘッダ (`CarveInstrumentData.h` など) を読むので、
   `build` を一度ビルドしておく。1 ファイル 1〜3 秒、8 並列。`--all` で全部 (40 秒ほど)
 - `scripts/check-shadow.py`: 同じソースを libclang (Homebrew の llvm、Linux なら `python3-clang`)
@@ -348,11 +348,27 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
-| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-slate-level` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
-| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
-| `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れの、全ソースでの確認。変えたソースは手元の `check-no-pch.py` が先に見る) | 温まっていれば数分、冷えていると 30 分前後 |
+| `test.yml` / `carve-tests` (Ubuntu) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルなどの検査、`carve-tests`、`carve-playground` と `carve-wavetable-host` のビルド | 数分。ccache が冷えていると 10 分前後 |
+| `test.yml` / `fuzz-replay` (Ubuntu) | 同上 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
+| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 2〜5 分 |
+| `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-rust-ports`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
+| `carve-core.yml` | `carve-core/` を変える PR と main への push、手動 | `cargo test`。Linux と Windows。手動のときだけ macOS も | 3 分前後 |
+| `macos.yml` | `v*` タグ、手動 (PR では dmg の部分だけ) | `carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-slate-level`。通ったら署名・公証して dmg を作る | |
 
-`carve-tests` ジョブのビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
+push ごとの CI には macOS を使わない (2026-12-25)。GitHub の macOS ランナーが割り当てられず、15 分待って
+落ちる回が多かった (12/22〜24 の `test.yml` 49 回のうち 20 回がこれだけで失敗)。main に入れる前に手元の
+Mac でビルドと `--check` を通すので、CI は Mac で見えないものを見る役にした。
+
+その代わり、**`carve-sync-tests` と音の検査は、dmg を作るまで CI では回らない**。該当するものを変えたら
+手元で回す (AGENTS.md の表、または `./run.sh --check-full`)。CI で確かめたいときは `macos.yml` を手動で
+動かす (dmg の公証まで進む)。Linux に移せていないのは、`carve-sync-tests` が X の無い所でもある所でも
+途中で落ち、`--check-core-playback` のネイティブ楽器の比較 1 件と `--check-slate-level` の
+Acid Squelch 2 件が Linux では合わないため。
+
+ccache のキー (`ccache-action` の `key`) は前方一致で復元される。あるジョブのキーを、別のジョブのキーの
+先頭と同じにしない (`macOS` と `macOS-no-pch` で取り違え、ほぼ全部を作り直していた)。
+
+`carve-tests` ジョブと `macos.yml` の検査のビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
 同期のたびに `sync::findSyncProblems` も assert される)。手元の `--check-full` は Release なので、
 assert に引っかかるものは CI で初めて出ることがある。そのときは
 `cmake -B build-ci -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1`

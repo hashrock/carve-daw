@@ -6,6 +6,10 @@ name: macOS
 # PR that changes this file or the script -- there signed only, not notarised,
 # since a submission per push would be slow and is not what such a PR tests.
 #
+# The only workflow besides nightly.yml (and carve-core.yml by hand) that asks
+# for a macOS runner, so it also runs the checks that need one: the sync tests
+# and the renderer's checks of the sound. A failure there stops the DMG.
+#
 # Repository secrets it needs:
 #
 #   MACOS_CERTIFICATE           the "Developer ID Application" certificate with
@@ -78,6 +82,80 @@ jobs:
       # code fetched from elsewhere (CMake scripts, compilers on them).
       - name: Build
         run: cmake --build build --target carve --parallel $(sysctl -n hw.ncpu)
+
+      # The sync tests and the checks of the sound, which no push runs in CI:
+      # they pass only on a Mac so far, and test.yml has no Mac. Here, before
+      # anything is signed, so that a DMG is never made of an app that fails
+      # them. Not on a PR, which is about the packaging alone. All of them run
+      # even when one fails, for one report of everything that is wrong.
+      #
+      # A build of its own with test.yml's flags (see the comment there): with
+      # jassert on, sync::findSyncProblems is asserted after every sync, as in
+      # a Debug build of the app. In this job rather than one beside it,
+      # because each macOS runner asked for is one that may never come.
+      - name: Build the engine checks
+        id: engine
+        if: github.event_name != 'pull_request'
+        run: |
+          cmake -B build-tests \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO=-O1 \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 \
+            -DCMAKE_C_FLAGS=-DJUCE_FORCE_DEBUG=1 \
+            -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1 \
+            -DCARVE_DEPS_DIR="$PWD/build/_deps/shared" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-tests --target carve-sync-tests carve-render --parallel $(sysctl -n hw.ncpu)
+
+      # The same properties one layer out: what the sync makes of a song
+      # (docs/DEVELOPMENT.md, テスト).
+      - name: Sync tests
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-sync-tests_artefacts/RelWithDebInfo/carve-sync-tests
+
+      # Test signals through the mixer, the resamplers and the effects,
+      # compared with what went in. The exit status is the number of failed
+      # cases; each case's comment in tests/SignalPathChecks.cpp says what
+      # once broke there.
+      - name: Check the signal path
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-signal-path
+
+      # Notes, clips and patterns deleted while they sound, played by
+      # carve-core block by block on a hosted device: each must stop. The
+      # exit status is the number of scenarios that failed.
+      - name: Check note-offs
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-note-offs
+
+      # The export window's path for the sample songs, held to the references
+      # kept for them (tests/references, tests/CoreReferences.h).
+      - name: Check exports against the references
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-export
+
+      # The sample songs played block by block on a hosted device, held to
+      # the same references (their "playback / <song>" entries): a sound
+      # changed on purpose has both its export and its playback written again.
+      - name: Check playback against the references
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-playback
+
+      # Every instrument and internal effect rendered again after a reset,
+      # and by a second instance: the same samples, or Mix Check's kept Edit
+      # measures the same song differently. The exit status is the number of
+      # plugin types that differ.
+      - name: Check plugins reset to new
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-reinitialise
+
+      # Slate's default, factory presets and an old song's 4OSC patch, each
+      # within 0.5 dB of the level v0.34's 4OSC played it at. The exit
+      # status is the number of cases further off (tests/PresetAudition.cpp).
+      - name: Check Slate's level against 0.34
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-slate-level
 
       # A keychain of its own, made for this run and on the search list so
       # codesign and release.sh's find-identity see the certificate. The
