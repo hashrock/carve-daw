@@ -11,8 +11,10 @@
 #include "app/PlaylistEmptyHint.h"
 #include "app/TrackPanel.h"
 #include "app/TransportBar.h"
+#include "app/WindowTabs.h"
 #include "playground/Story.h"
 #include "playground/StoryData.h"
+#include "playground/WindowPlace.h"
 
 using namespace carve;
 using namespace carve::app;
@@ -25,6 +27,8 @@ namespace
         bool sheet = false;
         bool lane = false;    // the pitch tool, and the velocity lane under it
         bool empty = false;
+        bool pattern = false;    // Pattern mode, so the rack
+        bool window = false;     // one is up: its place, and a blank for its tabs
         int width = 362, height = 779;   // an iPhone's 390 x 844 inside the window's margins
     };
 
@@ -59,7 +63,7 @@ namespace
 
             bar.setSong (song);
             bar.setPhoneLayout (true);
-            bar.setPatternMode (false);
+            bar.setPatternMode (o.pattern);
             bar.setDocumentState (juce::String::fromUTF8 ("さくら"), true);
             bar.setPropertiesShown (o.sheet);
             bar.setPhoneRollTitle (o.view == PhoneView::pianoRoll ? singer->getName() : juce::String());
@@ -68,6 +72,9 @@ namespace
             playlist.setSong (song);
             playlist.setSelection (singer ? singer->getId() : juce::String(), verse ? verse->getId() : juce::String());
             viewport.setViewedComponent (&playlist, false);
+
+            if (o.pattern && singer)
+                playlist.setRack (true, { { singer->getId(), verse->getId() } }, 16.0);
 
             picker.setFromGenerator (singer, verse ? verse->getId() : juce::String());
             roll.setToolbarLead (&picker, PatternPicker::preferredWidth);
@@ -99,6 +106,9 @@ namespace
             addChildComponent (pane);
             pane.setVisible (o.sheet);
             addAndMakeVisible (bar.getTransportStrip());
+            addAndMakeVisible (bar.getModeRow());
+            addChildComponent (window);
+            window.setVisible (o.window);
             setSize (o.width, o.height);
         }
 
@@ -109,8 +119,12 @@ namespace
         void resized() override
         {
             const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(), .topBarHeight = TransportBar::preferredHeight,
-                                                       .details = details });
+                                                       .tabsHeight = options.window ? WindowTabs::preferredHeight : 0,
+                                                       .modeRowHeight = TransportBar::modeRowHeight,
+                                                       .windowUp = options.window, .details = details });
             bar.setBounds (places.topBar);
+            bar.getModeRow().setBounds (places.modeRow);
+            window.setBounds (places.window);
             viewport.setBounds (places.view);
             playlist.hostViewportResized();
             roll.setBounds (places.view);
@@ -139,6 +153,7 @@ namespace
         ClipPropertiesPanel clipPanel { undo };
         TrackPanel trackPanel { undo };
         DetailsPane pane { clipPanel, trackPanel };
+        carve::playground::WindowPlace window;
     };
 
     carve::playground::Factory phone (PhoneOptions o)
@@ -154,6 +169,8 @@ CARVE_STORY ("Song", "Phone")
     story.add ("Pitch and velocity", phone ({ .view = PhoneView::pianoRoll, .lane = true }));
     story.add ("Details", phone ({ .sheet = true }));
     story.add ("Empty song", phone ({ .empty = true }));
+    story.add ("Pattern mode", phone ({ .pattern = true }));
+    story.add ("A window up", phone ({ .window = true }));
     story.add ("Small phone, Playlist", phone ({ .width = 320, .height = 600 }));
     story.add ("Small phone, Piano Roll", phone ({ .view = PhoneView::pianoRoll, .width = 320, .height = 600 }));
 }

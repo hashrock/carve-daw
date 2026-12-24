@@ -11,6 +11,7 @@
 #include "app/TrackPanel.h"
 #include "app/TransportBar.h"
 #include "playground/Story.h"
+#include "playground/WindowPlace.h"
 
 using namespace carve;
 using namespace carve::app;
@@ -23,6 +24,7 @@ namespace
         bool browser = true, details = true;
         double openedMsAgo = PaneSlide::fullMs;   // both, or on their way there
         bool clip = false;
+        bool window = false;   // one is up, in the playlist's place
     };
 
     class PanesHarness : public juce::Component
@@ -66,6 +68,12 @@ namespace
             addAndMakeVisible (bar);
             addAndMakeVisible (viewport);
             addAndMakeVisible (bar.getTransportStrip());
+
+            if (isTouchUi)
+                addAndMakeVisible (bar.getModeRow());
+
+            addChildComponent (window);
+            window.setVisible (o.window);
             addChildComponent (browser);
             addChildComponent (details);
             browser.setVisible (browserSlide.isPresent());
@@ -84,11 +92,15 @@ namespace
 
             const auto panes = SongPanes::layOut ({ .area = area, .browser = browserSlide, .details = detailsSlide,
                                                     .stripWidth = bar.getTransportStripWidth(),
-                                                    .stripHeight = bar.getTransportStripHeight (area.getWidth()) });
+                                                    .stripHeight = bar.getTransportStripHeight (area.getWidth()),
+                                                    .modeRowHeight = TransportBar::modeRowHeight });
             browser.setBounds (panes.browser);
             details.setBounds (panes.details);
-            bar.getTransportStrip().setBounds (panes.strip);
+            bar.getTransportStrip().setBounds (panes.stripInToolbar && window.isVisible() ? panes.strip.withWidth (panes.playlist.getWidth()) : panes.strip);
+            bar.getModeRow().setBounds (panes.modeRow);
+            window.setBounds (panes.window);
             playlist.setToolbarInset (panes.stripInToolbar ? panes.strip.getWidth() : 0);
+            playlist.setGapUnderToolbar (panes.stripInToolbar ? TransportBar::modeRowHeight : 0);
             viewport.setBounds (panes.playlist);
             playlist.hostViewportResized();
         }
@@ -105,6 +117,7 @@ namespace
         ClipPropertiesPanel clipPanel { undo };
         TrackPanel trackPanel { undo };
         DetailsPane details { clipPanel, trackPanel };
+        carve::playground::WindowPlace window;
     };
 
     carve::playground::Factory panes (PaneOptions o)
@@ -125,4 +138,12 @@ CARVE_STORY ("Song", "Panes")
     story.add ("iPad, on their way", panes ({ .width = 1180, .height = 780, .openedMsAgo = 40.0 }));
     story.add ("iPad upright, details out", panes ({ .width = 820, .height = 1100, .browser = false }));
     story.add ("iPad upright, both out", panes ({ .width = 820, .height = 1100, .clip = true }));
+
+    if (isTouchUi)
+    {
+        story.add ("iPad 13, both away", panes ({ .width = 1348, .height = 960, .browser = false, .details = false }));
+        story.add ("iPad, a window up", panes ({ .width = 1180, .height = 780, .window = true }));
+        story.add ("iPad 13, a window up", panes ({ .width = 1348, .height = 960, .browser = false, .details = false, .window = true }));
+        story.add ("iPad mini upright", panes ({ .width = 716, .height = 1080, .browser = false, .details = false }));
+    }
 }

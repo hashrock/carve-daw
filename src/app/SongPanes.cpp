@@ -82,7 +82,10 @@ SongPanes SongPanes::layOut (const Request& request)
     result.stripInToolbar = area.getWidth() - browserColumn - detailsColumn >= request.stripWidth + toolsWidth;
 
     if (! result.stripInToolbar)
+    {
         result.strip = area.removeFromTop (request.stripHeight);
+        result.modeRow = area.removeFromTop (request.modeRowHeight);
+    }
 
     const auto shownOf = [] (const PaneSlide& slide, int width) { return juce::roundToInt (slide.getAmount() * (float) width); };
 
@@ -96,16 +99,20 @@ SongPanes SongPanes::layOut (const Request& request)
 
     if (result.detailsAreDrawer)
         // Under the toolbar, so the tools and the transport stay in reach.
-        result.details.removeFromTop (toolStrip::height);
+        result.details.removeFromTop (toolStrip::height + (result.stripInToolbar ? request.modeRowHeight : 0));
     else
         area.removeFromRight (detailsShown);
 
     result.playlist = area;
 
     if (result.stripInToolbar)
+    {
         result.strip = area.withSize (request.stripWidth, toolStrip::height);
+        area.removeFromTop (toolStrip::height);
+        result.modeRow = area.removeFromTop (request.modeRowHeight);
+    }
 
-    result.window = area.withTrimmedTop (result.stripInToolbar ? toolStrip::height : 0);
+    result.window = area;
 
     return result;
 }

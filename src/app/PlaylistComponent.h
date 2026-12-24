@@ -248,6 +248,19 @@ public:
         }
     }
 
+    // Room left under the toolbar, over the tempo lane and the ruler, for what
+    // the host lays there (the mode row, under the transport strip).
+    void setGapUnderToolbar (int gap)
+    {
+        if (gap != gapUnderToolbar)
+        {
+            gapUnderToolbar = gap;
+            updateSize();
+            layOutToolStrip();
+            repaint();
+        }
+    }
+
     // The ruler, tall enough to press for a seek: a finger's height on a
     // touch screen.
     static constexpr int tallRulerHeight = forTouch (26, touchTarget::minimum);
@@ -255,7 +268,7 @@ public:
     // The band over the rows: the tools, the tempo lane, the ruler. The rows
     // start under it, in Song mode where the window is not short this far down.
     static constexpr int fullHeaderHeight = toolStrip::height + 20 + tallRulerHeight;
-    int headerHeight() const  { return toolbarHeight + laneHeight() + rulerHeight(); }
+    int headerHeight() const  { return laneTop() + laneHeight() + rulerHeight(); }
 
     // Called by the host when the viewport we sit in changes size. Our width
     // is clamped to at least the viewport's, so the header band spans the
@@ -263,7 +276,7 @@ public:
     void hostViewportResized()
     {
         if (auto* viewport = getViewport())
-            if (const bool isShort = viewport->getHeight() < leastHeightForTallRuler; isShort != shortRuler)
+            if (const bool isShort = viewport->getHeight() - gapUnderToolbar < leastHeightForTallRuler; isShort != shortRuler)
             {
                 closeVolumePopup();   // the rows move
                 shortRuler = isShort;
@@ -337,6 +350,7 @@ private:
     // is already a drag target for the loop range, and a marker sitting in it
     // would mean every ruler press had to decide which of the two it meant.
     static constexpr int toolbarHeight = toolStrip::height;
+    int laneTop() const  { return toolbarHeight + gapUnderToolbar; }
     static constexpr int markerLaneHeight = 20;
     // Pattern mode has no markers to show, so no lane for them.
     int laneHeight() const    { return rackMode ? 0 : markerLaneHeight; }
@@ -756,18 +770,18 @@ private:
     // corner, which nothing scrolls under and no gesture of theirs reaches.
     juce::Rectangle<float> markerLaneBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) toolbarHeight).withHeight ((float) laneHeight())
+        return headerBounds().withTrimmedTop ((float) laneTop()).withHeight ((float) laneHeight())
                              .withLeft (labelBandRight());
     }
 
     juce::Rectangle<float> rulerBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) (toolbarHeight + laneHeight())).withLeft (labelBandRight());
+        return headerBounds().withTrimmedTop ((float) (laneTop() + laneHeight())).withLeft (labelBandRight());
     }
 
     juce::Rectangle<float> headerCornerBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) toolbarHeight).withLeft (labelBandLeft())
+        return headerBounds().withTrimmedTop ((float) laneTop()).withLeft (labelBandLeft())
                              .withWidth ((float) labelColumnWidth());
     }
 
@@ -1017,7 +1031,7 @@ private:
     void showRackPatternMenu (const model::Generator&, juce::Rectangle<float> pill);
 
     bool rackMode = false;
-    int toolbarInset = 0;
+    int toolbarInset = 0, gapUnderToolbar = 0;
     std::map<juce::String, juce::String> rackPatterns;
     double rackLoopBeats = 4.0;
 

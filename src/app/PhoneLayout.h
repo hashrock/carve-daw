@@ -15,7 +15,7 @@ namespace carve::app
 enum class PhoneView { playlist, pianoRoll };
 
 // Where everything goes on a phone held upright: the document along the top,
-// one view, and under it, where a thumb is, the transport. The
+// Pattern / Song under it, one view, and at the bottom, where a thumb is, the transport. The
 // details come up from the bottom as a sheet, and stop above the transport so
 // that what is being changed can be played and heard.
 //
@@ -39,13 +39,17 @@ struct PhoneLayout
         juce::Rectangle<int> area;
         int topBarHeight = 0;
         int tabsHeight = 0;   // the open windows' (WindowTabs), while there are any
+        int modeRowHeight = 0;
+        bool windowUp = false;   // one of them is, rather than the song
         const PaneSlide& details;
     };
 
-    juce::Rectangle<int> tabs, topBar, view, transport;
+    // The mode row is under the top bar, or right under the tabs while a
+    // window is up: the top bar is the song's, and goes under the window.
+    juce::Rectangle<int> tabs, topBar, modeRow, view, transport;
 
-    // What an open window covers: all but its tabs and the transport, so the
-    // song can be heard while it is mixed.
+    // What an open window covers: all but its tabs, the mode row and the
+    // transport, so the song can be heard while it is mixed.
     juce::Rectangle<int> window;
 
     // At its full height even on its way, slid down behind the transport.

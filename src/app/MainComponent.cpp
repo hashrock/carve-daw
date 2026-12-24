@@ -363,6 +363,10 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     addAndMakeVisible (playlistViewport);
     addAndMakeVisible (transportBar->getTransportStrip());
+
+    if (isTouchUi)
+        addAndMakeVisible (transportBar->getModeRow());
+
     addChildComponent (detailsPane);
     detailsPane.onPutAway = [this] { setPropertiesShown (false); };
     browser.onPutAway = [this] { setBrowserShown (false); };
@@ -522,15 +526,9 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
             coreSongChanged();
     };
 
-    // A song opens in the mode it was left in. One that never said: if it
-    // has been arranged, Song mode, so the first Space plays it as arranged
-    // rather than looping one pattern; with nothing on the playlist, Pattern
-    // mode, the only mode that plays anything in it. The switch's callback
-    // re-runs the audition, so the call below only matters when the mode
-    // was already right.
-    // On a phone it is always Song mode (setPhoneLayout).
-    if (const auto wanted = ! phone && song.getSavedPatternMode().value_or (song.getLengthBeats() <= 0.0);
-        wanted != patternMode)
+    // The switch's callback re-runs the audition, so the call below only
+    // matters when the mode was already right.
+    if (const auto wanted = opensInPatternMode(); wanted != patternMode)
     {
         const juce::ScopedValueSetter<bool> restoring (restoringPlayMode, true);
         transportBar->setPatternMode (wanted);
@@ -1264,7 +1262,8 @@ void MainComponent::resized()
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
     const auto panes = SongPanes::layOut ({ .area = area, .browser = browserSlide, .details = detailsSlide, .stripWidth = stripWidth,
-                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()) });
+                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()),
+                                            .modeRowHeight = TransportBar::modeRowHeight });
     area = panes.playlist;
 
     browser.setBounds (panes.browser);
@@ -1275,8 +1274,11 @@ void MainComponent::resized()
     // background runs over them.
     strip.setBounds (panes.stripInToolbar && windowTabs.isWindowUp() ? panes.strip.withWidth (panes.playlist.getWidth()) : panes.strip);
     playlist.setToolbarInset (panes.stripInToolbar ? stripWidth : 0);
+    playlist.setGapUnderToolbar (panes.stripInToolbar ? TransportBar::modeRowHeight : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
+    transportBar->getModeRow().setBounds (panes.modeRow);
+    transportBar->getModeRow().toFront (false);
 
     detailsAreDrawer = panes.detailsAreDrawer;
 
@@ -1300,6 +1302,16 @@ void MainComponent::resized()
     activity.toFront (false);
 }
 
+bool MainComponent::opensInPatternMode() const
+{
+    // A song opens in the mode it was left in. One that never said: if it
+    // has been arranged, Song mode, so the first Space plays it as arranged
+    // rather than looping one pattern; with nothing on the playlist, Pattern
+    // mode, the only mode that plays anything in it. A phone's main view is
+    // the Playlist, so there it is Song mode either way.
+    return song.getSavedPatternMode().value_or (! phone && song.getLengthBeats() <= 0.0);
+}
+
 void MainComponent::setPhoneLayout (bool shouldBePhone)
 {
     if (std::exchange (phone, shouldBePhone) == shouldBePhone)
@@ -1319,11 +1331,10 @@ void MainComponent::setPhoneLayout (bool shouldBePhone)
 
     if (phone)
     {
-        // The Pattern / Song switch has no room here, and a song left in
-        // Pattern mode would play a loop with nothing on screen to say why.
-        // Not written to the song, which opens as it was left elsewhere.
+        // The first layout comes after the first song, which was opened as
+        // on a larger screen. Not the user's choice, so not written to it.
         const juce::ScopedValueSetter<bool> notTheUsers (restoringPlayMode, true);
-        transportBar->setPatternMode (false);
+        transportBar->setPatternMode (opensInPatternMode());
     }
 
     // What a phone has no place for, put back as it was on the way out.
@@ -1343,13 +1354,17 @@ void MainComponent::layOutForPhone()
     const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
                                                .topBarHeight = transportBar->getHeightForWidth (getWidth()),
                                                .tabsHeight = windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0,
+                                               .modeRowHeight = TransportBar::modeRowHeight,
+                                               .windowUp = windowTabs.isWindowUp(),
                                                .details = detailsSlide });
     auto& strip = transportBar->getTransportStrip();
 
     windowTabs.setBounds (places.tabs);
     windowTabs.setWindowArea (localAreaToGlobal (places.window));
     transportBar->setBounds (places.topBar);
+    transportBar->getModeRow().setBounds (places.modeRow);
     playlist.setToolbarInset (0);
+    playlist.setGapUnderToolbar (0);
     playlistViewport.setBounds (places.view);
     playlist.hostViewportResized();
     phoneRoll->setBounds (places.view);

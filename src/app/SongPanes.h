@@ -56,6 +56,7 @@ struct SongPanes
         const PaneSlide& details;
         int stripWidth = 0;          // the transport strip on one line
         int stripHeight = 0;         // on a line of its own, across the area
+        int modeRowHeight = 0;       // Pattern / Song's own line, on a touch screen
         bool touch = isTouchUi;
     };
 
@@ -63,8 +64,13 @@ struct SongPanes
     // slides past the window's edge, and the playlist has what is left.
     juce::Rectangle<int> browser, details, playlist, strip;
 
+    // Right under the strip, whatever is up below it. With the strip in the
+    // playlist's toolbar that is inside the playlist, which keeps the room
+    // clear (PlaylistComponent::setGapUnderToolbar).
+    juce::Rectangle<int> modeRow;
+
     // What an open window covers (WindowTabs): the playlist's place, all but
-    // the transport.
+    // the transport and the mode row.
     juce::Rectangle<int> window;
 
     // The strip at the head of the playlist's toolbar, rather than above.

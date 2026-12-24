@@ -189,6 +189,10 @@ private:
     // On a phone, two views in this window, one at a time, instead of a
     // window each (PhoneLayout.h). Decided by the width as it changes.
     void setPhoneLayout (bool);
+
+    // The mode a song opens in: the one it was left in, or, never told, by
+    // what is in it.
+    bool opensInPatternMode() const;
     void layOutForPhone();
     void setPhoneView (PhoneView);
     void showPhoneView();

@@ -53,6 +53,25 @@ TEST_CASE ("An open window leaves its tabs and the transport in sight", "[phone]
     CHECK (places.view.getY() == places.topBar.getBottom());
 }
 
+TEST_CASE ("Pattern / Song has its row on a phone whichever tab is up", "[phone]")
+{
+    constexpr int row = 48;
+    const PaneSlide details (false);
+
+    for (const bool windowUp : { false, true })
+    {
+        const auto places = PhoneLayout::layOut ({ .area = screen, .topBarHeight = 52, .tabsHeight = 44, .modeRowHeight = row,
+                                                   .windowUp = windowUp, .details = details });
+        CHECK (places.modeRow.getWidth() == screen.getWidth());
+        CHECK (places.modeRow.getHeight() == row);
+        CHECK (places.modeRow.getY() == (windowUp ? places.tabs : places.topBar).getBottom());
+
+        // Right over what is up.
+        CHECK (places.modeRow.getBottom() == (windowUp ? places.window : places.view).getY());
+        CHECK (places.window.getBottom() == places.transport.getY());
+    }
+}
+
 TEST_CASE ("The sheet stops above the transport and leaves some of the view in sight", "[phone]")
 {
     for (const auto height : { 779, 520 })   // and a small phone's
