@@ -4,6 +4,7 @@
 #include "app/ClipPropertiesPanel.h"
 #include "app/TouchUi.h"
 #include "playground/Story.h"
+#include "OverlaySong.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -97,6 +98,37 @@ namespace
         ClipPropertiesPanel panel { undo };
     };
 
+    // The panel over a clip drawn from the song.
+    class OverlayClipHarness : public juce::Component
+    {
+    public:
+        OverlayClipHarness (const juce::String& type, bool portrait)
+        {
+            if (portrait)
+                demo.song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+
+            auto look = demo.addOverlay (type);
+            look.setSourceId (demo.singer.getId(), nullptr);
+            look.setText (juce::String::fromUTF8 ("きらきら\nひかる"), nullptr);
+            panel.setSong (demo.song);
+            panel.setSelection ({ model::PlaylistItem (look.state) });
+            addAndMakeVisible (panel);
+            setSize (app::forTouch (210, 260), 760);
+        }
+
+        void resized() override  { panel.setBounds (getLocalBounds()); }
+
+    private:
+        juce::UndoManager undo;
+        carve::playground::OverlaySong demo;
+        ClipPropertiesPanel panel { undo };
+    };
+
+    carve::playground::Factory overlayPanel (const juce::String& type, bool portrait = false)
+    {
+        return [type, portrait] { return std::make_unique<OverlayClipHarness> (type, portrait); };
+    }
+
     carve::playground::Factory clipPanel (ClipOptions o)
     {
         return [o] { return std::make_unique<ClipHarness> (o); };
@@ -113,6 +145,10 @@ CARVE_STORY ("Song", "ClipPropertiesPanel")
     story.add ("Audio clip", clipPanel ({ .what = What::audio }));
     story.add ("Missing audio file", clipPanel ({ .what = What::missingAudio }));
     story.add ("Picture clip", clipPanel ({ .what = What::picture }));
+    story.add ("Piano roll clip", overlayPanel (model::Generator::visualPianoRollType));
+    story.add ("Piano roll clip, upright", overlayPanel (model::Generator::visualPianoRollType, true));
+    story.add ("Spectrum clip", overlayPanel (model::Generator::visualSpectrumType));
+    story.add ("Text clip", overlayPanel (model::Generator::visualTextType));
     story.add ("Pattern and audio", clipPanel ({ .what = What::mixed }));
     story.add ("Short", clipPanel ({ .what = What::picture, .height = 300 }));
 }

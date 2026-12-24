@@ -84,7 +84,7 @@ std::optional<PlaylistComponent::FileDropTarget> PlaylistComponent::fileDropTarg
     // sampler's pictures; a drop anywhere else makes one. The preview still
     // follows the pointer, so the drop looks like it lands where it was aimed.
     if (row >= 0 && row < numRows
-         && (pictures ? song.getGenerator (row).isVisualSampler() : song.getGenerator (row).isAudio()))
+         && (pictures ? song.getGenerator (row).showsPictures() : song.getGenerator (row).isAudio()))
         target.row = row;
 
     target.ghostRow = target.row >= 0 ? target.row

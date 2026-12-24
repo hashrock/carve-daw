@@ -9,6 +9,7 @@
 #include "FaderTaper.h"
 #include "Fonts.h"
 #include "Palette.h"
+#include "VisualClipNames.h"
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
 
@@ -108,7 +109,7 @@ juce::Image PlaylistComponent::clipThumbnailFor (const juce::File& file)
     return entry.image;
 }
 
-void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generator&,
+void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generator& generator,
                                          const model::VisualClip& clip, juce::Rectangle<float> r,
                                          juce::Colour colour, bool selected, bool showGrip)
 {
@@ -118,7 +119,8 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
     g.fillRoundedRectangle (r, 3.0f);
 
     const auto file = clip.getFile();
-    const bool present = file.existsAsFile();
+    const bool present = ! generator.showsPictures() || file.existsAsFile();
+    const auto name = visualClipName (song, generator, clip);
     auto inner = r.reduced (2.0f);
 
     // The picture at the clip's start, as tall as the clip, cut off by its
@@ -146,7 +148,7 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
 
     g.setColour (present ? juce::Colours::white.withAlpha (0.9f) : juce::Colour (0xffe0a060));
     g.setFont (uiFont (timelineTextHeight));
-    g.drawText (present ? clip.getName() : TRANS ("<name> (missing)").replace ("<name>", clip.getName()),
+    g.drawText (present ? name : TRANS ("<name> (missing)").replace ("<name>", name),
                 inner.withRight (juce::jmin (inner.getRight(), grip.isEmpty() ? r.getRight() : grip.getX()))
                     .reduced (2.0f, 0.0f).toNearestInt(),
                 juce::Justification::centredLeft);
@@ -962,7 +964,8 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
     // ghost of the bar the paint tool would fill, so the tool's effect is
     // visible before committing to it
-    // On a video track's row it is the flipbook it would make, labelled,
+    // On a video track's row it is the flipbook it would make, labelled (on
+    // any other visual row, its clip),
     // and while dragging, the stretch marked out so far.
     auto drawGhost = [&g] (juce::Rectangle<float> r, bool labelled)
     {
@@ -985,19 +988,19 @@ void PlaylistComponent::paint (juce::Graphics& g)
         const auto [lo, hi] = flipbookRange (song.getGenerator (flipbook->row), flipbook->anchor,
                                              xToBeat (lastMousePosition.x), flipbook->dragged);
         if (hi - lo > beatTolerance)
-            drawGhost (slotBounds (flipbook->row, lo, hi - lo), true);
+            drawGhost (slotBounds (flipbook->row, lo, hi - lo), song.getGenerator (flipbook->row).showsPictures());
     }
     else if (tool == Tool::paint && mouseIsOver && ! isDragging()
             && hoverRow >= 0 && hoverRow < numRows)
     {
         auto generator = song.getGenerator (hoverRow);
 
-        if (generator.isVisualSampler())
+        if (generator.isVisual())
         {
             if (isRangeFree (generator, hoverStartBeats, fineStep()))
             {
                 const auto [lo, hi] = flipbookRange (generator, hoverStartBeats, hoverStartBeats, false);
-                drawGhost (slotBounds (hoverRow, lo, hi - lo), true);
+                drawGhost (slotBounds (hoverRow, lo, hi - lo), generator.showsPictures());
             }
         }
         else if (const auto length = paintLengthForRow (generator))

@@ -32,6 +32,9 @@ public:
     // song or what plays changes.
     std::function<const visual::VisualScene&()> getScene;
 
+    // The sound just heard, asked for only when a spectrum is on screen.
+    std::function<visual::SpectrumLevels()> getSpectrum;
+
     // The scene's frame has changed shape (the song's Song::VideoShape): the
     // window is resized to it.
     std::function<void (visual::VideoSize)> onFrameSizeChanged;
@@ -67,7 +70,11 @@ public:
         const auto seconds = getPositionSeconds ? getPositionSeconds() : 0.0;
 
         if (getScene)
-            visual::renderFrame (g, getLocalBounds().toFloat(), getScene(), seconds, visual::getSharedMediaCache());
+        {
+            const auto& scene = getScene();
+            const auto spectrum = getSpectrum && scene.showsSpectrumAt (seconds) ? getSpectrum() : visual::SpectrumLevels {};
+            visual::renderFrame (g, getLocalBounds().toFloat(), scene, seconds, visual::getSharedMediaCache(), &spectrum);
+        }
         else
             g.fillAll (juce::Colours::black);
     }

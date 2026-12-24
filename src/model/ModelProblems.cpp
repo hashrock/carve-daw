@@ -572,8 +572,8 @@ namespace
 
                     case PlaylistItem::Kind::visual:
                     {
-                        if (! generator->isVisualSampler())
-                            report (describe (item) + " places a picture on " + row + ", which is no visual sampler");
+                        if (! generator->isVisual())
+                            report (describe (item) + " places a picture on " + row + ", which is no visual row");
 
                         if ((double) item[ids::length] < VisualClip::minLengthBeats)
                             report (describe (item) + " on " + row + " is "

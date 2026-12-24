@@ -7,6 +7,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include "export/VideoEncoder.h"
+#include "export/VideoEncoderCommon.h"
 
 namespace carve::test
 {
@@ -58,6 +59,42 @@ namespace
         const auto x = area.getX() + area.getWidth() * (float) (0.1 + 0.8 * seconds / lengthSeconds);
         g.setColour (juce::Colours::white);
         g.fillRect (juce::Rectangle<float> (x - 8.0f, area.getY() + area.getHeight() * 0.25f, 16.0f, area.getHeight() * 0.5f));
+    }
+
+    // A singer's notes, the spectrum and a title, for a video drawn from the
+    // song: no pictures, so everything in it is.
+    model::Song overlaySong()
+    {
+        auto song = model::Song::create ("Overlays");
+        song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+        auto singer = song.addGenerator ("Singer", model::Generator::utauType, nullptr);
+        auto tune = singer.addPattern ("Tune", 4.0, nullptr);
+
+        for (int beat = 0; beat < 4; ++beat)
+            tune.addNote (beat, 1.0, 60 + 2 * beat, 100, nullptr).setLyric ("la", nullptr);
+
+        auto playlist = song.getPlaylist();
+        playlist.addClip (singer, tune, 0.0, nullptr);
+
+        for (const auto* type : { model::Generator::visualTextType, model::Generator::visualPianoRollType, model::Generator::visualSpectrumType })
+        {
+            auto row = song.addGenerator ("Overlay", type, nullptr);
+            model::VisualLook look (playlist.addVisualClip (row, {}, 0.0, 16.0, nullptr).state);
+            look.setText ("Carve", nullptr);
+            look.setSourceId (singer.getId(), nullptr);
+        }
+
+        return song;
+    }
+
+    bool isSamePicture (const juce::Image& a, const juce::Image& b)
+    {
+        for (int y = 0; y < a.getHeight(); y += 2)
+            for (int x = 0; x < a.getWidth(); x += 2)
+                if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                    return false;
+
+        return true;
     }
 } // namespace
 
@@ -130,6 +167,40 @@ int runVideoExportCheck (const juce::File& destination)
     }
 
     std::cout << "Wrote " << portrait.destination.getFullPathName() << " (" << portrait.destination.getSize() << " bytes)\n";
+
+    // What is drawn from the song, as "<name>-overlays"; and its spectrum
+    // really is the mixdown's, not the silence a file that didn't open gives.
+    if (! writeTone (tone))
+    {
+        std::cerr << "Could not write " << tone.getFullPathName() << "\n";
+        return 1;
+    }
+
+    auto overlays = portrait;
+    overlays.paint = nullptr;
+    overlays.scene = visual::VisualScene::build (overlaySong(), nullptr);
+    overlays.destination = job.destination.getSiblingFile (job.destination.getFileNameWithoutExtension() + "-overlays"
+                                                           + job.destination.getFileExtension());
+    std::atomic<float> overlaysProgress { 0.0f };
+
+    if (const auto overlaysError = app::encodeVideo (overlays, overlaysProgress, [] { return false; });
+        overlaysError.isNotEmpty() || overlays.destination.getSize() <= 0)
+    {
+        std::cerr << "Overlay video export failed: " << overlaysError << "\n";
+        return 1;
+    }
+
+    auto silent = overlays;
+    silent.audioFile = juce::File();
+    app::video::FrameRenderer heardFrames (overlays), silentFrames (silent);
+
+    if (isSamePicture (heardFrames.render (30), silentFrames.render (30)))
+    {
+        std::cerr << "The exported spectrum doesn't show the mixdown\n";
+        return 1;
+    }
+
+    std::cout << "Wrote " << overlays.destination.getFullPathName() << " (" << overlays.destination.getSize() << " bytes)\n";
 
     // Stopped part way, as the export window's Cancel does: no error, and
     // nothing left behind -- neither the video nor anything beside it.

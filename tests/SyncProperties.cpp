@@ -973,7 +973,9 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
                                     Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
                                     Generator::drumKitType, Generator::soundFontType, Generator::sfzType, Generator::utauType,
                                     Generator::breakType, Generator::pluginType, Generator::audioType,
-                                    Generator::referenceType, Generator::visualSamplerType };
+                                    Generator::referenceType, Generator::visualSamplerType,
+                                    Generator::visualPianoRollType, Generator::visualSpectrumType,
+                                    Generator::visualTextType };
 
     for (const auto& type : types)
     {

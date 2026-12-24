@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -13,8 +16,10 @@
 namespace carve::app
 {
 
-// How the selected picture clips look, in the clip properties panel: the
-// first one's picture playing its effect, then its settings. It edits
+// How the selected clips of a visual row look, in the clip properties panel:
+// the first one playing its effect, then its settings -- for a picture how it
+// is run, for a clip drawn from the song (a piano roll, a spectrum, text) what
+// it shows and where. It edits
 // nothing itself -- every change goes out through onEdit as a function to
 // run on a clip's look, which the owner runs on every selected clip against
 // the live song, starting a new undo transaction when asked to: once per
@@ -45,6 +50,47 @@ public:
             target.setRate ((model::VisualLook::Rate) index, um);
         });
 
+        setUpCombo (part, TRANS ("Part"), {}, [this] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setSourceId (partIds[index], um);
+        });
+        setUpCombo (beats, TRANS ("Beats"), {}, [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setBeats (beatChoices[index], um);
+        });
+        setUpCombo (style, TRANS ("Style"), model::VisualLook::getStyleNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setStyle ((model::VisualLook::Style) index, um);
+        });
+        setUpCombo (align, TRANS ("Align"), model::VisualLook::getAlignNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setAlign ((model::VisualLook::Align) index, um);
+        });
+        setUpCombo (colour, TRANS ("Colour"), model::VisualLook::getTintNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setTint ((model::VisualLook::Tint) index, um);
+        });
+
+        for (int i = 0; i < (int) std::size (beatChoices); ++i)
+            beats.box.addItem (beatChoices[i] == 0 ? TRANS ("Auto") : juce::String (beatChoices[i]), i + 1);
+
+        words.setMultiLine (true);
+        words.setReturnKeyStartsNewLine (true);
+        words.setFont (uiFont (fonts::normal));
+        words.setTitle (TRANS ("Text"));
+        words.onFocusLost = [this] { typing = false; };
+        words.onTextChange = [this]
+        {
+            // One undo step for what is typed in one go.
+            if (onEdit && look)
+                onEdit ([typed = words.getText()] (model::VisualLook& target, juce::UndoManager* um) { target.setText (typed, um); },
+                        ! std::exchange (typing, true));
+        };
+        addAndMakeVisible (words);
+
+        setUpKnob (position, TRANS ("Position"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setPosition (value, um); });
+        setUpKnob (size, TRANS ("Size"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setSize (value, um); });
+        size.dial.setRange (100.0 * model::VisualLook::minSize, 100.0, 1.0);
         setUpKnob (amount, TRANS ("Amount"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
         setUpKnob (opacity, TRANS ("Opacity"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
         amount.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultAmount * 100.0);
@@ -54,17 +100,29 @@ public:
         startTimerHz (visual::videoFps);
     }
 
-    // The clip on show, or nothing (the controls grey out).
-    void setLook (const std::optional<model::VisualLook>& newLook)
+    // The clip on show, or nothing (the controls grey out). `newContent` is
+    // what its row shows; the song and the clip's place in it are what a clip
+    // drawn from the song is previewed with.
+    void setLook (const std::optional<model::VisualLook>& newLook,
+                  model::VisualContent newContent = model::VisualContent::pictures,
+                  const std::optional<model::Song>& song = std::nullopt, juce::Range<double> clipBeats = {})
     {
+        // Another clip's text is another undo step, whether or not the
+        // editor lost the keyboard in between.
+        if (! look || ! newLook || look->state != newLook->state)
+            typing = false;
+
         look = newLook;
+        content = newContent;
+        buildOverlayPreview (song, clipBeats);
+        showControls();
 
         const bool has = look.has_value();
 
         for (auto* c : { &effect, &interval, &loop, &speed })
             c->box.setEnabled (has);
 
-        for (auto* k : { &amount, &opacity })
+        for (auto* k : { &amount, &opacity, &position, &size })
         {
             k->dial.setEnabled (has);
             k->value.setVisible (has);
@@ -81,6 +139,27 @@ public:
         amount.setValue (look->getAmount() * 100.0);
         opacity.setValue (look->getOpacity() * 100.0);
 
+        if (isOverlay())
+        {
+            const auto shape = overlayScene.getShape();
+            const auto place = look->getPlace (content, shape), usual = model::VisualLook::defaultPlaceOf (content, shape);
+            position.setValue (place.position * 100.0);
+            position.dial.setDoubleClickReturnValue (true, usual.position * 100.0);
+            size.setValue (place.size * 100.0);
+            size.dial.setDoubleClickReturnValue (true, usual.size * 100.0);
+            style.box.setSelectedItemIndex ((int) look->getStyle(), juce::dontSendNotification);
+            align.box.setSelectedItemIndex ((int) look->getAlign(), juce::dontSendNotification);
+            colour.box.setSelectedItemIndex ((int) look->getTint(), juce::dontSendNotification);
+
+            const auto* choice = std::find (std::begin (beatChoices), std::end (beatChoices), look->getBeats());
+            beats.box.setSelectedItemIndex ((int) std::distance (std::begin (beatChoices), choice), juce::dontSendNotification);
+
+            if (words.getText() != look->getText())
+                words.setText (look->getText(), false);
+
+            return;
+        }
+
         // Loop and Speed only mean something to an animation.
         const auto media = cache.get (look->getFile());
         const bool animated = media != nullptr && media->isAnimated();
@@ -95,11 +174,18 @@ public:
     {
         // The picture, put up over and over: a bar at 120, so every interval
         // comes round as it does on a song's beat.
-        if (look)
+        if (look && isOverlay())
+        {
+            // From the clip's start, four seconds over and over.
+            const auto elapsed = std::fmod (juce::Time::getMillisecondCounterHiRes() / 1000.0, juce::jlimit (0.1, 4.0, overlaySeconds.getLength()));
+            const auto spectrum = standInSpectrum (elapsed);
+            visual::renderFrame (g, previewBounds.toFloat(), overlayScene, overlaySeconds.getStart() + elapsed, cache, &spectrum);
+        }
+        else if (look)
         {
             visual::VisualScene scene;
             scene.songCopy = previewSong.state;
-            scene.layers.push_back ({ {}, { { *look, 0.0, 1.0e9 } }, true });
+            scene.layers.push_back ({ {}, { { *look, 0.0, 1.0e9 } }, true, model::VisualContent::pictures });
 
             const auto seconds = std::fmod (juce::Time::getMillisecondCounterHiRes() / 1000.0, 2.0);
             visual::renderFrame (g, previewBounds.toFloat(), scene, seconds, cache);
@@ -120,7 +206,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds();
-        previewBounds = area.removeFromTop (area.getWidth() * 9 / 16);
+        previewBounds = area.removeFromTop (previewHeight (area.getWidth()));
         area.removeFromTop (10);
 
         auto comboRow = [&] (Combo& c)
@@ -131,28 +217,46 @@ public:
             area.removeFromTop (6);
         };
 
-        comboRow (effect);
-        comboRow (interval);
-
-        auto knobs = area.removeFromTop (84);
         auto placeKnob = [] (Knob& k, juce::Rectangle<int> column)
         {
             k.label.setBounds (column.removeFromTop (16));
             k.value.setBounds (column.removeFromBottom (18));
             k.dial.setBounds (column.withSizeKeepingCentre (48, 48));
         };
-        placeKnob (amount, knobs.removeFromLeft (knobs.getWidth() / 2));
-        placeKnob (opacity, knobs);
-        area.removeFromTop (6);
+        auto knobRow = [&] (Knob& left, Knob& right)
+        {
+            auto knobs = area.removeFromTop (84);
+            placeKnob (left, knobs.removeFromLeft (knobs.getWidth() / 2));
+            placeKnob (right, knobs);
+            area.removeFromTop (6);
+        };
 
-        comboRow (loop);
-        comboRow (speed);
+        if (content == model::VisualContent::text)
+        {
+            words.setBounds (area.removeFromTop (wordsHeight));
+            area.removeFromTop (6);
+        }
+
+        for (auto* combo : combosAbove())
+            comboRow (*combo);
+
+        if (isOverlay())
+            knobRow (position, size);
+
+        comboRow (effect);
+        comboRow (interval);
+        knobRow (amount, opacity);
+
+        for (auto* combo : combosBelow())
+            comboRow (*combo);
     }
 
     // Tall enough for the preview at `width` and every control under it.
-    static int getPreferredHeight (int width)
+    int getPreferredHeight (int width) const
     {
-        return width * 9 / 16 + 10 + 4 * (26 + 6) + 84 + 6;
+        const auto combos = 2 + (int) combosAbove().size() + (int) combosBelow().size();
+        return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (isOverlay() ? 2 : 1)
+                 + (content == model::VisualContent::text ? wordsHeight + 6 : 0);
     }
 
 private:
@@ -174,6 +278,108 @@ private:
             value.setText (juce::String (juce::roundToInt (percent)) + " %", juce::dontSendNotification);
         }
     };
+
+    static constexpr int wordsHeight = 66;
+    static constexpr int beatChoices[] { 0, 2, 4, 8, 16, 32 };   // 0: as suits the frame
+
+    // Drawn from the song, not from a file.
+    bool isOverlay() const  { return content != model::VisualContent::pictures && content != model::VisualContent::none; }
+
+    // Upright frames get a taller box, or a roll in one is too small to judge.
+    int previewHeight (int width) const
+    {
+        return isOverlay() && overlayScene.size.height > overlayScene.size.width ? width * 5 / 4 : width * 9 / 16;
+    }
+
+    // What is particular to what the clip shows: over the effect's rows, and under them.
+    std::vector<Combo*> combosAbove() const
+    {
+        auto& self = const_cast<VisualClipPanel&> (*this);
+
+        switch (content)
+        {
+            case model::VisualContent::pianoRoll:  return { &self.part, &self.beats, &self.colour };
+            case model::VisualContent::spectrum:   return { &self.style, &self.colour };
+            case model::VisualContent::text:       return { &self.align, &self.colour };
+            case model::VisualContent::pictures:
+            case model::VisualContent::none:       break;
+        }
+
+        return {};
+    }
+
+    std::vector<Combo*> combosBelow() const
+    {
+        auto& self = const_cast<VisualClipPanel&> (*this);
+        return isOverlay() ? std::vector<Combo*> {} : std::vector<Combo*> { &self.loop, &self.speed };
+    }
+
+    void showControls()
+    {
+        const auto above = combosAbove(), below = combosBelow();
+
+        for (auto* c : { &part, &beats, &style, &align, &colour, &loop, &speed })
+        {
+            const bool shows = std::find (above.begin(), above.end(), c) != above.end() || std::find (below.begin(), below.end(), c) != below.end();
+            c->label.setVisible (shows);
+            c->box.setVisible (shows);
+        }
+
+        for (auto* k : { &position, &size })
+        {
+            k->label.setVisible (isOverlay());
+            k->dial.setVisible (isOverlay());
+        }
+
+        words.setVisible (content == model::VisualContent::text);
+        resized();
+    }
+
+    void buildOverlayPreview (const std::optional<model::Song>& song, juce::Range<double> clipBeats)
+    {
+        overlayScene = {};
+
+        if (! look || ! isOverlay() || ! song)
+            return;
+
+        overlayScene.songCopy = song->state.createCopy();
+        const model::Song copy (overlayScene.songCopy);
+        overlayScene.size = visual::getVideoSize (copy.getVideoShape());
+        overlayScene.layers.push_back ({ {}, { { *look, clipBeats.getStart(), clipBeats.getEnd() } }, true, content });
+        overlayScene.addSongContent (copy);
+        overlaySeconds = { copy.secondsFromBeats (clipBeats.getStart()), copy.secondsFromBeats (clipBeats.getEnd()) };
+
+        // The parts to choose from. One that is gone reads as all of them, as
+        // it is drawn.
+        partIds = { juce::String() };
+        part.box.clear (juce::dontSendNotification);
+        part.box.addItem (TRANS ("All parts"), 1);
+
+        for (const auto& generator : copy.getGenerators())
+            if (generator.playsPatterns())
+            {
+                partIds.add (generator.getId());
+                part.box.addItem (generator.getName().isNotEmpty() ? generator.getName() : juce::String ("-"), partIds.size());
+            }
+
+        part.box.setSelectedItemIndex (juce::jmax (0, partIds.indexOf (look->getSourceId())), juce::dontSendNotification);
+    }
+
+    // Something moving to see a spectrum's look by: the preview plays nothing.
+    static visual::SpectrumLevels standInSpectrum (double seconds)
+    {
+        visual::SpectrumLevels levels {};
+        const auto beat = (float) std::exp (-4.0 * std::fmod (seconds, 0.5));
+
+        for (size_t i = 0; i < levels.size(); ++i)
+        {
+            const auto x = (float) i / (float) levels.size();
+            levels[i] = juce::jlimit (0.0f, 1.0f, 0.35f + 0.18f * std::sin (x * 19.0f + (float) seconds * 5.0f)
+                                                      + 0.12f * std::sin (x * 47.0f - (float) seconds * 8.0f) + beat * 0.45f * (1.0f - x));
+        }
+
+        return levels;
+    }
 
     void timerCallback() override
     {
@@ -244,16 +450,29 @@ private:
     static constexpr const char* lookNames[] {
         NEEDS_TRANS ("None"), NEEDS_TRANS ("Shake"), NEEDS_TRANS ("Bounce"), NEEDS_TRANS ("Zoom"),
         NEEDS_TRANS ("Flash"), NEEDS_TRANS ("Spin"), NEEDS_TRANS ("Strobe"), NEEDS_TRANS ("Wobble"),
-        NEEDS_TRANS ("1 bar"), NEEDS_TRANS ("Once"), NEEDS_TRANS ("Ping-pong")
+        NEEDS_TRANS ("1 bar"), NEEDS_TRANS ("Once"), NEEDS_TRANS ("Ping-pong"),
+        NEEDS_TRANS ("Auto"), NEEDS_TRANS ("White"), NEEDS_TRANS ("Pink"), NEEDS_TRANS ("Orange"),
+        NEEDS_TRANS ("Yellow"), NEEDS_TRANS ("Green"), NEEDS_TRANS ("Cyan"), NEEDS_TRANS ("Violet"),
+        NEEDS_TRANS ("Bars"), NEEDS_TRANS ("Mirror"), NEEDS_TRANS ("Line"),
+        NEEDS_TRANS ("Left"), NEEDS_TRANS ("Centre"), NEEDS_TRANS ("Right")
     };
 
     visual::MediaCache& cache;
     model::Song previewSong { model::Song::create ("preview") };
     std::optional<model::VisualLook> look;
 
+    // A clip drawn from the song: the scene of it alone, and the seconds it
+    // is up for.
+    model::VisualContent content = model::VisualContent::pictures;
+    visual::VisualScene overlayScene;
+    juce::Range<double> overlaySeconds;
+    juce::StringArray partIds;   // the part list's, the first empty for all
+    bool typing = false;
+
     juce::Rectangle<int> previewBounds;
-    Combo effect, interval, loop, speed;
-    Knob amount, opacity;
+    Combo effect, interval, loop, speed, part, beats, style, align, colour;
+    Knob amount, opacity, position, size;
+    juce::TextEditor words;
 };
 
 } // namespace carve::app

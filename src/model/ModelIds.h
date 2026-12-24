@@ -32,7 +32,8 @@
 // │  └─ GENERATOR {id, name, type, volumeDb, pan, mute, solo, groupId}
 // │     │                          type: "internal-synth" | "drum-synth" | "gabber-kick" | "plugin" | "sampler"
 // │     │                                | "drum-sampler" | "soundfont" | "utau" | "vocal-model" | "break" | "audio"
-// │     │                                | "visual-sampler"
+// │     │                                | "visual-sampler" | "visual-piano-roll" | "visual-spectrum"
+// │     │                                | "visual-text"
 // │     │                                  mixer properties are optional; see
 // │     │                                  Generator for their defaults
 // │     ├─ PLUGIN {desc, state}             desc: PluginDescription XML, state: base64 blob
@@ -156,6 +157,16 @@
 // │  │                               pingpong; loop), rate ("1/16", "1/8",
 // │  │                               "1/4" of a beat, "8fps", "12fps", or
 // │  │                               "source" for a GIF's own timing; "1/8").
+// │  │                               On a visual-piano-roll, -spectrum or
+// │  │                               -text row it has no file, and instead:
+// │  │                               visualPosition, visualSize (0..1 of the
+// │  │                               frame), visualTint (a name in
+// │  │                               VisualLook::Tint), visualSource (a
+// │  │                               generator's id: one part alone),
+// │  │                               visualBeats (how many the roll shows),
+// │  │                               visualStyle (bars | mirror | line),
+// │  │                               visualText, visualAlign (left | centre
+// │  │                               | right).
 // │  │                               See VisualClip and VisualLook
 // │  └─ AUDIOCLIP {id, generatorId, file, relPath, start, length, offset}
 // │                                  start is in beats; length and offset are in
@@ -306,6 +317,14 @@ CARVE_DECLARE_ID (singOvl)
 CARVE_DECLARE_ID (matchLevel)
 CARVE_DECLARE_ID (visualEffect)
 CARVE_DECLARE_ID (visualInterval)
+CARVE_DECLARE_ID (visualPosition)
+CARVE_DECLARE_ID (visualSize)
+CARVE_DECLARE_ID (visualTint)
+CARVE_DECLARE_ID (visualSource)
+CARVE_DECLARE_ID (visualBeats)
+CARVE_DECLARE_ID (visualStyle)
+CARVE_DECLARE_ID (visualText)
+CARVE_DECLARE_ID (visualAlign)
 CARVE_DECLARE_ID (opacity)
 CARVE_DECLARE_ID (playMode)
 

@@ -214,7 +214,9 @@ TEST_CASE ("Every generator type is in the type table", "[song][generators]")
                                     Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
                                     Generator::drumKitType, Generator::soundFontType, Generator::sfzType, Generator::utauType,
                                     Generator::breakType, Generator::pluginType, Generator::audioType,
-                                    Generator::referenceType, Generator::visualSamplerType };
+                                    Generator::referenceType, Generator::visualSamplerType,
+                                    Generator::visualPianoRollType, Generator::visualSpectrumType,
+                                    Generator::visualTextType };
 
     for (const auto& type : types)
     {

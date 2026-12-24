@@ -764,7 +764,7 @@ std::pair<double, double> PlaylistComponent::flipbookRange (const model::Generat
 
 std::optional<double> PlaylistComponent::paintLengthForRow (const model::Generator& generator) const
 {
-    if (generator.isVisualSampler())
+    if (generator.isVisual())
         return barLengthAt (hoverStartBeats);
 
     if (auto pattern = patternForRow (generator); pattern && pattern->getLengthBeats() > 0.0)
@@ -775,7 +775,7 @@ std::optional<double> PlaylistComponent::paintLengthForRow (const model::Generat
 
 double PlaylistComponent::snapForRow (const model::Generator& generator, double beat) const
 {
-    return generator.isVisualSampler() ? snapFine (beat) : snapToBar (beat);
+    return generator.isVisual() ? snapFine (beat) : snapToBar (beat);
 }
 
 double PlaylistComponent::nextBarAfter (double beat) const
@@ -964,7 +964,7 @@ bool PlaylistComponent::isSilenced (const model::Generator& generator) const
     if (generator.isReference())
         return false;
 
-    const bool pictures = generator.isVisualSampler();
+    const bool pictures = generator.isVisual();
 
     // A group's mute and solo stand for its members' (see CoreSong.cpp); pictures
     // have no group and only answer to each other's solo (see VisualRenderer).
@@ -987,7 +987,7 @@ bool PlaylistComponent::isSilenced (const model::Generator& generator) const
         return false;
 
     for (const auto& other : song.getGenerators())
-        if (! other.isReference() && other.isVisualSampler() == pictures && soloed (other))
+        if (! other.isReference() && other.isVisual() == pictures && soloed (other))
             return true;
 
     return false;

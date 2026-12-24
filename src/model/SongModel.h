@@ -762,6 +762,11 @@ public:
     // export's audio: everything but the visual samplers.
     bool makesSound() const     { return getFamily() != GeneratorFamily::visual; }
 
+    // A layer of the video; and the kind whose clips are picture files.
+    bool isVisual() const                    { return getFamily() == GeneratorFamily::visual; }
+    VisualContent getVisualContent() const   { return getTypeInfo().visualContent; }
+    bool showsPictures() const               { return getVisualContent() == VisualContent::pictures; }
+
     // The one generator type the model itself has to reason about: a sampler
     // keeps its instrument's whole configuration in the tree, where the other
     // two only name a plugin.
@@ -857,13 +862,20 @@ public:
     // its notes straight from the model (see VisualSampler.h).
     static constexpr const char* visualSamplerType = "visual-sampler";
 
+    // Drawn over the pictures: the song's notes going by, its spectrum, and
+    // words typed into a clip.
+    // Rows of the same kind as a video track, whose clips name no file and
+    // say where on the song they show (see VisualLook, VisualNotes.h).
+    static constexpr const char* visualPianoRollType = "visual-piano-roll";
+    static constexpr const char* visualSpectrumType = "visual-spectrum";
+    static constexpr const char* visualTextType = "visual-text";
+
     // A hosted plugin, named by its description (getPluginDescription).
     static constexpr const char* pluginType = "plugin";
 
     // One type each. What a family of types shares -- pads, lyrics, a
     // sampler underneath -- is asked of getTypeInfo() instead.
     bool isDrumKit() const    { return getType() == drumKitType; }
-    bool isVisualSampler() const  { return getType() == visualSamplerType; }
     bool isDrumSynth() const  { return getType() == drumSynthType; }
     bool isAcousticDrums() const { return getType() == acousticDrumsType; }
     bool isElectricBass() const  { return getType() == electricBassType; }
@@ -1451,6 +1463,11 @@ public:
     void setFile (const juce::File& f, juce::UndoManager* um)  { FileRef::setFile (state, f, um); }
     juce::String getName() const                               { return getFile().getFileNameWithoutExtension(); }
 
+    // A picture clip names a file; a piano roll's, a spectrum's or a text's does not,
+    // and belongs only on a row of theirs.
+    bool namesFile() const                        { return FileRef::hasFile (state); }
+    bool fitsOn (const Generator& g) const        { return g.isVisual() && g.showsPictures() == namesFile(); }
+
     void setStart (double beats, juce::UndoManager* um)   { state.setProperty (ids::start, clampStart (beats), um); }
     void setLength (double beats, juce::UndoManager* um)  { state.setProperty (ids::length, clampLength (beats), um); }
 
@@ -1556,6 +1573,7 @@ public:
     // Picture placements, a node type of their own like the audio ones.
     std::vector<VisualClip> getVisualClips() const;
 
+    // No file (File()) for a clip on a row that draws from the song.
     VisualClip addVisualClip (const Generator& generator, const juce::File& file, double startBeats,
                               double lengthBeats, juce::UndoManager* um);
     void removeVisualClip (const VisualClip& clip, juce::UndoManager* um);

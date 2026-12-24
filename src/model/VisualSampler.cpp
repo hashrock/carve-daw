@@ -16,6 +16,10 @@ namespace
     const char* const playModeKeys[] = { "loop", "once", "pingpong" };
     const char* const rateKeys[]     = { "1/16", "1/8", "1/4", "8fps", "12fps", "source" };
 
+    const char* const tintKeys[]     = { "auto", "white", "pink", "orange", "yellow", "green", "cyan", "violet" };
+    const char* const styleKeys[]    = { "bars", "mirror", "line" };
+    const char* const alignKeys[]    = { "left", "centre", "right" };
+
     template <typename Enum, size_t n>
     Enum fromKey (const juce::var& stored, const char* const (&keys)[n], Enum fallback)
     {
@@ -72,6 +76,10 @@ juce::StringArray VisualLook::getIntervalNames()  { return { "1 bar", "1/2", "1/
 juce::StringArray VisualLook::getPlayModeNames()  { return { "Loop", "Once", "Ping-pong" }; }
 juce::StringArray VisualLook::getRateNames()      { return { "1/16", "1/8", "1/4", "8 fps", "12 fps", "GIF" }; }
 
+juce::StringArray VisualLook::getTintNames()      { return { "Auto", "White", "Pink", "Orange", "Yellow", "Green", "Cyan", "Violet" }; }
+juce::StringArray VisualLook::getStyleNames()     { return { "Bars", "Mirror", "Line" }; }
+juce::StringArray VisualLook::getAlignNames()     { return { "Left", "Centre", "Right" }; }
+
 VisualLook::Effect VisualLook::getEffect() const
 {
     return fromKey (state[ids::visualEffect], effectKeys, Effect::none);
@@ -122,6 +130,61 @@ void VisualLook::setRate (Rate r, juce::UndoManager* um)
 {
     storeKey (state, ids::rate, r, Rate::eighth, rateKeys, um);
 }
+
+VisualLook::Place VisualLook::defaultPlaceOf (VisualContent content, Song::VideoShape shape)
+{
+    const bool upright = shape == Song::VideoShape::portrait;
+
+    switch (content)
+    {
+        case VisualContent::pianoRoll:  return upright ? Place { 0.47f, 0.4f } : Place { 0.5f, 0.5f };
+        case VisualContent::spectrum:   return upright ? Place { 0.74f, 0.1f } : Place { 0.86f, 0.18f };
+        case VisualContent::text:       return upright ? Place { 0.2f, 0.06f } : Place { 0.14f, 0.1f };
+        case VisualContent::none:
+        case VisualContent::pictures:   break;
+    }
+
+    return {};
+}
+
+VisualLook::Place VisualLook::getPlace (VisualContent content, Song::VideoShape shape) const
+{
+    const auto usual = defaultPlaceOf (content, shape);
+    return { readUnit (state, ids::visualPosition, usual.position),
+             juce::jmax (minSize, readUnit (state, ids::visualSize, usual.size)) };
+}
+
+// Stored whatever they are: what they would be left out for depends on the
+// frame's shape, which can change under them.
+void VisualLook::setPosition (float p, juce::UndoManager* um)  { state.setProperty (ids::visualPosition, juce::jlimit (0.0f, 1.0f, p), um); }
+void VisualLook::setSize (float s, juce::UndoManager* um)      { state.setProperty (ids::visualSize, juce::jlimit (minSize, 1.0f, s), um); }
+
+VisualLook::Tint VisualLook::getTint() const    { return fromKey (state[ids::visualTint], tintKeys, Tint::automatic); }
+void VisualLook::setTint (Tint t, juce::UndoManager* um)    { storeKey (state, ids::visualTint, t, Tint::automatic, tintKeys, um); }
+
+VisualLook::Style VisualLook::getStyle() const  { return fromKey (state[ids::visualStyle], styleKeys, Style::bars); }
+void VisualLook::setStyle (Style s, juce::UndoManager* um)  { storeKey (state, ids::visualStyle, s, Style::bars, styleKeys, um); }
+
+VisualLook::Align VisualLook::getAlign() const  { return fromKey (state[ids::visualAlign], alignKeys, Align::centre); }
+void VisualLook::setAlign (Align a, juce::UndoManager* um)  { storeKey (state, ids::visualAlign, a, Align::centre, alignKeys, um); }
+
+void VisualLook::setSourceId (const juce::String& id, juce::UndoManager* um)
+{
+    if (id.isEmpty())
+        state.removeProperty (ids::visualSource, um);
+    else
+        state.setProperty (ids::visualSource, id, um);
+}
+
+void VisualLook::setBeats (int beats, juce::UndoManager* um)
+{
+    if (beats <= 0)
+        state.removeProperty (ids::visualBeats, um);
+    else
+        state.setProperty (ids::visualBeats, juce::jmin (beats, maxBeats), um);
+}
+
+void VisualLook::setText (const juce::String& text, juce::UndoManager* um)  { state.setProperty (ids::visualText, text, um); }
 
 EffectRound effectRoundAt (const Song& song, double beat, VisualLook::Interval interval)
 {

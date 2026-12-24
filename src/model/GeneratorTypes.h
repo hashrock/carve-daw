@@ -22,6 +22,11 @@ enum class GeneratorFamily
     visual
 };
 
+// What a visual row's clips show. A picture clip names a file; the others
+// are drawn from what the song holds, on nothing, so whatever is on the rows
+// under them shows through.
+enum class VisualContent { none, pictures, pianoRoll, spectrum, text };
+
 // Everything the app asks of a generator type that is not the type itself:
 // what each type can do, declared once, here, rather than worked out from a
 // list of types at every place that needs to know. A type added to the app
@@ -34,6 +39,9 @@ struct GeneratorTypeInfo
 {
     const char* type = "";
     GeneratorFamily family = GeneratorFamily::instrument;
+
+    // What its clips show, for a visual row; none for anything else.
+    VisualContent visualContent = VisualContent::none;
 
     // Laid out as the drum sampler's sixty-four pads, on notes 36..99: the
     // pad grid on its Inst tab, the pads' names down the piano roll's keys.
