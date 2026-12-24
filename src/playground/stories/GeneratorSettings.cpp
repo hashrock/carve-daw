@@ -1,7 +1,7 @@
 // Settings > Accent colour, Generator window and Updates, under the language section as the
-// settings window shows them. SettingsComponent itself needs the engine (its
-// audio half is the device manager's own selector), so the sections are shown
-// here alone, on the window's background, with the lines it draws under them.
+// settings window shows them (the whole page is Windows/SettingsPages): the
+// sections alone, on the window's background, with the lines it draws under
+// them.
 
 #include "app/AccentSettings.h"
 #include "app/GeneratorWindowSettings.h"

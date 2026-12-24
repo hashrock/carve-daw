@@ -4,6 +4,7 @@
 #include "Fonts.h"
 #include "KeyNames.h"
 #include "TextFit.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -14,7 +15,11 @@ namespace
     const juce::Colour textColour { 0xffd8d8dc };
     const juce::Colour dimTextColour { 0xff9a9aa4 };
 
-    constexpr int rowHeight = 28;
+    // The desktop's are a pointer's; the touch build's have a finger's height.
+    constexpr int headingHeight = 28;
+    constexpr int rowHeight = forTouch (28, touchTarget::minimum);
+    constexpr int toggleHeight = forTouch (26, touchTarget::minimum);
+    constexpr int restoreHeight = forTouch (26, touchTarget::button);
     constexpr int keyWidth = 150;
 
     constexpr selection::Job jobs[] = { selection::Job::copy, selection::Job::ignoreGrid, selection::Job::selectTool };
@@ -52,13 +57,40 @@ namespace
     juce::String nameOf (shortcuts::Command command)  { return TRANS (shortcuts::definitionOf (command).name); }
 }
 
+// A button in the list, which a finger scrolls by dragging it, buttons and
+// all: the one under the finger goes along, so it is still under it at the
+// end, and JUCE would call that a click.
+class EditingSettings::ListButton : public juce::TextButton
+{
+public:
+    explicit ListButton (const juce::Viewport& listViewport) : viewport (listViewport) {}
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        pressedAt = viewport.getViewPosition();
+        juce::TextButton::mouseDown (e);
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (viewport.getViewPosition() != pressedAt)
+            setState (buttonNormal);
+
+        juce::TextButton::mouseUp (e);
+    }
+
+private:
+    const juce::Viewport& viewport;
+    juce::Point<int> pressedAt;
+};
+
 // The key itself. It takes the keyboard while it waits for the new one, so
 // nothing else -- a menu, the window -- acts on what is pressed.
-class EditingSettings::KeyButton : public juce::TextButton
+class EditingSettings::KeyButton : public ListButton
 {
 public:
     KeyButton (EditingSettings& ownerToUse, shortcuts::Command commandToEdit)
-        : owner (ownerToUse), command (commandToEdit)
+        : ListButton (ownerToUse.viewport), owner (ownerToUse), command (commandToEdit)
     {
         setWantsKeyboardFocus (true);
         setAccentColour (*this, buttonOnColourId, palette::strongAccent);
@@ -75,7 +107,7 @@ public:
     bool keyPressed (const juce::KeyPress& key) override
     {
         if (owner.listening != command)
-            return juce::TextButton::keyPressed (key);
+            return ListButton::keyPressed (key);
 
         if (key.getKeyCode() == juce::KeyPress::escapeKey)
             owner.stopListening();
@@ -87,7 +119,7 @@ public:
 
     void focusLost (FocusChangeType cause) override
     {
-        juce::TextButton::focusLost (cause);
+        ListButton::focusLost (cause);
 
         if (owner.listening == command)
             owner.stopListening();
@@ -101,7 +133,7 @@ private:
 struct EditingSettings::Row
 {
     Row (EditingSettings& owner, const shortcuts::Definition& definition)
-        : command (definition.command), scope (definition.scope), key (owner, definition.command)
+        : command (definition.command), scope (definition.scope), key (owner, definition.command), remove (owner.viewport)
     {
         name.setText (TRANS (definition.name), juce::dontSendNotification);
         name.setFont (uiFont (fonts::normal));
@@ -122,7 +154,7 @@ struct EditingSettings::Row
     shortcuts::Scope scope;
     juce::Label name;
     KeyButton key;
-    juce::TextButton remove;
+    ListButton remove;
     std::unique_ptr<juce::Label> heading;   // on the first row of its scope
 };
 
@@ -138,6 +170,7 @@ EditingSettings::EditingSettings()
 
     styleHeading (dragHeading, TRANS ("Keys while dragging"));
     styleHeading (keysHeading, TRANS ("Keyboard shortcuts"));
+    dragHeading.setVisible (! isTouchUi);
 
     for (size_t i = 0; i < std::size (jobs); ++i)
     {
@@ -159,6 +192,9 @@ EditingSettings::EditingSettings()
             shortcuts::setKeyAssignment (wanted);
         };
         addAndMakeVisible (dragBoxes[i]);
+
+        dragLabels[i].setVisible (! isTouchUi);
+        dragBoxes[i].setVisible (! isTouchUi);
     }
 
     edgeToggle.setButtonText (TRANS ("Dragging a Clip's edge resizes only that Clip, not its Pattern"));
@@ -221,7 +257,9 @@ void EditingSettings::startListening (shortcuts::Command command)
 {
     listening = command;
     refresh();
-    notice.setText (TRANS ("Press the new key, or Esc to keep the old one."), juce::dontSendNotification);
+    notice.setText (isTouchUi ? TRANS ("Press the new key on the connected keyboard. Tap again to keep the old one.")
+                              : TRANS ("Press the new key, or Esc to keep the old one."),
+                    juce::dontSendNotification);
 
     for (auto& row : rows)
         if (row->command == command && row->key.isShowing())
@@ -232,7 +270,9 @@ void EditingSettings::stopListening()
 {
     listening.reset();
     refresh();
-    notice.setText (TRANS ("Click a key to change it."), juce::dontSendNotification);
+    notice.setText (isTouchUi ? TRANS ("To change a key, connect a keyboard and tap the key.")
+                              : TRANS ("Click a key to change it."),
+                    juce::dontSendNotification);
 }
 
 void EditingSettings::assignKey (shortcuts::Command command, const juce::KeyPress& key)
@@ -304,28 +344,32 @@ void EditingSettings::resized()
 {
     auto area = getLocalBounds().reduced (14, 12);
 
-    dragHeading.setBounds (area.removeFromTop (20));
-    area.removeFromTop (4);
-
-    for (size_t i = 0; i < std::size (jobs); ++i)
+    if (! isTouchUi)
     {
-        auto row = area.removeFromTop (rowHeight).reduced (0, 1);
-        dragBoxes[i].setBounds (row.removeFromRight (keyWidth));
-        row.removeFromRight (8);
-        dragLabels[i].setBounds (row);
+        dragHeading.setBounds (area.removeFromTop (20));
+        area.removeFromTop (4);
+
+        for (size_t i = 0; i < std::size (jobs); ++i)
+        {
+            auto row = area.removeFromTop (rowHeight).reduced (0, 1);
+            dragBoxes[i].setBounds (row.removeFromRight (keyWidth));
+            row.removeFromRight (8);
+            dragLabels[i].setBounds (row);
+        }
+
+        area.removeFromTop (4);
     }
 
-    area.removeFromTop (4);
-    edgeToggle.setBounds (area.removeFromTop (26));
+    edgeToggle.setBounds (area.removeFromTop (toggleHeight));
     area.removeFromTop (21);
 
     keysHeading.setBounds (area.removeFromTop (20));
     area.removeFromTop (4);
 
     // Two lines: what a new key was taken from takes a sentence to say.
-    auto bottom = area.removeFromBottom (34);
-    const auto width = textFit::widthFor (restoreButton, 130, 26);
-    restoreButton.setBounds (bottom.removeFromRight (width).withSizeKeepingCentre (width, 26));
+    auto bottom = area.removeFromBottom (juce::jmax (34, restoreHeight));
+    const auto width = textFit::widthFor (restoreButton, 130, restoreHeight);
+    restoreButton.setBounds (bottom.removeFromRight (width).withSizeKeepingCentre (width, restoreHeight));
     bottom.removeFromRight (8);
     notice.setBounds (bottom);
     area.removeFromBottom (8);
@@ -334,7 +378,7 @@ void EditingSettings::resized()
 
     int height = 0;
     for (const auto& row : rows)
-        height += rowHeight + (row->heading != nullptr ? rowHeight : 0);
+        height += rowHeight + (row->heading != nullptr ? headingHeight : 0);
 
     list.setSize (viewport.getWidth() - viewport.getScrollBarThickness(), height);
     auto listArea = list.getLocalBounds();
@@ -342,7 +386,7 @@ void EditingSettings::resized()
     for (auto& row : rows)
     {
         if (row->heading != nullptr)
-            row->heading->setBounds (listArea.removeFromTop (rowHeight).withTrimmedTop (6));
+            row->heading->setBounds (listArea.removeFromTop (headingHeight).withTrimmedTop (6));
 
         auto line = listArea.removeFromTop (rowHeight).reduced (0, 1);
         row->remove.setBounds (line.removeFromRight (rowHeight));

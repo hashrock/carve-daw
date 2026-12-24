@@ -216,6 +216,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
 | Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
+| Windows/SettingsPages | General / Editing / General, iPad mini sideways / Editing, iPad mini sideways（タブと 2 ページ。音の出ないデバイスを使う。MIDI 入力の欄にはこの Mac のものが出る。iPad mini の横向きでは「一般」がスクロールする） |
 | Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下のアクセントカラー・Generator ウィンドウの欄。`AccentSettings`、`GeneratorWindowSettings`。色を選ぶと Playground 全体の色が変わる） |
 | Windows/SoundLibrary | Two installed / Nothing installed / Selected (installed) / Offline / Empty list（一時フォルダに library.json と pack.json を置く。ネットワークには出ない） |
 
@@ -286,7 +287,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | Ducker の画面（`DuckerGraph` とスライダー）は Effects/Ducker に載せた。ほかのグラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
 | `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 枠（タブ行と Split）は Song/GeneratorWindow に、中のピアノロール（PianoRollContent）は Song/PianoRollWindow に載せた。楽器のところはノブのダミー。本物の楽器エディタは上の楽器エディタが載ってから |
 | `VideoWindow.h` の `VideoWindow` | `te::Edit` の再生位置 | 中身の `VideoView` は Video/VideoView に載せた。残るのはウィンドウの枠だけ（他のウィンドウと同じく作らない） |
-| `SettingsComponent`（言語の欄 `LanguageSettings` と Generator ウィンドウの欄 `GeneratorWindowSettings` は切り出して Windows/SettingsLanguage / SettingsGeneratorWindow に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
+| `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
 
 Wavetable はこの案 (1)(2) で載った: パラメータ表と状態の形は `src/kernels/wavetable/WavetableParams.h`、
 エディタは `app::WavetableControls`（小さな基底）だけを見て、本番では `WavetablePluginControls`、

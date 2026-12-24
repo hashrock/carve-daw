@@ -1832,6 +1832,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
         tests/ShortcutsTests.cpp
+        # Settings > Editing on its own: a list scrolled by its buttons.
+        tests/EditingSettingsTests.cpp
+        src/app/EditingSettings.cpp
         # The File menu in both its places, and Cmd+W.
         tests/FileMenuTests.cpp
         src/app/Shortcuts.cpp
@@ -1988,6 +1991,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         src/app/Shortcuts.cpp
         src/app/EditingSettings.cpp
+        src/app/SettingsComponent.cpp
+        src/app/MidiInputs.cpp
         src/app/PlaylistComponent.cpp
         src/app/PlaylistDrags.cpp
         src/app/PlaylistPaint.cpp

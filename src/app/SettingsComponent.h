@@ -7,9 +7,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "AccentSettings.h"
-#include "AudioDevices.h"
 #include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
+#include "MidiInputs.h"
 #include "UpdateChecker.h"
 #include "UpdateSettings.h"
 
@@ -33,12 +33,13 @@ namespace carve::app
 // not do (see AudioDevices.cpp and docs/DEVELOPMENT.md about JUCE 8.0.6 and CoreAudio). MIDI
 // input is a different driver and is offered in full.
 //
-// Sized to its content -- put it in a window of preferredWidth x preferredHeight.
+// Sized to its content -- put it in a window of preferredWidth x preferredHeight,
+// and in something that scrolls where it would get less than minimumHeight.
 class SettingsComponent : public juce::Component,
                           private juce::ChangeListener
 {
 public:
-    SettingsComponent (AudioDevices&, std::function<void()> onRestart);
+    SettingsComponent (juce::AudioDeviceManager&, MidiInputs&, std::function<void()> onRestart);
     ~SettingsComponent() override;
 
     static constexpr int preferredWidth = 560;
@@ -49,6 +50,7 @@ public:
                                         + GeneratorWindowSettings::preferredHeight + 21
                                         + (updates::available ? UpdateSettings::preferredHeight + 21 : 0);
     static constexpr int preferredHeight = 400 + sectionsHeight;
+    static constexpr int minimumHeight = 380 + sectionsHeight;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -60,7 +62,7 @@ private:
 
     void rebuildMidiInputs();
 
-    AudioDevices& devices;
+    MidiInputs& midi;
 
     LanguageSettings language;
     AccentSettings accentSettings;

@@ -1,15 +1,17 @@
-// Settings > Language. SettingsComponent itself needs the engine (its audio
-// half is the device manager's own selector), so the language section is a
-// component of its own and is shown here alone, on the settings window's
-// background and at its width.
+// The settings window's insides: the language section alone, on the window's
+// background and at its width, then the Editing page alone, then both pages
+// with their tabs.
 //
 // Whether the restart line shows depends on the language the playground is
 // showing (--lang): it appears when the choice differs from it. "Same as
 // System" also depends on this Mac's own language.
 
+#include "app/AppSettings.h"
 #include "app/EditingSettings.h"
 #include "app/LanguageSettings.h"
+#include "app/SettingsWindow.h"
 #include "app/Shortcuts.h"
+#include "playground/StandInAudioDevice.h"
 #include "playground/Story.h"
 
 using namespace carve;
@@ -33,6 +35,24 @@ namespace
 
     private:
         LanguageSettings language;
+    };
+
+    class PagesOnQuietDevices : public juce::Component
+    {
+    public:
+        PagesOnQuietDevices (bool showEditing, int width, int height)
+        {
+            pages.show (showEditing);
+            addAndMakeVisible (pages);
+            setSize (width, height);
+        }
+
+        void resized() override  { pages.setBounds (getLocalBounds()); }
+
+    private:
+        carve::playground::StandInAudioDevices devices;
+        MidiInputs midi { devices, AppSettings::get() };
+        SettingsPages pages { devices, midi, nullptr };
     };
 }
 
@@ -83,4 +103,27 @@ CARVE_STORY ("Windows", "SettingsEditing")
         page->startListening (shortcuts::Command::capture);
         return page;
     });
+}
+
+// Both pages behind their tabs. The small ones are what is left inside the
+// window on an iPad mini held sideways, where General has to scroll; a touch
+// build (-DCARVE_FORCE_TOUCH_UI=ON) shows them at a finger's sizes.
+CARVE_STORY ("Windows", "SettingsPages")
+{
+    const auto pages = [] (bool showEditing, int height)
+    {
+        return [showEditing, height]
+        {
+            shortcuts::restoreDefaults();
+            return std::make_unique<PagesOnQuietDevices> (showEditing, SettingsComponent::preferredWidth, height);
+        };
+    };
+
+    constexpr int whole = SettingsPages::tabsHeight + SettingsComponent::preferredHeight;
+    constexpr int miniSideways = 640;
+
+    story.add ("General", pages (false, whole));
+    story.add ("Editing", pages (true, whole));
+    story.add ("General, iPad mini sideways", pages (false, miniSideways));
+    story.add ("Editing, iPad mini sideways", pages (true, miniSideways));
 }

@@ -21,9 +21,9 @@ namespace
     }
 } // namespace
 
-SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
+SettingsComponent::SettingsComponent (juce::AudioDeviceManager& deviceManager, MidiInputs& midiInputs,
                                       std::function<void()> onRestart)
-    : devices (devicesToUse),
+    : midi (midiInputs),
       language (localisation::choiceFromSetting (AppSettings::get()
                                                      .getValue (localisation::languageSettingKey)),
                 [] (localisation::Choice choice)
@@ -82,7 +82,7 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
     // No inputs: 0 in, 1-2 out, no MIDI options (they are below, and JUCE's
     // are about recording into the device manager rather than about this app).
     audioSelector = std::make_unique<juce::AudioDeviceSelectorComponent> (
-        devices.getDeviceManager(),
+        deviceManager,
         0, 0,     // input channels: none, ever
         1, 2,     // output channels
         false,    // no MIDI input list of its own
@@ -102,7 +102,7 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
 
     addAndMakeVisible (*audioSelector);
 
-    devices.getMidiInputs().addChangeListener (this);
+    midi.addChangeListener (this);
     rebuildMidiInputs();
 
     setSize (preferredWidth, preferredHeight);
@@ -110,7 +110,7 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
 
 SettingsComponent::~SettingsComponent()
 {
-    devices.getMidiInputs().removeChangeListener (this);
+    midi.removeChangeListener (this);
 }
 
 void SettingsComponent::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -120,7 +120,6 @@ void SettingsComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void SettingsComponent::rebuildMidiInputs()
 {
-    auto& midi = devices.getMidiInputs();
     const auto& inputs = midi.getInputs();
 
     // The same devices in the same order: leave the buttons alone rather than
@@ -150,9 +149,9 @@ void SettingsComponent::rebuildMidiInputs()
 
         // By identifier: the device this row named may be unplugged by the
         // time the button is clicked, and then the click does nothing.
-        row.button->onClick = [&midi, identifier = row.identifier, button = row.button.get()]
+        row.button->onClick = [&inputsToSwitch = midi, identifier = row.identifier, button = row.button.get()]
         {
-            midi.setEnabled (identifier, button->getToggleState());
+            inputsToSwitch.setEnabled (identifier, button->getToggleState());
         };
 
         midiList.addAndMakeVisible (*row.button);

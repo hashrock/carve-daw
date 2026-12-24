@@ -20,6 +20,12 @@ namespace carve::app
 // A shortcut is changed by clicking its key and pressing the new one. A key
 // another command had in the same place is taken from it, and the line at the
 // bottom says so: refusing would leave the user to find the other row first.
+//
+// On a touch screen the drag keys are not here: they are fixed there
+// (SelectionModifiers.h), and the boxes would do nothing. The shortcuts are,
+// for a keyboard connected to the iPad. Nothing can be typed without one, and
+// the line at the bottom says that rather than asking whether there is one:
+// a key that does arrive is always taken.
 class EditingSettings : public juce::Component,
                         private shortcuts::Listener
 {
@@ -39,6 +45,7 @@ public:
     void visibilityChanged() override;
 
 private:
+    class ListButton;
     class KeyButton;
     struct Row;
 

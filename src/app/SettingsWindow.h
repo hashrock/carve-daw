@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "AccentColour.h"
+#include "AudioDevices.h"
 #include "EditingSettings.h"
 #include "SettingsComponent.h"
 #include "TouchUi.h"
@@ -14,62 +15,71 @@ namespace carve::app
 {
 
 // The settings' two pages, General (SettingsComponent) and Editing
-// (EditingSettings), behind a button each. The touch build has only the first:
-// the second is all keys.
+// (EditingSettings), behind a button each.
+//
+// General scrolls where it cannot have the height it needs: an iPad held
+// sideways is shorter than the page. By its bar only, as its controls take
+// the drags. Editing has a list in it that scrolls instead.
 class SettingsPages : public juce::Component
 {
 public:
-    SettingsPages (AudioDevices& devices, std::function<void()> onRestart)
-        : general (devices, std::move (onRestart))
+    SettingsPages (juce::AudioDeviceManager& deviceManager, MidiInputs& midiInputs, std::function<void()> onRestart)
+        : general (deviceManager, midiInputs, std::move (onRestart))
     {
-        addAndMakeVisible (general);
+        generalScroll.setViewedComponent (&general, false);
+        generalScroll.setScrollBarsShown (true, false);
+        addAndMakeVisible (generalScroll);
         addChildComponent (editing);
 
-        if (! isTouchUi)
+        for (auto* b : { &generalButton, &editingButton })
         {
-            for (auto* b : { &generalButton, &editingButton })
-            {
-                setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);
-                setAccentColour (*b, juce::TextButton::textColourOnId, palette::onStrongAccent);
-                b->setWantsKeyboardFocus (false);
-                addAndMakeVisible (b);
-            }
-
-            generalButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-            editingButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-            generalButton.onClick = [this] { show (false); };
-            editingButton.onClick = [this] { show (true); };
+            setAccentColour (*b, juce::TextButton::buttonOnColourId, palette::strongAccent);
+            setAccentColour (*b, juce::TextButton::textColourOnId, palette::onStrongAccent);
+            b->setWantsKeyboardFocus (false);
+            addAndMakeVisible (b);
         }
+
+        generalButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+        editingButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        generalButton.onClick = [this] { show (false); };
+        editingButton.onClick = [this] { show (true); };
 
         show (false);
         setSize (SettingsComponent::preferredWidth, tabsHeight + SettingsComponent::preferredHeight);
     }
 
-    static constexpr int tabsHeight = isTouchUi ? 0 : 40;
+    ~SettingsPages() override  { generalScroll.setViewedComponent (nullptr, false); }
+
+    static constexpr int tabsHeight = forTouch (40, touchTarget::minimum + 12);
+
+    void show (bool showEditing)
+    {
+        generalScroll.setVisible (! showEditing);
+        editing.setVisible (showEditing);
+        generalButton.setToggleState (! showEditing, juce::dontSendNotification);
+        editingButton.setToggleState (showEditing, juce::dontSendNotification);
+    }
 
     void paint (juce::Graphics& g) override  { g.fillAll (juce::Colour (0xff232327)); }
 
     void resized() override
     {
         auto area = getLocalBounds();
-        auto tabs = area.removeFromTop (tabsHeight).withSizeKeepingCentre (240, 26);
-        generalButton.setBounds (tabs.removeFromLeft (120));
+        auto tabs = area.removeFromTop (tabsHeight).withSizeKeepingCentre (forTouch (240, 320), forTouch (26, touchTarget::minimum));
+        generalButton.setBounds (tabs.removeFromLeft (tabs.getWidth() / 2));
         editingButton.setBounds (tabs);
-        general.setBounds (area);
         editing.setBounds (area);
+
+        const bool scrolls = area.getHeight() < SettingsComponent::minimumHeight;
+        generalScroll.setBounds (area);
+        general.setSize (area.getWidth() - (scrolls ? generalScroll.getScrollBarThickness() : 0),
+                         juce::jmax (area.getHeight(), SettingsComponent::minimumHeight));
     }
 
 private:
-    void show (bool showEditing)
-    {
-        general.setVisible (! showEditing);
-        editing.setVisible (showEditing);
-        generalButton.setToggleState (! showEditing, juce::dontSendNotification);
-        editingButton.setToggleState (showEditing, juce::dontSendNotification);
-    }
-
     juce::TextButton generalButton { TRANS ("General") }, editingButton { TRANS ("Editing") };
     SettingsComponent general;
+    BarScrolledViewport generalScroll;
     EditingSettings editing;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SettingsPages)
@@ -88,12 +98,14 @@ public:
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          content (devices, std::move (onRestart))
+          content (devices.getDeviceManager(), devices.getMidiInputs(), std::move (onRestart))
     {
         setContentNonOwned (&content, true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (420, 380 + SettingsPages::tabsHeight + SettingsComponent::sectionsHeight, 900, 1100);
+
+        // A touch screen may be shorter than General, which scrolls there.
+        setResizeLimits (420, SettingsPages::tabsHeight + forTouch (SettingsComponent::minimumHeight, 400), 900, 1100);
         centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);
