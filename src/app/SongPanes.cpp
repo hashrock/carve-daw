@@ -53,8 +53,9 @@ bool PaneSlide::advance (double timeMs)
 
 SongPanes SongPanes::layOut (const Request& request)
 {
-    // Paint, Select (and Erase, Add) and zoom.
-    constexpr int toolsWidth = forTouch (140, 290);
+    // Paint, Select (and Erase, Add) and zoom, after Pattern / Song on a
+    // touch screen.
+    constexpr int toolsWidth = forTouch (140, 390);
 
     // Below this beside both panes, a touch screen has the details over the
     // playlist instead.
@@ -82,10 +83,7 @@ SongPanes SongPanes::layOut (const Request& request)
     result.stripInToolbar = area.getWidth() - browserColumn - detailsColumn >= request.stripWidth + toolsWidth;
 
     if (! result.stripInToolbar)
-    {
         result.strip = area.removeFromTop (request.stripHeight);
-        result.modeRow = area.removeFromTop (request.modeRowHeight);
-    }
 
     const auto shownOf = [] (const PaneSlide& slide, int width) { return juce::roundToInt (slide.getAmount() * (float) width); };
 
@@ -99,20 +97,16 @@ SongPanes SongPanes::layOut (const Request& request)
 
     if (result.detailsAreDrawer)
         // Under the toolbar, so the tools and the transport stay in reach.
-        result.details.removeFromTop (toolStrip::height + (result.stripInToolbar ? request.modeRowHeight : 0));
+        result.details.removeFromTop (toolStrip::height);
     else
         area.removeFromRight (detailsShown);
 
     result.playlist = area;
 
     if (result.stripInToolbar)
-    {
         result.strip = area.withSize (request.stripWidth, toolStrip::height);
-        area.removeFromTop (toolStrip::height);
-        result.modeRow = area.removeFromTop (request.modeRowHeight);
-    }
 
-    result.window = area;
+    result.window = area.withTrimmedTop (result.stripInToolbar ? toolStrip::height : 0);
 
     return result;
 }

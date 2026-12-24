@@ -1,4 +1,5 @@
 #include "SampleSongs.h"
+#include "CarveSampleSongs.h"
 #include "DemoSong.h"
 
 namespace carve::model
@@ -352,6 +353,19 @@ namespace
         return song;
     }
 
+    // One made in the app and compiled in from assets/songs.
+    Song load (const char* data, int size)
+    {
+        if (auto song = Song::fromXml (juce::String::fromUTF8 (data, size)))
+            return *song;
+
+        jassertfalse;
+        return buildDemoSong();
+    }
+
+    Song loadUpstream()    { return load (CarveSampleSongs::upstream_carve, CarveSampleSongs::upstream_carveSize); }
+    Song loadBeyondDusk()  { return load (CarveSampleSongs::beyonddusk_carve, CarveSampleSongs::beyonddusk_carveSize); }
+
     struct Entry
     {
         const char* name;
@@ -363,6 +377,8 @@ namespace
         { "Boom Bap",     buildBoomBap },
         { "Slow Bloom",   buildSlowBloom },
         { "Back Room",    buildBackRoom },
+        { "Upstream",     loadUpstream },
+        { "Beyond Dusk",  loadBeyondDusk },
     };
 } // namespace
 

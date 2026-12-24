@@ -102,8 +102,9 @@ void MainComponent::resetSound()
 
     // Now rather than at the message loop's next turn. Suspended (an export
     // running), it is silent already, and the song loaded after is reset.
-    reloadCorePlayback();
-    showTransientMessage (TRANS ("Sound reset"));
+    retryCorePlayback();
+    if (corePlayback == nullptr || corePlayback->getLoadError().isEmpty())
+        showTransientMessage (TRANS ("Sound reset"));
 }
 
 bool MainComponent::isTypingKeyboardOn() const

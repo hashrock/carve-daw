@@ -116,6 +116,9 @@ public:
     void setLyricReading (voice::lyrics::Reading reading)  { lyricReading = reading; }
     voice::lyrics::Reading getLyricReading() const          { return lyricReading; }
 
+    // Room kept past the pattern's end, to scroll the ruler's length handle into.
+    void setEndRoom (int pixels);
+
     // Lyrics in bulk, for the Lyrics panel: a line of text poured over a run
     // of notes, a lyric a note in singing order. The run is the selection when
     // two or more notes are selected; from the one selected note to the end
@@ -545,6 +548,7 @@ private:
     void handleAsyncUpdate() override  { notifyNotesChanged(); }
     void gridTimeSigChanged();
     void updateSize();
+    int endRoom = 0;   // see setEndRoom
     int yToPitch (float y) const;
     float pitchToY (int pitch) const;
     juce::Rectangle<float> noteBounds (const model::Note&) const;

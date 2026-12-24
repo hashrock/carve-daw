@@ -557,8 +557,8 @@ void PresetBar::confirmAndDelete()
                                       .withAssociatedComponent (this),
                                   [safe = juce::Component::SafePointer (this), name] (int result)
     {
-        // showAsync reports the index of the button, so 0 is "Delete".
-        if (result != 0 || safe == nullptr || ! safe->presets.isAlive())
+        // Of two buttons JUCE reports the first as 1; 0 is the second, and Esc.
+        if (result != 1 || safe == nullptr || ! safe->presets.isAlive())
             return;
 
         safe->presets.remove (name);

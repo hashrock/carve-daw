@@ -115,8 +115,11 @@ public:
 
 private:
     static constexpr int minWidth = 280;
-    static constexpr int minHeight = 300;
-    static constexpr int defaultHeight = 340;
+    // The rows above and below the faders are a finger's on a touch screen,
+    // and at a mouse's heights they left the faders next to nothing. There it
+    // is never opened lower than it starts: its edge is hard to take hold of.
+    static constexpr int minHeight = forTouch (300, 500);
+    static constexpr int defaultHeight = forTouch (340, 500);
     static constexpr const char* boundsKey = "mixerWindowBounds";
 
     // Window geometry is UI state, not part of the song: a small file of its
@@ -196,6 +199,10 @@ private:
 
     void storeBounds()
     {
+        // In a tab (WindowTabs) the size is the tab's, not one to come back to.
+        if (windowHost() != nullptr)
+            return;
+
         // Not before the window has been put where it belongs. Building it
         // resizes it several times -- setContentNonOwned, then fitToContent --
         // and each of those calls resized() while the window is still at

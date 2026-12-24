@@ -74,6 +74,16 @@ void AnalyzerComponent::paint (juce::Graphics& g)
 
 void AnalyzerComponent::resized()
 {
+    stacked = isStacked (getWidth());
+    titleHeight = stacked ? stackedTitleHeight : wideTitleHeight;
+
+    if (stacked)
+    {
+        layOutStacked();
+        columnsDirty = true;
+        return;
+    }
+
     auto area = getLocalBounds().reduced (8);
     auto top = area.removeFromTop (196);
     area.removeFromTop (8);
@@ -110,6 +120,45 @@ void AnalyzerComponent::resized()
     }
 
     columnsDirty = true;
+}
+
+void AnalyzerComponent::layOutStacked()
+{
+    auto area = getLocalBounds().reduced (stackedGap);
+    const auto next = [&area] (int height)
+    {
+        const auto panelArea = area.removeFromTop (height);
+        area.removeFromTop (stackedGap);
+        return panelArea;
+    };
+
+    loudnessArea = next (stackedLoudness);
+    historyArea = next (stackedHistory);
+    // What a taller screen has over goes to the spectrum.
+    spectrumArea = next (stackedSpectrum + juce::jmax (0, getHeight() - stackedHeight));
+    stereoArea = next (stackedStereo);
+
+    const auto bandOf = [this] (juce::Rectangle<int> panelArea, int row)
+    { return panelArea.reduced (8, 0).withTrimmedTop (row * titleHeight).removeFromTop (titleHeight).reduced (0, 3); };
+
+    auto band = bandOf (loudnessArea, 0);
+    resetButton.setBounds (band.removeFromRight (64));
+    band.removeFromRight (6);
+    targetBox.setBounds (band.removeFromRight (juce::jmin (190, band.getWidth() - 80)));
+
+    resetOnPlay.setBounds (bandOf (historyArea, 0).removeFromRight (150));
+
+    band = bandOf (spectrumArea, 0);
+    referenceToggle.setBounds (band.removeFromRight (110));
+    holdToggle.setBounds (band.removeFromRight (90));
+
+    band = bandOf (spectrumArea, 1);
+    const auto boxWidth = (band.getWidth() - 12) / 3;
+    smoothingBox.setBounds (band.removeFromLeft (boxWidth));
+    band.removeFromLeft (6);
+    slopeBox.setBounds (band.removeFromLeft (boxWidth));
+    band.removeFromLeft (6);
+    speedBox.setBounds (band);
 }
 
 const std::vector<AnalyzerComponent::Target>& AnalyzerComponent::targets()
@@ -199,7 +248,7 @@ void AnalyzerComponent::paintLoudness (juce::Graphics& g) const
 
 void AnalyzerComponent::paintHistory (juce::Graphics& g) const
 {
-    auto plotArea = historyArea.reduced (8, 0).withTrimmedTop (titleHeight).withTrimmedBottom (18).toFloat();
+    auto plotArea = historyArea.reduced (8, 0).withTrimmedTop (titleHeight).withTrimmedBottom (historyCaptionHeight()).toFloat();
     g.setColour (juce::Colour (plot));
     g.fillRoundedRectangle (plotArea, 3.0f);
 
@@ -257,13 +306,18 @@ void AnalyzerComponent::paintHistory (juce::Graphics& g) const
     line (historyShortTerm, palette::accent(), 2.0f);
 
     g.setColour (juce::Colour (faint));
-    g.drawText (TRANS ("last 60 s  -  short-term (orange), momentary (grey), target band (green)"),
-                historyArea.reduced (8, 0).removeFromBottom (18), juce::Justification::centredLeft);
+    const auto caption = TRANS ("last 60 s  -  short-term (orange), momentary (grey), target band (green)");
+    const auto captionArea = historyArea.reduced (8, 0).removeFromBottom (historyCaptionHeight());
+
+    if (stacked)
+        g.drawFittedText (caption, captionArea, juce::Justification::centredLeft, 2, 1.0f);
+    else
+        g.drawText (caption, captionArea, juce::Justification::centredLeft);
 }
 
 juce::Rectangle<float> AnalyzerComponent::spectrumPlot() const
 {
-    return spectrumArea.reduced (8, 0).withTrimmedTop (titleHeight).withTrimmedBottom (20).toFloat();
+    return spectrumArea.reduced (8, 0).withTrimmedTop (stacked ? 2 * titleHeight : titleHeight).withTrimmedBottom (20).toFloat();
 }
 
 float AnalyzerComponent::xForHz (float hz, juce::Rectangle<float> p) const
@@ -400,7 +454,8 @@ void AnalyzerComponent::paintStereo (juce::Graphics& g) const
 
     // The vectorscope: mid up, side across, so a mono signal is a vertical
     // line and wide material a cloud.
-    auto scope = area.removeFromTop (area.getWidth()).toFloat();
+    // Stacked, the panel is wide and low, and the bars go beside it.
+    auto scope = (stacked ? area.removeFromLeft (area.getHeight()) : area.removeFromTop (area.getWidth())).toFloat();
     g.setColour (juce::Colour (plot));
     g.fillRoundedRectangle (scope, 3.0f);
     g.setColour (juce::Colour (grid));
@@ -425,7 +480,10 @@ void AnalyzerComponent::paintStereo (juce::Graphics& g) const
                     scope.getCentreY() - juce::jlimit (-1.0f, 1.0f, mid) * half, 1.5f, 1.5f);
     }
 
-    area.removeFromTop (10);
+    if (stacked)
+        area.removeFromLeft (12);
+    else
+        area.removeFromTop (10);
 
     // A bar from -1 to +1 with a marker.
     auto bar = [&] (juce::Rectangle<int> row, const juce::String& label, double value, juce::Colour colour,
@@ -520,6 +578,18 @@ void AnalyzerComponent::timerCallback()
     repaint();
 }
 
+AnalyzerScroller::AnalyzerScroller (AnalyzerComponent& analyzer) : content (analyzer)
+{
+    setViewedComponent (&content, false);
+    setScrollBarsShown (false, false, true, false);
+}
+
+void AnalyzerScroller::resized()
+{
+    content.setSize (getWidth(), juce::jmax (getHeight(), AnalyzerComponent::heightNeededFor (getWidth())));
+    juce::Viewport::resized();
+}
+
 AnalyzerWindow::AnalyzerWindow (plugins::MasterAnalyzer& analyzer, plugins::ReferencePlayer* reference,
                 std::function<void()> onCloseCallback, std::function<bool (const juce::KeyPress&)> keyHandler)
     : juce::DocumentWindow ("Analyzer", juce::Colour (0xff232327), juce::DocumentWindow::closeButton),
@@ -531,7 +601,16 @@ AnalyzerWindow::AnalyzerWindow (plugins::MasterAnalyzer& analyzer, plugins::Refe
     settings = std::make_unique<juce::PropertiesFile> (
         AppSettings::getFolder().getChildFile ("windows.settings"), options);
 
-    setContentNonOwned (&content, true);
+    if (isTouchUi)
+    {
+        scroller.setSize (content.getWidth(), content.getHeight());
+        setContentNonOwned (&scroller, true);
+    }
+    else
+    {
+        setContentNonOwned (&content, true);
+    }
+
     useSystemTitleBar (*this);
     setResizable (true, false);
     setResizeLimits (760, 520, 3000, 2000);
@@ -555,6 +634,10 @@ bool AnalyzerWindow::keyPressed (const juce::KeyPress& key)
 
 void AnalyzerWindow::storeBounds()
 {
+    // In a tab (WindowTabs) the size is the tab's, not one to come back to.
+    if (windowHost() != nullptr)
+        return;
+
     if (boundsAreLive && settings != nullptr)
         settings->setValue (boundsKey, getBounds().toString());
 }

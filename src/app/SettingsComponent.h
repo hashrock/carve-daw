@@ -12,6 +12,7 @@
 #include "MidiInputs.h"
 #include "UpdateChecker.h"
 #include "UpdateSettings.h"
+#include "WindowTabsSettings.h"
 
 namespace carve::app
 {
@@ -44,10 +45,12 @@ public:
 
     static constexpr int preferredWidth = 560;
     // Below the device lists: the sections at the top, each with the gap and
-    // line under it. Updates only in a build that checks for them.
+    // line under it. Updates only in a build that checks for them, Windows only
+    // on a touch screen (a phone has the room for it and leaves it out).
     static constexpr int sectionsHeight = LanguageSettings::preferredHeight + 21
                                         + AccentSettings::preferredHeight + 21
                                         + GeneratorWindowSettings::preferredHeight + 21
+                                        + (isTouchUi ? WindowTabsSettings::preferredHeight + 21 : 0)
                                         + (updates::available ? UpdateSettings::preferredHeight + 21 : 0);
     static constexpr int preferredHeight = 400 + sectionsHeight;
     static constexpr int minimumHeight = 380 + sectionsHeight;
@@ -67,6 +70,7 @@ private:
     LanguageSettings language;
     AccentSettings accentSettings;
     GeneratorWindowSettings generatorWindow;
+    WindowTabsSettings windowTabsSettings;
     UpdateSettings updateSettings;
     juce::Label audioLabel, midiLabel, midiHintLabel;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;

@@ -577,22 +577,25 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 
 ### iPhone と iPad のウィンドウ (`WindowTabs`)
 
-タッチの画面ではウィンドウを浮かせない。いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを
-並べる。タブで行き来して「×」で閉じる。ひとつも開いていなければ列ごと消える。
+iPhone ではウィンドウを浮かせず、いつもタブに入れる。iPad は既定では浮かせ (閉じるボタンのある
+タイトルバーを自分で描く)、設定の「ウィンドウをタブで開く」(`windowsInTabs`) を入れるとタブになる。
+切り替えはすぐ効き、開いているウィンドウもタブに入る・浮く (`WindowTabs::setActive`)。
 
-- 出す場所は、iPhone では Pattern / Song の行 (次の節) とトランスポートの間いっぱい (`PhoneLayout::window`)、
+タブのときは、いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを並べる。タブで行き来して
+「×」で閉じる。ひとつも開いていなければ列ごと消える。
+
+- 出す場所は、iPhone ではタブの列とトランスポートの間いっぱい (`PhoneLayout::window`)、
   iPad では Playlist のところ (`SongPanes::window`)。iPad では上のバー、トランスポート、Browser、Details、
   画面の鍵盤がそのまま使える
-- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。大きさを自分で変えても、タブの場所に戻される
+- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。タブのときは、大きさを自分で変えてもタブの場所に戻される
 - 開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
 
-### Pattern / Song の行 (タッチの画面)
+### Pattern / Song のスイッチの場所
 
-タッチの画面では、Pattern / Song のスイッチはトランスポートの中ではなく、その下の 1 行に置く
-(`TransportBar::getModeRow`)。何を再生するかはアプリ全体の設定なので、どのタブを開いていても出る。
-トランスポートが Playlist のツールバーに入る幅 (`SongPanes::stripInToolbar`) では、行は Playlist の中の
-ツールバーとルーラーの間に来るので、`PlaylistComponent::setGapUnderToolbar` で場所を空ける。
-Mac ではスイッチはトランスポートの左端のまま。
+Mac ではトランスポートの左端。タッチの画面では Playlist のツールバーの左端
+(`PlaylistComponent::setToolbarLead`)。切り替わるのは Playlist の場所に出るもの (タイムラインとパターンラック) で、
+タッチの画面のトランスポートは、Playlist を隠すウィンドウや Piano Roll の間も出ているため。
+再生の範囲はアプリ全体の設定のままで、スイッチが隠れても変わらない。
 
 ### iPhone の画面 (`PhoneLayout`)
 
@@ -600,6 +603,7 @@ iPhone 用の別のアプリやターゲットは作らず、メインウィン�
 iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別できない。いまの幅を見て決める
 (`PhoneLayout::appliesTo`: タッチ版で 600 未満)。Mac のウィンドウは狭くしても変わらない。
 
+- 縦向きだけ (`CMakeLists.txt` の `IPHONE_SCREEN_ORIENTATIONS`)。横にすると幅が 600 を超えて iPad の並べ方になり、高さが足りない
 - 画面は Playlist。Clip を開くと同じ場所が Piano Roll になり、左上のボタンで戻る (`PhoneView`)。
   タブにはしない: Piano Roll はいつも何かの Clip のもので、何も選んでいないときに出すものがない。
   Piano Roll は Generator ウィンドウと同じもの (`GeneratorPianoRoll`) をメインウィンドウの中に置く
@@ -609,7 +613,6 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
 - メニューは画面の下に全幅で出す (`menuOptions`)。新しく `showMenuAsync` を呼ぶときは
   `showMenuForThisPlatform` を使うか、オプションを `menuOptions` に通す
 - 詳細 (`DetailsPane`) は下から出るシートになる。再生の帯は隠さない
-- Pattern / Song の行は上のバーの下。ウィンドウを出している間は、上のバーがその下に隠れるので、タブの列のすぐ下に来る
 - モードを保存したことのない曲は、いつも Song モードで開く (メインの画面が Playlist なので)。保存してある曲はそのモードで開く
 - `PianoRollContent::setCompact` で音素の帯、Sing バー、Quantise を隠す。Velocity のレーンはボタンで開く。
   ピッチの線を描くツールは歌う Generator ならいつも出す (UTAU から来る人に要る)

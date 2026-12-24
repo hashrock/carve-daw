@@ -207,7 +207,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
 | Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Split, instrument closed / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
-| Song/Phone | Playlist / Piano Roll / Details / Empty song / Pattern mode / A window up（ウィンドウの場所だけ） / Small phone, Playlist / Small phone, Piano Roll（iPhone のメインウィンドウ: `PhoneLayout`。タッチ版の `build-touch` で見る） |
+| Song/Phone | Playlist / Piano Roll / Details / Empty song / Pattern mode / Lyrics panel / Small phone, Lyrics panel / Pattern length / Small phone, Playlist / Small phone, Piano Roll（iPhone のメインウィンドウ: `PhoneLayout`。タッチ版の `build-touch` で見る） |
 | Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window / Notes selected (copy) / Pasted at the playhead（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
 | Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Row dragged by its name（行ラベルを持って 3 行目の下まで運んでいる途中: 落ちる位置の線と持ち上げたラベル） / Row dropped（離した後: 1 行目が 3 行目の下へ） / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Pattern mode, row tapped / Many generators / Long names / Japanese names / Narrow / Wide |
 | Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
@@ -216,6 +216,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/BounceProgress | Starting / Halfway / Long name |
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
+| Windows/PhoneAlerts | Unsaved changes / Save song / Two buttons（iPhone の幅でのダイアログ。タッチ版の `build-touch` で見る） |
 | Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
 | Windows/SettingsPages | General / Editing / General, iPad mini sideways / Editing, iPad mini sideways（タブと 2 ページ。音の出ないデバイスを使う。MIDI 入力の欄にはこの Mac のものが出る。iPad mini の横向きでは「一般」がスクロールする） |
 | Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下のアクセントカラー・Generator ウィンドウの欄。`AccentSettings`、`GeneratorWindowSettings`。色を選ぶと Playground 全体の色が変わる） |

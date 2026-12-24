@@ -26,6 +26,8 @@ namespace samplesongmenu
         if (name == "Boom Bap")      return TRANS ("hip-hop beat, 88 BPM");
         if (name == "Slow Bloom")    return TRANS ("ambient, no drums, 72 BPM");
         if (name == "Back Room")     return TRANS ("recorded drums and electric bass, 96 BPM");
+        if (name == "Upstream")      return TRANS ("funk with vocals, 120 BPM");
+        if (name == "Beyond Dusk")   return TRANS ("trap with vocals, 97 BPM");
         return {};
     }
 

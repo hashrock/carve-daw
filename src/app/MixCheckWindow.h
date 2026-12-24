@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "MixCheckView.h"
+#include "sync/CoreRender.h"
 
 namespace carve::app
 {
@@ -37,6 +38,7 @@ private:
 
     void timerCallback() override;
     void start();
+    void launch();
     void finish();
 
     std::function<juce::ValueTree()> snapshot;
@@ -46,6 +48,12 @@ private:
     // what an analysis would otherwise hold the message thread up for. Its
     // plugins are reset before every render (sync/CoreRender.cpp), so a kept
     // Edit measures a song as a new one would.
+
+    // Waiting for the song's singers to synthesise their notes, which on a
+    // phone is many seconds: looked at from the timer, never waited for.
+    std::unique_ptr<sync::CoreAnalysis::Request> waiting;
+    juce::uint32 waitingSinceMs = 0;
+    double requestMs = 0.0;
 
     std::unique_ptr<Job> job;
     bool changedSinceStart = true;     // the first analysis is due at once

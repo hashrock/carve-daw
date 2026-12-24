@@ -638,6 +638,15 @@ juce_add_binary_data(carve-instrument-data
         # writes it (see THIRD_PARTY_NOTICES.txt).
         assets/voice/en-dict.txt)
 
+# The sample songs made in the app rather than built in code, compiled in
+# (src/model/SampleSongs.cpp).
+juce_add_binary_data(carve-sample-songs
+    HEADER_NAME CarveSampleSongs.h
+    NAMESPACE CarveSampleSongs
+    SOURCES
+        assets/songs/upstream.carve
+        assets/songs/beyond-dusk.carve)
+
 # JUCE, compiled once. JUCE modules hand their .cpp files to whatever links
 # them, so the app, carve-render and carve-sync-tests would each compile them
 # over again: three times the work for identical objects. This is how JUCE's own plugin targets
@@ -1052,6 +1061,7 @@ target_link_libraries(carve-core
         carve-kernels
         carve-instrument-data
     PRIVATE
+        carve-sample-songs
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 carve_link_iconv(carve-core)
@@ -1232,6 +1242,9 @@ juce_add_gui_app(carve
     # in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
     TARGETED_DEVICE_FAMILY "2"
+    # An iPhone is held upright: its layout (PhoneLayout.h) goes by a narrow
+    # screen, and on its side there is no height for either layout.
+    IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
                              UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     REQUIRES_FULL_SCREEN TRUE
@@ -1300,6 +1313,7 @@ target_sources(carve PRIVATE
     src/app/PhoneScreen.h
     src/app/WindowHost.h
     src/app/WindowTabs.h
+    src/app/WindowTabsSettings.h
     src/app/GeneratorSplit.h
     src/app/GeneratorSplitLayout.h
     src/app/KnobFlow.h
@@ -1858,6 +1872,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # the playlist's row names (TrackPanelTests.cpp).
         # Where a loop turns round, over the real transport bar.
         tests/LoopTempoTests.cpp
+        tests/LoadFailureTests.cpp
         tests/TransportTraceReplay.cpp
         src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
@@ -1870,6 +1885,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        tests/PatternLengthTests.cpp
         src/app/PhoneLayout.cpp
         src/app/SampleBrowser.cpp
         src/app/SoundLibrary.cpp
@@ -2022,6 +2038,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/AppSettings.cpp
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
+        src/app/AnalyzerWindow.cpp
+        src/plugins/MasterAnalyzerKernel.cpp   # what it reads
+        src/plugins/ReferencePlayer.cpp
         src/app/LayoutPage.cpp
         src/app/EffectPreviewGraphs.cpp   # Foresight's pictures
         src/app/EqualiserGraph.cpp
@@ -2113,6 +2132,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_link_libraries(carve-playground PRIVATE
         carve-playground-juce
         carve-kernels
+        carve-sample-songs
         juce::juce_recommended_warning_flags)
     carve_link_iconv(carve-playground)
     carve_strict_warnings(carve-playground)

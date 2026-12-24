@@ -9,6 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Fonts.h"
+#include "PhoneLayout.h"
 #include "TouchUi.h"
 #include "plugins/MasterAnalyzer.h"
 #include "plugins/ReferencePlayer.h"
@@ -42,11 +43,24 @@ public:
 
     void resized() override;
 
+    // The height it needs at a width: on a phone the four panels go one under
+    // another, which is more than a screen, and it is scrolled. Elsewhere they
+    // share whatever there is.
+    static int heightNeededFor (int width)  { return isStacked (width) ? stackedHeight : 0; }
+
 private:
+    void layOutStacked();
+    static bool isStacked (int width)  { return PhoneLayout::appliesTo (width); }
+
     static constexpr juce::uint32 background = 0xff232327, panel = 0xff2a2a31, plot = 0xff1d1d22, grid = 0xff34343d,
                                   text = 0xfff0f0f4, dim = 0xffb8b8c0, faint = 0xff6c6c78,
                                   good = 0xff6cc47a, warn = 0xffe0a24f, bad = 0xffe0604f, cool = 0xff6aa8e0, teal = 0xff5fc4b8;
-    static constexpr int titleHeight = 24;
+    // The bands with the panels' titles and controls: a finger's where the
+    // panels are stacked, with the spectrum's boxes on a second one.
+    static constexpr int wideTitleHeight = 24, stackedTitleHeight = touchTarget::button;
+    static constexpr int stackedGap = 8, stackedLoudness = 150 + stackedTitleHeight, stackedHistory = 136 + stackedTitleHeight,
+                         stackedSpectrum = 200 + 2 * stackedTitleHeight, stackedStereo = 160 + stackedTitleHeight;
+    static constexpr int stackedHeight = stackedLoudness + stackedHistory + stackedSpectrum + stackedStereo + 5 * stackedGap;
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;
     static constexpr float lowHz = 20.0f, highHz = 20000.0f, topDb = -10.0f, bottomDb = -100.0f;
 
@@ -109,6 +123,9 @@ private:
     juce::ToggleButton resetOnPlay { TRANS ("Reset on play") }, holdToggle { TRANS ("Hold") }, referenceToggle { TRANS ("Reference") };
 
     juce::Rectangle<int> loudnessArea, historyArea, spectrumArea, stereoArea;
+    bool stacked = false;
+    int titleHeight = wideTitleHeight;
+    int historyCaptionHeight() const  { return stacked ? 34 : 18; }   // two lines of it, stacked
 
     plugins::MasterAnalyzer::Readings readings;
     double shownPeak[2] { -INFINITY, -INFINITY };
@@ -129,6 +146,17 @@ private:
 };
 
 //==============================================================================
+// The analyzer in what there is of the window, scrolled where it needs more.
+class AnalyzerScroller : public juce::Viewport
+{
+public:
+    explicit AnalyzerScroller (AnalyzerComponent& analyzer);
+    void resized() override;
+
+private:
+    AnalyzerComponent& content;
+};
+
 // The analyzer as a window of its own, resizable, remembered where it was.
 class AnalyzerWindow : public juce::DocumentWindow
 {
@@ -152,6 +180,7 @@ private:
     std::function<bool (const juce::KeyPress&)> onKey;
     std::unique_ptr<juce::PropertiesFile> settings;
     AnalyzerComponent content;
+    AnalyzerScroller scroller { content };   // the touch builds' only
     bool boundsAreLive = false;
 };
 

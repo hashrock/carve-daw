@@ -418,6 +418,25 @@ public:
         return atLeastMinimumHeight (juce::LookAndFeel_V4::getAlertWindowFont());
     }
 
+    // On a phone, without the symbol: it takes 80 of the width from the words.
+    void drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& textLayout) override
+    {
+        if (! alert.getProperties().contains (alertFitsPhone))
+        {
+            juce::LookAndFeel_V4::drawAlertBox (g, alert, textArea, textLayout);
+            return;
+        }
+
+        const auto box = alert.getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (alert.findColour (juce::AlertWindow::backgroundColourId));
+        g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (alert.findColour (juce::AlertWindow::outlineColourId));
+        g.drawRoundedRectangle (box, 4.0f, 2.0f);
+
+        // Down to the buttons; centred, as a block, like them.
+        textLayout.draw (g, box.withTop (30.0f).withSizeKeepingCentre (textLayout.getWidth(), box.getHeight()).withY (30.0f));
+    }
+
     // Every viewport, list and text box that does not set its own: on a
     // touch screen, wide enough for a finger (see touchScrollBarThickness).
     int getDefaultScrollbarWidth() override

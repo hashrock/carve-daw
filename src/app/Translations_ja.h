@@ -201,6 +201,8 @@ countries: jp
 "The computer keyboard is back to shortcuts" = "PC キーボードをショートカットに戻しました"
 "No reference track: add one with + Generator > Reference track" = "Reference track がありません。+ Generator > Reference track で追加できます"
 "No audio output device, so nothing can be heard" = "オーディオの出力デバイスがないため、音が出ません"
+"The latest changes are not heard: <error>" = "最新の変更は音に反映されていません: <error>"
+"The song cannot be played: <error>" = "曲を再生できません: <error>"
 "Gestures" = "操作のヒント"
 "Nothing to paste: copy clips first (Cmd+C)" = "貼り付けるものがありません。先に Clip をコピーしてください (Cmd+C)"
 
@@ -209,6 +211,8 @@ countries: jp
 "hip-hop beat, 88 BPM" = "ヒップホップのビート、88 BPM"
 "ambient, no drums, 72 BPM" = "ドラムなしのアンビエント、72 BPM"
 "recorded drums and electric bass, 96 BPM" = "生ドラムとエレキベース、96 BPM"
+"funk with vocals, 120 BPM" = "ボーカル入りのファンク、120 BPM"
+"trap with vocals, 97 BPM" = "ボーカル入りのトラップ、97 BPM"
 "the smallest song: bass, chords and a melody" = "いちばん小さな曲：ベース・コード・メロディー"
 
 // PlaylistEmptyHint.h
@@ -365,6 +369,9 @@ R"ja(
 "Pattern" = "Pattern"
 "Audio clip" = "Audio clip"
 "Length" = "長さ"
+"Length..." = "長さ..."
+"Half" = "半分"
+"Double" = "2 倍"
 "Transpose" = "移調"
 "Transpose (selected notes: <count>)" = "移調（選択したノート: <count>）"
 "Transpose (all notes: <count>)" = "移調（すべてのノート: <count>）"
@@ -1107,6 +1114,12 @@ R"ja(
 "Show the instrument and the Piano Roll together" = "楽器と Piano Roll を並べて表示"
 "The instrument above, the Piano Roll below. Drag the line between them to resize." = "上に楽器、下に Piano Roll。間の線をドラッグすると高さを変えられます。"
 "One at a time, behind the Inst and Piano Roll tabs." = "Inst と Piano Roll のタブで片方ずつ表示します。"
+
+// WindowTabsSettings.h
+"Windows" = "ウィンドウ"
+"Open windows in tabs" = "ウィンドウをタブで開く"
+"One at a time in the Playlist's place, with a row of tabs at the top." = "上に並ぶタブで切り替えて、Playlist の場所に 1 つずつ表示します。"
+"They float over the song." = "曲の画面の上に浮かせて表示します。"
 "Drag to resize. Double-click to fit the instrument." = "ドラッグで高さを変更、ダブルクリックで楽器の大きさに戻す"
 "Drag down to show the instrument." = "下にドラッグすると楽器を表示"
 "Show the instrument" = "楽器を表示"

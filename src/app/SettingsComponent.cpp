@@ -2,6 +2,8 @@
 #include "AppSettings.h"
 #include "Fonts.h"
 #include "GeneratorSplit.h"
+#include "PhoneScreen.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -56,6 +58,8 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& deviceManager, M
                            // the settings file and lays itself out again.
                            AppSettings::get().setValue (generatorSplitSettingKey, split);
                        }),
+      windowTabsSettings (AppSettings::get().getBoolValue (windowsInTabsSettingKey, false),
+                          [] (bool inTabs) { AppSettings::get().setValue (windowsInTabsSettingKey, inTabs); }),
       updateSettings (AppSettings::get().getBoolValue (updates::automaticKey, false),
                       [] (bool automatic)
                       {
@@ -96,6 +100,8 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& deviceManager, M
     for (auto* c : std::initializer_list<juce::Component*> {
              &language, &accentSettings, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
         addAndMakeVisible (c);
+
+    addChildComponent (windowTabsSettings);
 
     if constexpr (updates::available)
         addAndMakeVisible (updateSettings);
@@ -187,6 +193,9 @@ void SettingsComponent::paint (juce::Graphics& g)
     g.drawHorizontalLine (accentSettings.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
     g.drawHorizontalLine (generatorWindow.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 
+    if (windowTabsSettings.isVisible())
+        g.drawHorizontalLine (windowTabsSettings.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
+
     if (updateSettings.isVisible())
         g.drawHorizontalLine (updateSettings.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 }
@@ -201,6 +210,14 @@ void SettingsComponent::resized()
     area.removeFromTop (21);
     generatorWindow.setBounds (area.removeFromTop (GeneratorWindowSettings::preferredHeight));
     area.removeFromTop (21);
+
+    windowTabsSettings.setVisible (isTouchUi && phoneWindow() == nullptr);
+
+    if (windowTabsSettings.isVisible())
+    {
+        windowTabsSettings.setBounds (area.removeFromTop (WindowTabsSettings::preferredHeight));
+        area.removeFromTop (21);
+    }
 
     if constexpr (updates::available)
     {

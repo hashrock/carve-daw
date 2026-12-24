@@ -183,29 +183,3 @@ TEST_CASE ("An open window has the playlist's place and leaves the transport in 
             CHECK (! panes.window.intersects (panes.browser));
         }
 }
-
-TEST_CASE ("Pattern / Song has its row between the transport and what is up", "[panes]")
-{
-    constexpr int row = 48;
-    bool inToolbar = false, onItsOwn = false;
-
-    for (const auto width : { 1348, 1180, 820, 716 })
-        for (const bool open : { false, true })
-        {
-            const PaneSlide browser (open), details (open);
-            const auto panes = SongPanes::layOut ({ .area = { 0, 50, width, 600 }, .browser = browser, .details = details,
-                                                    .stripWidth = 800, .stripHeight = 48, .modeRowHeight = row, .touch = true });
-            (panes.stripInToolbar ? inToolbar : onItsOwn) = true;
-
-            CHECK (panes.modeRow.getHeight() == row);
-            CHECK (panes.modeRow.getY() == panes.strip.getBottom());
-            CHECK (panes.window.getY() >= panes.modeRow.getBottom());
-            CHECK (panes.modeRow.getWidth() == (panes.stripInToolbar ? panes.playlist.getWidth() : width));
-
-            if (! panes.stripInToolbar)
-                CHECK (panes.playlist.getY() == panes.modeRow.getBottom());
-        }
-
-    CHECK (inToolbar);
-    CHECK (onItsOwn);
-}
