@@ -378,6 +378,11 @@ private:
     bool coreMonitors = true;
     bool startCorePlayback();
     void reloadCorePlayback();
+    // Says so when carve-core refused the song: once for each reason, not at
+    // every edit made meanwhile, and again when asked to try again.
+    void corePlaybackLoaded();
+    void retryCorePlayback();
+    juce::String shownLoadError;
     void coreSongChanged();
     void mixCheckSongChanged();
 
