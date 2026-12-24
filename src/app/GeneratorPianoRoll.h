@@ -35,6 +35,8 @@ public:
     // The dynamic state: the picker's list and selection, and what the roll
     // reads from the generator. Cheap, so it is safe to call on every model
     // refresh.
+    void setCompact (bool) override;
+
     void refresh (const std::optional<model::Generator>& generator,
                   const juce::String& selectedPatternId);
 

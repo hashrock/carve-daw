@@ -388,7 +388,7 @@ public:
 
     // For a phone: the notes get the height the lane, the phoneme band and
     // the sing bar take, and the toolbar only what a finger comes for often.
-    void setCompact (bool shouldBeCompact);
+    virtual void setCompact (bool shouldBeCompact);
     void setTool (PianoRollComponent::Tool tool)  { pianoRoll.setTool (tool); }
     void setLaneShown (bool);   // the lane, which compact puts away until its button is pressed
 
@@ -451,6 +451,7 @@ private:
     void layOutZoomCorner();
 
     void layOutToolbar();
+    void layOutToolbarForPhone();
     static constexpr const char* snapKey = "snap";
     static constexpr const char* laneKey = "lane";
     static constexpr const char* rowZoomKey = "rowZoom";

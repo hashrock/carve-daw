@@ -1944,7 +1944,7 @@ bool GeneratorController::closeFlipbook()
 
     if (! flipbookWindow->closeQuietly())
     {
-        flipbookWindow->toFront (true);
+        bringForward (*flipbookWindow);
         flipbookWindow->closeButtonPressed();   // asks what to do
         return false;
     }
@@ -1959,7 +1959,7 @@ bool GeneratorController::editFlipbook (const juce::File& file)
     // on disk may be a moment behind the one in the window.
     if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
     {
-        flipbookWindow->toFront (true);
+        bringForward (*flipbookWindow);
         return true;
     }
 

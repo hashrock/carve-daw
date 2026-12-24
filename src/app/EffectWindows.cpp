@@ -110,7 +110,7 @@ void EffectWindows::open (const juce::String& ownerId, const juce::String& effec
 {
     if (auto existing = windows.find (effectId); existing != windows.end())
     {
-        existing->second.window->toFront (true);
+        bringForward (*existing->second.window);
         return;
     }
 

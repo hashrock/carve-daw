@@ -30,14 +30,23 @@ struct PhoneLayout
 
     static constexpr int transportHeight = 60;
 
+    // From the screen's sides to the first and last thing in every bar.
+    static constexpr int margin = 8;
+    static constexpr int gap = 8;   // between two of them that are not joined
+
     struct Request
     {
         juce::Rectangle<int> area;
         int topBarHeight = 0;
+        int tabsHeight = 0;   // the open windows' (PhoneWindowTabs), while there are any
         const PaneSlide& details;
     };
 
-    juce::Rectangle<int> topBar, view, transport;
+    juce::Rectangle<int> tabs, topBar, view, transport;
+
+    // What an open window covers: all but its tabs and the transport, so the
+    // song can be heard while it is mixed.
+    juce::Rectangle<int> window;
 
     // At its full height even on its way, slid down behind the transport.
     juce::Rectangle<int> sheet;

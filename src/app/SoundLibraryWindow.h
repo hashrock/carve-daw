@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "IconButton.h"
 #include "SoundLibrary.h"
 
 namespace carve::app
@@ -118,6 +119,9 @@ private:
 // pack, its buttons, and the author's own terms in full, which are on screen
 // before the Download button is pressed.
 //
+// Too narrow for the two side by side, as on a phone, it shows one at a time:
+// the list, then the pack tapped, with a button back.
+//
 //   Download / Update / Retry / Cancel   by state
 //   Use                                  a new generator with it, once installed,
 //                                        or the singers it was opened for
@@ -149,12 +153,15 @@ private:
     int getNumRows() override;
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
     void selectedRowsChanged (int lastRowSelected) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void rebuild();
     void rebuildCategoryButtons();
     void showCategory (std::optional<LibraryCategory>);
     void updateDetail();
+    bool isOnePane() const;
+    void showDetail (bool);
     void loadTerms();
     void primaryClicked();
     void confirmDelete();
@@ -171,6 +178,12 @@ private:
     std::vector<LibraryCategory> listedCategories;
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons;   // All, then each listed category
     juce::String selectedId, termsShownFor;
+
+    // Both as large as the whole, so either's contents are laid out in the
+    // same coordinates whether one shows or both.
+    juce::Component listPane, detailPane;
+    bool detailShown = false;   // of the two, when there is room for one
+    IconButton backButton { TRANS ("Back"), Icon::back };
 
     juce::Label listStateLabel;
     juce::TextButton refreshButton { TRANS ("Refresh") };

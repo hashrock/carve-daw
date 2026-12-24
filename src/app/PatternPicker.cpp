@@ -86,7 +86,7 @@ void PatternPicker::resized()
     menuButton.setBounds (area.removeFromRight (buttonSize));
     cloneButton.setBounds (area.removeFromRight (buttonSize));
     newButton.setBounds (area.removeFromRight (buttonSize));
-    area.removeFromRight (4);
+    area.removeFromRight (listGap);
     patterns.setBounds (area);
 }
 

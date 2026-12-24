@@ -242,7 +242,7 @@ private:
     {
         if (aboutWindow != nullptr)
         {
-            aboutWindow->toFront (true);
+            bringForward (*aboutWindow);
             return;
         }
 
@@ -270,7 +270,7 @@ private:
     {
         if (noticesWindow != nullptr)
         {
-            noticesWindow->toFront (true);
+            bringForward (*noticesWindow);
             return;
         }
 

@@ -41,9 +41,13 @@ public:
     // It sits at the head of the piano roll's toolbar, at this width.
     static constexpr int preferredWidth = 190 + 4 + 3 * buttonSize;
 
+    // Between the list and its buttons; a phone's toolbar has one gap for all.
+    void setListGap (int pixels)  { listGap = pixels; resized(); }
+
     void resized() override;
 
 private:
+    int listGap = 4;
     juce::ComboBox patterns;
     IconButton newButton { "", Icon::plus }, cloneButton { "", Icon::clone },
                menuButton { "", Icon::menu };

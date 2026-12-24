@@ -41,6 +41,18 @@ TEST_CASE ("A phone's bars and view fill the screen without overlapping", "[phon
         CHECK (r.getWidth() == screen.getWidth());
 }
 
+TEST_CASE ("An open window leaves its tabs and the transport in sight", "[phone]")
+{
+    const PaneSlide details (false);
+    const auto places = PhoneLayout::layOut ({ .area = screen, .topBarHeight = 52, .tabsHeight = 44, .details = details });
+
+    CHECK (places.tabs == screen.withHeight (44));
+    CHECK (places.window.getY() == places.tabs.getBottom());
+    CHECK (places.window.getBottom() == places.transport.getY());
+    CHECK (places.topBar.getY() == places.tabs.getBottom());   // the song's own, under the window
+    CHECK (places.view.getY() == places.topBar.getBottom());
+}
+
 TEST_CASE ("The sheet stops above the transport and leaves some of the view in sight", "[phone]")
 {
     for (const auto height : { 779, 520 })   // and a small phone's

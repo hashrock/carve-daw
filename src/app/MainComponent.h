@@ -28,6 +28,7 @@
 #include "TransientMessage.h"
 #include "PlaylistEmptyHint.h"
 #include "PhoneLayout.h"
+#include "PhoneWindowTabs.h"
 #include "CloseShortcut.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
@@ -193,6 +194,7 @@ private:
     void showPhoneView();
     bool phone = false;
     PhoneView phoneView = PhoneView::playlist;
+    PhoneWindowTabs phoneWindows;   // before every window it lists
     void openMixer();
     void openExport();
 

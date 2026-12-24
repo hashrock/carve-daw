@@ -6,6 +6,7 @@
 #include "FaderTaper.h"
 #include "base/PerfProbe.h"
 #include "Fonts.h"
+#include "PhoneLayout.h"
 #include "TouchUi.h"
 #include "KeyNames.h"
 
@@ -948,6 +949,10 @@ void TransportBar::setPhoneLayout (bool shouldBePhone)
         return;
 
     playButton.setIconSize (phone ? 26.0f : 17.0f);
+
+    for (auto* b : { &undoButton, &redoButton, &propertiesButton, &exportButton })
+        b->setIconSize (phone ? 22.0f : 0.0f);
+
     showDocumentName();
     logoButton.setShowsWord (LogoButton::showsWordByDefault && ! phone);   // the song's name needs the room
     showWhatFits();
@@ -988,22 +993,28 @@ void TransportBar::showWhatFits()
 
 void TransportBar::layOutForPhone()
 {
-    constexpr int size = touchTarget::button;
-    auto area = getLocalBounds().reduced (4, 4);
-
+    // One width for all of them, each symbol the same size in the middle, so
+    // they stand evenly apart; and what is drawn, not the button's box, lines
+    // up with the margin of everything below (PhoneLayout::margin).
+    constexpr int size = 38;
+    constexpr int logoPadding = 5;   // around LogoButton's mark
+    auto area = getLocalBounds().reduced (0, 4);
     const auto logoWidth = logoButton.getIdealWidth (forTouch (52, 60));
 
     if (backButton.isVisible())
-        backButton.setBounds (area.removeFromLeft (backButton.getWidthForText (area.getHeight(), 8)));
+        backButton.setBounds (area.removeFromLeft (backButton.getWidthForText (area.getHeight(), 4)));   // its arrow has room of its own
     else
-        logoButton.setBounds (area.removeFromLeft (logoWidth));
+        logoButton.setBounds (area.withTrimmedLeft (PhoneLayout::margin - logoPadding).withWidth (logoWidth));
+
+    if (logoButton.isVisible())
+        area.setLeft (logoButton.getRight());
 
     for (auto* b : { &exportButton, &propertiesButton, &redoButton, &undoButton })
         if (b->isVisible())
-            b->setBounds (area.removeFromRight (size).withSizeKeepingCentre (size, size));
+            b->setBounds (area.removeFromRight (size));
 
     propertiesButton.setButtonText ({});
-    documentPanel = area.reduced (2, 0);
+    documentPanel = area;
     documentLabel.setBounds (documentPanel.withTrimmedLeft (20));   // after the unsaved lamp
     repaint();
 }
@@ -1015,7 +1026,7 @@ void TransportBar::layOutStripForPhone()
 
     // Play in the middle, where either thumb reaches it, and the same room
     // either side of it.
-    auto area = strip.getLocalBounds().reduced (8, 0);
+    auto area = strip.getLocalBounds().reduced (PhoneLayout::margin, 0);
     constexpr int playWidth = 64;
     const auto middle = area.withSizeKeepingCentre (playWidth, touchTarget::minimum);
     playButton.setBounds (middle);

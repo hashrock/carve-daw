@@ -14,6 +14,8 @@
 //   PlaylistFileDrop.cpp    audio files and pictures dropped onto the grid
 
 #include "PlaylistComponent.h"
+
+#include "PhoneLayout.h"
 #include "KeyNames.h"
 #include "Shortcuts.h"
 #include "base/PerfProbe.h"
@@ -490,7 +492,8 @@ void PlaylistComponent::layOutToolStrip()
     const auto origin = visibleOrigin();
     const auto y = origin.y + toolStrip::verticalPadding;
     const auto h = toolStrip::buttonHeight;
-    paintToolButton.setBounds (origin.x + toolbarInset + 6, y, iconToolWidth, h);
+    const auto margin = compact ? PhoneLayout::margin : 6;
+    paintToolButton.setBounds (origin.x + toolbarInset + margin, y, iconToolWidth, h);
     selectToolButton.setBounds (paintToolButton.getRight(), y, iconToolWidth, h);
 
     // The rack has no tools to pick, so zoom takes their place.
@@ -498,7 +501,7 @@ void PlaylistComponent::layOutToolStrip()
 
     if (latchedKeys.isVisible())
     {
-        latchedKeys.erase.setBounds (toolsRight + 8, y, iconToolWidth, h);
+        latchedKeys.erase.setBounds (toolsRight + PhoneLayout::gap, y, iconToolWidth, h);
         toolsRight = latchedKeys.erase.getRight();
     }
 
@@ -513,9 +516,9 @@ void PlaylistComponent::layOutToolStrip()
     // As wide as the label band, or as its word needs ("ジェネレーター" is
     // wider): the band under the last row has nothing else in it to cover.
     const auto addHeight = addRowHeight - 12;
-    addTrackButton.setBounds ((int) labelBandLeft() + 6,
+    addTrackButton.setBounds ((int) labelBandLeft() + margin,
                               (int) rowY (song.getNumGenerators()) + 6,
-                              juce::jmax (labelColumnWidth() - 12, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
+                              juce::jmax (labelColumnWidth() - 2 * margin, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
 
     layOutMeters();
     updateClipBar();

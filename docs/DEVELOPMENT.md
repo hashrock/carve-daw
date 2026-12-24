@@ -585,6 +585,9 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
   Piano Roll は Generator ウィンドウと同じもの (`GeneratorPianoRoll`) をメインウィンドウの中に置く
 - `PlaylistComponent::setCompact` でトラック名の列を細くし、音量のノブとオートメーションのレーンを出さない。
   ズームのボタンも出さない (2 本指でできる)
+- ウィンドウは浮かせない。Mixer や書き出しは、上のタブの列と下のトランスポートの間いっぱいに出し、
+  タブで行き来して「×」で閉じる (`PhoneWindowTabs`)。ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。
+  開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
 - メニューは画面の下に全幅で出す (`menuOptions`)。新しく `showMenuAsync` を呼ぶときは
   `showMenuForThisPlatform` を使うか、オプションを `menuOptions` に通す
 - 詳細 (`DetailsPane`) は下から出るシートになる。再生の帯は隠さない

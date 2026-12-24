@@ -1301,7 +1301,8 @@ target_sources(carve PRIVATE
     src/app/PatternPicker.h
     src/app/GeneratorWindow.h
     src/app/PhoneLayout.h
-    src/app/PhoneMenus.h
+    src/app/PhoneScreen.h
+    src/app/PhoneWindowTabs.h
     src/app/GeneratorSplit.h
     src/app/GeneratorSplitLayout.h
     src/app/KnobFlow.h
@@ -1426,6 +1427,7 @@ target_sources(carve PRIVATE
     src/app/GeneratorPianoRoll.cpp
     src/app/PatternPicker.cpp
     src/app/PhoneLayout.cpp
+    src/app/PhoneWindowTabs.cpp
     src/app/AnalyzerWindow.cpp
     src/app/MixCheckView.h
     src/app/MixCheckView.cpp

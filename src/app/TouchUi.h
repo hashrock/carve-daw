@@ -9,7 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "FirstFingerWait.h"
-#include "PhoneMenus.h"
+#include "PhoneScreen.h"
 #include "TouchMetrics.h"
 
 namespace carve::app
@@ -379,6 +379,13 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     window.setTitleBarButtonsRequired (juce::DocumentWindow::closeButton, true);
     window.setAlwaysOnTop (true);
 
+    // A phone has no room for one that floats.
+    if (auto* host = phoneWindowHost())
+    {
+        host->adopt (window);
+        return;
+    }
+
     // After the constructor that called this has finished sizing and placing
     // the window, whatever order it does that in.
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<juce::DocumentWindow> (&window)]
@@ -398,7 +405,7 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
 // window, which is the whole screen, follows the turn by itself.
 inline void keepWindowsOnScreen()
 {
-    if (! isTouchUi)
+    if (! isTouchUi || phoneWindowHost() != nullptr)
         return;
 
     // After iOS has moved them, whichever of us hears of the turn first.

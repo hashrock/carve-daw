@@ -67,7 +67,11 @@ namespace
         return TRANS ("Other");
     }
 
-    constexpr int categoryRowHeight = 24, categoryGap = 4;
+    constexpr int categoryGap = 4;
+
+    // Below this a pane of the two is too narrow to read. No window on a
+    // computer gets here (setResizeLimits).
+    constexpr int leastWidthForTwoPanes = 600;
 
    #if JUCE_MAC
     const char* revealName = NEEDS_TRANS ("Show in Finder");
@@ -137,12 +141,26 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
     terms.setColours (panel, text, outline);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &listStateLabel, &refreshButton, &list, &nameLabel, &authorLabel, &homepageLink, &statusLabel,
+             &listStateLabel, &refreshButton, &list })
+        listPane.addAndMakeVisible (c);
+
+    backButton.setFlat (true);
+    backButton.onClick = [this] { showDetail (false); };
+    detailPane.addChildComponent (backButton);
+
+    for (auto* c : std::initializer_list<juce::Component*> {
+             &nameLabel, &authorLabel, &homepageLink, &statusLabel,
              &progressBar, &primaryButton, &useButton, &redownloadButton, &deleteButton, &noteLabel, &terms })
-        addAndMakeVisible (c);
+        detailPane.addAndMakeVisible (c);
 
     if (! isTouchUi)
-        addAndMakeVisible (revealButton);
+        detailPane.addAndMakeVisible (revealButton);
+
+    for (auto* pane : { &listPane, &detailPane })
+    {
+        pane->setInterceptsMouseClicks (false, true);
+        addAndMakeVisible (*pane);
+    }
 
     library.addChangeListener (this);
     rebuild();
@@ -163,7 +181,7 @@ SoundLibraryComponent::~SoundLibraryComponent()
 void SoundLibraryComponent::rebuildCategoryButtons()
 {
     for (auto& b : categoryButtons)
-        removeChildComponent (b.get());
+        listPane.removeChildComponent (b.get());
     categoryButtons.clear();
 
     // One category is no choice: no buttons then.
@@ -181,7 +199,7 @@ void SoundLibraryComponent::rebuildCategoryButtons()
         b->setRadioGroupId (0x5ca7);
         b->setToggleState (shownCategory == category, juce::dontSendNotification);
         b->onClick = [this, category] { showCategory (category); };
-        addAndMakeVisible (*b);
+        listPane.addAndMakeVisible (*b);
         categoryButtons.push_back (std::move (b));
     };
 
@@ -229,7 +247,10 @@ void SoundLibraryComponent::select (const juce::String& id)
 
     for (int i = 0; i < (int) packs.size(); ++i)
         if (packs[(size_t) i].id == id)
+        {
             list.selectRow (i);
+            showDetail (true);
+        }
 }
 
 //==============================================================================
@@ -314,7 +335,8 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
     const auto& pack = packs[(size_t) row];
     const auto status = library.getStatus (pack.id);
 
-    g.fillAll (selected ? juce::Colour (0xff2c3a4e) : row % 2 == 1 ? juce::Colour (0xff202024) : panel);
+    // Alone on screen, the list has nothing beside it for a selection to be of.
+    g.fillAll (selected && ! isOnePane() ? juce::Colour (0xff2c3a4e) : row % 2 == 1 ? juce::Colour (0xff202024) : panel);
 
     auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont")
                  : pack.kind == SoundLibrary::Kind::sfz     ? juce::String ("SFZ")
@@ -383,6 +405,22 @@ void SoundLibraryComponent::selectedRowsChanged (int lastRowSelected)
         selectedId = packs[(size_t) lastRowSelected].id;
 
     updateDetail();
+}
+
+void SoundLibraryComponent::listBoxItemClicked (int, const juce::MouseEvent&)
+{
+    showDetail (true);
+}
+
+bool SoundLibraryComponent::isOnePane() const
+{
+    return getWidth() < leastWidthForTwoPanes;
+}
+
+void SoundLibraryComponent::showDetail (bool shouldShow)
+{
+    if (std::exchange (detailShown, shouldShow) != shouldShow)
+        resized();
 }
 
 //==============================================================================
@@ -564,13 +602,34 @@ void SoundLibraryComponent::paint (juce::Graphics& g)
 void SoundLibraryComponent::resized()
 {
     carve::perf::Scope perfProbe ("lib.resized");
+    const bool onePane = isOnePane();
+    listPane.setBounds (getLocalBounds());
+    detailPane.setBounds (getLocalBounds());
+    listPane.setVisible (! onePane || ! detailShown);
+    detailPane.setVisible (! onePane || detailShown);
+    backButton.setVisible (onePane);
+
     auto area = getLocalBounds().reduced (12);
+    auto left = area;
 
-    auto left = area.removeFromLeft (juce::jmin (listWidth, area.getWidth() / 2));
-    area.removeFromLeft (14);
+    // With the width to itself, each has the room for buttons a finger can hit.
+    const int categoryRowHeight = onePane ? 36 : 24;
+    const int actionRowHeight = onePane ? touchTarget::minimum : 30;
 
-    auto top = left.removeFromTop (28);
-    refreshButton.setBounds (top.removeFromRight (textFit::widthFor (refreshButton, 80, 24)).reduced (0, 2));
+    if (onePane)
+    {
+        backButton.setBounds (area.removeFromTop (touchTarget::minimum)
+                                  .removeFromLeft (backButton.getWidthForText (touchTarget::minimum, 8)));
+        area.removeFromTop (4);
+    }
+    else
+    {
+        left = area.removeFromLeft (juce::jmin (listWidth, area.getWidth() / 2));
+        area.removeFromLeft (14);
+    }
+
+    auto top = left.removeFromTop (onePane ? 40 : 28);
+    refreshButton.setBounds (top.removeFromRight (textFit::widthFor (refreshButton, 80, top.getHeight() - 4)).reduced (0, 2));
     listStateLabel.setBounds (top);
     left.removeFromTop (6);
 
@@ -608,8 +667,8 @@ void SoundLibraryComponent::resized()
 
     area.removeFromTop (6);
 
-    auto buttons = area.removeFromTop (30);
-    const auto place = [&buttons, &area] (juce::Component& c, int width)
+    auto buttons = area.removeFromTop (actionRowHeight);
+    const auto place = [&buttons, &area, actionRowHeight] (juce::Component& c, int width)
     {
         if (c.isVisible())
         {
@@ -618,7 +677,7 @@ void SoundLibraryComponent::resized()
             if (width > buttons.getWidth() && buttons.getX() != area.getX())
             {
                 area.removeFromTop (6);
-                buttons = area.removeFromTop (30);
+                buttons = area.removeFromTop (actionRowHeight);
             }
 
             c.setBounds (buttons.removeFromLeft (width));

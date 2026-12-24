@@ -19,7 +19,7 @@ void MainComponent::openExport()
 {
     if (exportWindow != nullptr)
     {
-        exportWindow->toFront (true);
+        bringForward (*exportWindow);
         return;
     }
 
@@ -126,7 +126,7 @@ void MainComponent::openSettings()
 {
     if (settingsWindow != nullptr)
     {
-        settingsWindow->toFront (true);
+        bringForward (*settingsWindow);
         return;
     }
 
@@ -196,7 +196,7 @@ SoundLibraryWindow& MainComponent::showSoundLibraryWindow()
         });
     }
 
-    soundLibraryWindow->toFront (true);
+    bringForward (*soundLibraryWindow);
     return *soundLibraryWindow;
 }
 
@@ -204,7 +204,7 @@ void MainComponent::openVideo()
 {
     if (videoWindow != nullptr)
     {
-        videoWindow->toFront (true);
+        bringForward (*videoWindow);
         return;
     }
 
@@ -299,7 +299,7 @@ void MainComponent::openMixer()
 {
     if (mixerWindow != nullptr)
     {
-        mixerWindow->toFront (true);
+        bringForward (*mixerWindow);
         return;
     }
 
@@ -477,7 +477,7 @@ void MainComponent::openPluginManager()
    #else
     if (pluginScanWindow != nullptr)
     {
-        pluginScanWindow->toFront (true);
+        bringForward (*pluginScanWindow);
         return;
     }
     auto onClose = [safe = juce::Component::SafePointer (this)]

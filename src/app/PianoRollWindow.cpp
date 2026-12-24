@@ -4,6 +4,7 @@
 #include "TimelineView.h"
 #include "AppSettings.h"
 #include "TextFit.h"
+#include "PhoneLayout.h"
 
 namespace carve::app
 {
@@ -282,12 +283,15 @@ void LyricsBar::show (const juce::String& text, int numNotes, int numWithout)
         status.setText (notesText (numNotes), juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     }
+
+    resized();   // on a phone it is as wide as it says
 }
 
 void LyricsBar::setCompact (bool shouldBeCompact)
 {
     compact = shouldBeCompact;
     field.showsKey = ! compact;
+    status.setBorderSize (juce::BorderSize<int> (1, compact ? 0 : 5, 1, compact ? 0 : 5));   // to the margin
     field.repaint();
     resized();
 }
@@ -313,7 +317,7 @@ void LyricsBar::resized()
 {
     auto area = getLocalBounds().reduced (8, 4);
     area.removeFromLeft (badgeBounds().getWidth() + 8);
-    status.setBounds (area.removeFromRight (compact ? 130 : 170));
+    status.setBounds (area.removeFromRight (compact ? widthFor (status, 0) : 170));
     area.removeFromRight (8);
     field.setBounds (area);
 }
@@ -1500,19 +1504,57 @@ void PianoRollContent::layOutZoomCorner()
     zoomCorner.toFront (false);
 }
 
+// Two rows from one margin to the other, with one gap between any two things
+// that are not joined: the pattern takes what the grid leaves it, and the lane's
+// button closes the second row under the grid's.
+void PianoRollContent::layOutToolbarForPhone()
+{
+    toolbarSeparators.clear();
+    toolbarRows = toolbarLead != nullptr ? 2 : 1;
+
+    auto rowArea = [this] (int row)
+    {
+        return juce::Rectangle<int> (0, row * toolStrip::height + toolStrip::verticalPadding, getWidth(), toolStrip::buttonHeight)
+                   .reduced (PhoneLayout::margin, 0);
+    };
+
+    auto first = rowArea (0);
+
+    if (toolbarLead != nullptr)
+    {
+        snapButton.setBounds (first.removeFromRight (iconToolWidth));
+        gridBox.setBounds (first.removeFromRight (74));
+        first.removeFromRight (PhoneLayout::gap);
+        toolbarLead->setBounds (first);
+    }
+
+    auto tools = rowArea (toolbarRows - 1);
+    laneButton.setBounds (tools.removeFromRight (iconToolWidth));
+
+    for (auto* button : std::initializer_list<juce::Component*> { &drawToolButton, &selectToolButton, &pitchToolButton })
+        if (button->isVisible())
+            button->setBounds (tools.removeFromLeft (iconToolWidth));
+
+    for (auto* button : std::initializer_list<juce::Component*> { &latchedKeys.erase, &pasteButton })
+        if (button->isVisible())
+        {
+            tools.removeFromLeft (PhoneLayout::gap);
+            button->setBounds (tools.removeFromLeft (iconToolWidth));
+        }
+}
+
 void PianoRollContent::layOutToolbar()
 {
+    if (compact)
+    {
+        layOutToolbarForPhone();
+        return;
+    }
+
     struct Item { juce::Component* component; int width; int gap; };
     std::vector<std::vector<Item>> groups;
 
-    // On a phone the grid goes beside the pattern, which gives up the width
-    // for it, or the tools would run to a third line.
-    const bool gridBesideLead = compact && toolbarLead != nullptr;
-
-    if (gridBesideLead)
-        groups.push_back ({ { toolbarLead, juce::jmin (toolbarLeadWidth, getWidth() - 12 - 8 - 74 - iconToolWidth), 8 },
-                            { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, separatorGap } });
-    else if (toolbarLead != nullptr)
+    if (toolbarLead != nullptr)
         groups.push_back ({ { toolbarLead, toolbarLeadWidth, separatorGap } });
 
     if (pitchToolButton.isVisible())
@@ -1521,10 +1563,7 @@ void PianoRollContent::layOutToolbar()
     else
         groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
     groups.push_back ({ { &latchedKeys.erase, iconToolWidth, 6 }, { &pasteButton, iconToolWidth, separatorGap } });
-    groups.push_back ({ { &laneButton, iconToolWidth, separatorGap } });
-
-    if (! gridBesideLead)
-        groups.push_back ({ { &gridHeader, widthFor (gridHeader, 32), 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
+    groups.push_back ({ { &gridHeader, widthFor (gridHeader, 32), 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
     groups.push_back ({ { &quantiseButton, widthFor (quantiseButton, 78, toolStrip::buttonHeight), 6 } });
 
     const int left = 6;

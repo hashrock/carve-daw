@@ -173,6 +173,13 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onExport = [this] { openExport(); };
+    addChildComponent (phoneWindows);
+    phoneWindows.onWindowsChanged = [this]
+    {
+        phoneWindows.setVisible (phone && phoneWindows.hasWindows());
+        resized();
+    };
+
     transportBar->onBack = [this] { setPhoneView (PhoneView::playlist); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
@@ -942,7 +949,7 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
 
     retargetPatternEditors();
     generatorWindow->showTab (tab);
-    generatorWindow->toFront (true);
+    bringForward (*generatorWindow);
 }
 
 void MainComponent::retargetPatternEditors()
@@ -1325,6 +1332,8 @@ void MainComponent::setPhoneLayout (bool shouldBePhone)
 
     playlist.setCompact (phone);
     phoneWindow() = phone ? this : nullptr;
+    phoneWindows.setActive (phone);
+    phoneWindows.setVisible (phone && phoneWindows.hasWindows());
     showPhoneView();
 }
 
@@ -1332,9 +1341,12 @@ void MainComponent::layOutForPhone()
 {
     const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
                                                .topBarHeight = transportBar->getHeightForWidth (getWidth()),
+                                               .tabsHeight = phoneWindows.hasWindows() ? PhoneWindowTabs::preferredHeight : 0,
                                                .details = detailsSlide });
     auto& strip = transportBar->getTransportStrip();
 
+    phoneWindows.setBounds (places.tabs);
+    phoneWindows.setWindowArea (localAreaToGlobal (places.window));
     transportBar->setBounds (places.topBar);
     playlist.setToolbarInset (0);
     playlistViewport.setBounds (places.view);

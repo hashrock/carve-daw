@@ -1,5 +1,7 @@
 #include "GeneratorPianoRoll.h"
 
+#include "PhoneLayout.h"
+
 #include "DrumPadGrid.h"
 #include "plugins/InstrumentData.h"
 #include "plugins/InstrumentTargets.h"
@@ -48,6 +50,14 @@ void GeneratorPianoRoll::setGenerator (const std::optional<model::Generator>& ge
         setModelledPhonemes (nullptr);
 
     setPattern (std::move (newPattern));
+}
+
+void GeneratorPianoRoll::setCompact (bool shouldBeCompact)
+{
+    if (shouldBeCompact)
+        patternPicker.setListGap (PhoneLayout::gap);
+
+    PianoRollContent::setCompact (shouldBeCompact);
 }
 
 void GeneratorPianoRoll::refresh (const std::optional<model::Generator>& generator,

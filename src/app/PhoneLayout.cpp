@@ -13,8 +13,10 @@ PhoneLayout PhoneLayout::layOut (const Request& request)
     PhoneLayout result;
     auto area = request.area;
 
-    result.topBar = area.removeFromTop (request.topBarHeight);
+    result.tabs = area.removeFromTop (request.tabsHeight);
     result.transport = area.removeFromBottom (transportHeight);
+    result.window = area;
+    result.topBar = area.removeFromTop (request.topBarHeight);
     result.view = area;
 
     const auto height = juce::jlimit (0, sheetHeight, area.getHeight() - leastViewLeft);
