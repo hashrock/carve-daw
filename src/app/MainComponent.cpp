@@ -312,7 +312,12 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     playlist.onNewFlipbook = [this] (const juce::String& generatorId, double startBeat, double lengthBeats)
     {
         if (auto generator = song.findGenerator (generatorId))
-            generatorController->newFlipbook (*generator, startBeat, lengthBeats);
+        {
+            if (generator->showsPictures())
+                generatorController->newFlipbook (*generator, startBeat, lengthBeats);
+            else
+                generatorController->newOverlayClip (*generator, startBeat, lengthBeats);
+        }
     };
 
     clipProperties.onEditFlipbook = [this] (const juce::File& file)
@@ -906,7 +911,7 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
 {
     // A video track has no instrument and no patterns: everything about it
     // is on the playlist and in the clip panel, so there is no window to open.
-    if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
+    if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisual())
         return;
 
     if (generatorWindow == nullptr)

@@ -110,7 +110,10 @@ VisualClip Playlist::addVisualClip (const Generator& generator, const juce::File
     clip.setProperty (ids::generatorId, generator.getId(), nullptr);
     clip.setProperty (ids::start, VisualClip::clampStart (startBeats), nullptr);
     clip.setProperty (ids::length, VisualClip::clampLength (lengthBeats), nullptr);
-    FileRef::setFile (clip, file, nullptr);
+
+    if (file != juce::File())
+        FileRef::setFile (clip, file, nullptr);
+
     state.appendChild (clip, um);
     return VisualClip (clip);
 }

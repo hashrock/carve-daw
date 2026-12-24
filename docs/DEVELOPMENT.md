@@ -440,7 +440,8 @@ $BIN --list-device-types          # このビルドのオーディオデバイ�
 `--check-video` はエンジンを使わず、赤 (上) / 青 (下) の画面に白い棒が流れる
 2 秒の映像と左右で違うトーンを、アプリの書き出しと同じエンコーダで書く
 (`tests/VideoExportCheck.cpp`)。拡張子はエンコーダの形式に置き換わる (WebM に
-落ちたなら `.webm`)。エンコーダがない環境では理由を出して終了コード 2。
+落ちたなら `.webm`)。縦長のもの (`-portrait`) と、曲から描いたもの (ピアノロール・スペクトラム・
+文字。`-overlays`) も並べて書く。エンコーダがない環境では理由を出して終了コード 2。
 書いたファイルは `scripts/check-video-file.sh <file> [映像コーデック] [音声コーデック]`
 で ffprobe / ffmpeg に通し、コーデック・長さ・サイズ・左上が赤で左下が青
 (= 上下逆や BGR/RGB の取り違えがない) を確かめる。Windows / Linux の CI でも回る。
@@ -551,7 +552,7 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 `kernels` はさらに CMake でも閉じている: `carve-kernels` のインクルードパスには JUCE の一部のモジュールと
 `src/kernels` しかなく、GUI や上の層のヘッダを読もうとするとコンパイルが通らない。
 `scripts/check-layers.py` がこれを検査し、CI (`test.yml`) で走る。いま認めている例外はスクリプトの
-`EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` を読む件、
+`EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` と `model/VisualNotes.h` を読む件、
 `RenderMain.cpp` が `tests/` の検査を読む件)。下の層が上の型を 1 つだけ必要とするときは、その型を
 下の層へ移して上の層では `using` で同じ名前を残す (`plugins/EffectId.h`、`voice/VoiceStyle.h`)。
 
@@ -649,7 +650,8 @@ MIDI 録音はするが、オーディオは録音しない。`src/app/AudioDevi
    一度出したら変えない。
 2. `src/model/GeneratorTypes.cpp`: 型の表 (`GeneratorTypeInfo`) に行を足す。family (instrument /
    audio / visual)、パッド、タイピングキーボードの基準音、プラグインの状態を持つか、
-   歌詞を歌うか、どのコントローラー曲線を読むか、音符の再生モード / 奏法を読むか。
+   歌詞を歌うか、どのコントローラー曲線を読むか、音符の再生モード / 奏法を読むか、
+   visual なら何を描くか (`VisualContent`。描くのは `src/visual/SongOverlays.cpp`)。
    書かなかった項目は「できない」側になる。
 3. `src/app/GeneratorController.cpp` の `generatorChoices`: 追加メニューの項目
    (ID は他と重ねない)。`NEEDS_TRANS` の文字列は `src/app/Translations_ja.h` に訳を足し、

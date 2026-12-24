@@ -95,7 +95,7 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
             g.setFont (uiFont (timelineTextHeight));
             g.drawText (generator.isReference() ? TRANS ("Reference: solo it to hear it from its start")
                         : generator.isAudio() ? TRANS ("Audio track: plays in Song mode")
-                        : generator.isVisualSampler() ? TRANS ("Pictures: show in Song mode") : TRANS ("No pattern"),
+                        : generator.isVisual() ? TRANS ("Pictures: show in Song mode") : TRANS ("No pattern"),
                         band.withLeft (juce::jmax (band.getX(), labelBandRight()) + 8.0f).toNearestInt(),
                         juce::Justification::centredLeft);
             continue;

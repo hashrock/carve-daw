@@ -88,6 +88,9 @@ constexpr GeneratorChoice generatorChoices[]
     { 21, "Sampler",      "SFZ Player",     NEEDS_TRANS ("sample library (.sfz)"), model::Generator::sfzType,  "SFZ",         true },
     { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
     { 20, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      false },
+    { 22, NEEDS_TRANS ("Visual"),       "Piano Roll",     NEEDS_TRANS ("the song's notes going by"), model::Generator::visualPianoRollType, "Piano Roll", false },
+    { 23, NEEDS_TRANS ("Visual"),       "Spectrum",       NEEDS_TRANS ("the mix, as bars or a line"), model::Generator::visualSpectrumType, "Spectrum",   false },
+    { 24, NEEDS_TRANS ("Visual"),       "Text",           NEEDS_TRANS ("words over the picture"), model::Generator::visualTextType, "Text",       false },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
@@ -372,9 +375,49 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
     selectedPatternId = generator.playsPatterns()
                             ? generator.createPattern (&undoManager, newPatternLengthBeats()).getId()
                             : juce::String();
+
+    if (generator.isVisual() && ! generator.showsPictures())
+    {
+        // In front of the pictures, which it is there to be seen over: a new
+        // row goes in at the bottom, behind them all.
+        const auto generators = song.getGenerators();
+        const auto topmost = std::find_if (generators.begin(), generators.end(),
+                                           [] (const model::Generator& g) { return g.isVisual(); });
+        song.moveGenerator (generator, (int) std::distance (generators.begin(), topmost), &undoManager);
+
+        // The notes and the spectrum all the way through; words, a bar.
+        if (generator.getVisualContent() == model::VisualContent::text)
+        {
+            const auto slot = model::findPictureSlot (song, generator, getPlayheadBeat ? getPlayheadBeat() : 0.0);
+            addOverlayClip (generator, slot.startBeat, slot.lengthBeats);
+        }
+        else
+        {
+            const auto bar = song.getTimeSigAt (0.0).getBeatsPerBar();
+            addOverlayClip (generator, 0.0, juce::jmax (4.0 * bar, song.getLengthBeats()));
+        }
+
+        if (onPicturePlaced)
+            onPicturePlaced();
+    }
+
     refresh();
     fireSelectionChanged();
     return generator;
+}
+
+void GeneratorController::addOverlayClip (const model::Generator& generator, double startBeat, double lengthBeats)
+{
+    auto clip = song.getPlaylist().addVisualClip (generator, {}, startBeat, lengthBeats, &undoManager);
+
+    if (generator.getVisualContent() == model::VisualContent::text)
+        model::VisualLook (clip.state).setText (TRANS ("Text"), &undoManager);
+}
+
+void GeneratorController::newOverlayClip (const model::Generator& generator, double startBeat, double lengthBeats)
+{
+    undoManager.beginNewTransaction();
+    addOverlayClip (generator, startBeat, lengthBeats);
 }
 
 //==============================================================================
@@ -1483,7 +1526,7 @@ model::Generator GeneratorController::loadPicture (std::optional<model::Generato
     // lands. With anything else selected a new video track takes it, as a
     // sample with no sampler to take it makes a new sampler, and as a picture
     // dropped on a row of sound does on the playlist.
-    if (generator && generator->isVisualSampler())
+    if (generator && generator->showsPictures())
         undoManager.beginNewTransaction();
     else
         generator = addGenerator ("Video", model::Generator::visualSamplerType, nullptr);
@@ -1631,7 +1674,7 @@ juce::File GeneratorController::getGifBrowseDirectory() const
 
 std::optional<model::Generator> GeneratorController::findVideoTrack() const
 {
-    const auto isVideo = [] (const model::Generator& generator) { return generator.getTypeInfo().family == model::GeneratorFamily::visual; };
+    const auto isVideo = [] (const model::Generator& generator) { return generator.showsPictures(); };
 
     if (auto selected = getSelectedGenerator(); selected && isVideo (*selected))
         return selected;
@@ -2450,7 +2493,7 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
 
     // A video track's one thing to make here: its pictures come from the
     // browser or a file, but a flipbook is drawn from nothing.
-    if (generator->isVisualSampler())
+    if (generator->showsPictures())
     {
         menu.addItem (6, TRANS ("New Flipbook..."));
         menu.addItem (9, TRANS ("Load GIF..."));

@@ -149,6 +149,7 @@ public:
 
     // The paint tool on a video track's row: a new flipbook over that stretch
     // of it, which the host makes, places and opens.
+    // (On a piano roll's, a spectrum's or a text's row, a clip of that.)
     std::function<void (const juce::String& generatorId, double startBeat, double lengthBeats)> onNewFlipbook;
 
     // The button on an audio track with nothing on it yet: the host picks the

@@ -440,8 +440,10 @@ set(CARVE_CORE_SOURCES
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/VisualSampler.h
+    src/model/VisualNotes.h
     src/model/GeneratorTypes.cpp
     src/model/VisualSampler.cpp
+    src/model/VisualNotes.cpp
     src/visual/Flipbook.h
     src/visual/Flipbook.cpp
     src/visual/FlipbookImport.h
@@ -451,7 +453,11 @@ set(CARVE_CORE_SOURCES
     src/visual/MediaCache.h
     src/visual/MediaCache.cpp
     src/visual/VisualRenderer.h
+    src/visual/SongOverlays.h
+    src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
+    src/visual/SongOverlays.cpp
+    src/visual/Spectrum.cpp
     src/model/DemoSong.h
     src/model/DemoSong.cpp
     src/model/SampleSongs.h
@@ -1674,11 +1680,14 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
+        src/model/VisualNotes.cpp
         src/visual/Flipbook.cpp
         src/visual/FlipbookImport.cpp
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/SongOverlays.cpp
+        src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp
@@ -1732,6 +1741,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/KoreanTests.cpp
         tests/VisualSamplerTests.cpp
         tests/VisualLayerTests.cpp
+        tests/VisualOverlayTests.cpp
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
@@ -2045,6 +2055,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split
         src/model/VisualSampler.cpp
+        src/model/VisualNotes.cpp
         src/model/SampleSongs.cpp
         src/model/DemoSong.cpp
         src/visual/Flipbook.cpp
@@ -2052,6 +2063,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/SongOverlays.cpp
+        src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp

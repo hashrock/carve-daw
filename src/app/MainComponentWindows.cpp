@@ -225,6 +225,7 @@ void MainComponent::openVideo()
     auto& view = videoWindow->getView();
     view.getPositionSeconds = [this] { return getPlayheadSeconds(); };
     view.getScene = [this]() -> const visual::VisualScene& { return getVisualScene(); };
+    view.getSpectrum = [this] { return getHeardSpectrum(); };
     view.onChooseShape = [this] (model::Song::VideoShape shape)
     {
         if (shape == song.getVideoShape())
@@ -251,12 +252,29 @@ const visual::VisualScene& MainComponent::getVisualScene()
         // clip panel's preview and the clips' thumbnails read them too.
         std::vector<juce::File> files;
         for (const auto& clip : song.getPlaylist().getVisualClips())
-            files.push_back (clip.getFile());
+            if (clip.namesFile())
+                files.push_back (clip.getFile());
         visual::getSharedMediaCache().retainOnly (files);
         visualSceneIsStale = false;
     }
 
     return visualScene;
+}
+
+visual::SpectrumLevels MainComponent::getHeardSpectrum() const
+{
+    if (analyzer == nullptr)
+        return {};
+
+    constexpr auto count = visual::spectrumSamplesNeeded;
+    static_assert (count <= plugins::MasterAnalyzer::ringSize);
+    std::vector<float> left ((size_t) count), right ((size_t) count);
+    analyzer->copyRecentSamples (left.data(), right.data(), count);
+
+    for (size_t i = 0; i < left.size(); ++i)
+        left[i] = 0.5f * (left[i] + right[i]);
+
+    return visual::spectrumAt (left.data(), count, analyzer->getReadings().sampleRate);
 }
 
 void MainComponent::videoChanged()
@@ -268,7 +286,7 @@ void MainComponent::videoChanged()
 
     const auto generators = song.getGenerators();
     transportBar->setVideoAvailable (std::any_of (generators.begin(), generators.end(),
-                                                  [] (const model::Generator& g) { return g.isVisualSampler(); }));
+                                                  [] (const model::Generator& g) { return g.isVisual(); }));
 }
 
 void MainComponent::wireEffectWindows()

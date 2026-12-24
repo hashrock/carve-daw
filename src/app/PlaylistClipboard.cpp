@@ -164,7 +164,7 @@ std::optional<model::Generator> PlaylistComponent::rowForPastedMedia (const juce
         return std::nullopt;
 
     if ((first.hasType (model::ids::AUDIOCLIP) && aimed.isAudio())
-         || (first.hasType (model::ids::VISUALCLIP) && aimed.isVisualSampler()))
+         || (first.hasType (model::ids::VISUALCLIP) && model::VisualClip (first).fitsOn (aimed)))
         return aimed;
 
     return std::nullopt;
@@ -218,7 +218,7 @@ void PlaylistComponent::pasteClips()
         {
             const model::VisualClip source (entry);
 
-            if (! generator->isVisualSampler() || ! isRangeFree (*generator, start, source.getLength()))
+            if (! source.fitsOn (*generator) || ! isRangeFree (*generator, start, source.getLength()))
                 continue;
 
             // The clipboard copy is the node itself, so look and all come

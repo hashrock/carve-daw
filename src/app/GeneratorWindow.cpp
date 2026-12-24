@@ -280,8 +280,10 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
     {
         // Never opened for one (see MainComponent::openGeneratorWindow),
         // but an open window follows the selection onto it.
-        showInfo (TRANS ("Video track: drag pictures from the browser or Finder onto its row. "
-                         "Select a picture clip to set how it looks."));
+        showInfo (generator && ! generator->showsPictures()
+                      ? TRANS ("Select a clip on its row to set what it shows and where.")
+                      : TRANS ("Video track: drag pictures from the browser or Finder onto its row. "
+                               "Select a picture clip to set how it looks."));
     }
     else if (kind == Kind::none)
     {

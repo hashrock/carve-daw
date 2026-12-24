@@ -987,7 +987,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         // and ⌘D chains them, without having to find them first.
         clearSelection();
 
-        if (song.getGenerator (row).isVisualSampler())
+        if (song.getGenerator (row).isVisual())
         {
             // Only where there is room: a click inside a clip is handled above.
             if (! isRangeFree (song.getGenerator (row), snapFine (clickBeat), fineStep()))

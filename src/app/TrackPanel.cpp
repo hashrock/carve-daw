@@ -17,7 +17,7 @@ TrackPanel::TrackPanel (juce::UndoManager& um) : undoManager (um)
     note.setFont (uiFont (fonts::small));
     note.setJustificationType (juce::Justification::centredTop);
     note.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
-    note.setText (TRANS ("A video track makes no sound: nothing to mix"), juce::dontSendNotification);
+    note.setText (TRANS ("A visual track makes no sound: nothing to mix"), juce::dontSendNotification);
     addChildComponent (title);
     addChildComponent (note);
 

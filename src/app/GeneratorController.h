@@ -271,6 +271,10 @@ public:
     // window at a time.
     void newFlipbook (model::Generator, double startBeat, std::optional<double> lengthBeats = std::nullopt);
 
+    // A clip on a piano roll's, a spectrum's or a text's row, drawn over the
+    // stretch given.
+    void newOverlayClip (const model::Generator&, double startBeat, double lengthBeats);
+
     // The export's Draw or Load a GIF, for a song with nothing to watch: a new
     // flipbook, or a GIF from a file, on the video track selected, else the
     // song's first, else a new one, at the playhead.
@@ -336,6 +340,9 @@ private:
     double newPatternLengthBeats() const;
     model::Generator addGenerator (const juce::String& name, const juce::String& type,
                                    const juce::PluginDescription* description);
+
+    // newOverlayClip, in the transaction already open.
+    void addOverlayClip (const model::Generator&, double startBeat, double lengthBeats);
 
     // The sampler side. A sample is picked with a file chooser (or a drop);
     // there is no key-zone editor, so one sample covers the whole keyboard and
