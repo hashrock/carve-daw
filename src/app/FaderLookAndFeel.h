@@ -154,6 +154,19 @@ public:
         g.drawFittedText (button.getButtonText(), area.reduced (4, 0), juce::Justification::centred, 1, 0.8f);
     }
 
+    // A fader that is moved from where it is goes its whole travel in 250
+    // pixels unless told otherwise, however long it is. Under a finger, which
+    // is on the cap, it has to go exactly as far as the finger does.
+    juce::Slider::SliderLayout getSliderLayout (juce::Slider& slider) override
+    {
+        const auto layout = CarveLookAndFeel::getSliderLayout (slider);
+
+        if (isTouchUi && slider.getSliderStyle() == juce::Slider::LinearVertical && layout.sliderBounds.getHeight() > 0)
+            slider.setMouseDragSensitivity (layout.sliderBounds.getHeight());
+
+        return layout;
+    }
+
     int getSliderThumbRadius (juce::Slider& slider) override
     {
         // How far the travel stops short of the ends: half a cap, so the cap
