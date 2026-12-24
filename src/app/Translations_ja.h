@@ -669,7 +669,7 @@ R"ja(
 "Could not read <file> as a UTAU sequence." = "<file> を UTAU のシーケンス（UST）として読み込めませんでした。"
 "The UST is at <ust> BPM and the song at <song> BPM: the notes keep their beats." = "UST のテンポは <ust> BPM、曲は <song> BPM です。ノートは拍の位置のまま読み込みました。"
 "Attack and decay on <n> notes were not read." = "<n> 個のノートの attack / decay は読み込んでいません。"
-"The start point (STP) on <n> notes was not read." = "<n> 個のノートの STP（原音の再生開始位置）は読み込んでいません。"
+"The start point (STP) on <n> notes is too far in, and was not read." = "<n> 個のノートの STP（原音の再生開始位置）は、150 ms を超えるため読み込んでいません。"
 "Modulation on <n> notes was not read." = "<n> 個のノートのモジュレーション（Modulation）は読み込んでいません。"
 "Flags on <n> notes were not read." = "<n> 個のノートのフラグは読み込んでいません。"
 "The old-style (Mode1) pitch on <n> notes was not read." = "<n> 個のノートの旧形式（Mode1）のピッチは読み込んでいません。"

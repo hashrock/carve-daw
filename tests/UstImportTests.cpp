@@ -204,6 +204,56 @@ TEST_CASE ("A UST's preutterance and overlap, against the oto.ini's", "[ust]")
     CHECK (notes[1].getSingParam (P::overlap) == 0);    // not in the UST
 }
 
+TEST_CASE ("A UST's start point moves the sound as UTAU leaves its head out", "[ust]")
+{
+    using P = model::Note::SingParam;
+    const auto noteWith = [] (const juce::String& extra)
+    {
+        const auto parsed = voice::ust::parse ("[#SETTING]\nTempo=120\n[#0000]\nLength=480\nLyric=a\nNoteNum=60\n" + extra + "\n");
+        REQUIRE (parsed);
+        return *parsed;
+    };
+    const voice::ust::OtoTiming oto = [] (const juce::String&, const juce::String&, int) { return std::optional (std::pair (100.0, 40.0)); };
+    const auto offsetsOf = [] (const model::Pattern& pattern)
+    {
+        const auto note = pattern.getNotes()[0];
+        return std::pair (note.getSingParam (P::preutter), note.getSingParam (P::overlap));
+    };
+    const auto apply = [] (const voice::ust::ImportedUst& ust, model::Pattern& pattern, const voice::ust::OtoTiming& otoTiming)
+    {
+        voice::ust::ApplyOptions options;
+        options.otoTiming = otoTiming;
+        voice::ust::applyToPattern (ust, pattern, options, nullptr);
+    };
+    Fixture f;
+
+    // The oto.ini's own timing: the start point alone, voicebank or none.
+    apply (noteWith ("StartPoint=30"), f.pattern, {});
+    CHECK (offsetsOf (f.pattern) == std::pair (30, 30));
+    apply (noteWith ("StartPoint=-20"), f.pattern, oto);
+    CHECK (offsetsOf (f.pattern) == std::pair (-20, -20));
+
+    // The preutterance shortened by what is left out: the consonant stays
+    // where it was, twice as long or not.
+    apply (noteWith ("StartPoint=30\nPreUtterance=70\nVoiceOverlap=10"), f.pattern, oto);
+    CHECK (offsetsOf (f.pattern) == std::pair (0, 0));
+    apply (noteWith ("StartPoint=60\nPreUtterance=70\nVelocity=0"), f.pattern, oto);
+    CHECK (offsetsOf (f.pattern) == std::pair (0, 60));
+
+    // Those two together or not at all, and once there is a voicebank to ask.
+    const auto stated = noteWith ("StartPoint=50\nPreUtterance=70");
+    apply (stated, f.pattern, {});
+    CHECK (offsetsOf (f.pattern) == std::pair (0, 0));
+    CHECK (voice::ust::applyTiming (stated, f.pattern, oto, nullptr) == 1);
+    CHECK (offsetsOf (f.pattern) == std::pair (20, 50));
+
+    // Too far in to be this: said, and left out.
+    const auto tooFar = noteWith ("StartPoint=400");
+    CHECK (tooFar.numWithStartPoint == 1);
+    apply (tooFar, f.pattern, oto);
+    CHECK (offsetsOf (f.pattern) == std::pair (0, 0));
+}
+
 namespace
 {
 // Notes straight after each other, each with these lines of its own; an empty
@@ -338,13 +388,13 @@ TEST_CASE ("A UST's envelopes are the pattern's dynamics", "[ust]")
 
 TEST_CASE ("What a UST says that is not read is said, with how many notes", "[ust]")
 {
-    const auto plain = voice::ust::parse (notesWith ({ "StartPoint=0.00\nModulation=0\nFlags=", "StartPoint=\nModuration=0" }));
+    const auto plain = voice::ust::parse (notesWith ({ "StartPoint=42\nModulation=0\nFlags=", "StartPoint=\nModuration=0" }));
     REQUIRE (plain);
     CHECK (plain->numWithStartPoint == 0);
     CHECK (plain->numWithModulation == 0);
     CHECK (app::describeUstLeftOut ({ *plain }).isEmpty());
 
-    const auto parsed = voice::ust::parse (notesWith ({ "StartPoint=42\nModulation=40", "StartPoint=-3.5\nModuration=30", "Modulation=-20",
+    const auto parsed = voice::ust::parse (notesWith ({ "StartPoint=420\nModulation=40", "StartPoint=-350\nModuration=30", "Modulation=-20",
                                                         "Envelope=0,5,35,0,60,60,0" }));
     REQUIRE (parsed);
     CHECK (parsed->numWithStartPoint == 2);
@@ -352,7 +402,7 @@ TEST_CASE ("What a UST says that is not read is said, with how many notes", "[us
 
     // One line for each kind, over all the parts.
     CHECK (app::describeUstLeftOut ({ *parsed, *plain, *parsed })
-           == juce::StringArray { "The start point (STP) on 4 notes was not read.",
+           == juce::StringArray { "The start point (STP) on 4 notes is too far in, and was not read.",
                                   "Modulation on 6 notes was not read." });
 }
 

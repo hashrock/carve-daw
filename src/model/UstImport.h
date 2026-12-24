@@ -21,6 +21,11 @@
 //                            the note's preutterance and overlap offsets,
 //                            against what the voicebank's oto.ini says --
 //                            only when the voicebank is at hand to ask
+//   StartPoint               UTAU's STP, how much of the sound's head is left
+//                            out: added to both of those offsets, which puts
+//                            the consonant and the end of the crossfade where
+//                            UTAU has them. What UTAU leaves out is still sung,
+//                            under the crossfade
 //   PBS, PBW, PBY, PBM       the Mode2 pitch: what the note's line is, drawn
 //   VBR                      its vibrato, drawn the same way (exactly as
 //                            UTAU shapes it, which the voice's own vibrato
@@ -40,8 +45,8 @@
 // An OpenUtau project (.ustx) is read into the same thing, one for each of its
 // tracks (parseProject, UstxImport.cpp).
 //
-// Not read: Modulation, Flags, StartPoint, and the old Mode1 pitch (PitchBend=)
-// -- counted, so the importer can say so (app::describeUstLeftOut). Only on the
+// Not read: Modulation, Flags, a StartPoint further in than those offsets go,
+// and the old Mode1 pitch (PitchBend=) -- counted, so the importer can say so (app::describeUstLeftOut). Only on the
 // notes where they say something: UTAU writes Modulation=0 on every note.
 namespace carve::voice::ust
 {
@@ -91,6 +96,7 @@ struct ImportedUst
         juce::String lyric;
         int consonant = 0;                    // Note::SingParam::consonant
         std::optional<double> preutterMs, overlapMs;
+        double startPointMs = 0.0;            // StartPoint; 0 for one too far in to read
         int preutterDelta = 0, overlapDelta = 0;   // ms away from the oto.ini's: how a .ustx says it
         std::vector<PitchPoint> pitchPoints;  // empty: none of its own
         std::optional<Vibrato> vibrato;

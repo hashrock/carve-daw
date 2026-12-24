@@ -82,7 +82,7 @@ inline juce::StringArray describeUstLeftOut (const std::vector<voice::ust::Impor
     };
 
     say (&Ust::numWithEnvelope, TRANS ("Attack and decay on <n> notes were not read."));
-    say (&Ust::numWithStartPoint, TRANS ("The start point (STP) on <n> notes was not read."));
+    say (&Ust::numWithStartPoint, TRANS ("The start point (STP) on <n> notes is too far in, and was not read."));
     say (&Ust::numWithModulation, TRANS ("Modulation on <n> notes was not read."));
     say (&Ust::numWithFlags, TRANS ("Flags on <n> notes were not read."));
     say (&Ust::numWithMode1Pitch, TRANS ("The old-style (Mode1) pitch on <n> notes was not read."));

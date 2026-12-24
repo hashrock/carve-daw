@@ -7,6 +7,7 @@ Length=480
 Lyric=a
 NoteNum=60
 StartPoint=42
+PreUtterance=60
 Modulation=40
 Envelope=0,5,20,0,100,100,100,%,68
 [#0001]

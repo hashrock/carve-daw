@@ -458,7 +458,12 @@ std::optional<ImportedUst> parse (const juce::String& text)
         if (valueOf (keys, "PitchBend").trim().isNotEmpty() && note.pitchPoints.empty())
             ++ust.numWithMode1Pitch;
 
-        if (std::abs (numberIfSet (keys, "StartPoint").value_or (0.0)) > 1.0e-9)
+        // One past the offsets' range is there to sing another part of the
+        // recording, which moving the note's sound does not do.
+        if (const auto startPoint = numberIfSet (keys, "StartPoint").value_or (0.0);
+            std::abs (startPoint) <= model::Note::maxSingParam (model::Note::SingParam::preutter))
+            note.startPointMs = startPoint;
+        else
             ++ust.numWithStartPoint;
 
         note.envelope = envelopeIn (valueOf (keys, "Envelope"));
@@ -497,19 +502,31 @@ namespace
     // A UST's own stand in for the oto.ini's, and UTAU stretches them with the
     // consonant velocity as it would the oto.ini's; Carve's are offsets added
     // after that stretch, and so are a .ustx's.
+    //
+    // Its StartPoint skips that much of the stretched sound and leaves the
+    // preutterance as it is (when UTAU itself shortens a preutterance, it adds
+    // what it took to the StartPoint, for the consonant to stay put). Here a
+    // longer preutterance brings the consonant forward by as much, and with the
+    // overlap as much longer too, the crossfade ends where it did. A note whose
+    // own preutterance cannot be read yet has neither: UTAU's users shorten the
+    // one by the other, and half of that is worse than none.
     bool writeTiming (const ImportedUst& ust, size_t index, model::Note& note, const OtoTiming& otoTiming, juce::UndoManager* um)
     {
         using SingParam = model::Note::SingParam;
         const auto& u = ust.notes[index];
-        auto preutter = (double) u.preutterDelta, overlap = (double) u.overlapDelta;
+        const auto statesTiming = u.preutterMs || u.overlapMs;
+        const auto startPoint = statesTiming ? 0.0 : u.startPointMs;
+        auto preutter = u.preutterDelta + startPoint, overlap = u.overlapDelta + startPoint;
 
-        if (otoTiming && (u.preutterMs || u.overlapMs))
+        if (otoTiming && statesTiming)
         {
             const auto follows = index > 0 && model::singing::followsOn (ust.notes[index - 1].start, ust.notes[index - 1].length, u.start);
 
             if (const auto oto = otoTiming (u.lyric, follows ? ust.notes[index - 1].lyric : juce::String(), u.pitch))
             {
                 const auto stretch = std::pow (2.0, u.consonant / 100.0);
+                preutter += u.startPointMs;
+                overlap += u.startPointMs;
 
                 if (u.preutterMs)
                     preutter += (*u.preutterMs - oto->first) * stretch;
