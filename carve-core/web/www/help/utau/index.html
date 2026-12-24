@@ -5,6 +5,33 @@
 <title>UTAU のしくみ — Carve DAW ヘルプ</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="../help.css">
+<style>
+/* Below the header, which stays in view too, and scrolling inside a window
+   too low for it. */
+.help-editor.utau-panel { width: 612px; top: 60px; max-height: calc(100vh - 72px); overflow-y: auto; }
+.utau-panel p { margin: 0; }
+.utau-panel canvas { margin: 0; }
+.utau-panel #roll { height: 220px; touch-action: pan-x; cursor: pointer; }
+.utau-panel #wave { height: 90px; }
+.utau-panel #status { min-height: 1.4em; }
+.utau-panel #status.error { color: var(--error); }
+.utau-panel .lyrics { display: flex; gap: 8px; align-items: center; }
+.utau-panel .lyrics input { flex: 1; min-width: 0; }
+.utau-panel #recording .row { margin-bottom: 6px; }
+.utau-panel #recording-name { margin-right: auto; }
+.utau-panel .numbers { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+.utau-panel .numbers span { border-left: 8px solid; padding-left: 5px; }
+.utau-panel .numbers b { color: var(--text); font-weight: 500; }
+.utau-panel .numbers .blank { border-color: #5a78dc; }
+.utau-panel .numbers .fixed { border-color: #e67896; }
+.utau-panel .numbers .preutter { border-color: #ff6b5e; }
+.utau-panel .numbers .overlap { border-color: #6fce7d; }
+.help-editor.utau-panel .controls { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+@media (max-width: 1100px) {
+  .help-layout { grid-template-columns: minmax(0, 1fr); }
+  .help-editor.utau-panel { width: auto; max-height: none; min-width: 0; }
+}
+</style>
 </head>
 <body class="help">
 <header class="help-header">
@@ -22,9 +49,10 @@ UTAU は、人の声の録音をつなぎ合わせて、歌詞を歌わせる楽
 Piano Roll にノートを置いて歌詞を書くと、ボイスバンクの持ち主の声で、そのノートの高さと長さで歌います。
 </p>
 <p class="note">
-このページには、音を試すパネルがありません。
+このページのパネルは、あなたのパソコンにあるボイスバンクで歌います。
 ボイスバンクは作った人ごとに配り方や使い方の決まり (利用規約) があり、Web のページに入れて配ることができないためです。
-アプリで、自分で手に入れたボイスバンクを読み込んで試してください。
+フォルダーを選ぶと、ファイルはこのブラウザーの中だけで読まれます。どこにも送りません。
+歌えるのは日本語のボイスバンク (単独音、連続音、CVVC) です。zip で配られているものは、先に展開してください。
 </p>
 
 <h2>ボイスバンク</h2>
@@ -49,6 +77,10 @@ Carve DAW はその下 2 段までの oto.ini をまとめて読み、歌詞ご�
   <dd>単独音に、母音から次の子音へのつなぎ (「a k」) を足したもの。Carve DAW は、次のノートにすぐ続くノートの終わりに、このつなぎを歌わせます。</dd>
 </dl>
 <p>
+パネルの絵の下の段に、選ばれた録音の名前が出ます。歌詞を書きかえて、前の音によって選ばれる録音が変わるのを見てください。
+縦の線がノートの頭です。録音は、その少し前から鳴りはじめて、前の録音と重なっています。
+</p>
+<p>
 英語のボイスバンク (ARPAsing) では、英語の単語を発音記号に直してから、記号と記号のつなぎ目の録音を並べて歌います。
 </p>
 
@@ -69,6 +101,9 @@ oto.ini は、録音 1 つごとに 5 つの数で、使うところと使い方
   <dt>オーバーラップ</dt>
   <dd>使いはじめから、前の音に重ねてフェードインし終わるところまで。前の音の終わりと、この音の頭が、ここで入れかわります。</dd>
 </dl>
+<p>
+パネルのノートを押すと、その録音の波形と、この 5 つの場所が出ます。「録音をそのまま聞く」と「このノートだけ歌う」で、元の録音と、歌にしたあとの音をくらべられます。
+</p>
 <p>
 前のノートが短くて、先行発声の分だけ前に出すと前のノートを食いすぎてしまうときは、本家の UTAU と同じく、前のノートの半分までに縮めます。
 Piano Roll の Phon のレーンでは、ノートごとに、どの録音がどこからどこまで鳴るかが見えます。
@@ -119,33 +154,44 @@ Carve DAW は、次の音を鳴らしはじめるとき、前の音とくらべ�
 <h3>Voice: 声の色</h3>
 <dl>
   <dt>Gender</dt>
-  <dd>フォルマント (声の響き) を上下させます。+ にすると、のどが長くなったように太く大人びた声に、- にすると細く幼い声になります。声の高さは変わりません。±100 で、響きがおよそ 5 度 (半音 7 つ分) 動きます。</dd>
+  <dd>フォルマント (声の響き) を上下させます。+ にすると、のどが長くなったように太く大人びた声に、- にすると細く幼い声になります。声の高さは変わりません。±100 で、響きがおよそ 5 度 (半音 7 つ分) 動きます。
+  <br><button data-set='{"gender":60}'>太く大人びた声</button> <button data-set='{"gender":-60}'>細く幼い声</button></dd>
   <dt>Breath</dt>
-  <dd>声の中の息の量です。50 が録音どおりで、上げると息まじりに、下げると息の少ない声になります。</dd>
+  <dd>声の中の息の量です。50 が録音どおりで、上げると息まじりに、下げると息の少ない声になります。
+  <br><button data-set='{"breath":95}'>息まじり</button> <button data-set='{"breath":0}'>息を減らす</button></dd>
   <dt>Brightness</dt>
-  <dd>音色の傾き。+ で高い音が強く、明るく前に出る声に、- で暗くやわらかい声になります。</dd>
+  <dd>音色の傾き。+ で高い音が強く、明るく前に出る声に、- で暗くやわらかい声になります。
+  <br><button data-set='{"brightness":60}'>明るく</button> <button data-set='{"brightness":-60}'>暗く</button></dd>
   <dt>Modulation</dt>
-  <dd>録音にもともとある、高さの細かなゆれをどれだけ残すか。0 ではノートの高さにぴったり合わせ、上げるほど元の歌い方のゆれが残って、人の声らしくなります。</dd>
+  <dd>録音にもともとある、高さの細かなゆれをどれだけ残すか。0 ではノートの高さにぴったり合わせ、上げるほど元の歌い方のゆれが残って、人の声らしくなります。
+  <br><button data-set='{"modulation":0}'>ぴったり</button> <button data-set='{"modulation":100}'>録音のゆれを残す</button></dd>
   <dt>Normalize</dt>
-  <dd>録音ごとの音量のばらつきをならします。ボイスバンクには、ほかより小さく録れている音がよくあるので、それぞれの録音を、決まった大きさにどれだけ近づけるかを決めます。0 は録音どおりです。</dd>
+  <dd>録音ごとの音量のばらつきをならします。ボイスバンクには、ほかより小さく録れている音がよくあるので、それぞれの録音を、決まった大きさにどれだけ近づけるかを決めます。0 は録音どおりです。
+  <br><button data-set='{"normalize":0}'>録音どおりの音量</button> <button data-set='{"normalize":100}'>そろえる</button></dd>
   <dt>Gain</dt>
   <dd>歌い手全体の音量です (±24 dB)。小さく録れたボイスバンクや大きすぎるボイスバンクに合わせます。合成し直しはしません。</dd>
 </dl>
 <h3>Expression: 高さの動き</h3>
 <p>
-下の線は、つまみの今の設定で 3 つのノートのフレーズを歌ったときの、高さの動きです。
+パネルのノートの上の線が、つまみの今の設定で歌ったときの高さの動きです。ボイスバンクを選ばなくても、線の動きは見られます。
+アプリでは、つまみの下の線に、3 つのノートのフレーズで出ます。
 </p>
 <dl>
   <dt>Vibrato、Rate</dt>
-  <dd>ノートをのばしているうちに、だんだん深くなるビブラートの深さと速さ。Vibrato が 100 で、上下に半音の半分ずつゆれます。ノートごとに足すこともできます (Piano Roll の Vib のレーン)。</dd>
+  <dd>ノートをのばしているうちに、だんだん深くなるビブラートの深さと速さ。Vibrato が 100 で、上下に半音の半分ずつゆれます。ノートごとに足すこともできます (Piano Roll の Vib のレーン)。
+  <br><button data-set='{"vibrato":80}' data-melody="大きく跳ぶ">ビブラート</button> <button data-set='{"vibrato":80,"vibratoRate":7.5}' data-melody="大きく跳ぶ">速いビブラート</button></dd>
   <dt>Portamento</dt>
-  <dd>前のノートからすぐ続くノートで、前の高さから次の高さへ移るのにかける時間。ノートの頭の前後にまたがってすべります。</dd>
+  <dd>前のノートからすぐ続くノートで、前の高さから次の高さへ移るのにかける時間。ノートの頭の前後にまたがってすべります。
+  <br><button data-set='{"portamento":0}' data-melody="大きく跳ぶ">すべらない</button> <button data-set='{"portamento":160}' data-melody="大きく跳ぶ">ゆっくりすべる</button></dd>
   <dt>Snap</dt>
-  <dd>高さを半音の高さに引き寄せます。100 にすると、すべる動きが半音ずつの階段になり、ビブラートも平らになります。機械的に高さを補正したような声 (ケロケロ声) になります。</dd>
+  <dd>高さを半音の高さに引き寄せます。100 にすると、すべる動きが半音ずつの階段になり、ビブラートも平らになります。機械的に高さを補正したような声 (ケロケロ声) になります。
+  <br><button data-set='{"snap":100,"portamento":160,"vibrato":100}' data-melody="大きく跳ぶ">ケロケロ声</button></dd>
   <dt>Overshoot</dt>
-  <dd>大きく跳んだノートで、行きすぎてから戻る動きと、上がる前に少し下がる動き。歌手が自然にしている動きです。下がるときは控えめです。</dd>
+  <dd>大きく跳んだノートで、行きすぎてから戻る動きと、上がる前に少し下がる動き。歌手が自然にしている動きです。下がるときは控えめです。
+  <br><button data-set='{"overshoot":100}' data-melody="大きく跳ぶ">行きすぎて戻る</button></dd>
   <dt>Scoop</dt>
-  <dd>高くて長いノートに、下からすくい上げるように入る動き (しゃくり)。前のノートより高く、次のノートより低くないノートにだけかかります。</dd>
+  <dd>高くて長いノートに、下からすくい上げるように入る動き (しゃくり)。前のノートより高く、次のノートより低くないノートにだけかかります。
+  <br><button data-set='{"scoop":100}' data-melody="大きく跳ぶ">しゃくり</button></dd>
 </dl>
 
 <h2>Piano Roll で歌わせる</h2>
@@ -163,6 +209,41 @@ Carve DAW は、次の音を鳴らしはじめるとき、前の音とくらべ�
 同じ歌い手を使う UTAU どうしは、ボイスバンクを 1 回だけ読み込んで共有します。
 </p>
 </article>
+
+<aside class="help-editor utau-panel">
+  <div class="row">
+    <button id="choose">ボイスバンクのフォルダーを選ぶ</button>
+    <input type="file" id="folder" webkitdirectory multiple hidden>
+    <span id="singer">まだ選んでいません</span>
+  </div>
+  <div class="row">
+    <button id="sing" class="primary">▶ 歌う</button>
+    <label>フレーズ <select id="melody"></select></label>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <button id="reset">つまみを戻す</button>
+  </div>
+  <label class="lyrics">歌詞 <input type="text" id="lyrics" spellcheck="false" autocomplete="off"></label>
+  <canvas id="roll"></canvas>
+  <p id="status" class="small" role="status"></p>
+  <div id="recording" hidden>
+    <div class="row">
+      <span id="recording-name"></span>
+      <button id="hear">録音をそのまま聞く</button>
+      <button id="sing-note">このノートだけ歌う</button>
+    </div>
+    <canvas id="wave"></canvas>
+    <p class="small numbers">
+      <span class="blank">左ブランク <b id="n-offset"></b></span>
+      <span class="fixed">固定範囲 <b id="n-consonant"></b></span>
+      <span class="blank">右ブランク <b id="n-cutoff"></b></span>
+      <span class="preutter">先行発声 <b id="n-preutter"></b></span>
+      <span class="overlap">オーバーラップ <b id="n-overlap"></b></span>
+    </p>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">歌詞は、ひらがなで続けて書くか、1 音ずつ空白で区切ります。ノートは上下にドラッグすると高さが変わります。</p>
+</aside>
 </div>
+<script type="module" src="panel.js"></script>
 </body>
 </html>

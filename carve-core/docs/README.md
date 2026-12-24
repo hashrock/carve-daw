@@ -1424,7 +1424,7 @@ SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。�
 
 ### UTAU を Rust に移す (2026-12-13)
 
-ボイスバンクの録音で歌う UTAU の、再生のところ (`src/plugins/UtauKernel.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/utau.rs`)。アプリは Rust の UTAU で鳴らす。Web の playground には入れない (ボイスバンクは配れないので、Web 版は作らないと決めた)。ヘルプの記事 (`help/utau/`) は、音を試すパネルなしで書いた。
+ボイスバンクの録音で歌う UTAU の、再生のところ (`src/plugins/UtauKernel.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/utau.rs`)。アプリは Rust の UTAU で鳴らす。Web の playground には入れない (ボイスバンクは配れないので、Web 版は作らないと決めた)。ヘルプの記事 (`help/utau/`) は、音を試すパネルなしで書いた。(2026-12-24 に、見る人の手元のボイスバンクを読み込んで歌わせるパネルを足した。[web.md](web.md) の「UTAU のページ」。)
 
 - **移し方**: ほかと同じ「移したカーネル」(`effects::PORTS` の `carveUtau`、アプリ側は `UtauPortKernel` = `kernels::Ported<UtauKernel>`)。パラメーターはない。
   - **ノートの合成 (WORLD で高さと長さを変える) と、ボイスバンクと oto.ini の読み込み、録音の選び方と置き方は、これまでどおり C++** (`UtauSinger`、`voice::renderNote`、`voice::utau::layoutNote`)。合成はノートを置いたときに裏のスレッドで済ませ、結果 (スニペット) を Shared の表に入れる。WORLD (Harvest、CheapTrick、D4C) は外のライブラリーで、音のスレッドでは動かないので移さなかった。

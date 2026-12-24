@@ -11,14 +11,16 @@
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
 // Every effect generators.json lists is ported, changes the sound when on and
 // not when bypassed, and its graphs (the Filter's response, the shapers'
-// curves, the dynamics' transfer curves, the Ducker's shape) draw.
+// curves, the dynamics' transfer curves, the Ducker's shape) draw. The UTAU
+// page's own code reads a voicebank made here and sings a phrase from it.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [wasmPath, nativePath, cmpType, cmpPreset, cmpRate] = process.argv.slice(2);
-const { exports: w } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasmPath)), {});
+const module = new WebAssembly.Module(readFileSync(wasmPath));
+const { exports: w } = new WebAssembly.Instance(module, {});
 const json = JSON.parse(readFileSync(join(here, "www/generators.json"), "utf8"));
 const generators = json.generators;
 
@@ -373,6 +375,73 @@ for (const e of json.effects ?? []) {
     const shaper = () => Math.abs(ys[1]) <= 1e-3 && ys[0] < ys[1] && ys[1] < ys[2];
     if (!ok || (expected && !expected()) || (item.axes === "amplitude" && !shaper())) failed++;
   }
+}
+
+// The UTAU page (www/help/utau/): a bank made here, of tones and a
+// Shift_JIS oto.ini, read, laid out and sung with the page's own code.
+{
+  const { Voicebank, layoutNote, requestFor, lineOf, readWav, cut, romajiToKana } = await import("./www/help/utau/voicebank.js");
+  const { Singer } = await import("./www/help/utau/singer.js");
+  const check = (what, ok) => { console.log(`UTAU: ${what} ${ok}`); if (!ok) failed++; };
+
+  // 16-bit mono, 0.8 s of a 220 Hz tone with harmonics.
+  const rate = 44100, frames = 35280, wavBytes = new DataView(new ArrayBuffer(44 + frames * 2));
+  const tag = (at, t) => [...t].forEach((c, i) => wavBytes.setUint8(at + i, c.charCodeAt(0)));
+  tag(0, "RIFF"); tag(8, "WAVE"); tag(12, "fmt "); tag(36, "data");
+  wavBytes.setUint32(16, 16, true); wavBytes.setUint16(20, 1, true); wavBytes.setUint16(22, 1, true);
+  wavBytes.setUint32(24, rate, true); wavBytes.setUint16(34, 16, true); wavBytes.setUint32(40, frames * 2, true);
+  for (let i = 0; i < frames; i++) {
+    let v = 0;
+    for (let h = 1; h <= 8; h++) v += Math.sin((2 * Math.PI * 220 * h * i) / rate) / h;
+    wavBytes.setInt16(44 + i * 2, v * 3000, true);
+  }
+
+  // "a.wav=- か", then か, "a か", か's own "u k" step, and く, without an alias.
+  const oto = [
+    ...[..."a.wav=- "].map((c) => c.charCodeAt(0)), 0x82, 0xa9, ...[...",20,80,-700,60,20\r\nb.wav="].map((c) => c.charCodeAt(0)), 0x82, 0xa9,
+    ...[...",20,80,-700,60,20\r\nb.wav=a "].map((c) => c.charCodeAt(0)), 0x82, 0xa9, ...[...",20,120,-700,100,40\r\nb.wav=u k,20,60,-300,50,20\r\n"].map((c) => c.charCodeAt(0)),
+    0x82, 0xad, ...[...".wav=,20,80,-700,60,20\r\n"].map((c) => c.charCodeAt(0)),
+  ];
+  const file = (buffer) => ({ arrayBuffer: async () => buffer });
+  const bank = await Voicebank.load([
+    { path: "Bank/VCV/oto.ini", file: file(Uint8Array.from(oto).buffer) },
+    ...["a.wav", "B.WAV", "く.wav"].map((n) => ({ path: `Bank/VCV/${n}`, file: file(wavBytes.buffer) })),
+  ]);
+  const name = (lyric, before) => bank.resolve(lyric, before, 60)?.alias;
+  check("reads the bank", bank.problem === "" && bank.aliases.size === 5);
+  check("starts a phrase, follows a vowel, sings romaji and what it lacks not",
+    name("か", "") === "- か" && name("か", "さ") === "a か" && name("か", "く") === "か" && name("ka", "sa") === "a か" && name("さ", "") === undefined);
+  check("spells kana", romajiToKana("kyattonn") === "きゃっとん" && romajiToKana("hello!") === "");
+
+  const notes = [["か", 57], ["か", 64], ["く", 60], ["か", 62]].map(([lyric, midi], i) => ({ lyric, midi, startMs: i * 400, lengthMs: 400 }));
+  const parts = notes.map((_, i) => layoutNote(bank, notes, i));
+  check("lays the phrase out", parts.map((p) => p.map((q) => q.entry.alias).join("+")).join("|") === "- か|a か|く+u k|か");
+  // The first ends under the second's head: its preutterance before the
+  // beat, and its overlap into it.
+  check("overlaps the notes", parts[0][0].end === 340 && parts[0][0].fadeOut === 40);
+
+  const style = { gender: 0, breath: 50, brightness: 0, modulation: 0, normalize: 86, vibrato: 0, vibratoRate: 5.5, portamento: 40, snap: 0, overshoot: 0, scoop: 0 };
+  const singer = new Singer(module), sounds = [];
+  for (const [i, ps] of parts.entries()) for (const part of ps) {
+    const wav = readWav(await bank.fileOf(part.entry).arrayBuffer());
+    const { from, to, request } = requestFor(part, notes, i, style, wav.ms);
+    const recording = singer.analyse(cut(wav, from, to), wav.rate);
+    sounds.push({ audio: singer.sing(recording, request), rate: wav.rate, startSec: (100 + notes[i].startMs + part.anchor - part.preutter) / 1000 });
+    singer.free(recording);
+  }
+  const phrase = singer.play(sounds, 48000, 1.8, 1);
+  // The second note, E4 (329.6 Hz), by its strongest lag (between 240 and 480 Hz:
+  // two periods match as well as one).
+  const at = Math.round(0.7 * 48000);
+  let best = 0, lag = 0;
+  for (let l = 100; l < 200; l++) {
+    let sum = 0;
+    for (let k = 0; k < 4096; k++) sum += phrase[at + k] * phrase[at + k + l];
+    if (sum > best) { best = sum; lag = l; }
+  }
+  check(`sings the notes at their pitch (${(48000 / lag).toFixed(1)} Hz)`, phrase.every(Number.isFinite) && Math.abs(48000 / lag - 329.6) < 3);
+  const line = singer.line(lineOf(notes, 0, style), 0, 100, 5);
+  check("draws the line they are sung on", Math.abs(line[1] - 57) < 1e-4 && Math.abs(line[4] - 60.5) < 1e-4);
 }
 
 if (nativePath) {
