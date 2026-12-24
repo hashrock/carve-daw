@@ -164,9 +164,6 @@ public:
     // decides what "load" means for the selected generator.
     std::function<void (const juce::File&)> onFileActivated;
 
-    // New Flipbook, in the folder being looked at.
-    std::function<void (const juce::File& folder)> onNewFlipbook;
-
     // The header's button: the host puts the pane away.
     std::function<void()> onPutAway;
 

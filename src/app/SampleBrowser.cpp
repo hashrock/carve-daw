@@ -299,10 +299,6 @@ void BrowserList::mouseDown (const juce::MouseEvent& e)
             repaint();
         }
 
-        // The empty part of the list: a menu about the folder itself.
-        if (e.mods.isPopupMenu() && onRowMenu)
-            onRowMenu (-1, localAreaToGlobal (juce::Rectangle<int> (e.x, e.y, 1, 1)));
-
         return;
     }
 
@@ -918,31 +914,9 @@ void SampleBrowser::stopPreview()
 void SampleBrowser::showEntryMenu (int row, juce::Rectangle<int> screenArea)
 {
     auto* entry = folderList.getEntry (row);
-    const auto here = folder;
-
-    // Things made here rather than done to a file.
-    auto addMakeItems = [&] (juce::PopupMenu& menu)
-    {
-        if (onNewFlipbook && here.isDirectory())
-            menu.addItem (10, TRANS ("New Flipbook..."));
-    };
-
-    auto handleMake = [safe = juce::Component::SafePointer (this), here] (int result)
-    {
-        if (result == 10 && safe != nullptr && safe->onNewFlipbook)
-            safe->onNewFlipbook (here);
-    };
 
     if (entry == nullptr)
-    {
-        juce::PopupMenu menu;
-        addMakeItems (menu);
-
-        if (menu.getNumItems() > 0)
-            menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea), handleMake);
-
         return;
-    }
 
     const auto target = entry->file;
     const bool isFolder = entry->isFolder;
@@ -959,14 +933,10 @@ void SampleBrowser::showEntryMenu (int row, juce::Rectangle<int> screenArea)
         menu.addItem (3, TRANS ("Load into selected generator"));
 
     menu.addItem (2, TRANS ("Reveal in Finder"));
-    menu.addSeparator();
-    addMakeItems (menu);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
-                        [this, target, isFolder, handleMake] (int result)
+                        [this, target, isFolder] (int result)
     {
-        handleMake (result);
-
         if (result == 1 && isFolder)
         {
             if (isFavourite (target))

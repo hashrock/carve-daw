@@ -569,7 +569,6 @@ R"ja(
 "Edit Flipbook..." = "Flipbook を編集..."
 "New Flipbook" = "新規 Flipbook"
 "Edit Flipbook" = "Flipbook を編集"
-"Flipbook" = "Flipbook"
 "Edit as Flipbook..." = "Flipbook にして編集..."
 "Load GIF..." = "GIF を読み込む..."
 "Load GIF" = "GIF を読み込む"

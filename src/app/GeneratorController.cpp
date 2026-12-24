@@ -1620,14 +1620,6 @@ bool GeneratorController::createFlipbook (const juce::File& file)
     return false;
 }
 
-void GeneratorController::newFlipbookIn (const juce::File& folder)
-{
-    const auto file = appfiles::freshChild (folder, TRANS ("Flipbook"), visual::Flipbook::fileExtension);
-
-    if (createFlipbook (file))
-        editFlipbook (file);
-}
-
 // The key is from when the menus opened flipbooks.
 static constexpr const char* lastGifDirectoryKey = "lastFlipbookDirectory";
 

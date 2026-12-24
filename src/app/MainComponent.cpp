@@ -291,11 +291,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
             setPropertiesShown (true);
     };
 
-    browser.onNewFlipbook = [this] (const juce::File& folder)
-    {
-        generatorController->newFlipbookIn (folder);
-    };
-
     playlist.onNewFlipbook = [this] (const juce::String& generatorId, double startBeat, double lengthBeats)
     {
         if (auto generator = song.findGenerator (generatorId))

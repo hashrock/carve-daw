@@ -271,11 +271,6 @@ public:
     // window at a time.
     void newFlipbook (model::Generator, double startBeat, std::optional<double> lengthBeats = std::nullopt);
 
-    // A new flipbook in `folder` -- the browser's New Flipbook -- opened to
-    // draw, and placed nowhere: it is a picture file like any other, dragged
-    // onto the playlist from there.
-    void newFlipbookIn (const juce::File& folder);
-
     // The export's Draw or Load a GIF, for a song with nothing to watch: a new
     // flipbook, or a GIF from a file, on the video track selected, else the
     // song's first, else a new one, at the playhead.
