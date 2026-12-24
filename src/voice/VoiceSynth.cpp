@@ -8,10 +8,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
-#include <world/cheaptrick.h>
-#include <world/d4c.h>
-#include <world/harvest.h>
-#include <world/synthesis.h>
+#include <carve_world.h>
 
 namespace carve::voice
 {
@@ -105,95 +102,70 @@ namespace
     // envelope and the aperiodicity, every 5 ms.
     //
     // The envelope and the aperiodicity -- all but a sliver of it -- are
-    // kept as floats, a frame to a row of one block each: half the memory of
+    // floats, a frame to a row of one block each: half the memory of
     // WORLD's doubles, and what float leaves out is far below hearing (the
     // synthesised notes differ from the all-double ones by about -150 dB of
     // the signal, no sample off by more than -127 dBFS on three real banks).
     // The pitch stays double.
-    struct Analysis
+    //
+    // The rows are carve-core's own (carve_world.h), read where they stand.
+    class Analysis
     {
-        int fs = 44100;
-        int fftSize = 2048;
-        int bins = 1025;
-        std::vector<double> f0;
-        std::vector<float> spectrum, aperiodicity;   // frame by frame, bins to a frame
+    public:
+        Analysis (const std::vector<double>& x, int fs, bool pitchOnly, juce::String& error)
+        {
+            // Harvest finds the pitch, not DIO: on a short stretch that is all
+            // consonant -- "ng k", "l l", "t w" of an English bank -- DIO calls
+            // the voiced ng, l and w unvoiced, and they were sung as a breath
+            // of noise with a pop where the voice cut in.
+            char reason[256] = {};
+            world.reset (carve_world_analyse (x.data(), (int) x.size(), fs, { f0FloorHz, f0CeilHz, framePeriodMs },
+                                              pitchOnly, reason, (int) sizeof (reason)));
 
-        int getNumFrames() const  { return (int) f0.size(); }
-        const float* spectrumRow (int frame) const       { return spectrum.data() + (size_t) frame * (size_t) bins; }
-        const float* aperiodicityRow (int frame) const   { return aperiodicity.data() + (size_t) frame * (size_t) bins; }
+            if (world == nullptr)
+                error = juce::String::fromUTF8 (reason);
+
+            frames = carve_world_frames (world.get());
+        }
+
+        bool isValid() const         { return world != nullptr && frames.num_frames > 0; }
+        int getFftSize() const       { return frames.fft_size; }
+        int getNumBins() const       { return frames.fft_size / 2 + 1; }
+        int getNumFrames() const     { return frames.num_frames; }
+
+        // The pitch of a frame, 0 where the recording is unvoiced.
+        double getF0 (int frame) const                   { return frames.f0[frame]; }
+        const float* spectrumRow (int frame) const       { return frames.spectrum + (size_t) frame * (size_t) getNumBins(); }
+        const float* aperiodicityRow (int frame) const   { return frames.aperiodicity + (size_t) frame * (size_t) getNumBins(); }
+
+        // The middle one of the voiced frames' pitches; 0 if there are none.
+        double getMedianHz() const
+        {
+            std::vector<double> voiced;
+
+            for (int i = 0; i < getNumFrames(); ++i)
+                if (const auto hz = getF0 (i); hz > 0.0)
+                    voiced.push_back (hz);
+
+            if (voiced.empty())
+                return 0.0;
+
+            std::nth_element (voiced.begin(), voiced.begin() + (long) voiced.size() / 2, voiced.end());
+            return voiced[voiced.size() / 2];
+        }
 
         size_t getBytes() const
         {
-            return sizeof (Analysis) + f0.capacity() * sizeof (double)
-                   + (spectrum.capacity() + aperiodicity.capacity()) * sizeof (float);
+            return sizeof (Analysis)
+                   + (size_t) getNumFrames() * (sizeof (double) + 2 * (size_t) getNumBins() * sizeof (float));
         }
+
+    private:
+        struct Free  { void operator() (CarveWorldAnalysis* a) const { carve_world_free (a); } };
+
+        std::unique_ptr<CarveWorldAnalysis, Free> world;
+        CarveWorldFrames frames {};
     };
-
-    // The pitch, frame by frame, 0 where the recording is unvoiced. Harvest,
-    // not DIO: on a short stretch that is all consonant -- "ng k", "l l", "t w"
-    // of an English bank -- DIO calls the voiced ng, l and w unvoiced, and
-    // they were sung as a breath of noise with a pop where the voice cut in.
-    std::vector<double> estimateF0 (const std::vector<double>& x, int fs, std::vector<double>& times)
-    {
-        HarvestOption option;
-        InitializeHarvestOption (&option);
-        option.frame_period = framePeriodMs;
-        option.f0_floor = f0FloorHz;
-        option.f0_ceil = f0CeilHz;
-
-        const auto frames = GetSamplesForHarvest (fs, (int) x.size(), framePeriodMs);
-        times.assign ((size_t) frames, 0.0);
-        std::vector<double> f0 ((size_t) frames, 0.0);
-
-        Harvest (x.data(), (int) x.size(), fs, &option, times.data(), f0.data());
-        return f0;
-    }
-
-    std::shared_ptr<const Analysis> analyse (const std::vector<double>& x, int fs)
-    {
-        auto analysis = std::make_shared<Analysis>();
-        analysis->fs = fs;
-
-        std::vector<double> times;
-        analysis->f0 = estimateF0 (x, fs, times);
-        const auto frames = analysis->getNumFrames();
-
-        CheapTrickOption cheapTrick;
-        InitializeCheapTrickOption (fs, &cheapTrick);
-        cheapTrick.f0_floor = f0FloorHz;
-        cheapTrick.fft_size = GetFFTSizeForCheapTrick (fs, &cheapTrick);
-        analysis->fftSize = cheapTrick.fft_size;
-
-        analysis->bins = analysis->fftSize / 2 + 1;
-        const auto bins = (size_t) analysis->bins;
-
-        // WORLD works in doubles: one matrix of them, filled by each step in
-        // turn and kept as floats.
-        std::vector<double> work ((size_t) frames * bins, 0.0);
-        std::vector<double*> rows;
-
-        for (int i = 0; i < frames; ++i)
-            rows.push_back (work.data() + (size_t) i * bins);
-
-        auto keep = [&work] (std::vector<float>& into)
-        {
-            into.resize (work.size());
-            std::transform (work.begin(), work.end(), into.begin(), [] (double v) { return (float) v; });
-        };
-
-        CheapTrick (x.data(), (int) x.size(), fs, times.data(), analysis->f0.data(), frames,
-                    &cheapTrick, rows.data());
-        keep (analysis->spectrum);
-
-        std::fill (work.begin(), work.end(), 0.0);
-        D4COption d4c;
-        InitializeD4COption (&d4c);
-        D4C (x.data(), (int) x.size(), fs, times.data(), analysis->f0.data(), frames,
-             analysis->fftSize, &d4c, rows.data());
-        keep (analysis->aperiodicity);
-
-        return analysis;
-    }
 
     // The analyses of the stretches sung most recently. A phrase repeats its
     // syllables, and a pattern is re-sung whole whenever one note of it
@@ -235,8 +207,9 @@ namespace
         }
     }
 
+    // Nothing, with the reason in `error`, when WORLD cannot read it.
     std::shared_ptr<const Analysis> analyseCached (const juce::File& file, double startMs, double endMs,
-                                                  const std::vector<double>& x, int fs)
+                                                  const std::vector<double>& x, int fs, juce::String& error)
     {
         const auto key = file.getFullPathName() + "|" + juce::String (file.getLastModificationTime().toMilliseconds())
                          + "|" + juce::String (startMs, 3) + "|" + juce::String (endMs, 3);
@@ -255,7 +228,11 @@ namespace
             ++recentMisses;
         }
 
-        auto analysis = analyse (x, fs);
+        auto analysis = std::make_shared<const Analysis> (x, fs, false, error);
+
+        if (! analysis->isValid())
+            return {};
+
         const auto bytes = analysis->getBytes();
 
         const std::lock_guard<std::mutex> lock (recentMutex);
@@ -278,7 +255,7 @@ namespace
 
         const auto* r0 = (analysis.*rowAt) (i0);
         const auto* r1 = (analysis.*rowAt) (i1);
-        const auto bins = (size_t) analysis.bins;
+        const auto bins = (size_t) analysis.getNumBins();
         out.resize (bins);
 
         for (size_t b = 0; b < bins; ++b)
@@ -352,7 +329,14 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         return std::nullopt;
     }
 
-    const auto analysis = analyseCached (entry.file, startMs, endMs, x, fs);
+    const auto analysis = analyseCached (entry.file, startMs, endMs, x, fs, error);
+
+    if (analysis == nullptr)
+    {
+        error = "Cannot analyse " + entry.file.getFileName() + ": " + error;
+        return std::nullopt;
+    }
+
     const auto sourceMs = 1000.0 * (double) x.size() / fs;
     const auto sourceFrames = analysis->getNumFrames();
 
@@ -438,7 +422,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     };
 
     const auto outFrames = juce::jmax (2, (int) std::ceil (request.lengthMs / framePeriodMs) + 1);
-    const auto bins = (size_t) analysis->fftSize / 2 + 1;
+    const auto bins = (size_t) analysis->getNumBins();
 
     // The voice's colouring, each a no-op at its default.
     //
@@ -457,22 +441,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     // Modulation keeps that share of the recording's own pitch movement
     // around its median, on top of the note's pitch.
     const auto modulation = juce::jlimit (0.0, 1.0, request.modulation / 100.0);
-    double sourceMedianHz = 0.0;
-
-    if (modulation > 0.0)
-    {
-        std::vector<double> voiced;
-
-        for (auto hz : analysis->f0)
-            if (hz > 0.0)
-                voiced.push_back (hz);
-
-        if (! voiced.empty())
-        {
-            std::nth_element (voiced.begin(), voiced.begin() + (long) voiced.size() / 2, voiced.end());
-            sourceMedianHz = voiced[voiced.size() / 2];
-        }
-    }
+    const auto sourceMedianHz = modulation > 0.0 ? analysis->getMedianHz() : 0.0;
 
     const bool warps = std::abs (formantRatio - 1.0) > 1.0e-9;
     const bool tilts = std::abs (tiltDbPerOctave) > 1.0e-9;
@@ -485,7 +454,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
 
         for (size_t b = 1; b < bins; ++b)
         {
-            const auto hz = juce::jmax (100.0, (double) b * fs / analysis->fftSize);
+            const auto hz = juce::jmax (100.0, (double) b * fs / analysis->getFftSize());
             tilt[b] = std::pow (10.0, tiltDbPerOctave * std::log2 (hz / 1000.0) / 10.0);   // a power spectrum
         }
 
@@ -510,15 +479,15 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     };
 
     std::vector<double> f0 ((size_t) outFrames, 0.0);
-    std::vector<std::vector<double>> spectrum ((size_t) outFrames), aperiodicity ((size_t) outFrames);
+    std::vector<double> spectrum, aperiodicity, sp, ap;   // the rows end to end, and the one being made
+    spectrum.reserve ((size_t) outFrames * bins);
+    aperiodicity.reserve ((size_t) outFrames * bins);
 
     for (int k = 0; k < outFrames; ++k)
     {
         const auto outMs = k * framePeriodMs;
         const auto sourceFrame = juce::jlimit (0.0, (double) (sourceFrames - 1), sourceTimeFor (outMs) / framePeriodMs);
 
-        auto& sp = spectrum[(size_t) k];
-        auto& ap = aperiodicity[(size_t) k];
         interpolateRow (*analysis, &Analysis::spectrumRow, sourceFrame, sp);
         interpolateRow (*analysis, &Analysis::aperiodicityRow, sourceFrame, ap);
 
@@ -539,7 +508,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         // Voicing follows the recording: a consonant stays unvoiced, and
         // only what was sung with pitch is given the note's.
         const auto nearest = juce::jlimit (0, sourceFrames - 1, (int) std::lround (sourceFrame));
-        const auto sourceHz = analysis->f0[(size_t) nearest];
+        const auto sourceHz = analysis->getF0 (nearest);
         auto hz = sourceHz > 0.0 ? targetHzAt (outMs) : 0.0;
 
         if (hz > 0.0 && sourceMedianHz > 0.0)
@@ -549,22 +518,21 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
             hz = hzForMidiNote (sung::snapped (sung::midiForHz (hz), request.snap));
 
         f0[(size_t) k] = hz;
-    }
-
-    std::vector<const double*> spectrumRows, aperiodicityRows;
-
-    for (int k = 0; k < outFrames; ++k)
-    {
-        jassert (spectrum[(size_t) k].size() == bins);
-        spectrumRows.push_back (spectrum[(size_t) k].data());
-        aperiodicityRows.push_back (aperiodicity[(size_t) k].data());
+        spectrum.insert (spectrum.end(), sp.begin(), sp.end());
+        aperiodicity.insert (aperiodicity.end(), ap.begin(), ap.end());
     }
 
     const auto outSamples = juce::jmax (1, (int) std::floor ((outFrames - 1) * framePeriodMs * 0.001 * fs) + 1);
     std::vector<double> y ((size_t) outSamples, 0.0);
 
-    Synthesis (f0.data(), outFrames, spectrumRows.data(), aperiodicityRows.data(),
-               analysis->fftSize, framePeriodMs, fs, outSamples, y.data());
+    char reason[256] = {};
+
+    if (! carve_world_synthesise (f0.data(), spectrum.data(), aperiodicity.data(), outFrames, analysis->getFftSize(),
+                                  framePeriodMs, fs, y.data(), outSamples, reason, (int) sizeof (reason)))
+    {
+        error = "Cannot sing " + entry.file.getFileName() + ": " + juce::String::fromUTF8 (reason);
+        return std::nullopt;
+    }
 
     RenderedNote rendered;
     rendered.sampleRate = fs;
@@ -680,15 +648,9 @@ std::optional<RawSample> readRawSample (const OtoEntry& entry, juce::String& err
     for (size_t i = 0; i < x.size(); ++i)
         sample.audio.setSample (0, (int) i, (float) x[i]);
 
-    std::vector<double> times;
-    auto f0 = estimateF0 (x, fs, times);
-    f0.erase (std::remove_if (f0.begin(), f0.end(), [] (double hz) { return hz <= 0.0; }), f0.end());
-
-    if (! f0.empty())
-    {
-        std::nth_element (f0.begin(), f0.begin() + (long) f0.size() / 2, f0.end());
-        sample.hz = f0[f0.size() / 2];
-    }
+    // Too short to find a pitch in is no error here: it plays as it is.
+    juce::String unpitched;
+    sample.hz = Analysis (x, fs, true, unpitched).getMedianHz();
 
     return sample;
 }

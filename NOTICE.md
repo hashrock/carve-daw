@@ -14,7 +14,7 @@ The choice is not really a choice: it follows from what the app is built on.
 | [ASIO SDK](https://www.steinberg.net/asiosdk) (Windows build only, for ASIO devices) | 2.3.4 | GPL-3.0, or Steinberg's ASIO licence |
 | [TinySoundFont](https://github.com/schellingb/TinySoundFont) (the SF2 player) | commit 853a0a1 | MIT |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (the pitch shifter) | 1.4.0 | MIT |
-| [WORLD](https://github.com/mmorise/World) (the UTAU singer's vocoder) | commit c794856 | modified BSD |
+| [world-rs](https://github.com/JamesFysh/world-rs) (the UTAU singer's vocoder, a Rust port of [WORLD](https://github.com/mmorise/World)) | commit 862760c, bundled with one fix, `carve-core/vendor/world-rs` | BSD-3-Clause |
 | [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) (Modelled Voice (EN)'s word list) | bundled, `assets/voice/en-dict.txt` | BSD-2-Clause-style |
 | [Iconoir](https://iconoir.com) (the button icons) | 7.12.2, bundled as `src/app/IconoirPaths.h` | MIT |
 | FLAC, Ogg Vorbis, zlib, HarfBuzz, and the rest inside JUCE | bundled | Apache-2.0 / BSD / zlib / MIT |
@@ -61,8 +61,39 @@ reproduced here in full.
 
 ### WORLD
 
-Used at commit c794856. Its FFT is Takuya Ooura's, wrapped by M. Morise; Ooura's
-code may be used, copied, modified and distributed for any purpose.
+The UTAU singer's vocoder, played by world-rs, James Fysh's port of it to Rust
+(commit 862760c, with one fix: `carve-core/vendor/world-rs/README.md`). Its FFT
+is RustFFT (MIT), not the C++ WORLD's. World-rs's own notice, then WORLD's.
+
+```
+Copyright (c) 2026 James Fysh
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+3. Neither the name of James Fysh nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
 
 ```
 Copyright (c) 2010  M. Morise

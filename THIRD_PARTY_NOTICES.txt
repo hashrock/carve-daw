@@ -278,9 +278,41 @@ https://github.com/schellingb/TinySoundFont
 WORLD
 -----
 
-The vocoder used by the UTAU singer. Fetched at commit
-c794856b537758a3d300757db2e5e31685a822c2.
+The vocoder used by the UTAU singer, played by world-rs, James Fysh's port of
+it to Rust, at commit 862760c762c8c09d9c0ccb0e67d7812d64696b54 with one fix
+(carve-core/vendor/world-rs in the source tree). World-rs's own notice, then
+that of WORLD, which it is translated from.
+https://github.com/JamesFysh/world-rs
 https://github.com/mmorise/World
+
+    Copyright (c) 2026 James Fysh
+
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+    3. Neither the name of James Fysh nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+    IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+    TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
     WORLD: High-quality speech analysis, manipulation and synthesis system
     developed by M. Morise
@@ -360,13 +392,22 @@ licence), except assert_no_alloc, whose licence follows.
     itoa 1.0.19         David Tolnay              https://github.com/dtolnay/itoa
     memchr 2.8.4        Copyright (c) 2015 Andrew Gallant
                                                   https://github.com/BurntSushi/memchr
+    num-complex 0.4.6, num-integer 0.1.47, num-traits 0.2.19
+                        The Rust Project Developers
+                                                  https://github.com/rust-num
+    primal-check 0.3.4  Huon Wilson               https://github.com/huonw/primal
+    realfft 3.5.1       Henrik Enquist and RealFFT contributors
+                                                  https://github.com/HEnquist/realfft
     rtrb 0.4.1          Stjepan Glavina, Matthias Geier
                                                   https://github.com/mgeier/rtrb
+    rustfft 6.4.1, strength_reduce 0.2.4
+                        The RustFFT Developers    https://github.com/ejmahler/RustFFT
     serde 1.0.230, serde_core 1.0.230
                         Erick Tryzelaar, David Tolnay
                                                   https://github.com/serde-rs/serde
     serde_json 1.0.157  Erick Tryzelaar, David Tolnay
                                                   https://github.com/serde-rs/json
+    transpose 0.2.3     The transpose Developers  https://github.com/ejmahler/transpose
     zmij 1.0.23         David Tolnay              https://github.com/dtolnay/zmij
 
     Permission is hereby granted, free of charge, to any person obtaining a copy

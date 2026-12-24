@@ -290,16 +290,6 @@ FetchContent_Declare(tinysoundfont
     GIT_TAG        853a0a171759f1ddba0de1442133a75912bbeffa)
 FetchContent_MakeAvailable(tinysoundfont)
 
-# WORLD: the vocoder the UTAU singer re-pitches its recordings with (modified
-# BSD). Its own CMakeLists builds a static library, `world`; its examples are
-# switched off.
-set(WORLD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(WORLD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(world
-    GIT_REPOSITORY https://github.com/mmorise/World.git
-    GIT_TAG        c794856b537758a3d300757db2e5e31685a822c2)
-FetchContent_MakeAvailable(world)
-
 # Signalsmith Stretch: the phase vocoder behind the Pitch Shifter (MIT, as is
 # the signalsmith-linear it fetches for its FFT). Header-only. Not SoundTouch:
 # SoundTouch is LGPL, and a statically linked App Store binary cannot offer
@@ -937,7 +927,8 @@ endif()
 # every .rs and the manifests, globbed again at each build so a new file
 # counts too. Cargo itself then decides how much to rebuild.
 file(GLOB_RECURSE _rust_sources CONFIGURE_DEPENDS
-    "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock")
+    "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/vendor/*.rs" "${CARVE_CORE_DIR}/vendor/*.toml"
+    "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock")
 add_custom_command(OUTPUT "${CARVE_RUST_LIB}"
     ${_rust_commands}
     DEPENDS ${_rust_sources}
@@ -1053,7 +1044,6 @@ target_link_libraries(carve-core
     PUBLIC
         carve-engine
         carve-kernels
-        world
         carve-instrument-data
     PRIVATE
         juce::juce_recommended_config_flags
@@ -1790,7 +1780,6 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         carve-instrument-data
         carve-kernels
         carve-tests-juce
-        world
         Catch2::Catch2WithMain
         rapidcheck
         juce::juce_recommended_config_flags)

@@ -18,6 +18,7 @@ pub mod ffi_song;
 mod ffi_util;
 pub mod ffi_vocal;
 pub mod ffi_wavetable;
+pub mod ffi_world;
 pub mod instrument;
 pub mod instruments;
 pub mod kept;
@@ -34,6 +35,7 @@ pub mod resample;
 pub mod song;
 pub mod spectrum;
 pub mod wav;
+pub mod world;
 
 // Debug builds: any allocation inside `assert_no_alloc` (the audio path in
 // `render`) aborts with a message. Release builds compile the check out.

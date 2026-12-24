@@ -1,0 +1,19 @@
+# world-rs as carve-core uses it: src/ of the upstream crate and nothing else
+# of it (README.md). No dev-dependencies, so src/'s own tests are run upstream.
+[package]
+name = "world-rs"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.88"
+description = "WORLD algorithms"
+repository = "https://github.com/JamesFysh/world-rs"
+license = "BSD-3-Clause"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+rustfft = "6"
+realfft = "3"
+num-complex = "0.4"

@@ -65,7 +65,7 @@ inline juce::String thirdPartyNoticesText()
            "\n"
            "Also: Signalsmith Stretch (MIT, Signalsmith Audio), "
            "TinySoundFont (MIT, Bernhard Schelling) and WORLD "
-           "(modified BSD, M. Morise).\n"
+           "(modified BSD, M. Morise; ported to Rust by James Fysh).\n"
            "\n"
            "The full text ships as THIRD_PARTY_NOTICES.txt in the source tree.";
 }

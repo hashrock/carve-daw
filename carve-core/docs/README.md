@@ -1831,3 +1831,14 @@ Slate は 4OSC の値をそのまま読むが、音量を決める部分は自�
 **1.0.0-alpha.1 の曲**: alpha.1 (2026-12-14) で Slate を使って保存した曲は、上の「直す前」から「直したあと」の分だけ音量が変わる (新しい Slate と既定の音は 3.2〜3.3 dB 小さく、プリセットは -3.3〜+3.5 dB)。移し替えは足さなかった。alpha.1 の曲の `carveSlate` と、0.34 から移し替えた `carveSlate` は、ファイルの上では見分けがつかない (どちらも同じ型名とパラメーター)。曲の版を見て分けても、alpha.1 の音に戻すには前の決まりの Slate を丸ごと残すことになり、マスターレベルを足し引きするだけでは戻らない (差がプリセットごとに -3.3〜+3.5 dB で違う)。0.34 から来た曲を元の音量で鳴らすほうを取った。
 
 **ほかに変わったもの**: サンプル曲は Slate を使うので、`tests/references/core-references.json` の 17 シナリオ (Back Room の Keys、Boom Bap の Bass と Keys、Neon Streets の Bass・Chords・Lead、Slow Bloom の Pad・Arp・Sub と、それぞれのミックス) を `CARVE_WRITE_CORE_REFERENCES=core` で書き直した。`--audition-presets` を origin/main のビルドと比べると、変わったのは Slate の 12 個だけで、ほかの 108 個はバイト単位で同じ。`--audition-presets --state` は `type="4osc"` の状態も曲を読むときと同じく移し替えて鳴らすようにした。
+
+### UTAU のボコーダーを Rust に: WORLD を world-rs に替えた (2026-12-24)
+
+UTAU のノートの合成 (`voice::renderNote`) が使う WORLD を、C++ の mmorise/World から、Rust に移植した [world-rs](https://github.com/JamesFysh/world-rs) に替えた。C++ の WORLD はビルドから外した。
+
+- **形**: `carve-core/src/world.rs` (解析、高さだけ、合成) と C の口 `include/carve_world.h`。`src/voice/VoiceSynth.cpp` は、時間の引きのばし、高さの線、声のつまみ、解析の使い回しをこれまでどおり受け持ち、WORLD を呼ぶところだけが替わった。音のスレッドでは動かない。
+- **取り込み**: `carve-core/vendor/world-rs`。元の v0.2.0 (crates.io には 0.1.0 しかない) に、`fix_step1` の 1 行の修正を足した。理由と更新のしかたはそこの README.md にある。
+- **C++ の WORLD との差**: 修正の前は、録音 30 個のうち 4 個ほどで Harvest のピッチがずれ (最大 2.3 Hz)、曲の書き出しで最大 -33 dBFS の差が出た。修正のあとは、録音ごとの再合成の SN 比が最小 232 dB (中央値 248 dB)、VCV の音源で歌わせた 5 曲 (ふつうの歌、濁音と半濁音、Voice と Expression のつまみ、2 オクターブ下、15 半音上) の書き出しは 1 曲がバイト単位で同じ、残りも差は最大 -168 dBFS。
+- **速さ** (x86-64、同じ 5 曲の書き出し): 合計の時間も CPU 時間も約 2 割減った。1 スレッドでは D4C が C++ の 0.56 倍、Synthesis が 0.77 倍、CheapTrick と Harvest は同じくらい。48 ノートを歌わせたときのメモリーは、合成中の山が 75 MB から 91 MB に増え、終わって返したあとは同じ (約 64 MB)。
+- **壊れた入力**: 使う 4 つの口に、レート (1 Hz〜2 GHz)、長さ、NaN、大きすぎる振幅をでたらめに混ぜて渡しても panic しない (crates.io の 0.1.0 は 1 件 panic した)。world-rs は `unsafe` を禁じている。依存する rustfft と transpose には SIMD などの `unsafe` がある。RustSec に載っているのは transpose の RUSTSEC-2023-0080 だけで、使っている 0.2.3 で直っている。
+- **Web**: `world.rs` は wasm でもそのまま動く。`carve_web.wasm` は 0.37 MB (gzip で 0.12 MB) 増えた。
