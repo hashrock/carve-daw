@@ -664,6 +664,7 @@ R"ja(
 "Copy Frame" = "フレームをコピー"
 "Paste Frame" = "フレームを貼り付け"
 "Duplicate Frame" = "フレームを複製"
+"Add Frame" = "フレームを追加"
 "Insert Empty Frame Before" = "前に空のフレームを挿入"
 "Delete Frame" = "フレームを削除"
 "Not saved" = "未保存"

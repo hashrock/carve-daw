@@ -40,7 +40,7 @@ enum class Icon
     minus, cut, check, close,
     move, stretch, duplicate, openWindow,
     putAwayLeft, putAwayRight,
-    back, noteLane
+    back, noteLane, layers
 };
 
 namespace icons
@@ -62,6 +62,13 @@ namespace icons
         inline constexpr iconoir::Glyph noteLane
         {
             "M3 20H21 M6 16V11 M10 16V5 M14 16V9 M18 16V13",
+            ""
+        };
+
+        // Sheets one over another.
+        inline constexpr iconoir::Glyph layers
+        {
+            "M12 3.5L21 8.5L12 13.5L3 8.5Z M3 12.5L12 17.5L21 12.5 M3 16.5L12 21.5L21 16.5",
             ""
         };
 
@@ -179,6 +186,7 @@ namespace icons
             case Icon::openWindow:       return iconoir::openNewWindow;
             case Icon::back:             return drawn::back;
             case Icon::noteLane:         return drawn::noteLane;
+            case Icon::layers:           return drawn::layers;
             case Icon::putAwayLeft:
             case Icon::putAwayRight:     return iconoir::sidebarCollapse;   // the right one turned round (make)
         }
