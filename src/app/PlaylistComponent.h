@@ -218,6 +218,9 @@ public:
     // a square of its own beside the meter, and the name keeps its length.
     static constexpr int labelWidth = forTouch (120, 152);
 
+    // A track's row: room for the notes under a clip's name.
+    static constexpr int wideRowHeight = forTouch (50, 60);
+
     // For a phone (PhoneLayout.h), where that column is two fifths of the
     // screen: the name, mute and solo alone. The volume is in the details, and
     // the automation lanes stay shut; zooming is left to two fingers.
@@ -345,7 +348,7 @@ public:
 private:
     // A phone's row holds a finger's switches under the name rather than beside
     // it, the column being narrow; elsewhere the rows on screen matter more.
-    static constexpr int wideRowHeight = 44, compactRowHeight = 76;
+    static constexpr int compactRowHeight = 76;
     // compact is a phone's layout wherever it is built, a test on the Mac too.
     bool isForFinger() const  { return compact || isTouchUi; }
     int rowHeight() const  { return compact ? compactRowHeight : wideRowHeight; }
