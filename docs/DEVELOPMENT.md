@@ -200,10 +200,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。Carve の楽器と内蔵エフェクトを 1 種類ずつ、carve-core が書き出しや Mix Check の解析で作るのと同じ形 (`makeCorePlugin`、Shared は自分のもの) で作り、同じ入力で 3 通りに鳴らしてサンプル単位で比べる: 新しいインスタンス、それを prepare し直したもの、2 つ目の新しいインスタンス。解析は同じ曲を何度も書き出すので、カーネルに残る状態 (鳴り残ったボイス、ノイズの乱数の位置) やインスタンス同士で共有する状態があると、同じ曲を測るたびに結果が変わる。終了コードは違った種類の数。歌い手 2 種と Ducker は sync が渡す Shared からしか鳴らないので、外部プラグインと一緒に「確かめていない」と出す。tracktion の殻でやっていた 4 通り目 (initialise したまま `reset()` だけ) は、殻がなくなったのでやめた (carve-core は prepare のたびにカーネルを作り直す)。
 - `carve-render --check-core-export [song.carve]`（`tests/CoreExportCheck.cpp`）。書き出しウインドウとバウンスと同じ経路 (`app::RenderJob`) で、曲全体・途中からの範囲・ジェネレーターごとのステムを書き出す。曲を渡さなければサンプル曲と検査用の曲 (ミュートしたトラックのリミッター、SoundFont) を回し、tracktion が最後に書き出した音と比べる (`tests/references/core-references.json`。0.1 秒ごとの音量が 0.1 dB 以内で、長さが同じ)。この参照は tracktion がまだ書き出せたビルド (4ed7386) で `CARVE_WRITE_CORE_REFERENCES=1` を付けて作ったもので、もう作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直す (以後は tracktion とではなく、変わっていないことの検査になる)。同じファイルに `--check-core-playback` の再生の参照 (`playback / <曲>`) もあるので、サンプル曲の音を変えたら両方の検査をこの変数付きで回す。参照は Mac で作ったもので、Linux と Windows も同じ参照と 0.1 dB 以内で比べる。OS で音が違ったら、別の参照を作らずに原因を探す (以前の Back Room と Upstream の違いは、同じ拍の音の順番を `std::sort` に任せていたためだった)。終了コードは失敗した検査の数。
 - `carve-render --check-core-playback [song.carve]`（`tests/CorePlaybackCheck.cpp`）。carve-core の再生を検査用のオーディオデバイスでブロック単位に回し、tracktion が最後に鳴らした音 (同じ参照ファイル) と、その曲の書き出し (レイテンシ分ずらしてサンプル単位、プラグインが先に走って LFO がずれる曲は 0.1 秒ごとの音量で 0.5 dB 以内) と比べる。再生中に同じ曲を渡し直しても、解析を走らせても 1 サンプルも変わらないこと、書き出しのための一時停止、フェーダー、ループ、停止中の無音、鍵盤もここで確かめる。終了コードは失敗した検査の数。
-- `carve-render --check-dry-replay <song.carve>`（`tests/DryReplayCheck.cpp`）。曲を全部書き出して解析し、そのときに各トラックのエフェクトの手前の音 (楽器とオーディオクリップの音) をとっておく。次に、とっておいた音を楽器の代わりに流して、もう一度解析する。続けてエフェクトのつまみを 1 つ回し、両方のやり方で解析し直す。外部プラグインのように 2 回の書き出しで同じにならない信号を除き、どちらのやり方でもサンプル単位で同じになることを確かめる。最後に、つまみのあるトラックだけを書き出し直し、ほかのトラックはとっておいたフェーダー後の音をそのまま使って、これも同じになることを確かめる (つまみはトラックのエフェクトから先に選ぶ)。かかった時間と、とっておく音のメモリ量も出す。終了コードは失敗した検査の数。
 - `carve-lab <song.carve>`（`src/app/lab/`、`cmake --build build --target carve-lab --parallel 8`）。ミックスのつまみで何が変わるかを、聞かずに目で確かめるための試作アプリ。本体には入らない。曲を一度全部書き出してエフェクトの手前の音をとっておき、つまみを回すたびにそこから書き出し直す (数十 ms)。書き出し直すのはつまみを回したトラックと、そのトラックをサイドチェーンで聞くトラックだけで、ほかは前回のフェーダー後の音を写す。低域の時系列 (LOW を付けた 2〜3 トラックを重ね、どの瞬間にどれが帯域を取っているか、3 dB 以内で取り合っているかと、帯域ごとの割合)、トラックのダイナミクス (エフェクトの前と後、その差)、切り替えで出すピアノロール (音高に揃えたスペクトルとノートごとの音量の帯) を、つまみを回す前 (ドラッグの始まりか Pin で固定) と重ねて描く。サイドバーからトラックにエフェクトを足せる。`--snapshot out.png [--track N] [--low A,B] [--roll] [--add <type>] [--knob K,P] [--view 開始秒,終了秒]` でウインドウを出さずに画像を書いて終わる。
-- `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
-- `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
 
 #### te::Engine なしにしたときにやめた検査 (M3 段階 3 の 13d-1)
@@ -240,7 +237,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、JUCE のコールバックは属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。
 - オーディオスレッドで呼ばれる C++ のコールバックを足したら、先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
 - オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。これ用にあった `carve::RealtimeWake` は、使っていた Modelled Drums と一緒に消した。要るようになったら git の履歴から戻す。
-- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums (いまはない) の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。Reference Player は素材が要るので回していない。SoundFont と Break は、`--check-reinitialise` が素材を渡すようになったので、それで回す (2026-12-12 に 0 件にした)。
+- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums (いまはない) の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。Reference Player は素材が要るので回していない。SoundFont と Break は、`--check-reinitialise` が素材を渡すようになったので、それで回す (2026-12-12 に 0 件にした)。
 - 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる。
 
 ## 検査
@@ -249,7 +246,7 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 最後まで回し、失敗したものを最後に並べる (終了コードは失敗があれば 1)。
 
 ```sh
-./run.sh --check        # 速い: 数分 (ビルド済みなら 1〜2 分)
+./run.sh --check        # 速い
 ./run.sh --check-full   # --check + エンジンを使うもの
 ```
 
@@ -277,15 +274,7 @@ CI の Linux / Windows のビルドでしか落ちなかったものは、`--che
 - `scripts/check-type-branches.py`: Generator / Effect の型の名前で分岐するコード
   (`generator.isUtau()`、`getType() == Generator::...Type`) が、ファイルごとに増えていないか。
   違いは型の表 (`GeneratorTypes.cpp`、`EffectTypes.cpp`) に書く (「ジェネレーターの型を足す」)。
-  ラチェットで、数が減ったらスクリプトの `BASELINE` も下げる。例外はその行に理由・期限・承認者を書く
-- `scripts/check-format.sh`: origin/main から変えた行が `.clang-format` に沿っているか。
-  **参考表示で、失敗には数えない**。手で揃えた列や、続き行の演算子を括弧の 1 つ右に置く書き方など、
-  clang-format で表せない書き方も指摘するため (`.clang-format` の冒頭)。差分を見て、良くなるものだけ
-  `git clang-format` で当てる。clang-format が要る (Homebrew の llvm、または
-  `pip install clang-format`)。18 は設定を読めない。確かめたのは 23
-- `scripts/check-tidy.sh`: origin/main から変えた `.cpp` に clang-tidy (`.clang-tidy`) をかける。
-  `build/compile_commands.json` を使うので、先に `build` を configure しておく。
-  ツリー全体で指摘ゼロの状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする
+  数が減ったときは知らせるだけで、落とさない (気づいたらスクリプトの `BASELINE` を下げる)。例外はその行に理由・期限・承認者を書く
 - `scripts/check-no-pch.py`: origin/main から変えたソース (変えたヘッダは隣の `.cpp` で) を、
   ビルドと同じコマンドから PCH だけ抜いて `-fsyntax-only` でコンパイルする。Mac の PCH が隠す
   `#include` 漏れを、CI の Linux / Windows のビルドより先に見つける。
@@ -299,19 +288,29 @@ CI の Linux / Windows のビルドでしか落ちなかったものは、`--che
   メソッドとして見る、囲むクラスのメンバーは MSVC に合わせて見るがコンストラクタの引数は
   見ない、`#pragma GCC diagnostic ignored "-Wshadow"` で囲った include (`CtdDecoder.h`) は
   見ない。libclang が無ければ飛ばす。`--all` で全部 (40 秒ほど)
-- `carve-tests` (`build-tests` を Debug でビルド。`--test` と同じ)
-- `scripts/check-specs.sh`: `spec/*.qnt` の Quint モデル。quint が無ければ飛ばす
+- `carve-tests` (`--test` と同じ `build-tests`。CI と同じ RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` で、
+  jassert は生きている。Debug の `-O0` では DSP のテストが 3 倍遅い)
+- `scripts/check-specs.sh`: `spec/*.qnt` の Quint モデル。`spec/` が origin/main から変わったときだけ。
+  仕様だけを見る検査で、C++ や Rust の変更では落ちないため。quint が無ければ飛ばす
 
-`--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
-`carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
+`scripts/check-format.sh` (origin/main から変えた行が `.clang-format` に沿っているか) は、`--check` には入れていない。
+手で揃えた列や、続き行の演算子を括弧の 1 つ右に置く書き方など、clang-format で表せない書き方も指摘するので
+(`.clang-format` の冒頭)、見たいときに直接呼び、良くなるものだけ `git clang-format` で当てる。
+clang-format が要る (Homebrew の llvm、または `pip install clang-format`)。18 は設定を読めない。確かめたのは 23。
+
+`--check-full` はさらに、`scripts/check-tidy.sh` で origin/main から変えた `.cpp` に clang-tidy (`.clang-tidy`) を
+かける。`build/compile_commands.json` を使うので、先に `build` を configure しておく。ツリー全体で指摘ゼロの
+状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする。
+
+続けて、`build` (Release、`--sync-test` と同じディレクトリ) で
+`carve-sync-tests`・`carve-render`・`carve-playground` を 1 回でビルドし、
 `carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs`、
-`carve-render --check-core-export`、`carve-render --check-core-playback`、`carve-render --check-reinitialise`、
-`carve-render --check-slate-level` を回す。
+`carve-render --check-core-export`、`carve-render --check-core-playback`、`carve-render --check-reinitialise` を回す
+(`--check-slate-level` は Slate の音を変えたときだけ、手で)。
 エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
 fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
 
-PR の CI (`test.yml`) は、これに加えて変えた `.cpp` に clang-tidy をかけ、`fuzz-replay` ジョブで
-同じコーパスを流す。PR ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを
+push ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを
 10 分 (見つけた入力は夜をまたいでキャッシュ。落ちた入力は artifact として残る)、ASan + UBSan の
 `carve-tests` / `carve-sync-tests`、TSan の `carve-sync-tests`、RTSan の demo・全プリセット・
 note-off の検査。Sanitizer のジョブは `RC_PARAMS` で回数を減らしている。手で回すときは Actions の
@@ -348,12 +347,13 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
-| `test.yml` / `carve-tests` (Ubuntu) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルなどの検査、`carve-tests`、`carve-playground` と `carve-wavetable-host` のビルド | 数分。ccache が冷えていると 10 分前後 |
-| `test.yml` / `fuzz-replay` (Ubuntu) | 同上 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
-| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 2〜5 分 |
-| `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-rust-ports`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
+| `test.yml` / `carve-tests` (Ubuntu) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルなどの検査、`carve-tests`、`carve-playground` のビルド | 数分。ccache が冷えていると 10 分前後 |
+| `fuzz-replay.yml` (Ubuntu) | `fuzz/`・`patches/` と、読み込みのコードのある所 (`src/model`・`src/voice`・`src/visual`・`src/kernels/sfz`) を変える PR と main への push、手動 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
+| `specs.yml` (Ubuntu) | `spec/`・`scripts/check-specs.sh`・`mise.toml` を変える PR と main への push、手動 | `scripts/check-specs.sh` | 2〜5 分 |
+| `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-rust-ports`、`--check-core-export`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
+| `carve-core-bridge.yml` | カーネル・プラグイン・`Core*` を変える PR、手動 | Windows で `carve-render` をビルドし、`--check-rust-ports` と `--check-core-export` | 5 分前後 |
 | `carve-core.yml` | `carve-core/` を変える PR と main への push、手動 | `cargo test`。Linux と Windows。手動のときだけ macOS も | 3 分前後 |
-| `macos.yml` | `v*` タグ、手動 (PR では dmg の部分だけ) | `carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-slate-level`。通ったら署名・公証して dmg を作る | |
+| `macos.yml` | `v*` タグ、手動 (PR では dmg の部分だけ) | `carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`。通ったら署名・公証して dmg を作る | |
 
 push ごとの CI には macOS を使わない (2026-12-25)。GitHub の macOS ランナーが割り当てられず、15 分待って
 落ちる回が多かった (12/22〜24 の `test.yml` 49 回のうち 20 回がこれだけで失敗)。main に入れる前に手元の
@@ -362,8 +362,7 @@ Mac でビルドと `--check` を通すので、CI は Mac で見えないもの
 その代わり、**`carve-sync-tests` と音の検査は、dmg を作るまで CI では回らない**。該当するものを変えたら
 手元で回す (AGENTS.md の表、または `./run.sh --check-full`)。CI で確かめたいときは `macos.yml` を手動で
 動かす (dmg の公証まで進む)。Linux に移せていないのは、`carve-sync-tests` が X の無い所でもある所でも
-途中で落ち、`--check-core-playback` のネイティブ楽器の比較 1 件と `--check-slate-level` の
-Acid Squelch 2 件が Linux では合わないため。
+途中で落ち、`--check-core-playback` のネイティブ楽器の比較 1 件が Linux では合わないため。
 
 ccache のキー (`ccache-action` の `key`) は前方一致で復元される。あるジョブのキーを、別のジョブのキーの
 先頭と同じにしない (`macOS` と `macOS-no-pch` で取り違え、ほぼ全部を作り直していた)。
@@ -398,7 +397,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 `voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。
 
 ```sh
-scripts/fuzz.sh                           # 全ターゲットを 10 分ずつ
+scripts/fuzz.sh                           # 全ターゲットを 1 分ずつ
 scripts/fuzz.sh --seconds 3600 song       # 曲ファイルだけ 1 時間
 scripts/fuzz.sh --jobs 4 song             # 4 プロセスで (-fork)
 scripts/fuzz.sh --replay                  # コミット済みコーパスを 1 回ずつ流す (回帰テスト)
@@ -428,7 +427,7 @@ JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE
 1. `fuzz/targets/<Name>Fuzz.cpp` に `LLVMFuzzerTestOneInput` を書く。パースで終わらせず、アプリが読んだあとにやること (モデルへの書き込み・正規化・Undo など) まで通し、守るべき性質を `CARVE_FUZZ_CHECK` で書く。ファイルしか受け付けない入口は、ストリームやメモリを受ける版を切り出す (`midiio::read` がその例)
 2. `fuzz/CMakeLists.txt` の `CARVE_FUZZ_TARGETS` に名前を足し、新しいソースが要るなら `carve-fuzz-sources` に足す
 3. `fuzz/corpus/<名前>/` にシードを 1〜2 個、`scripts/fuzz.sh` の `all_targets` に名前を足す
-4. `scripts/fuzz.sh --replay <名前>` が通り、`scripts/fuzz.sh --seconds 600 <名前>` で何も出なくなるまで回す
+4. `scripts/fuzz.sh --replay <名前>` が通り、`scripts/fuzz.sh --seconds 60 <名前>` で何も出なくなるまで回す (長く回すのは Nightly)
 
 ## CLI
 

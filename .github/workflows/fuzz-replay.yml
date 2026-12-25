@@ -1,0 +1,80 @@
+name: Fuzz replay
+
+# Only when what reads a file from outside changed, or the corpora: the sources
+# are those of fuzz/CMakeLists.txt. Every night, nightly.yml fuzzes from the same
+# corpora whatever changed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/fuzz-replay.yml
+      - fuzz/**
+      - patches/**
+      - src/model/**
+      - src/voice/**
+      - src/visual/**
+      - src/kernels/sfz/**
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Every input in fuzz/corpus through the parsers and decoders it was found
+  # in, under ASan and UBSan: the seeds, and the reproducer of each bug the
+  # fuzzers found (docs/DEVELOPMENT.md, ファジング). Seconds of running; the
+  # cost is the build, which links no engine -- the model sources and a
+  # cut-down JUCE -- and needs no libFuzzer, so Ubuntu's GCC will do. The
+  # fuzzing itself is in nightly.yml.
+  fuzz-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build-fuzz-replay/_deps
+          key: deps-fuzz-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-fuzz-${{ runner.os }}-${{ github.repository }}-
+
+      # What build-linux.yml installs for JUCE.
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
+
+      # carve-core (Rust) is the only engine: every build links it.
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: fuzz-replay-${{ runner.os }}
+          max-size: 500M
+
+      - name: Configure
+        run: |
+          cmake -B build-fuzz-replay \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCARVE_BUILD_FUZZERS=ON \
+            -DCARVE_BUILD_TESTS=OFF \
+            -DCARVE_BUILD_PLAYGROUND=OFF \
+            -DCARVE_DEPS_DIR="$PWD/build-fuzz-replay/_deps/shared" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build the replay programs
+        run: cmake --build build-fuzz-replay --target carve-fuzz-replays --parallel $(nproc)
+
+      - name: Replay the corpora
+        run: |
+          for t in song ust ustx midi gif voicebank zip sfz; do
+            build-fuzz-replay/fuzz/carve-fuzz-$t-replay fuzz/corpus/$t
+          done

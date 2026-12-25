@@ -1,13 +1,12 @@
 name: carve-core bridge
 
-# carve-daw built with carve-core (CMakeLists.txt) on
-# Linux and Windows, where no desk builds it: the Rust library linked into
-# carve-render, and the exports of the sample songs held to the references
-# kept from the engine before carve-core (--check-core-export,
-# tests/references). A full build of the app's engine, so not
-# on every change: by hand, and on a change to what joins the two or to the
-# plugins and kernels carve-core plays. GCC and MSVC catch what the Mac build
-# does not: two such breaks reached main before the plugins were in this list.
+# carve-daw built with carve-core (CMakeLists.txt) on Windows, where no desk
+# builds it: the Rust library linked into carve-render, and the exports of the
+# sample songs held to the references kept from the engine before carve-core
+# (--check-core-export, tests/references). A full build of the app's engine, so
+# not on every change: by hand, and on a PR that changes what joins the two or
+# the plugins and kernels carve-core plays. MSVC catches what the Mac build
+# does not. Linux has the same in build-linux.yml, on every push.
 on:
   workflow_dispatch:
   pull_request:
@@ -27,15 +26,7 @@ concurrency:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            render: build/carve-render_artefacts/Release/carve-render
-          - os: windows-latest
-            render: build/carve-render_artefacts/Release/carve-render.exe
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 120
 
     steps:
@@ -56,23 +47,13 @@ jobs:
         with:
           workspaces: carve-core -> ../build/carve-core-target
 
-      # What build-linux.yml installs for JUCE, and Ninja for the generator.
-      - name: Install JUCE dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
-            libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
-
       - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
         with:
           arch: x64
 
       # Git's coreutils ship a `link` that comes before MSVC's in bash's PATH,
       # and cargo would link the build scripts with it.
       - name: Hide Git's link
-        if: runner.os == 'Windows'
         shell: bash
         run: rm /usr/bin/link
 
@@ -98,17 +79,17 @@ jobs:
 
       - name: Smoke test
         shell: bash
-        run: ${{ matrix.render }} --demo demo.wav && test -s demo.wav
+        run: build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
 
       # Each effect ported to Rust against its C++ kernel, sample for sample.
-      # GCC and MSVC are where contraction and libm differ from the Mac.
+      # MSVC is where contraction and libm differ from the Mac.
       - name: Rust ports match their C++ kernels
         shell: bash
-        run: ${{ matrix.render }} --check-rust-ports
+        run: build/carve-render_artefacts/Release/carve-render.exe --check-rust-ports
 
       # Every sample song exported as the app does, held to the references
-      # kept for it (tests/CoreReferences.h). GCC and MSVC differ
+      # kept for it (tests/CoreReferences.h). MSVC differs
       # from the Mac in the last bits; the loudness compared does not.
       - name: Exports match the references
         shell: bash
-        run: ${{ matrix.render }} --check-core-export
+        run: build/carve-render_artefacts/Release/carve-render.exe --check-core-export

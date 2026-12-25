@@ -65,10 +65,10 @@ EXCEPTIONS = {
         "splitting the scene from the model is a design change of its own",
     ("src/visual/VisualRenderer.h", "src/model/VisualNotes.h"): "the same: the notes a piano roll layer draws",
     **{("src/RenderMain.cpp", f"tests/{name}"): "V5: the renderer's --check-* modes live in tests/"
-       for name in ["SignalPathChecks.h", "DuckerCheck.h", "ReinitialiseCheck.h", "DryReplayCheck.h", "WavetableAnalysis.h",
-                    "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h", "UtauMemoryBench.h",
+       for name in ["SignalPathChecks.h", "ReinitialiseCheck.h", "WavetableAnalysis.h",
+                    "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h",
                     "EnglishSinging.h", "CorePlaybackCheck.h", "CoreExportCheck.h", "WebGenerators.h", "RustPortsCheck.h",
-                    "NativeEffectsCheck.h", "ReloadBench.h"]},
+                    "NativeEffectsCheck.h"]},
 }
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^">]+)[">]')

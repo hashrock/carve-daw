@@ -13,20 +13,16 @@
 #include "model/AudioFormats.h"
 #include "export/AudioEncoder.h"
 #include "SignalPathChecks.h"
-#include "DuckerCheck.h"
-#include "DryReplayCheck.h"
 #include "CoreExportCheck.h"
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
 #include "NativeEffectsCheck.h"
-#include "ReloadBench.h"
 #include "RustPortsCheck.h"
 #include "WavetableAnalysis.h"
 #include "WebGenerators.h"
 #include "VideoExportCheck.h"
 #include "PresetAudition.h"
 #include "UtauResynthesis.h"
-#include "UtauMemoryBench.h"
 #include "EnglishSinging.h"
 
 namespace
@@ -76,8 +72,6 @@ void printUsage()
                  "  carve-render --check-utau-resynthesis <voicebank folder>\n"
                  "        edit a sung part note by note and count what is synthesised again;\n"
                  "        exits with the number of unexpected counts (see tests/UtauResynthesis.cpp)\n"
-                 "  carve-render --bench-utau-memory <voicebank folder> [phrases] [beats a note] [analysis cache MB]\n"
-                 "        sing a part and print how much memory the singer holds (see tests/UtauMemoryBench.cpp)\n"
                  "  carve-render --check-signal-path       render test signals through the mixer, resamplers\n"
                  "        and effects; exits with the number of failed checks (see tests/SignalPathChecks.cpp)\n"
                  "  carve-render --check-reinitialise      render every instrument and effect again after\n"
@@ -100,12 +94,6 @@ void printUsage()
                  "        the same for the instruments carve-core plays itself, with a song of each of them\n"
                  "        automated, then playback with live notes, stops, seeks, a loop and knobs turned;\n"
                  "        the folder gets that song as native-instruments.carve\n"
-                 "  carve-render --bench-reload [song.carve]\n"
-                 "        how long a reload after an edit takes, step by step (tests/ReloadBench.cpp)\n"
-                 "  carve-render --check-dry-replay <song.carve>\n"
-                 "        analyse the song in full and again from its tracks' dry signals (before the\n"
-                 "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
-                 "        the number of failed checks (see tests/DryReplayCheck.cpp; needs carve-core)\n"
                  "  carve-render --check-core-playback [song.carve]\n"
                  "        play the song (or each sample song) with carve-core on the audio device, as\n"
                  "        CARVE_CORE_PLAYBACK does in the app: against its export, handed over again while\n"
@@ -115,9 +103,6 @@ void printUsage()
                  "        export the song (or each sample song) with carve-core, against tracktion's kept renders, as the\n"
                  "        Export window and a bounce do: the mix, a range from the middle, every stem; exits\n"
                  "        with the number of failed checks (see tests/CoreExportCheck.cpp; needs carve-core)\n"
-                 "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"
-                 "        Ducker, measure the bass's level against the DSP; WAVs and levels.csv go in the\n"
-                 "        folder, exits with the number of failed checks (see tests/DuckerCheck.cpp)\n"
                  "  carve-render --audition-presets <folder> [filter] [--compare <earlier folder>] [--state <file>...]\n"
                  "        render every built-in instrument's factory presets, one WAV each, and print\n"
                  "        their peak, RMS, low end and CPU time; presets.md / .json and index.html (with\n"
@@ -668,14 +653,10 @@ int main (int argc, char* argv[])
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--dump-web-generators"                     ? 2
                            : args[0] == "--check-video"                             ? 2
-                           : args[0] == "--check-ducker"                            ? 2
-                           : args[0] == "--check-dry-replay"                        ? 2
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-native-effects"                    ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-native-instruments"                ? juce::jlimit (1, 2, args.size())
-                           : args[0] == "--bench-reload"                            ? juce::jlimit (1, 2, args.size())
-                           : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
 
@@ -748,12 +729,6 @@ int main (int argc, char* argv[])
         return carve::test::runNativeInstrumentsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File())
              + carve::test::runNativeInstrumentsPlaybackCheck();
 
-    if (args[0] == "--bench-reload")
-        return carve::test::runReloadBench (args.size() > 1 ? resolveFile (args[1]) : juce::File());
-
-    if (args[0] == "--check-dry-replay")
-        return carve::test::runDryReplayCheck (resolveFile (args[1]));
-
     if (args[0] == "--check-core-playback")
         return carve::test::runCorePlaybackCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
@@ -763,12 +738,6 @@ int main (int argc, char* argv[])
     if (args[0] == "--check-utau-resynthesis")
         return carve::test::runUtauResynthesisChecks (resolveFile (args[1]));
 
-    if (args[0] == "--bench-utau-memory")
-        return carve::test::runUtauMemoryBench (resolveFile (args[1]),
-                                                args.size() > 2 ? args[2].getIntValue() : 20,
-                                                args.size() > 3 ? args[3].getDoubleValue() : 1.0,
-                                                args.size() > 4 ? args[4].getIntValue() : 0);
-
     if (args[0] == "--check-signal-path")
         return carve::test::runSignalPathChecks ([] (const carve::model::Song& song, const juce::File& file,
                                                             double sampleRate)
@@ -776,20 +745,6 @@ int main (int argc, char* argv[])
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
             return renderSongToWav (song, file) == 0;
         });
-
-    if (args[0] == "--check-ducker")
-    {
-        // The bass as the ducker leaves it, not what the master's chain
-        // makes of it.
-        renderMastering = false;
-
-        return carve::test::runDuckerChecks ([] (const carve::model::Song& song, const juce::File& file,
-                                                        double sampleRate)
-        {
-            const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
-            return renderSongToWav (song, file) == 0;
-        }, resolveFile (args[1]));
-    }
 
     if (args[0] == "--audition-presets")
     {

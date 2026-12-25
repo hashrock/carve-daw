@@ -333,8 +333,7 @@ TEST_CASE ("Merging leaves alone the patterns it was not given", "[model][split]
 TEST_CASE ("A split that would make more than maxPieces placements is refused", "[model][split]")
 {
     // A cut inside every other repeat makes three placements per cut,
-    // so the cuts are well under maxPieces and the placements are not
-    // (spec/midiimport.qnt, splitPieces).
+    // so the cuts are well under maxPieces and the placements are not.
     Fixture f;
     auto pattern = f.synth.addPattern ("Ba1", 1.0, nullptr);
     pattern.addNote (0.0, 0.5, 60, 100, nullptr);
@@ -357,7 +356,7 @@ TEST_CASE ("A split that would make more than maxPieces placements is refused", 
 
 TEST_CASE ("A bend that jumps still jumps after a cut before it", "[model][split]")
 {
-    // spec/midiimport.qnt, curveSplit: no point is pinned at the start of a
+    // No point is pinned at the start of a
     // piece the curve has not reached yet, or the rest would ramp into it.
     Fixture f;
     auto pattern = f.synth.addPattern ("Ba1", 8.0, nullptr);
@@ -384,7 +383,7 @@ TEST_CASE ("A bend that jumps still jumps after a cut before it", "[model][split
 
 TEST_CASE ("A cut that would leave a piece too short for a pattern is not made", "[model][split]")
 {
-    // spec/midiimport.qnt, splitPieces: the piece's pattern would be held to
+    // The piece's pattern would be held to
     // Pattern::minLengthBeats and its placement would grow past the next.
     Fixture f;
     auto pattern = f.synth.addPattern ("Ba1", 8.0, nullptr);

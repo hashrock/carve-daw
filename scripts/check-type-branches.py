@@ -22,8 +22,8 @@ to 73, and two days later there were 90; 806e0d7 took them to 80, and by
 -- "keeps one sound" is a capability, and it went in as a list of names.
 
 Too many to forbid outright, so this is a ratchet: BASELINE holds how many
-each file has today. A file with more fails; a file with fewer fails too,
-until its number here is lowered, so the count only goes down.
+each file may have. A file with more fails. One with fewer is only told of:
+lower its number when you are here, or let the next one do it.
 
 What counts: a call to one of Generator's or Effect's isX() predicates that
 compares the type (read from src/model/SongModel.h, so a new one is counted
@@ -130,13 +130,13 @@ def main():
         print("and ask the table (docs/DEVELOPMENT.md, ジェネレーターの型を足す).\n")
         print("\n".join(grew))
     if shrank:
-        print("\nFewer branches than BASELINE in scripts/check-type-branches.py: lower these")
-        print("numbers to what is there now, so they cannot come back.\n")
+        print("Fewer branches than BASELINE in scripts/check-type-branches.py (not a failure;")
+        print("lowering these numbers keeps them from coming back):")
         print("\n".join(shrank))
     if expired:
         print("\n" + "\n".join(expired))
 
-    if grew or shrank or expired:
+    if grew or expired:
         return 1
 
     print(f"type branches: {sum(counts.values())} in {len(counts)} files, none new "

@@ -311,7 +311,6 @@ TEST_CASE ("Whatever a file holds, the imported song plays its notes", "[model][
 
 TEST_CASE ("An imported song plays at the file's tempo on every beat", "[model][midi]")
 {
-    // The same rules as spec/midiimport.qnt's tempoImport, on the real code.
     const auto importInto = [] (Song& song, const std::vector<std::pair<double, int>>& tempos,
                                 const std::vector<int>& trackOfTempo)
     {

@@ -348,8 +348,8 @@ public:
     const juce::StringArray& getSkipped() const  { return skipped; }
     // Where the last load's time went, in ms: the song made from the model
     // for carve-core, handing it over (makeCarveSong), carve-core preparing
-    // the arrangement and handing that to the device (carve-render
-    // --bench-reload, and the app's CARVE_PERF lines).
+    // the arrangement and handing that to the device (the app's
+    // CARVE_PERF lines).
     struct LoadTimes
     {
         double convert = 0.0, handOver = 0.0, prepare = 0.0, replace = 0.0;

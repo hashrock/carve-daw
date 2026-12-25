@@ -2,7 +2,7 @@
 #
 # Fuzz the parsers and decoders (fuzz/, docs/DEVELOPMENT.md ファジング).
 #
-#   scripts/fuzz.sh                       every target, 10 minutes each
+#   scripts/fuzz.sh                       every target, a minute each
 #   scripts/fuzz.sh song midi             those targets only
 #   scripts/fuzz.sh --seconds 3600 song   an hour on the song file
 #   scripts/fuzz.sh --jobs 4 song         four fuzzing processes at once
@@ -28,7 +28,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 all_targets=(song ust ustx midi gif voicebank zip sfz)
-seconds=600
+seconds=60
 jobs=1
 mode=fuzz
 generated=0

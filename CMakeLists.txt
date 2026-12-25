@@ -1597,9 +1597,9 @@ juce_add_console_app(carve-render
     PRODUCT_NAME "carve-render")
 # The playback checks and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
-target_sources(carve-render PRIVATE src/RenderMain.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
-    tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/CoreReferences.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
-    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/RustPortsCheck.cpp tests/NativeEffectsCheck.cpp tests/ReloadBench.cpp
+target_sources(carve-render PRIVATE src/RenderMain.cpp tests/SignalPathChecks.cpp
+    tests/ReinitialiseCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/CoreReferences.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/WavetableAnalysis.cpp
+    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/RustPortsCheck.cpp tests/NativeEffectsCheck.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -1631,6 +1631,9 @@ endif()
 #   cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug
 #   cmake --build build-tests --target carve-tests --parallel 8
 #   ./build-tests/carve-tests_artefacts/Debug/carve-tests
+#
+# (run.sh builds it at -O1 instead, with the assertions still on: the DSP tests
+# take three times as long at -O0.)
 #
 # Run the binary rather than ctest: the suites are Catch2 programs with
 # options of their own (tags, RC_PARAMS), which ctest would not pass on.
@@ -1820,8 +1823,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     # The same properties, one layer out: what the sync makes of a song. This
     # one does link the engine -- that is the point of it -- which is why it
     # belongs in the app's own build directory, where carve-engine is compiled
-    # already. `./run.sh --test` builds the model-layer suite in build-tests at
-    # Debug; this one comes with the app:
+    # already. `./run.sh --test` builds the model-layer suite in build-tests;
+    # this one comes with the app:
     #
     #   cmake --build build --target carve-sync-tests --parallel 8
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests

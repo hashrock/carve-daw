@@ -31,8 +31,7 @@ namespace
     // (an import too long to cut up; the model has none) would read as the
     // ceiling -- and the first step would then write that, shortening the
     // pattern. The ceiling moves out to the value instead, for this value
-    // only: the next clip shown sets it again (spec/midiimport.qnt,
-    // lengthLimits).
+    // only: the next clip shown sets it again.
     void showLength (juce::Slider& slider, double bars)
     {
         slider.setRange (slider.getMinimum(), juce::jmax (maxEditableBars, bars), slider.getInterval());

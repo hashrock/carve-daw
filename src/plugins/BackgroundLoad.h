@@ -11,8 +11,7 @@ namespace carve::plugins
 // or notes ahead, re-rendering a sample after an edit, loading -- which a
 // measure of the audio thread cannot see. Kept as a running total of
 // wall-clock seconds; whoever wants a load samples it twice and divides by
-// the time in between, which comes out as the share of one core (the UTAU
-// benchmarks, tests/UtauMemoryBench.cpp).
+// the time in between, which comes out as the share of one core.
 class BackgroundTime
 {
 public:

@@ -11,14 +11,15 @@
 
 | 変えたもの | 回すもの |
 |---|---|
-| どれでも | `./run.sh --check` (層・翻訳・孤立ファイル・ジョブ数・型の分岐・clang-tidy・PCH なしのコンパイル・shadow・`carve-tests`・Quint)。format は参考表示。PCH なしのコンパイルと shadow は `build/` の生成物を読むので、先に一度 `build` をビルドしておく |
+| どれでも | `./run.sh --check` (層・翻訳・孤立ファイル・ジョブ数・型の分岐・PCH なしのコンパイル・shadow・`carve-tests`。`spec/` を変えたときは Quint も)。clang-tidy は `--check-full`。PCH なしのコンパイルと shadow は `build/` の生成物を読むので、先に一度 `build` をビルドしておく |
 | `src/model` | 上に加えて、該当するプロパティテストを多めに: `RC_PARAMS="max_success=2000" ./run.sh --test "<名前>"` |
 | `src/sync`、undo / 保存まわり | `./run.sh --sync-test`。挙動を変えたら `spec/` の該当モデルも直して `scripts/check-specs.sh`。`spec/document.qnt` を変えたら `python3 scripts/quint-traces.py --spec document` でトレースを作り直す |
 | carve-core の再生の制御 (`player.rs` の `Controller`・`Session`・コマンドの適用・差し替え・ループ・停止) | `cd carve-core && cargo test --release` (`trace_tests` が `spec/transport.qnt` のトレースを本物のプレイヤーで再生する)。挙動を変えたら `spec/transport.qnt` も直して `scripts/check-specs.sh spec/transport.qnt`、`python3 scripts/quint-traces.py --spec transport` と `--spec transport-app` (後のほうは `carve-sync-tests "[quint]"` が `CorePlayback` で再生する) |
 | 指の操作 (`TouchUi.h`、`FirstFingerWait`、`LongPress`、`VolumeFaderPopup`、Playlist のドラッグの始まりと取り消し) | `carve-sync-tests "[two-finger],[touch-trace],[volume-popup]"`。挙動を変えたら `spec/touch.qnt` も直して `scripts/check-specs.sh spec/touch.qnt`、`python3 scripts/quint-traces.py --spec touch` |
 | 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、ミキサー、`src/sync/Core*`) | `./run.sh --render --check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
+| Slate の音 (`carve-core/src/instruments/slate.rs`、`SlatePresets.cpp`) | `./run.sh --render --check-slate-level` (`--check-full` には入っていない) |
 | オーディオスレッドで呼ばれる C++ のコールバックを足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
-| ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 120 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
+| ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 60 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
 | UI | `./run.sh --playground --story <名前> --snapshot` で前後を見比べる ([docs/ui-playground.md](docs/ui-playground.md)) |
 | 文言 (`TRANS`) | `Translations_ja.h` に訳を足す。DAW / Carve の概念名 (Generator、Pattern、Mixer など) は訳さず英語のまま (ファイル冒頭の方針) |
 
@@ -43,7 +44,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 規則 | 守らせるもの |
 |---|---|
 | 下の層から上の層を `#include` しない | `scripts/check-layers.py` (`--check`、CI) |
-| 型ごとの違いは表に書く | `scripts/check-type-branches.py` (`--check`、CI)。ファイルごとの数が増えたら落ちるラチェット |
+| 型ごとの違いは表に書く | `scripts/check-type-branches.py` (`--check`、CI)。ファイルごとの数が増えたら落ちる (減ったときは知らせるだけ) |
 | ビルドのジョブ数は必ず書く | `scripts/check-build-jobs.py` (`--check`、CI) |
 | `#include` の書き忘れ (PCH で隠れる) | `scripts/check-no-pch.py` (`--check`。変えたソースだけ)。全部は CI の `build-linux.yml` (Linux は PCH なし。main への push ごと) |
 | switch・return-type・uninitialized・shadow | コンパイラ (自前のターゲットではエラー) |

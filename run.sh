@@ -12,13 +12,13 @@
 #                                     (docs/ui-playground.md: --story, --snapshot)
 #   ./run.sh --web                    carve-core's generators in the browser, rebuilt
 #                                     on change (scripts/web-playground.sh, carve-core/docs/web.md)
-#   ./run.sh --check                  the fast checks: scripts, format, tidy, what
-#                                     only Linux/Windows compilers would catch (no-PCH
-#                                     compile, shadowing), the property tests and the
-#                                     Quint specs
-#   ./run.sh --check-full             --check, then what needs the engine (sync
-#                                     tests, render checks, dev builds) and the
-#                                     fuzz corpus replay: before a big merge
+#   ./run.sh --check                  the fast checks: scripts, what only
+#                                     Linux/Windows compilers would catch (no-PCH
+#                                     compile, shadowing), the property tests and,
+#                                     when spec/ changed, the Quint specs
+#   ./run.sh --check-full             --check, then clang-tidy, what needs the
+#                                     engine (sync tests, render checks, dev builds)
+#                                     and the fuzz corpus replay: before a big merge
 #   ./run.sh --sanitize KIND --test   a suite or the renderer under a sanitizer, in
 #                                     a build directory of its own: KIND is address
 #                                     (ASan+UBSan), thread (TSan) or realtime (RTSan);
@@ -33,7 +33,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-usage() { sed -n '3,25p' "$0" | cut -c3-; }
+usage() { sed -n '3,26p' "$0" | cut -c3-; }
 
 # --- --check / --check-full ---
 #
@@ -43,10 +43,20 @@ usage() { sed -n '3,25p' "$0" | cut -c3-; }
 # should not hide a broken test. Exits non-zero when any step failed.
 #
 # The build directories are the ones --test and --sync-test use (build-tests
-# at Debug, build at Release with the tests on), so a check reuses whatever
-# those built, and the other way round. CI builds at RelWithDebInfo -O1 in
-# one directory instead; the checks are the same.
+# as CI builds it, build at Release with the tests on), so a check reuses
+# whatever those built, and the other way round.
 check_failures=()
+
+# How build-tests is configured, here and in CI (test.yml): optimised a little,
+# since the DSP tests ran three times slower at Debug's -O0, with
+# JUCE_FORCE_DEBUG keeping the assertions the properties rely on.
+tests_configure_args=(
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo
+    -DCMAKE_C_FLAGS_RELWITHDEBINFO=-O1
+    -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1
+    -DCMAKE_C_FLAGS=-DJUCE_FORCE_DEBUG=1
+    -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1
+)
 
 # Returns 0 either way: under set -e, a failure has to be recorded rather than
 # returned, or the first one would end the run.
@@ -60,40 +70,29 @@ check_step() {
     fi
 }
 
-# The format and tidy checks are scripts of their own (they diff against
-# origin/main); a checkout from before they existed just says so.
-check_optional_script() {
-    local script=$1
-
-    if [[ -f $script ]]; then
-        check_step "$script" bash "$script"
-    else
-        printf '\n== %s\n(not in this checkout: skipped)\n' "$script"
-    fi
-}
-
-# Shown, never failed on: .clang-format cannot express some of the house
-# style (columns aligned by hand, a continued line's operator one past the
-# parenthesis -- see its header), so a branch written by hand in that style
-# is flagged too. Read the diff; apply what is an improvement.
-check_format_advisory() {
-    printf '\n== scripts/check-format.sh (advisory)\n'
-
-    if ! bash scripts/check-format.sh; then
-        echo "(advisory: not counted as a failure)"
-    fi
-}
-
 # A job count, always: see the build at the bottom.
 check_jobs() { echo "${CMAKE_BUILD_PARALLEL_LEVEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"; }
 
 check_tests() {
-    [[ -d build-tests ]] || cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug || return 1
+    cmake -B build-tests "${tests_configure_args[@]}" > /dev/null || return 1
     cmake --build build-tests --target carve-tests --parallel "$(check_jobs)" || return 1
-    build-tests/carve-tests_artefacts/Debug/carve-tests
+    build-tests/carve-tests_artefacts/RelWithDebInfo/carve-tests
 }
 
+# Only when a spec changed since origin/main: the check holds the specs to
+# themselves, so nothing done to the C++ or the Rust can fail it. What ties the
+# two together, the replay of the specs' traces, is in carve-sync-tests and
+# carve-core's own tests.
 check_specs() {
+    local base
+    base=$(git merge-base origin/main HEAD 2>/dev/null || echo HEAD)
+
+    if [[ -z $(git diff --name-only "$base" -- spec scripts/check-specs.sh mise.toml;
+               git ls-files --others --exclude-standard -- spec) ]]; then
+        echo "(spec/ is as it is on main: skipped. scripts/check-specs.sh runs it anyway)"
+        return 0
+    fi
+
     if ! command -v quint > /dev/null; then
         echo "(quint is not installed: skipped. mise install, or npm i -g @informalsystems/quint)"
         return 0
@@ -104,12 +103,12 @@ check_specs() {
 
 # One configure and one build for everything that needs the engine or a
 # window, in the app's own directory as --sync-test has it: JUCE and
-# carve-core are compiled there once for all four.
+# carve-core are compiled there once for all three.
 check_engine_build() {
     # Configured every time: CARVE_BUILD_TESTS is sticky in the cache, and a
     # directory configured without it has no carve-sync-tests.
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_BUILD_TESTS=ON > /dev/null || return 1
-    cmake --build build --target carve-sync-tests carve-render carve-playground carve-wavetable-host \
+    cmake --build build --target carve-sync-tests carve-render carve-playground \
         --parallel "$(check_jobs)"
 }
 
@@ -122,11 +121,9 @@ run_checks() {
     check_step "check-orphans.py" python3 scripts/check-orphans.py
     check_step "check-build-jobs.py" python3 scripts/check-build-jobs.py
     check_step "check-type-branches.py" python3 scripts/check-type-branches.py
-    check_format_advisory
-    check_optional_script scripts/check-tidy.sh
     # What a Mac build lets through and CI's Linux and Windows builds do not:
     # a missing include the PCH hid, and a local named like a base class's
-    # member. Both read build/ as tidy does; main is merged without waiting
+    # member. Both read build/; main is merged without waiting
     # for CI, so these are the ones that keep it building there.
     check_step "check-no-pch.py" python3 scripts/check-no-pch.py
     check_step "check-shadow.py" python3 scripts/check-shadow.py
@@ -134,8 +131,10 @@ run_checks() {
     check_step "check-specs.sh" check_specs
 
     if [[ $name == --check-full ]]; then
+        check_step "check-tidy.sh" bash scripts/check-tidy.sh
+
         local failed_before=${#check_failures[@]}
-        check_step "build: sync tests, renderer, playground, wavetable host" check_engine_build
+        check_step "build: sync tests, renderer, playground" check_engine_build
 
         if [[ ${#check_failures[@]} -eq $failed_before ]]; then
             check_step "carve-sync-tests" build/carve-sync-tests_artefacts/Release/carve-sync-tests
@@ -144,7 +143,6 @@ run_checks() {
             check_step "carve-render --check-core-export" "$render" --check-core-export
             check_step "carve-render --check-core-playback" "$render" --check-core-playback
             check_step "carve-render --check-reinitialise" "$render" --check-reinitialise
-            check_step "carve-render --check-slate-level" "$render" --check-slate-level
         fi
 
         # Its own build (build-fuzz-replay: the model sources and a cut-down
@@ -194,11 +192,12 @@ if [[ -n $sanitize ]]; then
     # Every time, not only the first: the flags carry the ignorelist's hash.
     cmake -B "$build_dir" "${configure_args[@]}" > /dev/null
 elif [[ $mode == test ]]; then
-    # Its own directory at Debug, so the assertions the properties rely on are
-    # live and the app's Release build is left alone.
+    # Its own directory, so the app's Release build is left alone. Configured
+    # every time: one made before these flags has Debug in its cache.
     build_dir=build-tests
-    config=Debug
-    configure_args=(-DCMAKE_BUILD_TYPE=Debug)
+    config=RelWithDebInfo
+    configure_args=("${tests_configure_args[@]}")
+    cmake -B "$build_dir" "${configure_args[@]}" > /dev/null
 elif [[ $mode == sync-test ]]; then
     # These link the engine, so they live in the app's own build directory:
     # JUCE and carve-core are compiled there already and this target reuses

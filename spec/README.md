@@ -6,14 +6,13 @@
 |---|---|
 | `document.qnt` | 保存・編集・undo（Generator 1 つ分） |
 | `utau.qnt` | UTAU シンガーの非同期再合成キュー（wanted / skipped の受け渡し） |
-| `notes.qnt` | note-on / note-off（再生中の編集でクリップが鳴らす音符、ライブ入力の鍵盤） |
-| `midiimport.qnt` | MIDI を曲として読み込むときのテンポ・拍子、長いパターンの長さの上限、分割で作る配置の数 |
+| `notes.qnt` | ライブ入力の鍵盤の note-on / note-off |
 | `transport.qnt` | carve-core の再生・停止（コマンドのキューと backlog、停止・シーク・ループ、再生中の差し替え、別の文書を開くとき、ライブの鍵盤、シンガー） |
 | `touch.qnt` | Playlist に触れる指（2 本指、80 ms の待ち、長押し、音量のポップアップ、取り消し） |
 
 ## CI での実行
 
-各ファイルの冒頭にある `// quint-ci:` 行が、そのファイルの実行方法の一覧になっている。CI（`.github/workflows/test.yml` の `specs`）と `./run.sh --check` は、`scripts/check-specs.sh` でこれを回す。サンプル数は手で回すときより少ない。新しい仕様を足すときも同じ行を書く（[DEVELOPMENT.md](../docs/DEVELOPMENT.md) の「検査」）。
+各ファイルの冒頭にある `// quint-ci:` 行が、そのファイルの実行方法の一覧になっている。`scripts/check-specs.sh` がこれを回す。回るのは `spec/` を変えたときだけ: CI（`.github/workflows/specs.yml`）も `./run.sh --check` も、変わっていなければ飛ばす。この検査は仕様だけを見ていて、C++ や Rust を変えても結果は変わらないため。コードと突き合わせるのはトレースの再生（下の「リプレイ」）で、そちらは `carve-sync-tests` と `cargo test` でいつも回る。サンプル数は手で回すときより少ない。新しい仕様を足すときも同じ行を書く（[DEVELOPMENT.md](../docs/DEVELOPMENT.md) の「検査」）。
 
 ```
 // quint-ci: test --main=<module>                                                  quint test をこのモジュールで
@@ -101,6 +100,10 @@ python3 scripts/quint-traces.py --spec document   # 16 本 × 24 ステップ、
 
 EditSync（曲を tracktion の Edit へ増分で写していたもの）の安い経路と遅延 resync のモデルだった。2026-12-08 に 4 つのバグを見つけ、C++ で直した。M3 13d で EditSync が tracktion と一緒になくなったので、モデルも消した（git の履歴にある）。carve-core は曲を毎回まるごと作り直す（`coreSongOf`）ので、同じ種類の食い違いは起きない。
 
+# midiimport.qnt（消した）
+
+MIDI を曲として読み込むときのテンポ・拍子、長いパターンの長さの上限、分割で作る配置の数のモデルだった。レビューで見つけた不具合を直す前に確かめるために書いた。同じ規則は本物のコードを試す `tests/MidiSongImportTests.cpp` と `tests/PatternSplitProperties.cpp` にあるので、2026-12-25 に消した（git の履歴にある）。
+
 # utau.qnt: UTAU シンガーの再合成キュー
 
 メッセージスレッドは resync のたびに音符を頼み（`prepare`）、パスが続くあいだは送らずに貯め（`queued`）、落ち着いたら（`flushQueued`）ワーカーに渡す。始まる前に曲から消えた音符は飛ばし（`skipped`）、戻ってきたら送り直す。2 つのスレッドは snippet ごとの 2 つの atomic、`wanted` と `skipped` で出会う。コードのコメントは「どちらか一方だけが合成に進む」と言っている。モデルは、ワーカー側の atomic 操作 1 つを 1 ステップにして、メッセージスレッドを任意の間に挟む。パスは 2 ステップ（全音符の `wanted := true`、次に全音符の `skipped.exchange (false)` と `endPreparing`）。
@@ -129,51 +132,11 @@ EditSync（曲を tracktion の Edit へ増分で写していたもの）の安�
 - id の巡回（65536 個）、テーブルと再生側（`startSnippet`）、退役した snippet の解放
 - VocalModelPlugin（計画は同期的で、非同期のキューがない）
 
-# notes.qnt: note-on と note-off
+# notes.qnt: ライブ入力の note-on と note-off
 
-鳴らした音符は、必ず何かが止める。止めるものがない音符は鳴り続ける。音符を鳴らすところは 2 つあり、モジュールも 2 つに分けた。状態は共有しない。
+鳴らした音符は、必ず何かが止める。止めるものがない音符は鳴り続ける。コンピューターのキーボードや MIDI 機器で弾く鍵盤（`MidiInputController`）のモデルで、弾いている間に選択が移り、Generator が消えたり戻ったり、楽器が差し替わったりする。モジュールは `live`。対応する実装は、モジュールの前に書いてある。
 
-- `playback`: 曲の MIDI クリップ。再生中に編集され、EditSync がクリップを作り直す。
-- `live`: コンピューターのキーボードや MIDI 機器で弾く鍵盤（`MidiInputController`）。弾いている間に選択が移り、Generator が消えたり戻ったり、楽器が差し替わったりする。
-
-対応する実装は `notes.qnt` の各モジュールの前に書いてある。`carve-render --check-note-offs`（`tests/CorePlaybackCheck.cpp`）の 6 つのシナリオは、`playback` の中の決まった道筋のいくつかにあたる。tracktion の再生をやめてからは、MIDI を覗くのではなく、carve-core の再生を耳で (出力の音量で) 確かめている。
-
-## playback
-
-1 つの Generator のトラック。パターンをプレイリストに置き、ブロックごとに再生し、再生中に編集する。モデルにあるもの:
-
-- 編集（パターンの音符の追加・削除、配置の追加・削除・移動）。EditSync は resync を予定するだけで、resync までエンジンは古いクリップを鳴らし続ける
-- resync（`rebuildClips`）。配置 1 つにクリップ 1 つ。配置の id で対応させ、消えた配置のクリップは消し、中身や位置が変わったクリップはその場で書き換える
-- ノード（tracktion の `LoopingMidiNode`）。クリップの EditItemID で前のグラフのノードを見つけ、ActiveNoteList を引き継ぐ。中身が変わっていれば、今の位置で鳴っていないはずの音を止め、鳴っているはずの音を鳴らし直す
-- `CombiningNode`。グラフから消えたノードの ActiveNoteList に残る音を止める
-- 再生開始・シーク・停止（どれも `PlayHead::setPosition`。プラグインに isAllNotesOff が届く）。ループの折り返しは位置の設定ではなく、連続しないブロックになるだけ
-- 楽器。鳴っている音高の集合。note-off はその音高を何回鳴らしていても止める（Wavetable の `Synth::noteOff` と同じ）
-
-定数 `LOOPING`（`newClipAdded` が `canUseProxy` を外して LoopingMidiNode にする）と `BY_ID`（クリップを配置の id で対応させる）。どちらも 783c237 で入った。
-
-| モジュール | LOOPING | BY_ID | |
-|---|---|---|---|
-| `playbackFixed` | ✓ | ✓ | 今の実装 |
-| `playbackLegacy` | | | 783c237 より前 |
-| `playbackNoIds` | ✓ | | 比較用 |
-| `playbackMidiNode` | | ✓ | 比較用 |
-
-### 性質
-
-| 名前 | 内容 |
-|---|---|
-| `noStrayNote` | resync 済みの曲でブロックを 1 つ鳴らしたあと、楽器が鳴らしているのは、曲がそのブロックの終わりでまだ鳴らしている音だけ |
-| `ownedByANode` | （LOOPING のとき）楽器が鳴らしている音は、どれかのノードの ActiveNoteList にある。つまりノードがいつか止める |
-
-`holds` は 2 つとも。止まらない音は、止まるはずだった最初のブロックの後で `noStrayNote` を破る。
-
-### 結果（2026-12-08）
-
-- `playbackFixed` は `holds` を満たす（24 ステップ × 20 万本で違反なし）。
-- `playbackLegacy` は `noStrayNote` を破る。最短の反例は、鳴っている音符を消して resync し、次のブロックを鳴らすだけ（`deleteSoundingNoteTest`）。MidiNode は今のシーケンスから note-off を作るので、消えた音符の note-off は来ない。鳴っているクリップの配置を消しても同じ（ノードごと消え、何も送らない）。
-- 破れるのは `LOOPING` を外したときだけ。`playbackMidiNode` は破れ、`playbackNoIds`（位置で対応させるが LoopingMidiNode）は破れない。位置で対応させると、消した配置の後ろのクリップが隣の中身で書き換わるが、書き換わったノードは引き継いだ ActiveNoteList のうち今の位置にない音を止める。だからモデルの上では、音が止まらない原因は MidiNode の方だった。id で対応させることは、編集のたびに後ろのクリップを全部書き換えない（鳴っている音を切って鳴らし直さない）ために要る。これは「止まらない音」とは別の性質で、モデルでは見ていない。
-
-## live
+曲のクリップの再生のモデル（`playback`）もあったが、tracktion のノードを写したものだったので、2026-12-25 に消した（git の履歴にある）。今の再生は `transport.qnt` と `carve-render --check-note-offs` が見ている。
 
 鍵盤で弾いた音を、選択中の Generator の楽器で鳴らす。モデルにあるもの:
 
@@ -217,7 +180,7 @@ MIDI スレッドのキュー（`push` と `handleAsyncUpdate`）はモデルに
 
 # transport.qnt: 再生・停止
 
-carve-core の再生を、UI スレッドとオーディオスレッドの 2 つに分けて書いたモデル。UI スレッドがコマンドを送り、オーディオスレッドがブロックごとにそれを取り出して曲を鳴らす。そのあいだに、止める・シークする・ループする・編集を差し替える・別の文書を開く・鍵盤を弾く、が任意の順に挟まる。`notes.qnt` の `playback` は tracktion 時代の EditSync とクリップのノードのモデルで、こちらは今の carve-core のプレイヤーそのもの。
+carve-core の再生を、UI スレッドとオーディオスレッドの 2 つに分けて書いたモデル。UI スレッドがコマンドを送り、オーディオスレッドがブロックごとにそれを取り出して曲を鳴らす。そのあいだに、止める・シークする・ループする・編集を差し替える・別の文書を開く・鍵盤を弾く、が任意の順に挟まる。
 
 ## モデルにあるもの
 

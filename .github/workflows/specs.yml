@@ -1,0 +1,65 @@
+name: Specs
+
+# Only when a spec changed: the check holds the specs to themselves, so nothing
+# done to the C++ or the Rust can fail it. The replays of their traces, which
+# do read the code, are in carve-sync-tests and carve-core's tests.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/specs.yml
+      - spec/**
+      - scripts/check-specs.sh
+      - mise.toml
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The Quint models (spec/README.md). No C++ here, so Ubuntu, and a minute
+  # or two: what each spec simulates is written in the spec itself, and
+  # scripts/check-specs.sh picks up a new one without an edit here.
+  specs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The version mise.toml pins, so CI and a desk run the same quint.
+      - name: Install Quint
+        run: |
+          version=$(sed -n 's|^"npm:@informalsystems/quint" *= *"\(.*\)"|\1|p' mise.toml)
+          npm install -g "@informalsystems/quint@${version:?no quint version in mise.toml}"
+          quint --version
+
+      # Quint fetches its simulator (the Rust evaluator) on first use, asking
+      # api.github.com for the release with no token. On a hosted runner that
+      # is the shared per-IP limit of 60 an hour, and when it is used up every
+      # `quint run` and `quint test` fails with QNT516 "rate limit exceeded"
+      # (the push of 74b78fbe). So fetch it here with the job's token and put
+      # it where quint looks first (~/.quint/rust-evaluator-<version>/); quint
+      # then never goes to GitHub. The version is the one this quint pins.
+      - name: Fetch Quint's Rust evaluator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manager="$(npm root -g)/@informalsystems/quint/dist/src/rust/binaryManager.js"
+          evaluator=$(sed -n "s|^exports.QUINT_EVALUATOR_VERSION = '\(.*\)';|\1|p" "$manager")
+          dir="$HOME/.quint/rust-evaluator-${evaluator:?no evaluator version in $manager}"
+          mkdir -p "$dir"
+          gh release download "evaluator/$evaluator" --repo quint-co/quint \
+            --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - \
+            | tar -xz -C "$dir"
+          test -x "$dir/quint_evaluator"
+
+      - name: Check the specs
+        run: scripts/check-specs.sh

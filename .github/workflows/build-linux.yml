@@ -101,6 +101,12 @@ jobs:
       - name: carve-core check
         run: ./build-linux/carve-render_artefacts/Release/carve-render --check-rust-ports
 
+      # Every sample song exported as the app does, held to the references kept
+      # for it (tests/CoreReferences.h). They were made on a Mac: this is where
+      # a sound that depends on the OS shows (1341fa31).
+      - name: Exports match the references
+        run: ./build-linux/carve-render_artefacts/Release/carve-render --check-core-export
+
       # The video export through the ffmpeg a user would have installed
       # (src/export/VideoEncoderFfmpeg.cpp): Ubuntu's, with libx264 and AAC, so
       # an MP4. Then its codecs, length and orientation from outside.

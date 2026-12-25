@@ -62,8 +62,8 @@ struct SplitResult
 // Pattern::minLengthBeats (its pattern would be longer than the stretch, and
 // the placement would grow); with none left, or more than maxPieces placements to make,
 // nothing is touched and the result is empty. Counted as placements rather
-// than cuts: a cut inside a repeat of a repeating placement makes up to four
-// (spec/midiimport.qnt, splitPieces). A cut exactly where a repeat of the pattern starts needs no new
+// than cuts: a cut inside a repeat of a repeating placement makes up to four.
+// A cut exactly where a repeat of the pattern starts needs no new
 // pattern, so it makes none.
 //
 // When the placement was the original pattern's last one, and the generator

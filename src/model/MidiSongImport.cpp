@@ -111,7 +111,6 @@ namespace
 // to: a change the song already had would otherwise play on in the middle
 // of the file. What the file does not say is what a MIDI file means by
 // silence: 120bpm until its first tempo, 4/4 until its first signature.
-// spec/midiimport.qnt (tempoImport) is this, checked.
 void takeTempoAndSignature (const std::vector<ImportedSong::Tempo>& fileTempos,
                             const std::vector<ImportedSong::Signature>& fileSignatures,
                             Song& song, juce::UndoManager* um)

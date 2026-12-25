@@ -101,7 +101,7 @@ pub extern "C" fn carve_engine_load_song(e: *mut CarveEngine, song: *const Carve
 
 /// How long the last successful load took, in ms, into the three (any may
 /// be null): reading the song, preparing its arrangement, handing it to the
-/// audio half. For timing an edit (carve-render --bench-reload). UI thread.
+/// audio half. For timing an edit. UI thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_load_times(e: *mut CarveEngine, read: *mut f64, prepare: *mut f64, replace: *mut f64) {
     let Some(e) = (unsafe { e.as_mut() }) else { return };

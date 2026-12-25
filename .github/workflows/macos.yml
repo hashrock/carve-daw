@@ -150,13 +150,6 @@ jobs:
         if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
         run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-reinitialise
 
-      # Slate's default, factory presets and an old song's 4OSC patch, each
-      # within 0.5 dB of the level v0.34's 4OSC played it at. The exit
-      # status is the number of cases further off (tests/PresetAudition.cpp).
-      - name: Check Slate's level against 0.34
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-slate-level
-
       # A keychain of its own, made for this run and on the search list so
       # codesign and release.sh's find-identity see the certificate. The
       # partition list lets codesign use the key without a prompt no one

@@ -71,7 +71,7 @@ namespace
             // Not at the start of a stretch before the curve's first point:
             // the curve rests there anyway, and a point would join the rest
             // to the first point with a line -- a bend that jumped would
-            // ramp (spec/midiimport.qnt, curveSplit).
+            // ramp.
             if (! hasPointAt (from) && from >= points.front().beat - beatEpsilon)
                 out.push_back ({ 0.0, Pattern::valueOn (points, from) });
 
@@ -285,7 +285,7 @@ namespace
     // ends, from the cut kept before it and from the edges of its repeat that
     // no stretch it leaves is shorter than a pattern can be. A shorter one
     // would get a pattern of that minimum, and its placement would grow past
-    // the next (spec/midiimport.qnt, splitPieces).
+    // the next.
     std::vector<double> usableCuts (const std::vector<double>& cuts, double clipBegin, double clipEnd, double patternLength)
     {
         constexpr auto shortest = Pattern::minLengthBeats - beatEpsilon;

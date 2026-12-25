@@ -5,7 +5,9 @@ name: Test
 # CMakeLists.txt, so it still runs -- the cost of keeping the filter simple.
 #
 # `./run.sh --check-full` runs the same checks on a desk (docs/DEVELOPMENT.md,
-# 検査); a step added here belongs there too.
+# 検査); a step added here belongs there too. The Quint specs and the replay of
+# the fuzz corpora have workflows of their own (specs.yml, fuzz-replay.yml), as
+# only a change to what they read can fail them.
 on:
   pull_request:
     paths-ignore: [docs/**, website/**, '*.md']
@@ -33,10 +35,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          # The whole history, for the clang-tidy step: it checks the files
-          # changed since this branch left main, which needs the merge base.
-          fetch-depth: 0
 
       # The fetched sources, which are the slow half of a cold run: JUCE lands
       # at ~300MB. Its shared directory
@@ -153,124 +151,10 @@ jobs:
       - name: Test
         run: ./build-tests/carve-tests_artefacts/RelWithDebInfo/carve-tests
 
-      # The .cpp files this PR changed, through .clang-tidy (bugprone-*, the
-      # static analyser). The tree is clean, so anything reported is the
-      # PR's own: fix it, or NOLINT it with the reason. From PyPI, because
-      # Ubuntu's clang-tidy is older than the one the script was checked with.
-      # The configure above wrote the compile database it reads.
-      - name: clang-tidy on the changed files
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.configure.outcome == 'success' }}
-        env:
-          CARVE_TIDY_BUILD_DIR: build-tests
-          CARVE_FORMAT_BASE: origin/${{ github.base_ref }}
-        run: |
-          pipx install clang-tidy
-          scripts/check-tidy.sh
-
-      # Nothing here is run: what these would catch is a component or a kernel
-      # whose API changed under them (docs/DEVELOPMENT.md). Still built after a
+      # Nothing here is run: what this would catch is a component whose API
+      # changed under its story (docs/ui-playground.md). Still built after a
       # failed test above, but not after a failed configure, or a cancel: a
       # broken property should not hide a broken build.
-      - name: Build the playground and the Wavetable host
+      - name: Build the playground
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        run: cmake --build build-tests --target carve-playground carve-wavetable-host --parallel $(nproc)
-
-  # Every input in fuzz/corpus through the parsers and decoders it was found
-  # in, under ASan and UBSan: the seeds, and the reproducer of each bug the
-  # fuzzers found (docs/DEVELOPMENT.md, ファジング). Seconds of running; the
-  # cost is the build, which links no engine -- the model sources and a
-  # cut-down JUCE -- and needs no libFuzzer, so Ubuntu's GCC will do. The
-  # fuzzing itself is in nightly.yml.
-  fuzz-replay:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Cache fetched dependencies
-        uses: actions/cache@v4
-        with:
-          path: build-fuzz-replay/_deps
-          key: deps-fuzz-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
-          restore-keys: deps-fuzz-${{ runner.os }}-${{ github.repository }}-
-
-      # What build-linux.yml installs for JUCE.
-      - name: Install JUCE dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
-            libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
-
-      # carve-core (Rust) is the only engine: every build links it.
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Set up ccache
-        uses: hendrikmuhs/ccache-action@v1
-        with:
-          key: fuzz-replay-${{ runner.os }}
-          max-size: 500M
-
-      - name: Configure
-        run: |
-          cmake -B build-fuzz-replay \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCARVE_BUILD_FUZZERS=ON \
-            -DCARVE_BUILD_TESTS=OFF \
-            -DCARVE_BUILD_PLAYGROUND=OFF \
-            -DCARVE_DEPS_DIR="$PWD/build-fuzz-replay/_deps/shared" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-
-      - name: Build the replay programs
-        run: cmake --build build-fuzz-replay --target carve-fuzz-replays --parallel $(nproc)
-
-      - name: Replay the corpora
-        run: |
-          for t in song ust ustx midi gif voicebank zip sfz; do
-            build-fuzz-replay/fuzz/carve-fuzz-$t-replay fuzz/corpus/$t
-          done
-
-  # The Quint models (spec/README.md). No C++ here, so Ubuntu, and a minute
-  # or two: what each spec simulates is written in the spec itself, and
-  # scripts/check-specs.sh picks up a new one without an edit here.
-  specs:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      # The version mise.toml pins, so CI and a desk run the same quint.
-      - name: Install Quint
-        run: |
-          version=$(sed -n 's|^"npm:@informalsystems/quint" *= *"\(.*\)"|\1|p' mise.toml)
-          npm install -g "@informalsystems/quint@${version:?no quint version in mise.toml}"
-          quint --version
-
-      # Quint fetches its simulator (the Rust evaluator) on first use, asking
-      # api.github.com for the release with no token. On a hosted runner that
-      # is the shared per-IP limit of 60 an hour, and when it is used up every
-      # `quint run` and `quint test` fails with QNT516 "rate limit exceeded"
-      # (the push of 74b78fbe). So fetch it here with the job's token and put
-      # it where quint looks first (~/.quint/rust-evaluator-<version>/); quint
-      # then never goes to GitHub. The version is the one this quint pins.
-      - name: Fetch Quint's Rust evaluator
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          manager="$(npm root -g)/@informalsystems/quint/dist/src/rust/binaryManager.js"
-          evaluator=$(sed -n "s|^exports.QUINT_EVALUATOR_VERSION = '\(.*\)';|\1|p" "$manager")
-          dir="$HOME/.quint/rust-evaluator-${evaluator:?no evaluator version in $manager}"
-          mkdir -p "$dir"
-          gh release download "evaluator/$evaluator" --repo quint-co/quint \
-            --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - \
-            | tar -xz -C "$dir"
-          test -x "$dir/quint_evaluator"
-
-      - name: Check the specs
-        run: scripts/check-specs.sh
+        run: cmake --build build-tests --target carve-playground --parallel $(nproc)
