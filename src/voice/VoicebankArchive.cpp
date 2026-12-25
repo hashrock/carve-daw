@@ -23,18 +23,14 @@ namespace
     constexpr size_t endOfDirectorySize = 22;
     constexpr size_t directoryEntrySize = 46;
 
-    // Bit 11 of the general purpose flags: the name (and comment) is UTF-8.
-    constexpr juce::uint16 utf8NameFlag = 1u << 11;
-
-    // A zip without the flag has the names as whatever wrote it used; for a
-    // voicebank that is Shift_JIS from Japanese Windows, or ASCII, or UTF-8
-    // from a tool that forgot the flag -- decodeVoicebankText tells them
-    // apart as it does for oto.ini.
-    juce::String decodeName (const juce::uint8* bytes, size_t size, bool flaggedUtf8)
+    // The names are as whatever wrote the zip used; for a voicebank that is
+    // Shift_JIS from Japanese Windows, or ASCII, or UTF-8 --
+    // decodeVoicebankText tells them apart as it does for oto.ini. The flag
+    // that says a name is UTF-8 (bit 11) is not read: a tool may forget it,
+    // and one set on a name that is not UTF-8 would make a juce::String of
+    // bytes it cannot walk.
+    juce::String decodeName (const juce::uint8* bytes, size_t size)
     {
-        if (flaggedUtf8)
-            return juce::String::fromUTF8 (reinterpret_cast<const char*> (bytes), (int) size);
-
         return decodeVoicebankText (juce::MemoryBlock (bytes, size));
     }
 
@@ -89,7 +85,6 @@ namespace
                 return {};
 
             const auto* header = directory + at;
-            const auto flags = read16 (header + 8);
             const auto method = read16 (header + 10);
             const auto compressed = read32 (header + 20);
             const auto uncompressed = read32 (header + 24);
@@ -101,8 +96,7 @@ namespace
             if (at + directoryEntrySize + nameLength > size)
                 return {};
 
-            auto name = decodeName (header + directoryEntrySize, nameLength, (flags & utf8NameFlag) != 0)
-                            .replaceCharacter ('\\', '/');
+            auto name = decodeName (header + directoryEntrySize, nameLength).replaceCharacter ('\\', '/');
 
             Entry entry;
             entry.index = i;

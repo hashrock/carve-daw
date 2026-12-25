@@ -1,0 +1,8 @@
+# AddressSanitizer suppressions (ASAN_OPTIONS=suppressions=...). Only reports
+# from inside Apple's frameworks, with no buffer of ours in them.
+
+# CoreGraphics' PDF lexer copies each token with strndup from a buffer that has
+# no terminator, which strndup allows; strict_string_checks holds the string to
+# one and reports the read past the end. AppKit draws a system cursor from a
+# PDF, so a mouse move in a test is enough.
+interceptor_via_lib:CoreGraphics

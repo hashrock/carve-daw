@@ -226,8 +226,9 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 
 - 種類ごとに専用のビルドディレクトリを作り、JUCE まで含めて全部を計装する (一部だけだと ASan のコンテナ検査や TSan の happens-before が誤る)。Debug なので JUCE の推奨フラグで `-O0` になり、遅い。エンジン込みのフルビルドは 1 種類あたり数 GB・数分〜20 分。使い終わったら `rm -rf build-sanitize build-tsan build-rtsan`。
 - フラグと実行時オプションは `scripts/sanitizers/sanitize-env.sh` 1 か所にある (CI もこれを `source` する)。`*SAN_OPTIONS` を自分で設定すると、スクリプトの既定のあとに足される (後ろが勝つ)。
-- **address**: `-fsanitize=address,undefined -fno-sanitize-recover=all`。UBSan も 1 件で止まる。致命的な UBSan の検査は実行時に抑制できないので、JUCE 側の指摘はコンパイル時の ignorelist (`scripts/sanitizers/ubsan-ignorelist.txt`) に理由つきで書く。ファイルのハッシュがコンパイル行に載るので、書き換えると次の `./run.sh` で全部が再コンパイルされる (ccache にも `CCACHE_EXTRAFILES` で渡している。`-D` だけだと ccache のプリプロセッサモードはキーに含めず、古い ignorelist のオブジェクトが返ってきた)。LeakSanitizer は macOS では動かない。ASan の init-order 検査 (`check_initialization_order`) は既定どおり切ってある: ヘッダで定義した `juce::Identifier` (モデルの ID など) が起動時に `juce_Time.cpp` の動的初期化される `juce::Atomic` (中身は 0) を読むためで、JUCE 側の順序の問題で無害。
+- **address**: `-fsanitize=address,undefined -fno-sanitize-recover=all`。UBSan も 1 件で止まる。致命的な UBSan の検査は実行時に抑制できないので、JUCE 側の指摘はコンパイル時の ignorelist (`scripts/sanitizers/ubsan-ignorelist.txt`) に理由つきで書く。ファイルのハッシュがコンパイル行に載るので、書き換えると次の `./run.sh` で全部が再コンパイルされる (ccache にも `CCACHE_EXTRAFILES` で渡している。`-D` だけだと ccache のプリプロセッサモードはキーに含めず、古い ignorelist のオブジェクトが返ってきた)。LeakSanitizer は macOS では動かないので、Linux でも切ってそろえている (リークは fuzz が Linux で見る)。Apple のフレームワークの中だけで起きる ASan の指摘は `scripts/sanitizers/asan.supp` で抑制する (`src/` のフレームを含むものは直す)。ASan の init-order 検査 (`check_initialization_order`) は既定どおり切ってある: ヘッダで定義した `juce::Identifier` (モデルの ID など) が起動時に `juce_Time.cpp` の動的初期化される `juce::Atomic` (中身は 0) を読むためで、JUCE 側の順序の問題で無害。
 - **thread**: `halt_on_error=1`。抑制は `scripts/sanitizers/tsan.supp` (JUCE 内部のレースだけ、理由つき。`src/` のフレームを含むものは直す)。Mac では `-Wl,-no_compact_unwind` でリンクする。TSan は例外が通り抜けるときに `__tsan_func_exit` を呼ぶ着地点を関数ごとに足し、自分の personality routine を持たない関数には `___gcc_personality_v0` を使う。C++・Objective-C・carve-core (Rust) の `rust_eh_personality` と合わせて 4 つになり、Apple の compact unwind は 3 つまでしか持てないので、ld がリンクを断っていた (carve-core が必須になってから)。compact unwind の情報がなくても、例外の巻き戻しは `__eh_frame` (DWARF) を読んで動く。遅くなるのは throw だけ。ASan と RTSan は 4 つ目を足さないので、そのままリンクできる。
+- **Linux** でも同じコマンドで動く (コンパイラは clang。RTSan は `CARVE_LLVM_PREFIX=/usr/lib/llvm-20`)。Nightly は `carve-sync-tests` 以外をこれで回す。
 - **realtime**: RealtimeSanitizer は LLVM 20 以降にしかなく、Apple の clang にはないので Homebrew の LLVM (`brew install llvm`、`CARVE_LLVM_PREFIX` で別の場所も可) でビルドする。SDK を明示し、ar / ranlib は Apple のもの、libc++ のヘッダは SDK のもの (Homebrew のは実行時の system libc++ より新しい。ヘッダはライブラリに合わせる)。既定は最初の違反で失敗終了。全部を一覧したいときは `RTSAN_OPTIONS=halt_on_error=0` (違反のスタックをそれぞれ 1 回ずつ出し、終了時に件数を出す)。
 
 #### オーディオスレッドのリアルタイム安全性 (RTSan)
@@ -310,10 +311,11 @@ clang-format が要る (Homebrew の llvm、または `pip install clang-format`
 エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
 fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
 
-push ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを
-10 分 (見つけた入力は夜をまたいでキャッシュ。落ちた入力は artifact として残る)、ASan + UBSan の
-`carve-tests` / `carve-sync-tests`、TSan の `carve-sync-tests`、RTSan の demo・全プリセット・
-note-off の検査。Sanitizer のジョブは `RC_PARAMS` で回数を減らしている。手で回すときは Actions の
+push ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを並列に
+(曲・MIDI・UST・USTX は 10 分、ほかは 3 分。見つけた入力は夜をまたいでキャッシュ。落ちた入力は
+artifact `fuzz-artifacts-<名前>` に残る)、ASan + UBSan の `carve-tests` / `carve-sync-tests`、TSan の
+`carve-sync-tests`、RTSan の demo・全プリセット・note-off の検査、Windows のビルド。
+`carve-sync-tests` だけ macOS で、ほかは Ubuntu (と Windows)。Sanitizer のジョブは `RC_PARAMS` で回数を減らしている。手で回すときは Actions の
 画面から `workflow_dispatch`。
 
 ### Quint の仕様 (`spec/`)
@@ -353,6 +355,8 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 | `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-rust-ports`、`--check-core-export`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
 | `carve-core-bridge.yml` | カーネル・プラグイン・`Core*` を変える PR、手動 | Windows で `carve-render` をビルドし、`--check-rust-ports` と `--check-core-export` | 5 分前後 |
 | `carve-core.yml` | `carve-core/` を変える PR と main への push、手動 | `cargo test`。Linux と Windows。手動のときだけ macOS も | 3 分前後 |
+| `nightly.yml` | 毎晩 (main)、手動 | fuzz、Sanitizer、`windows.yml` (上の「検査」) | 並列で 20〜40 分。macOS のランナー待ちは別 |
+| `windows.yml` | Nightly から、`v*` タグ、手動 | MSVC の Release ビルドと検査、配布物 | 15 分前後 |
 | `macos.yml` | `v*` タグ、手動 (PR では dmg の部分だけ) | `carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`。通ったら署名・公証して dmg を作る | |
 
 push ごとの CI には macOS を使わない (2026-12-25)。GitHub の macOS ランナーが割り当てられず、15 分待って

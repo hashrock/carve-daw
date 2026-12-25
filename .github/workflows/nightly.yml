@@ -1,14 +1,18 @@
 name: Nightly
 
-# What is too slow for every PR: fuzzing, and the suites under the
-# sanitizers. Each is a minute's command on a desk too (docs/DEVELOPMENT.md,
-# Sanitizer and ファジング); a failure here is reproduced with the same one.
+# What is too slow for every push: fuzzing, the suites under the sanitizers,
+# and the Windows build. Each but the last is a command on a desk too
+# (docs/DEVELOPMENT.md, Sanitizer and ファジング); a failure here is
+# reproduced with the same one.
 #
 # Nightly rather than weekly: in the session that wrote the fuzzers they
 # found new bugs in the song file after 10 to 40 minutes, and a finding is
 # cheapest to fix the day after the change that caused it. Only on main's
 # head: a night with no new commit re-runs the same tree, which still grows
 # the fuzzing corpus (cached between runs) but not much else.
+#
+# On Ubuntu wherever the thing runs there: a macOS runner is slow to come by
+# and costs ten times the minutes. What is left on the Mac says why.
 on:
   schedule:
     - cron: '17 18 * * *'   # 03:17 in Japan
@@ -19,19 +23,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Ten minutes a target under ASan and UBSan, from the corpus last night
-  # left. A failing input is uploaded: scripts/fuzz.sh --minimize it, fix,
-  # and copy it into fuzz/corpus (DEVELOPMENT.md has the steps).
+  # A job a target under ASan and UBSan, from the corpus last night left. The
+  # files a song is opened or imported from get ten minutes each, being where
+  # the findings have been; the rest three. A failing input is uploaded:
+  # scripts/fuzz.sh --minimize it, fix, and copy it into fuzz/corpus
+  # (DEVELOPMENT.md has the steps).
   fuzz:
-    runs-on: macos-latest
-    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: song, seconds: 600 }
+          - { target: midi, seconds: 600 }
+          - { target: ust, seconds: 600 }
+          - { target: ustx, seconds: 600 }
+          - { target: gif, seconds: 180 }
+          - { target: voicebank, seconds: 180 }
+          - { target: zip, seconds: 180 }
+          - { target: sfz, seconds: 180 }
+    env:
+      CARVE_LINUX_DEPS: &juce-deps >-
+        ninja-build ccache libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev
+        libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
 
     steps:
       - uses: actions/checkout@v4
 
-      # Apple's clang has no libFuzzer.
-      - name: Install LLVM
-        run: brew install llvm
+      # What build-linux.yml installs for JUCE. The image's own clang has
+      # libFuzzer.
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $CARVE_LINUX_DEPS
+
+      # carve-core (Rust) is the only engine: configuring asks for cargo.
+      - uses: dtolnay/rust-toolchain@stable
+
+      # One cache for all eight, saved by one: what they compile is the same
+      # but for a file or two.
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: nightly-fuzz-${{ runner.os }}
+          max-size: 500M
+          save: ${{ matrix.target == 'song' }}
 
       # What fuzzing found on earlier nights, so coverage keeps growing
       # rather than starting from the seeds each time. Saved under a new key
@@ -39,33 +76,37 @@ jobs:
       - name: Restore the generated corpus
         uses: actions/cache@v4
         with:
-          path: fuzz/generated
-          key: fuzz-generated-${{ github.run_id }}
-          restore-keys: fuzz-generated-
+          path: fuzz/generated/${{ matrix.target }}
+          key: fuzz-generated-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-generated-${{ matrix.target }}-
 
       - name: Fuzz
-        run: scripts/fuzz.sh --seconds 600
+        run: scripts/fuzz.sh --seconds ${{ matrix.seconds }} ${{ matrix.target }}
 
       - name: Upload the failing inputs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts
 
-  # The engine-free suite and the sync suite under ASan + UBSan, JUCE
-  # included. A Debug build at -O0, so the properties run fewer
-  # cases than on a PR.
+  # The engine-free suite under ASan + UBSan, JUCE included. A Debug build at
+  # -O0, so the properties run fewer cases than on a push.
   address:
-    runs-on: macos-latest
-    timeout-minutes: 150
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     env:
       RC_PARAMS: max_success=30
+      CARVE_LINUX_DEPS: *juce-deps
 
     steps:
       - uses: actions/checkout@v4
 
-      # carve-core (Rust) is the only engine: every build links it.
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $CARVE_LINUX_DEPS
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
@@ -75,50 +116,59 @@ jobs:
           max-size: 2G
 
       - name: carve-tests
-        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize address --test
+        run: ./run.sh --sanitize address --test
 
-      - name: carve-sync-tests
-        if: ${{ !cancelled() }}
-        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize address --sync-test
-
-  # The sync suite under TSan: it plays while the song changes, which is
-  # where the message thread and the audio thread meet. Fewer cases again:
-  # at full size it took ~25 minutes on a desk.
-  thread:
+  # The sync suite, which links the engine, under ASan + UBSan, and under
+  # TSan: it plays while the song changes, which is where the message thread
+  # and the audio thread meet. Fewer cases again: at full size TSan's took
+  # ~25 minutes on a desk.
+  #
+  # On the Mac: under Xvfb JUCE's X11 windows end the process with an X error
+  # (BadWindow, BadAtom) part way through the suite.
+  sync:
     runs-on: macos-latest
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: address, cases: 30 }
+          - { kind: thread, cases: 20 }
     env:
-      RC_PARAMS: max_success=20
+      RC_PARAMS: max_success=${{ matrix.cases }}
 
     steps:
       - uses: actions/checkout@v4
 
-      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: sanitize-thread-${{ runner.os }}
+          key: sanitize-sync-${{ matrix.kind }}-${{ runner.os }}
           max-size: 2G
 
       - name: carve-sync-tests
-        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize thread --sync-test
+        run: ./run.sh --sanitize ${{ matrix.kind }} --sync-test
 
-  # Every applyToBuffer is a realtime scope (CARVE_REALTIME_SCOPE): a lock,
-  # an allocation or a blocking call in one, with its stack, fails here.
+  # The device callback is a realtime scope (CARVE_REALTIME_SCOPE): a lock,
+  # an allocation or a blocking call in it, with its stack, fails here.
   realtime:
-    runs-on: macos-latest
-    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARVE_LINUX_DEPS: *juce-deps
+      CARVE_LLVM_PREFIX: /usr/lib/llvm-20
 
     steps:
       - uses: actions/checkout@v4
 
-      # RealtimeSanitizer is LLVM 20 and later; Apple's clang has none.
-      - name: Install LLVM
-        run: brew install llvm
+      # RealtimeSanitizer is LLVM 20 and later; the image's clang is 18.
+      - name: Install LLVM and JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $CARVE_LINUX_DEPS clang-20 llvm-20 libclang-rt-20-dev
 
-      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
@@ -128,7 +178,7 @@ jobs:
           max-size: 2G
 
       - name: Render the demo
-        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize realtime --render --demo "$RUNNER_TEMP/demo.wav"
+        run: ./run.sh --sanitize realtime --render --demo "$RUNNER_TEMP/demo.wav"
 
       - name: Audition every preset
         if: ${{ !cancelled() }}
@@ -137,3 +187,10 @@ jobs:
       - name: Check note-offs
         if: ${{ !cancelled() }}
         run: ./run.sh --sanitize realtime --render --check-note-offs
+
+  # MSVC is the one compiler no push builds with. Its release job runs on a
+  # version tag only, but asks for this permission whenever it is called.
+  windows:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows.yml
