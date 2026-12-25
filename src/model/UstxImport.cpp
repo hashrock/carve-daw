@@ -663,7 +663,7 @@ namespace
             beat += (at - bar) * numerator * 4.0 / denominator;
             bar = at;
             numerator = (int) juce::jlimit (1.0, 32.0, signature["beat_per_bar"].number (4.0));
-            const auto unit = (int) signature["beat_unit"].number (4.0);
+            const auto unit = (int) juce::jlimit (0.0, 64.0, signature["beat_unit"].number (4.0));
             denominator = juce::isPowerOfTwo (unit) && unit >= 1 && unit <= 32 ? unit : 4;
 
             if (! signatures.empty() && beat - signatures.back().beat < 1.0e-9)

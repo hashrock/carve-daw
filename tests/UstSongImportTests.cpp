@@ -190,6 +190,12 @@ TEST_CASE ("An OpenUtau project's tracks, tempo changes and signatures", "[ust]"
     CHECK (project->signatures[0].numerator == 3);
     CHECK_THAT (project->signatures[1].beat, WithinAbs (6.0, 1e-9));
 
+    // A beat unit no int holds, as a damaged file may say: read as 4.
+    const auto damaged = voice::ust::parseProject (ustx().replace ("beat_unit: 4", "beat_unit: 9999999999999999994"));
+    REQUIRE (damaged);
+    REQUIRE (! damaged->signatures.empty());
+    CHECK (damaged->signatures[0].denominator == 4);
+
     CHECK (! voice::ust::parseProject ({}));
     CHECK (! voice::ust::parseProject ("not: a project\n"));
     CHECK (! voice::ust::parseProject ("voice_parts: [[[[{{{{"));

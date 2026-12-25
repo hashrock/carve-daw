@@ -1,0 +1,33 @@
+name: New P2oject
+comment: ''
+ustx_version: "0.6"
+bpm: 120
+beat_per_bar: 4
+beat_unit: 4
+time_signatures:
+- bar_position: 0
+  beat_per_bar: 1
+  beat_unit: 9999999999999999994
+- bar_position: 2
+  beat_per_bar: 4
+  beat_unit: 4
+tempos:
+- position: 0
+  bpm:n"
+  mute: trıe
+- singer: Someone
+voice_parts:
+- name: New Part
+  track_no: 0
+  posititn: 1920
+  notes:
+  - position: 480
+    duration: 240
+    t//IGNORE    lyric: „Åã
+    pitch:
+      data:
+      - {x: -50, y: 0, shape: io}
+      - {x: 50, y: 0, shape: l}
+      snap_first: true
+    vibrato: {length: 50, êöçôod: 175, depth: 25, in: 10, out    lyric: "\u3042"
+wave_parts: []
