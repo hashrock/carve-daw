@@ -9,6 +9,7 @@
 
 #include "MessagePump.h"
 #include "WindowlessPeer.h"
+#include "app/MenuRise.h"
 
 namespace
 {
@@ -172,4 +173,94 @@ TEST_CASE ("A tap opens a submenu", "[touch-menu]")
     shown.tap (shown.line (0));
     CHECK (shown.window.getNumChildComponents() == 2);
     CHECK_FALSE (shown.result.has_value());
+}
+
+// On JUCE's own timer, as the animator is.
+TEST_CASE ("A menu at the bottom comes up from under the edge, and goes down again", "[touch-menu]")
+{
+    struct Look final : juce::LookAndFeel_V4
+    {
+        void preparePopupMenuWindow (juce::Component& menu) override  { carve::app::menurise::prepare (menu); }
+    };
+
+    const auto runUntil = [] (const std::function<bool()>& done)
+    {
+        for (int i = 0; i < 1000 && ! done(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        return done();
+    };
+
+    juce::ScopedJuceInitialiser_GUI gui;
+    Look look;
+    carve::test::WindowlessComponent window;
+    window.setBounds (0, 0, 360, 600);
+    window.setVisible (true);
+    window.addToDesktop (0);
+
+    const auto show = [&] (int bottom)
+    {
+        juce::PopupMenu menu;
+        menu.setLookAndFeel (&look);
+
+        for (int i = 1; i <= 4; ++i)
+            menu.addItem (i, "Item " + juce::String (i));
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withParentComponent (&window).withStandardItemHeight (40)
+                                .withTargetScreenArea ({ 0, bottom - 1, 1, 1 })
+                                .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::upwards),
+                            [] (int) {});
+        return juce::Component::SafePointer (window.getChildComponent (0));
+    };
+
+    SECTION ("at the bottom")
+    {
+        auto menu = show (600);
+        REQUIRE (menu != nullptr);
+        CHECK (menu->getY() >= 600);
+        REQUIRE (runUntil ([&] { return menu->getBottom() <= 600; }));
+        const auto up = menu->getY();
+
+        SECTION ("nothing chosen")
+        {
+            menu->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        }
+
+        SECTION ("chosen from")  { menu->exitModalState (2); }
+
+        SECTION ("a line that shows the next level: that is there instead")
+        {
+            menu->exitModalState (carve::app::menurise::firstStepResult);
+            REQUIRE (runUntil ([&] { return menu == nullptr; }));
+            CHECK (window.getNumChildComponents() == 0);
+            return;
+        }
+
+        REQUIRE (runUntil ([&] { return menu == nullptr; }));
+        juce::Component::SafePointer picture (window.getChildComponent (0));
+        REQUIRE (picture != nullptr);
+        REQUIRE (runUntil ([&] { return picture == nullptr || picture->getY() > up; }));
+        CHECK (runUntil ([&] { return picture == nullptr; }));
+    }
+
+    SECTION ("elsewhere it is just there")
+    {
+        auto menu = show (400);
+        REQUIRE (menu != nullptr);
+        CHECK (menu->getBottom() <= 400);
+        menu->exitModalState (2);
+        REQUIRE (runUntil ([&] { return menu == nullptr; }));
+        CHECK (window.getNumChildComponents() == 0);
+    }
+
+    SECTION ("nor does it move where the system asks for less of that")
+    {
+        const juce::ScopedValueSetter<std::function<bool()>> reduced (carve::app::menurise::motionIsReduced(), [] { return true; }, {});
+        auto menu = show (600);
+        REQUIRE (menu != nullptr);
+        CHECK (menu->getBottom() <= 600);
+        menu->exitModalState (2);
+        REQUIRE (runUntil ([&] { return menu == nullptr; }));
+        CHECK (window.getNumChildComponents() == 0);
+    }
 }

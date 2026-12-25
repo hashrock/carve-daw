@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "MenuLevel.h"
+#include "MenuRise.h"
 #include "Palette.h"
 #include "PhoneScreen.h"
 #include "TouchMetrics.h"
@@ -332,6 +333,9 @@ public:
     void preparePopupMenuWindow (juce::Component& menu) override
     {
         keepMenuAboveWindows (menu);
+
+        if (isTouchUi)
+            menurise::prepare (menu);
     }
 
     // A line of a walked menu that opens a submenu (showMenuForThisPlatform)

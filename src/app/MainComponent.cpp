@@ -16,6 +16,8 @@
 #include "AppSettings.h"
 #include "AppSetup.h"
 #include "base/PerfProbe.h"
+#include "MenuRise.h"
+#include "ReducedMotion.h"
 #include "SampleSongMenu.h"
 #include "sync/ModelInstances.h"
 #include "sync/SongPlugins.h"
@@ -66,6 +68,8 @@ namespace
 MainComponent::MainComponent (AudioDevices& devicesToUse)
     : devices (devicesToUse)
 {
+    menurise::motionIsReduced() = isMotionReduced;
+
     // The reference player and, after it, the analyzer: the app's own two at
     // the master's end, which carve-core plays (Listening::monitors) from
     // the Shared LiveShared keeps under these keys. These load the files and

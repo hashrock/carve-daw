@@ -10,6 +10,7 @@
 
 #include "FingerTaps.h"
 #include "FirstFingerWait.h"
+#include "MenuRise.h"
 #include "PhoneScreen.h"
 #include "WindowHost.h"
 #include "TouchMetrics.h"
@@ -625,9 +626,9 @@ namespace detail
 
     // IDs of the lines a walked menu adds (every submenu line shares one), well above any the app gives its
     // own items.
-    inline constexpr int menuBackId = 0x7ffe0000;
-    inline constexpr int menuDimId = 0x7ffe0001;
-    inline constexpr int menuFirstSubmenuId = 0x7ffe0100;
+    inline constexpr int menuBackId = menurise::firstStepResult;
+    inline constexpr int menuDimId = menuBackId + 1;
+    inline constexpr int menuFirstSubmenuId = menuBackId + 0x100;
 
     struct MenuLevel
     {
@@ -726,6 +727,7 @@ namespace detail
             shown.addItem (std::move (item));
         }
 
+        const juce::ScopedValueSetter<bool> fromTheSide (menurise::comesFromTheSide(), slideFrom != 0);
         shown.showMenuAsync (options, [callback] (int result)
         {
             // Back and the submenu lines have already shown the next level.

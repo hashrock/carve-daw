@@ -1253,6 +1253,7 @@ target_sources(carve PRIVATE
     src/app/PatternPicker.h
     src/app/GeneratorWindow.h
     src/app/PhoneLayout.h
+    src/app/MenuRise.h
     src/app/PhoneScreen.h
     src/app/WindowHost.h
     src/app/WindowTabs.h
