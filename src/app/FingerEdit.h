@@ -47,6 +47,7 @@ public:
         doing = Does::nothing;
         band = rangeNext;
         rangeNext = false;
+        hasRested = false;
     }
 
     // It has moved too far to be a tap or to be held still.
@@ -87,10 +88,17 @@ public:
     // Held still for the length of a long press.
     Does heldStill()
     {
-        // The grip is a thing to drag: a finger resting on it before it does
-        // is not asking for a menu.
-        if (phase != Phase::pressed || on == On::grip)
+        if (phase != Phase::pressed)
             return Does::nothing;
+
+        // The grip is a thing to drag: a finger resting on it before it does
+        // is not asking for a menu. Nor is it tapping what lies under it any
+        // more, if it lifts after all.
+        if (on == On::grip)
+        {
+            hasRested = true;
+            return Does::nothing;
+        }
 
         phase = Phase::held;
         return Does::hold;
@@ -105,7 +113,7 @@ public:
         phase = Phase::none;
 
         if (was == Phase::pressed)
-            return Does::tap;
+            return hasRested ? Does::nothing : Does::tap;
 
         if (was == Phase::held)
             return Does::menu;
@@ -144,7 +152,7 @@ private:
     Phase phase = Phase::none;
     On on = On::empty;
     Does doing = Does::nothing;
-    bool drawing = false, isAlone = false, band = false, rangeNext = false;
+    bool drawing = false, isAlone = false, band = false, rangeNext = false, hasRested = false;
 };
 
 } // namespace carve::app::gestures

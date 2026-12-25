@@ -58,6 +58,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
 | オーディオスレッドのコールバックの先頭に `CARVE_REALTIME_SCOPE` | 今あるのは `CorePlayback::audioDeviceIOCallbackWithContext`、`AudioInput` の同名の関数、`AudioRecorder` の `input` と `blockPlayed` で、そこには書いてある。新しいコールバックには**なし** (RTSan は nightly だけ) |
 | テストで「何 ms 待ったからタイマーやメッセージが来たはず」としない (遅い CI では来ない) | **なし**。指の待ち時間と長押しは `tests/ManualGestureClock.h` で時計を進め、メッセージは `tests/MessagePump.h`、ほかは起きるまで待つ。`taskpolicy -b` を付けて回すと、遅い機械での失敗が手元で出る |
+| テストを `--shard-count` で分けて並列に回すときは、全部を同じ並び順にする (並び順はプロセスごとの乱数なので、そのままだとどの分割にも入らないテストが出る) | `carve-sync-tests` は `main` が分割のときの乱数の種を揃える。`carve-tests` には**なし** (`--rng-seed 1` を付ける) |
 | 曲が鳴らした音は、鳴らした回数だけ離す (離鍵は `player.rs` の `send_releases` を通す。重なった音符は MIDI の離鍵が 1 つしかない) | carve-core の `release_tests`、`carve-sync-tests "[stuck-note]"` |
 | テストは本物の設定 (`~/Library/Carve DAW`) を読み書きしない | `carve-sync-tests` の `main` が、全部のテストの前に `AppSettings::useFolder` で一時フォルダーに向ける。ほかの入口には**なし** |
 | コードのコメントは英語 | **なし** |

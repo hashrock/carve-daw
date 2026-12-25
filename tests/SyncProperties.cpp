@@ -1429,7 +1429,20 @@ int main (int argc, char* argv[])
     // whether or not it thinks of having a folder of its own.
     const auto settings = juce::File::createTempFile ("carve-settings");
     carve::app::AppSettings::useFolder (settings);
-    const auto result = Catch::Session().run (argc, argv);
+    Catch::Session session;
+    auto result = session.applyCommandLine (argc, argv);
+
+    // The order is random, from a seed each process picks for itself; shards
+    // run side by side would each cut up an order of its own, and leave some
+    // tests in none of them. One order for all, unless a seed is given.
+    const bool seedGiven = juce::StringArray (argv + 1, argc - 1).joinIntoString (" ").contains ("--rng-seed");
+
+    if (session.configData().shardCount > 1 && ! seedGiven)
+        session.configData().rngSeed = 1;
+
+    if (result == 0)
+        result = session.run();
+
     settings.deleteRecursively();
     return result;
 }
