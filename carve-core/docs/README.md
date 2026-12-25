@@ -32,6 +32,7 @@ UTAU の 1 ノートの合成 (`singing/utau.rs`) と高さの線 (`singing/pitc
 ボイスバンクの読み取りと録音の選び方 (`singing/voicebank.rs`、かなとローマ字は `singing/kana.rs`)、日本語のノートの並べ方 (`singing/layout.rs`) も同じ。
 `Voicebank.cpp` に残るのは、ファイルを探すこと、文字コード、同じバンクの使い回し。英語 (ARPAsing) と韓国語のノートの割り付け
 (`Arpasing.cpp`、`Korean.cpp`、`UtauLayout.cpp` の `layoutPhones`) は C++ のままで、録音を探すところと 1 つを置くところだけ Rust を呼ぶ。
+音ではないが、立ち絵の PSD の読み取りと合成 (`psd/`。グループ・マスク・クリッピング・合成モード、Display P3 から sRGB へ、PSDTool の `!` `*` `:flipx`) もここにある。
 
 ### Web で試す
 

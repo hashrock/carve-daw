@@ -137,7 +137,8 @@ set(CARVE_FUZZ_TARGETS
     gif         # targets/GifFuzz.cpp        animated GIFs and flipbooks
     voicebank   # targets/VoicebankFuzz.cpp  oto.ini, prefix.map, character.txt/.yaml
     zip         # targets/ZipFuzz.cpp        a voicebank's zip: its names, its entries, the install
-    sfz)        # targets/SfzFuzz.cpp        an SFZ instrument's text, then played
+    sfz         # targets/SfzFuzz.cpp        an SFZ instrument's text, then played
+    psd)        # targets/PsdFuzz.cpp        a character drawn in layers, put together
 
 add_custom_target(carve-fuzzers)
 add_custom_target(carve-fuzz-replays)

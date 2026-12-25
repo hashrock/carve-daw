@@ -12,6 +12,7 @@ on:
       - fuzz/**
       - patches/**
       - carve-core/src/instruments/sfz.rs
+      - carve-core/src/psd/**
       - carve-core/src/singing/**
       - carve-core/src/ffi_singing.rs
       - src/model/**
@@ -78,6 +79,6 @@ jobs:
 
       - name: Replay the corpora
         run: |
-          for t in song ust ustx midi gif voicebank zip sfz; do
+          for t in song ust ustx midi gif voicebank zip sfz psd; do
             build-fuzz-replay/fuzz/carve-fuzz-$t-replay fuzz/corpus/$t
           done
