@@ -2416,6 +2416,10 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea,
     menu.addSectionHeader (pattern->getName());
     menu.addItem (4, TRANS ("Rename..."));
 
+    // The picker's own button, where there is room for it.
+    if (phoneWindow() != nullptr)
+        menu.addItem (7, TRANS ("Clone"));
+
     if (copyToMenu.getNumItems() > 0)
         menu.addSubMenu (TRANS ("Copy to generator"), copyToMenu);
 
@@ -2449,6 +2453,8 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea,
             importUstIntoPattern (generatorId, patternId);
         else if (result == 4)
             renamePattern (generatorId, patternId);
+        else if (result == 7)
+            duplicatePattern (generatorId, patternId, generatorId);
         else if (result == 5)
             deletePattern (generatorId, patternId);
         else if (result >= 100 && result < 100 + otherGeneratorIds.size())

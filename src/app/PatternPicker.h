@@ -41,8 +41,9 @@ public:
     // It sits at the head of the piano roll's toolbar, at this width.
     static constexpr int preferredWidth = 190 + 4 + 3 * buttonSize;
 
-    // Between the list and its buttons; a phone's toolbar has one gap for all.
-    void setListGap (int pixels)  { listGap = pixels; resized(); }
+    // A phone's: Clone is in the menu (GeneratorController::showPatternMenu),
+    // for the list to have its room, and there is one gap between all things.
+    void setCompact (bool shouldBeCompact);
 
     void resized() override;
 
