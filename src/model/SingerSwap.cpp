@@ -74,9 +74,7 @@ namespace
 
             if (parts.empty())
             {
-                const bool holds = std::all_of (lyric.begin(), lyric.end(), isLongMark);
-
-                if (holds && links[i].previous)
+                if (isLongMark (lyric[0]) && links[i].previous)   // with no parts, there is nothing else in it to sing
                 {
                     // split writes a ー after a syllable as that one's vowel.
                     const auto held = voice::lyrics::split (endsOn[*links[i].previous] + juce::String::charToString (0x30fc),
