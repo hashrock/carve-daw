@@ -13,6 +13,8 @@
 
 #include "ManualGestureClock.h"
 #include "MessagePump.h"
+#include "WindowlessPeer.h"
+#include "app/PencilTaps.h"
 #include "app/PianoRollComponent.h"
 #include "app/PlaylistComponent.h"
 #include "app/TouchSettings.h"
@@ -1333,4 +1335,72 @@ TEST_CASE ("The wait is as long as it says, after a quiet spell too", "[two-fing
 
         CHECK (played - held > app::FirstFingerWait::waitMs - 2.0);
     }
+}
+
+TEST_CASE ("A double tap on the pencil changes the playlist's tool, or undoes", "[two-finger]")
+{
+    using Does = app::PencilTapTarget::Does;
+    using Tool = app::PlaylistComponent::Tool;
+    test::ManualGestureClock clock;
+    Grid g ({ 8.0 });
+    int undone = 0;
+    g.playlist.onUndo = [&undone] { ++undone; };
+
+    // One that is not on the screen hears nothing.
+    app::PencilTapTarget::tapped (Does::swapTools);
+    CHECK (g.playlist.getTool() == Tool::paint);
+
+    test::WindowlessComponent window;
+    window.setBounds (0, 0, 900, 400);
+    window.addAndMakeVisible (g.viewport);
+    window.setVisible (true);
+    window.addToDesktop (0);
+
+    app::PencilTapTarget::tapped (Does::swapTools);
+    CHECK (g.playlist.getTool() == Tool::select);
+    app::PencilTapTarget::tapped (Does::swapTools);
+    CHECK (g.playlist.getTool() == Tool::paint);
+    app::PencilTapTarget::tapped (Does::nothing);
+    CHECK (g.playlist.getTool() == Tool::paint);
+    app::PencilTapTarget::tapped (Does::undo);
+    CHECK (undone == 1);
+
+    // The eraser, until the next. (What it does to a drag is only so in a
+    // touch build: SelectionModifiers.h.)
+    juce::Button* eraser = nullptr;
+
+    for (auto* child : g.playlist.getChildren())
+        if (auto* button = dynamic_cast<juce::Button*> (child); button != nullptr && button->getTitle() == TRANS ("Eraser"))
+            eraser = button;
+
+    REQUIRE (eraser != nullptr);
+    app::PencilTapTarget::tapped (Does::swapEraser);
+    CHECK (eraser->getToggleState());
+    app::PencilTapTarget::tapped (Does::swapEraser);
+    CHECK (! eraser->getToggleState());
+
+    // Another editor in front has it, unless the pencil was last here; and
+    // from a window with no editor in it nobody has.
+    juce::Component front;
+    window.addAndMakeVisible (front);
+    front.setBounds (0, 0, 10, 10);
+    int inFront = 0;
+    const app::PencilTapTarget other (front, [&inFront] (Does) { ++inFront; });
+    app::PencilTapTarget::tapped (Does::undo);
+    CHECK (inFront == 1);
+    app::PencilTapTarget::pencilTouched (&g.playlist);
+    app::PencilTapTarget::tapped (Does::undo);
+    CHECK (undone == 2);
+    CHECK (inFront == 1);
+
+    test::WindowlessComponent elsewhere;
+    elsewhere.setBounds (0, 0, 100, 100);
+    elsewhere.setVisible (true);
+    elsewhere.addToDesktop (0);
+    app::PencilTapTarget::pencilTouched (&elsewhere);
+    app::PencilTapTarget::tapped (Does::undo);
+    CHECK (undone == 2);
+    CHECK (inFront == 1);
+    app::PencilTapTarget::pencilTouched (nullptr);
+    window.removeAllChildren();
 }

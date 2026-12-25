@@ -101,7 +101,7 @@ TEST_CASE ("The touch screen's page says what a finger does, and puts it back", 
 {
     using namespace carve::app::touchsettings;
     const Defaults defaults;
-    set ({ PenDrag::draw, Hold::menu, PencilDrag::finger });
+    set ({ PenDrag::draw, Hold::menu, PencilDrag::finger, PencilTap::undo });
     EditingSettings page (true);
     const auto shows = [&page] (const char* text)
     {
@@ -111,6 +111,7 @@ TEST_CASE ("The touch screen's page says what a finger does, and puts it back", 
     CHECK (shows ("Draws"));
     CHECK (shows ("Opens a menu"));
     CHECK (shows ("Same as a finger"));
+    CHECK (shows ("Undoes"));
 
     auto* restore = find<juce::TextButton> (page, [] (juce::TextButton& b) { return b.getButtonText() == TRANS ("Restore Defaults"); });
     REQUIRE (restore != nullptr);
@@ -119,6 +120,7 @@ TEST_CASE ("The touch screen's page says what a finger does, and puts it back", 
     CHECK (shows ("Moves the view"));
     CHECK (shows ("Deletes it at once"));
     CHECK (shows ("Follows the tool"));
+    CHECK (shows ("As set for the iPad"));
 
     // A phone has no pencil to set.
     const auto pencil = [&page]

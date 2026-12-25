@@ -106,6 +106,23 @@ TEST_CASE ("What each setting makes of a drag", "[finger-edit]")
     CHECK (pencil (PencilDrag::finger, true) == Does::band);
 }
 
+TEST_CASE ("What a double tap on the pencil comes to", "[finger-edit]")
+{
+    const auto tap = [] (PencilTap set, SystemTap byDefault) { Settings s; s.pencilTap = set; return tapMeaning (s, byDefault); };
+    CHECK (tap (PencilTap::system, SystemTap::nothing) == TapDoes::nothing);
+    CHECK (tap (PencilTap::system, SystemTap::eraser) == TapDoes::swapEraser);
+    CHECK (tap (PencilTap::system, SystemTap::previousTool) == TapDoes::swapTools);
+
+    // Set here, the system's is not asked.
+    for (const auto byDefault : { SystemTap::nothing, SystemTap::eraser, SystemTap::previousTool })
+    {
+        CHECK (tap (PencilTap::select, byDefault) == TapDoes::swapTools);
+        CHECK (tap (PencilTap::eraser, byDefault) == TapDoes::swapEraser);
+        CHECK (tap (PencilTap::undo, byDefault) == TapDoes::undo);
+        CHECK (tap (PencilTap::nothing, byDefault) == TapDoes::nothing);
+    }
+}
+
 TEST_CASE ("A finger that lifts where it was taps", "[finger-edit]")
 {
     FingerEdit edit;

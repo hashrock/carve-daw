@@ -14,6 +14,7 @@
 #include "ActionBar.h"
 #include "IconButton.h"
 #include "PlayheadFollower.h"
+#include "PencilTaps.h"
 #include "PianoRollComponent.h"
 #include "PianoRollRuler.h"
 #include "PianoRollVelocityLane.h"
@@ -562,6 +563,9 @@ private:
     IconButton snapButton { "", Icon::magnet };
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
     LatchedKeyButtons latchedKeys;   // the touch build's eraser
+    PencilTapTarget pencilTaps { *this, [this] (PencilTapTarget::Does does) { pencilTapped (does); } };
+    void pencilTapped (PencilTapTarget::Does);
+    void pickTool (PianoRollComponent::Tool);
 
     // The touch build's paste: the copied notes onto the playhead (see
     // PianoRollComponent::pasteAtPlayhead). On the desktop Cmd+V pastes at

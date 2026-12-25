@@ -210,6 +210,25 @@ void PlaylistComponent::setTool (Tool newTool)
     repaint();
 }
 
+void PlaylistComponent::pencilTapped (PencilTapTarget::Does does)
+{
+    using TapDoes = PencilTapTarget::Does;
+
+    if (does == TapDoes::undo)
+    {
+        closeVolumePopup();   // whose level may be what goes
+
+        if (onUndo)
+            onUndo();
+    }
+    else if (rackMode)
+        return;   // whose toolbar has no tools
+    else if (does == TapDoes::swapEraser)
+        latchedKeys.toggleEraser();
+    else if (does == TapDoes::swapTools)
+        setTool (tool == Tool::paint ? Tool::select : Tool::paint);
+}
+
 void PlaylistComponent::setPlayheadBeats (double beats)
 {
     if (std::abs (beats - playheadBeats) > 1.0e-3)

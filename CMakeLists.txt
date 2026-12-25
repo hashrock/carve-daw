@@ -1364,6 +1364,7 @@ target_sources(carve PRIVATE
     src/app/FirstFingerWait.h
     src/app/FingerEdit.h
     src/app/TouchSettings.h
+    src/app/PencilTaps.h
     src/app/FingerReach.h
     src/app/HoldRing.h
     src/app/OneFinger.h
@@ -1474,10 +1475,11 @@ endfunction()
 
 carve_add_video_encoder(carve)
 
-# The long press's tap (Haptics.h) and the menus' window level (MenuLevel.h):
+# The long press's tap (Haptics.h), the menus' window level (MenuLevel.h) and
+# a double tap on an Apple Pencil (PencilTaps.h):
 # UIKit, so the iPad only.
 if(CARVE_IOS)
-    target_sources(carve PRIVATE src/app/Haptics.mm src/app/MenuLevel.mm src/app/PhotosAndSharing.mm)
+    target_sources(carve PRIVATE src/app/Haptics.mm src/app/MenuLevel.mm src/app/PencilTaps.mm src/app/PhotosAndSharing.mm)
     target_link_libraries(carve PRIVATE "-framework PhotosUI" "-framework UniformTypeIdentifiers")
 endif()
 carve_configure_target(carve)

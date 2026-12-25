@@ -13,6 +13,7 @@
 
 #include "PlayheadFollower.h"
 #include "LongPress.h"
+#include "PencilTaps.h"
 #include "TouchUi.h"
 #include "ActionBar.h"
 #include "IconButton.h"
@@ -1249,6 +1250,8 @@ private:
     // the transport, and the tooltips and the help bar name them.
     IconButton paintToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
     LatchedKeyButtons latchedKeys;   // the touch build's eraser
+    PencilTapTarget pencilTaps { *this, [this] (PencilTapTarget::Does does) { pencilTapped (does); } };
+    void pencilTapped (PencilTapTarget::Does);
     static constexpr int iconToolWidth = forTouch (30, touchTarget::button);
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton addTrackButton { TRANS ("Generator"), Icon::plus };

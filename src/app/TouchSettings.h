@@ -23,11 +23,15 @@ enum class Hold { deletes, menu };
 // An Apple Pencil, dragged from what is not selected.
 enum class PencilDrag { tool, draw, finger };
 
+// An Apple Pencil's side, tapped twice.
+enum class PencilTap { system, select, eraser, undo, nothing };
+
 struct Settings
 {
     PenDrag penDrag = PenDrag::view;
     Hold hold = Hold::deletes;
     PencilDrag pencilDrag = PencilDrag::tool;
+    PencilTap pencilTap = PencilTap::system;
 
     bool operator== (const Settings&) const = default;
 };
@@ -46,6 +50,30 @@ constexpr gestures::FingerEdit::Meaning meaningOf (const Settings& settings, boo
                                                                                   : Does::draw;
 
     return { isPencil ? byPencil : byFinger, settings.hold == Hold::menu };
+}
+
+// What iPadOS's own settings say a double tap is for, as far as there is such
+// a thing here.
+enum class SystemTap { nothing, eraser, previousTool };
+
+// What it comes to: the pen for the select tool or back, the eraser for the
+// tool in use or back, or the last step undone.
+enum class TapDoes { nothing, swapTools, swapEraser, undo };
+
+constexpr TapDoes tapMeaning (const Settings& settings, SystemTap byDefault)
+{
+    switch (settings.pencilTap)
+    {
+        case PencilTap::select:   return TapDoes::swapTools;
+        case PencilTap::eraser:   return TapDoes::swapEraser;
+        case PencilTap::undo:     return TapDoes::undo;
+        case PencilTap::nothing:  return TapDoes::nothing;
+        case PencilTap::system:   break;
+    }
+
+    return byDefault == SystemTap::eraser         ? TapDoes::swapEraser
+           : byDefault == SystemTap::previousTool ? TapDoes::swapTools
+                                                  : TapDoes::nothing;
 }
 
 //==============================================================================
@@ -72,6 +100,9 @@ namespace detail
     inline constexpr const char* holdNames[] = { "delete", "menu" };
     inline constexpr const char* pencilDragKey = "pencilDrag";
     inline constexpr const char* pencilDragNames[] = { "tool", "draw", "finger" };
+
+    inline constexpr const char* pencilTapKey = "pencilDoubleTap";
+    inline constexpr const char* pencilTapNames[] = { "system", "select", "eraser", "undo", "nothing" };
 
     // A name this version does not know -- a newer one's -- is the default.
     template <typename Choice, size_t size>
@@ -108,6 +139,7 @@ inline void set (const Settings& wanted)
         write (*file, penDragKey, penDragNames, wanted.penDrag, byDefault.penDrag);
         write (*file, holdKey, holdNames, wanted.hold, byDefault.hold);
         write (*file, pencilDragKey, pencilDragNames, wanted.pencilDrag, byDefault.pencilDrag);
+        write (*file, pencilTapKey, pencilTapNames, wanted.pencilTap, byDefault.pencilTap);
     }
 }
 
@@ -125,6 +157,7 @@ inline void attachTo (juce::PropertiesFile* file)
     read (*file, penDragKey, penDragNames, stored.penDrag);
     read (*file, holdKey, holdNames, stored.hold);
     read (*file, pencilDragKey, pencilDragNames, stored.pencilDrag);
+    read (*file, pencilTapKey, pencilTapNames, stored.pencilTap);
     state().settings = stored;
 }
 

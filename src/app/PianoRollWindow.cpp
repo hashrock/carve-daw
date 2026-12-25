@@ -914,16 +914,9 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     rowsShorterButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     rowsTallerButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    const auto pick = [this] (PianoRollComponent::Tool tool)
-    {
-        // Picking a tool puts the eraser away: it is what the next drag is to do.
-        latchedKeys.release();
-        pianoRoll.setTouchModifiers ({});
-        pianoRoll.setTool (tool);
-    };
-    drawToolButton.onClick = [pick] { pick (PianoRollComponent::Tool::draw); };
-    selectToolButton.onClick = [pick] { pick (PianoRollComponent::Tool::select); };
-    pitchToolButton.onClick = [pick] { pick (PianoRollComponent::Tool::pitch); };
+    drawToolButton.onClick = [this] { pickTool (PianoRollComponent::Tool::draw); };
+    selectToolButton.onClick = [this] { pickTool (PianoRollComponent::Tool::select); };
+    pitchToolButton.onClick = [this] { pickTool (PianoRollComponent::Tool::pitch); };
     pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
     pianoRoll.onFingerNews = [this] (const juce::String& news) { showHint (news); };
@@ -1886,6 +1879,27 @@ void PianoRollContent::updateLengthUnit()
 
     if (isTouchUi)
         pianoRoll.setEndRoom ((int) std::ceil (ruler.getLengthHandleWidth()) + 8);
+}
+
+void PianoRollContent::pickTool (PianoRollComponent::Tool tool)
+{
+    // Picking a tool puts the eraser away: it is what the next drag is to do.
+    latchedKeys.release();
+    pianoRoll.setTouchModifiers ({});
+    pianoRoll.setTool (tool);
+}
+
+void PianoRollContent::pencilTapped (PencilTapTarget::Does does)
+{
+    using Tool = PianoRollComponent::Tool;
+    using TapDoes = PencilTapTarget::Does;
+
+    if (does == TapDoes::undo && pianoRoll.onUndo)
+        pianoRoll.onUndo();
+    else if (does == TapDoes::swapEraser)
+        latchedKeys.toggleEraser();
+    else if (does == TapDoes::swapTools)
+        pickTool (pianoRoll.getTool() == Tool::select ? Tool::draw : Tool::select);   // from the pitch tool too
 }
 
 void PianoRollContent::showLengthPanel (std::optional<juce::Rectangle<int>> pointAt)

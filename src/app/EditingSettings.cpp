@@ -232,6 +232,9 @@ void EditingSettings::addTouchRows()
          { NEEDS_TRANS ("Deletes it at once"), NEEDS_TRANS ("Opens a menu") }, &Settings::hold);
     add (NEEDS_TRANS ("Drag with an Apple Pencil"), true,
          { NEEDS_TRANS ("Follows the tool"), NEEDS_TRANS ("Always draws"), NEEDS_TRANS ("Same as a finger") }, &Settings::pencilDrag);
+    add (NEEDS_TRANS ("Double-tap an Apple Pencil"), true,
+         { NEEDS_TRANS ("As set for the iPad"), NEEDS_TRANS ("Pen or select tool"), NEEDS_TRANS ("Eraser on or off"), NEEDS_TRANS ("Undoes"), NEEDS_TRANS ("Does nothing") },
+         &Settings::pencilTap);
 
     touchHint.setText (TRANS ("Two fingers move the view."), juce::dontSendNotification);
     touchHint.setFont (uiFont (fonts::small));

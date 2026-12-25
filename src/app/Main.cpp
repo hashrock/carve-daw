@@ -16,6 +16,7 @@
 #include "LongPress.h"
 #include "FileMenu.h"
 #include "MainComponentActions.h"
+#include "PencilTaps.h"
 #include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "Shortcuts.h"
@@ -92,6 +93,7 @@ public:
         pluginHost.emplace (carve::startPluginHost (CARVE_PLUGIN_HOSTING != 0));
         devices = std::make_unique<carve::app::AudioDevices>();
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), *devices);
+        pencilTaps = std::make_unique<PencilTaps> (*mainWindow);
 
         // LIVE() constants re-read from the source as it is saved; a no-op
         // unless CARVE_LIVE_TWEAKS (src/base/LiveTweaks.h).
@@ -167,6 +169,7 @@ public:
         aboutWindow.reset();
         noticesWindow.reset();
 
+        pencilTaps.reset();
         mainWindow.reset();
         devices.reset();      // after everything playing on them
         pluginHost.reset();   // after every hosted plugin
@@ -545,6 +548,7 @@ private:
     // First, so it outlives the windows that are drawn with it.
     CarveLookAndFeel lookAndFeel;
     LongPressAsRightClick longPress;
+    std::unique_ptr<PencilTaps> pencilTaps;
 
     std::optional<carve::plugins::PluginHost::Ptr> pluginHost;
     std::unique_ptr<carve::app::AppSettings> settings;

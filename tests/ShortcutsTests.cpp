@@ -255,7 +255,7 @@ TEST_CASE ("What a finger does is kept in the settings file, and a value it does
 {
     using namespace carve::app::touchsettings;
     SettingsFile settings;
-    const Settings changed { PenDrag::range, Hold::menu, PencilDrag::draw };
+    const Settings changed { PenDrag::range, Hold::menu, PencilDrag::draw, PencilTap::undo };
 
     attachTo (&settings.file);
     CHECK (current() == Settings());
@@ -267,7 +267,7 @@ TEST_CASE ("What a finger does is kept in the settings file, and a value it does
 
     settings.file.setValue ("touchPenDrag", "from a newer version");
     attachTo (&settings.file);
-    CHECK (current() == Settings { PenDrag::view, Hold::menu, PencilDrag::draw });
+    CHECK (current() == Settings { PenDrag::view, Hold::menu, PencilDrag::draw, PencilTap::undo });
 
     // Nothing is kept of the defaults.
     set ({});

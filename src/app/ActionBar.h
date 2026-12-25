@@ -323,6 +323,9 @@ public:
     // Switched off by something else taking its place; nobody is told.
     void release()  { erase.setToggleState (false, juce::dontSendNotification); }
 
+    // As a tap on the button would.
+    void toggleEraser()  { erase.setToggleState (! erase.getToggleState(), juce::sendNotificationSync); }
+
     void addTo (juce::Component& parent)
     {
         parent.addChildComponent (erase);
