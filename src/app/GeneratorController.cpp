@@ -379,6 +379,9 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
                             ? generator.createPattern (&undoManager, newPatternLengthBeats()).getId()
                             : juce::String();
 
+    if (const auto pattern = generator.findPattern (selectedPatternId); pattern && placesFirstPattern && placesFirstPattern())
+        song.getPlaylist().addClip (generator, *pattern, 0.0, &undoManager);
+
     if (generator.isVisual() && ! generator.showsPictures())
     {
         // In front of the pictures, which it is there to be seen over: a new

@@ -8,7 +8,8 @@ README の「機能」を、画面ごと・機能ごとに詳しく書いたも�
 
 1. **楽器を足す**: プレイリスト左下の **+ Generator** から楽器を選ぶ (Generator は
    楽器 — またはオーディオ・映像 — の行)。最初は Pattern モードで、行にその
-   Generator の Pattern が 1 つ並ぶ。
+   Generator の Pattern が 1 つ並ぶ。Song モード (iPhone は最初から) で足すと、空の Pattern が
+   1 小節目に置かれる。
 2. **ノートを描く**: 行の Pattern をダブルクリックすると Generator ウィンドウの
    **Piano Roll** タブが開く。クリックかドラッグでノートを置く。MIDI キーボードが
    なければ ⌘K で PC キーボードが鍵盤になる (A〜L が白鍵、Z / X でオクターブ)。

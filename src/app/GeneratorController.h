@@ -326,6 +326,12 @@ public:
     // unpacked from zips, OpenUtau's, and the folder one was last chosen in.
     juce::Array<juce::File> getVoicebankPlaces() const;
 
+    // Whether a new instrument's first pattern goes onto the playlist too, at
+    // bar 1: while the playlist is on show, where a row with nothing in it
+    // gives nothing to open. In Pattern mode it is on show as it is, and a
+    // clip put where nobody is looking would be heard later.
+    std::function<bool()> placesFirstPattern;
+
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;
 

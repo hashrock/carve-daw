@@ -254,6 +254,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         generatorController->showAddGeneratorMenu (screenArea);
     };
 
+    generatorController->placesFirstPattern = [this] { return ! patternMode; };
     generatorController->getPlayheadBeat = [this] { return transportBar->getTransport().getPositionBeat(); };
 
     playlist.onGeneratorMenu = [this] (const juce::String& generatorId, juce::Rectangle<int> screenArea)
