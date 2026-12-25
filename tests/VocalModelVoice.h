@@ -4,21 +4,20 @@
 
 struct CarveVocal;
 
-namespace carve::plugins
+namespace carve::test
 {
 
-// What VocalModelKernel sings with: the modelled voice and the small room it
-// sings in, both carve-core's (carve-core/src/instruments/vocal_model,
-// through carve_vocal.h). What is sung -- the events -- is planned by the
-// kernel.
-class VocalModelEngine
+// carve-core's modelled voice and the small room it sings in, on their own
+// (carve-core/src/instruments/vocal_model, through carve_vocal.h): what the
+// tests move directly, an event at a time, without its kernel.
+class VocalModelVoice
 {
 public:
-    VocalModelEngine (double sampleRate, const voice::vocal::Options&);
-    ~VocalModelEngine();
+    VocalModelVoice (double sampleRate, const voice::vocal::Options&);
+    ~VocalModelVoice();
 
-    VocalModelEngine (const VocalModelEngine&) = delete;
-    VocalModelEngine& operator= (const VocalModelEngine&) = delete;
+    VocalModelVoice (const VocalModelVoice&) = delete;
+    VocalModelVoice& operator= (const VocalModelVoice&) = delete;
 
     void setOption (voice::vocal::OptionKey, double value);
     void setVowelPreset (int index);
@@ -39,4 +38,4 @@ private:
     CarveVocal* port = nullptr;
 };
 
-} // namespace carve::plugins
+} // namespace carve::test

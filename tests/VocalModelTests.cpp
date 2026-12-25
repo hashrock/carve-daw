@@ -1,5 +1,5 @@
 // The modelled singer: the app's plans (src/voice/VocalScore) sung by
-// carve-core's voice (plugins::VocalModelEngine), put to the main checks of
+// carve-core's voice (VocalModelVoice.h), put to the main checks of
 // the web-voice prototype's tools/selftest.mjs. The folds have to
 // start by themselves and land on the pitch, a voiceless stop has to close to
 // silence, the voice has to stop when the song does, and nothing may blow up.
@@ -14,7 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "TestDictionary.h"
-#include "plugins/VocalModelEngine.h"
+#include "VocalModelVoice.h"
 #include "voice/VocalModel.h"
 #include "voice/VocalScore.h"
 
@@ -96,9 +96,9 @@ namespace
 
     // The voice, dry and mono, with the body moved directly as the
     // prototype's selftest does.
-    struct Voice : carve::plugins::VocalModelEngine
+    struct Voice : carve::test::VocalModelVoice
     {
-        explicit Voice (const Options& options = {}) : VocalModelEngine (fs, options) {}
+        explicit Voice (const Options& options = {}) : VocalModelVoice (fs, options) {}
 
         void process (float* out, int n)  { render (out, nullptr, n, 0.0f); }
 

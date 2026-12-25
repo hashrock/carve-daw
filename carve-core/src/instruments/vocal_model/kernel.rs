@@ -1,5 +1,5 @@
-//! The Modelled Voice's kernel (carve-daw's VocalModelKernel, line for
-//! line): the voice and its room driven by the knobs, a part's notes sung
+//! The Modelled Voice's kernel (carve-daw's VocalModelKernel describes it
+//! to the app): the voice and its room driven by the knobs, a part's notes sung
 //! from plans the host made ahead, and live keys planned here, on the spot
 //! (score.rs), singing the live lyric a mora per key.
 //!
@@ -76,7 +76,7 @@ pub fn parse_trigger(m: &MidiMessage) -> Option<(i32, f64)> {
     Some((id, skip))
 }
 
-/// The key sung live (VocalModelKernel::Live).
+/// The key sung live.
 #[derive(Clone, Copy, Default)]
 struct Live {
     active: bool,
@@ -143,8 +143,7 @@ impl VocalModelPort {
         Some(unsafe { &*p.wrapping_add(table.head_offset).cast::<PlanHead>() })
     }
 
-    // The live lyric's next mora (あ when there is none), as
-    // VocalModelKernel::nextLiveMora.
+    // The live lyric's next mora (あ when there is none).
     fn next_live_mora(&mut self) -> Mora {
         let Some(table) = self.table() else { return Mora::default() };
         if table.live.is_null() {
@@ -272,8 +271,7 @@ impl KernelEffect for VocalModelPort {
         }
     }
 
-    /// A new voice with these knobs, as a new VocalModelKernel prepared
-    /// with them: the noise and random sources at their seeds, no key
+    /// A new voice with these knobs: the noise and random sources at their seeds, no key
     /// sounding, the live lyric from its first mora.
     fn prepare_with(&mut self, sample_rate: f64, _max_block: usize, params: &[f32]) {
         let mut p = [0.0f32; NUM_PARAMS];

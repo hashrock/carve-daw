@@ -1,10 +1,10 @@
-#include "VocalModelEngine.h"
+#include "VocalModelVoice.h"
 
 #include <cstddef>
 
 #include "carve_vocal.h"
 
-namespace carve::plugins
+namespace carve::test
 {
 
 namespace vocal = voice::vocal;
@@ -51,65 +51,65 @@ namespace
     }
 }
 
-VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& options)
+VocalModelVoice::VocalModelVoice (double sampleRate, const vocal::Options& options)
 {
     const auto c = toPort (options);
     port = carve_vocal_new (sampleRate, &c);
 }
 
-VocalModelEngine::~VocalModelEngine()
+VocalModelVoice::~VocalModelVoice()
 {
     carve_vocal_free (port);
 }
 
-void VocalModelEngine::setOption (vocal::OptionKey key, double value)
+void VocalModelVoice::setOption (vocal::OptionKey key, double value)
 {
     carve_vocal_set_option (port, (int) key, value);
 }
 
-void VocalModelEngine::setVowelPreset (int index)
+void VocalModelVoice::setVowelPreset (int index)
 {
     carve_vocal_set_vowel_preset (port, index);
 }
 
-void VocalModelEngine::schedule (const vocal::Event* events, int count, double offset)
+void VocalModelVoice::schedule (const vocal::Event* events, int count, double offset)
 {
     carve_vocal_schedule (port, reinterpret_cast<const CarveVocalEvent*> (events), count, offset);
 }
 
-void VocalModelEngine::clear()
+void VocalModelVoice::clear()
 {
     carve_vocal_clear (port);
 }
 
-void VocalModelEngine::silence()
+void VocalModelVoice::silence()
 {
     carve_vocal_silence (port);
 }
 
-double VocalModelEngine::time() const
+double VocalModelVoice::time() const
 {
     return carve_vocal_time (port);
 }
 
-double VocalModelEngine::getCenter() const
+double VocalModelVoice::getCenter() const
 {
     return carve_vocal_center (port);
 }
 
-bool VocalModelEngine::isVoiced() const
+bool VocalModelVoice::isVoiced() const
 {
     return carve_vocal_is_voiced (port);
 }
 
-double VocalModelEngine::getMeasuredHz() const
+double VocalModelVoice::getMeasuredHz() const
 {
     return carve_vocal_measured_hz (port);
 }
 
-void VocalModelEngine::render (float* left, float* right, int numSamples, float wet)
+void VocalModelVoice::render (float* left, float* right, int numSamples, float wet)
 {
     carve_vocal_render (port, left, right, numSamples, wet);
 }
 
-} // namespace carve::plugins
+} // namespace carve::test

@@ -127,18 +127,16 @@ namespace
     // Shared's table, and its live lyric is the Shared's too: played
     // natively, carve-core is handed that table at bind (nativeFromShared)
     // and copies a plan into its voice when a trigger names it, planning
-    // live keys itself (carve-core/src/instruments/vocal_model/kernel.rs,
-    // VocalModelKernel line for line). It is no RustPort, so it says so.
+    // live keys itself (carve-core/src/instruments/vocal_model/kernel.rs).
     template <>
-    struct CoreTraits<VocalModelKernel>
+    struct CoreTraits<VocalModelPortKernel>
     {
         static constexpr bool needsLiveShared = true;
-        static constexpr bool native = true;
         static void fromState (const juce::ValueTree&, VocalModelKernel::Shared&, bool) {}
 
         static NativePlugin::FromShared nativeFromShared (const juce::String& modelKey)
         {
-            auto shared = LiveShared::find<VocalModelKernel> (modelKey);
+            auto shared = LiveShared::find<VocalModelPortKernel> (modelKey);
             if (shared == nullptr)
                 return {};
             NativePlugin::FromShared out;
@@ -823,7 +821,7 @@ namespace
             add (std::type_identity<ElectricBassPortKernel>());
             add (std::type_identity<AcousticDrumsPortKernel>());
             add (std::type_identity<UtauPortKernel>());
-            add (std::type_identity<VocalModelKernel>());
+            add (std::type_identity<VocalModelPortKernel>());
             add (std::type_identity<GabberKickPortKernel>());
             add (std::type_identity<SoundFontPortKernel>());
             add (std::type_identity<SfzPortKernel>());

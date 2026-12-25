@@ -8,9 +8,8 @@
 // vowels and the places a consonant closes, the voice's settings, the
 // characters, and the events a plan (VocalScore.h) is made of. The voice
 // itself -- lungs, vocal folds, throat, mouth and nose, computed a step at a
-// time -- is carve-core's (carve-core/src/instruments/vocal_model), which
-// plugins::VocalModelEngine plays. The numbers here are the port's too:
-// change the two together (carve_vocal.h).
+// time -- is carve-core's (carve-core/src/instruments/vocal_model). The
+// numbers here are carve-core's too: change the two together (carve_vocal.h).
 //
 // From the web-voice prototype's voice-core.js.
 namespace carve::voice::vocal

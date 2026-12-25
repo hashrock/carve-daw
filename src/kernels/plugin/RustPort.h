@@ -37,7 +37,9 @@ namespace carve::kernels
 //        for the SFZ Player, its instrument (changedSfz, carve_fx_set_sfz);
 //        for the UTAU singer, the snippets the block's triggers name and the
 //        live-note recording (handSnippets, carve_fx_set_snippets); for the
-//        Kick Designer, its newest kick (changedKick, carve_fx_set_kick)
+//        Kick Designer, its newest kick (changedKick, carve_fx_set_kick);
+//        for the Modelled Voice, once, where its plans and live lyric are
+//        (planTable, carve_fx_bind_plans)
 //   out  the meters the port reports after a block (carve_fx_meters), which
 //        K::publishMeters writes into the Shared; for the UTAU singer and
 //        the Kick Designer, which snippets or kicks its voices
@@ -129,7 +131,13 @@ public:
         if (fx == nullptr)
             fx = carve_fx_new (K::info.xmlTypeName);
 
-        carve_fx_prepare (fx, spec.sampleRate, spec.maxBlockSize);
+        // The Modelled Voice's plans and live lyric, which it looks up itself.
+        if constexpr (requires { bridge.planTable(); })
+            carve_fx_bind_plans (fx, bridge.planTable());
+
+        // With the knobs as they are: what is made from them (the Modelled
+        // Voice's voice) is made here, off the audio thread.
+        carve_fx_prepare_with (fx, spec.sampleRate, spec.maxBlockSize, spec.parameters.data(), spec.parameters.size());
         bridge.prepare (spec);
     }
 

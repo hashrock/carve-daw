@@ -8,31 +8,23 @@
 #include <utility>
 #include <vector>
 
-#include "VocalModelEngine.h"
 #include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
+#include "kernels/plugin/RustPort.h"
 #include "voice/VocalModel.h"
 #include "voice/VocalScore.h"
 
 namespace carve::plugins
 {
 
-// The Modelled Voice's sound: carve-core's physically modelled voice
-// (VocalModelEngine), run live, a sample at a time. What it sings comes
-// two ways. A part's notes are planned ahead on the message thread
+// The Modelled Voice, described: its knobs, its editor's layout, and what its
+// Shared hands carve-core, whose physically modelled voice it is
+// (carve-core/src/instruments/vocal_model/kernel.rs). What it sings comes two
+// ways. A part's notes are planned ahead on the message thread
 // (VocalModelPlugin), each into a Plan under an id; a trigger in the clip -- a
 // SysEx carrying the id -- copies the plan into the voice's queue. Live keys
-// are planned here, on the spot, singing the live lyric a mora per key.
-//
-// The kernel (kernels/plugin/PluginKernel.h): a reset is a new kernel, which
-// is a new voice with its noise and random sources at their seeds. The plans
-// and the live lyric are handed in through Shared. The voice and its room are
-// carve-core's port (VocalModelEngine).
-//
-// carve-core plays the Modelled Voice natively with its own port of this
-// kernel (carve-core/src/instruments/vocal_model/kernel.rs, and score.rs for
-// the live keys' planning), reading the same Shared through nativeTable. This
-// one is what the host's path plays (CARVE_HOSTED_INSTRUMENTS=1).
+// are planned by carve-core, on the spot (score.rs), singing the live lyric a
+// mora per key.
 class VocalModelKernel
 {
 public:
@@ -62,8 +54,8 @@ public:
 
     // A note's movements, relative to the note's start: `count` events from
     // `first`, and where its trigger is, ahead of the note. Laid out as
-    // carve_engine.h's CarvePlanHead, which a native kernel (carve-core's
-    // vocal_model/kernel.rs) reads through Shared::nativeTable.
+    // carve_engine.h's CarvePlanHead, which carve-core's kernel
+    // (vocal_model/kernel.rs) reads through Shared::nativeTable.
     struct PlanHead
     {
         const voice::vocal::Event* first = nullptr;
@@ -153,51 +145,21 @@ public:
     static juce::MidiMessage createTrigger (int id, double skipSec);
     static bool parseTrigger (const juce::MidiMessage&, int& id, double& skipSec);
 
-    static voice::vocal::Options makeOptions (std::span<const float>);
-
-    explicit VocalModelKernel (Shared& s) : shared (s) {}
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    void updateSynthOptions (std::span<const float>);
-    voice::vocal::Mora nextLiveMora();
-    void liveNoteOn (int note, double speedNow);
-    void liveNoteOff (int note);
-    void stopAll();
-    // A stop or a seek (kernels::isHalt): the song's singing ends, a live key sings on.
-    void halt();
-
-    double sampleRate = 44100.0;
-    std::unique_ptr<VocalModelEngine> synth;
-
-    struct Applied
+    // What the port is handed (kernels/plugin/RustPort.h): where the plans and
+    // the live lyric are, which it looks up itself, as when carve-core plays
+    // it natively.
+    struct PortBridge : kernels::NoPortBridge
     {
-        std::array<double, 21> values {};
-        int vowelPreset = 0;
+        explicit PortBridge (Shared& s) noexcept : shared (s) {}
+
+        const CarvePlanTable* planTable() const noexcept
+        {
+            return reinterpret_cast<const CarvePlanTable*> (&shared.nativeTable);
+        }
+
+    private:
+        Shared& shared;
     };
-
-    Applied applied;
-
-    struct Live
-    {
-        bool active = false, held = false;
-        int midi = 60;
-        voice::vocal::Mora mora;
-        double t = 0, off = 0;
-    };
-
-    Live live;
-    voice::vocal::PlanState liveState;
-
-    // Where the next key is in the live lyric, and which lyric that was.
-    int liveIndex = 0;
-    std::uint32_t liveSerial = 0;
-    voice::vocal::EventList scratchEvents;
-
 };
 
 } // namespace carve::plugins
