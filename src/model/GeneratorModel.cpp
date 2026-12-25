@@ -488,9 +488,10 @@ std::vector<AutomationPoint> AutomationLane::getPoints() const
 {
     auto result = collectChildren<AutomationPoint> (state, ids::PT);
 
-    // Beat order is what every consumer assumes; the tree keeps insertion order.
-    std::sort (result.begin(), result.end(),
-               [] (const AutomationPoint& a, const AutomationPoint& b) { return a.getBeat() < b.getBeat(); });
+    // Beat order is what every consumer assumes; the tree keeps insertion order,
+    // and so do two points on one beat (a step).
+    std::stable_sort (result.begin(), result.end(),
+                      [] (const AutomationPoint& a, const AutomationPoint& b) { return a.getBeat() < b.getBeat(); });
 
     return result;
 }

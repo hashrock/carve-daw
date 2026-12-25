@@ -1831,6 +1831,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/LiveInputNoteOffs.cpp
         tests/ImportTargetTests.cpp
         tests/PluginHostTests.cpp
+        tests/SameBeatOrderTests.cpp
         tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp
         tests/EffectPreviewTests.cpp
