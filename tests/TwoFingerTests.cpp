@@ -263,10 +263,10 @@ TEST_CASE ("A long press where it would draw leaves nothing, and what there was 
         CHECK (undo.canRedo());
 
         // Nor a flipbook on a row of pictures, whose window would come up.
-        longPress (playlist, fingers, { x, y + 44.0f });
+        longPress (playlist, fingers, { x, y + (float) app::PlaylistComponent::wideRowHeight });
         CHECK (flipbooks == 0);
-        fingers.down (0, { x, y + 44.0f });
-        fingers.up (0, { x, y + 44.0f });
+        fingers.down (0, { x, y + (float) app::PlaylistComponent::wideRowHeight });
+        fingers.up (0, { x, y + (float) app::PlaylistComponent::wideRowHeight });
         waitFor (late);
         CHECK (flipbooks == 1);
 
@@ -394,6 +394,7 @@ TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-fing
 {
     test::ManualGestureClock clock;
     constexpr float firstRow = (float) app::PlaylistComponent::fullHeaderHeight;
+    constexpr float rowHeight = (float) app::PlaylistComponent::wideRowHeight;
 
     for (const auto wait : { early, late })
     {
@@ -425,15 +426,15 @@ TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-fing
             CHECK (! undo.canUndo());
         };
 
-        twoFingersFrom ({ 600.0f, firstRow + 22.0f });   // empty grid: paints a clip
-        twoFingersFrom ({ (float) app::PlaylistComponent::labelWidth + 15.0f, firstRow + 22.0f });   // the clip: moves it
-        twoFingersFrom ({ 17.0f, firstRow + 33.0f });    // the row's mute
-        twoFingersFrom (app::isTouchUi ? juce::Point<float> { (float) app::PlaylistComponent::labelWidth - 28.0f, firstRow + 22.0f }
-                                       : juce::Point<float> { 82.0f, firstRow + 33.0f });    // its volume
+        twoFingersFrom ({ 600.0f, firstRow + rowHeight * 0.5f });   // empty grid: paints a clip
+        twoFingersFrom ({ (float) app::PlaylistComponent::labelWidth + 15.0f, firstRow + rowHeight * 0.5f });   // the clip: moves it
+        twoFingersFrom ({ 17.0f, firstRow + rowHeight - 11.0f });    // the row's mute
+        twoFingersFrom (app::isTouchUi ? juce::Point<float> { (float) app::PlaylistComponent::labelWidth - 28.0f, firstRow + rowHeight * 0.5f }
+                                       : juce::Point<float> { 82.0f, firstRow + rowHeight - 11.0f });    // its volume
 
         // And one finger on its own paints.
-        fingers.down (0, { 600.0f, firstRow + 22.0f });
-        fingers.up (0, { 600.0f, firstRow + 22.0f });
+        fingers.down (0, { 600.0f, firstRow + rowHeight * 0.5f });
+        fingers.up (0, { 600.0f, firstRow + rowHeight * 0.5f });
         CHECK (song.getPlaylist().getItems().size() == 2);
         viewport.setViewedComponent (nullptr, false);
     }

@@ -945,7 +945,7 @@ std::optional<juce::Rectangle<float>> PlaylistComponent::boundsForClip (int row,
     return std::nullopt;
 }
 
-float PlaylistComponent::menuButtonWidthFor (float clipWidth, bool onPhone)
+float PlaylistComponent::menuButtonWidthFor (float clipWidth, bool forFinger)
 {
     // As long as what is left beside it is enough to grab the clip by. Its
     // name is cut to a letter or two by then, which is when swapping by the
@@ -953,19 +953,20 @@ float PlaylistComponent::menuButtonWidthFor (float clipWidth, bool onPhone)
     if (clipWidth < 30.0f)
         return 0.0f;
 
-    // A phone's rows are tall, and this as narrow as a mouse's was a sliver.
-    return onPhone ? juce::jlimit (menuButtonWidth, (float) touchTarget::minimum, clipWidth * 0.5f)
+    // As narrow as a mouse's it was a sliver under a finger.
+    return forFinger ? juce::jlimit (menuButtonWidth, (float) touchTarget::minimum, clipWidth * 0.5f)
                    : menuButtonWidth;
 }
 
 juce::Rectangle<float> PlaylistComponent::patternMenuBounds (juce::Rectangle<float> clipRect) const
 {
-    const auto width = menuButtonWidthFor (clipRect.getWidth(), compact);
+    const auto width = menuButtonWidthFor (clipRect.getWidth(), isForFinger());
 
     if (width <= 0.0f)
         return {};
 
-    return { clipRect.getRight() - menuButtonInset - width, clipRect.getY() + 1.0f, width, clipRect.getHeight() * 0.5f };
+    const auto height = isForFinger() ? menuButtonFingerHeight : clipRect.getHeight() * 0.5f;
+    return { clipRect.getRight() - menuButtonInset - width, clipRect.getY() + 1.0f, width, height };
 }
 
 juce::Rectangle<float> PlaylistComponent::trimHandleBounds (juce::Rectangle<float> clipRect) const

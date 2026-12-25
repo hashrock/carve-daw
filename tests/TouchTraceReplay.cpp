@@ -241,13 +241,14 @@ struct Replay
 
     static constexpr int width = 1500, clipRow = 2, paintRow = 3, clipBar = 5;
     static constexpr float firstRow = (float) app::PlaylistComponent::fullHeaderHeight;
+    static constexpr float rowHeight = (float) app::PlaylistComponent::wideRowHeight;
 
     // Where in the window a place is now.
     juce::Point<float> pointOf (const juce::String& place)
     {
         const auto inBar = [this] (int bar, int row)
         {
-            const juce::Point<float> p ((float) app::PlaylistComponent::labelWidth + ((float) bar + 0.4f) * barPixels, firstRow + (float) row * 44.0f + 24.0f);
+            const juce::Point<float> p ((float) app::PlaylistComponent::labelWidth + ((float) bar + 0.4f) * barPixels, firstRow + ((float) row + 0.5f) * rowHeight);
             return window.getLocalPoint (&playlist, p);
         };
 
@@ -281,9 +282,9 @@ struct Replay
             FAIL ("no clip to press");
         }
 
-        const auto top = firstRow + (place == "knob1" ? 44.0f : 0.0f);
-        const auto knob = app::isTouchUi ? juce::Point<float> ((float) app::PlaylistComponent::labelWidth - 28.0f, top + 22.0f)
-                                         : juce::Point<float> (82.0f, top + 33.0f);
+        const auto top = firstRow + (place == "knob1" ? rowHeight : 0.0f);
+        const auto knob = app::isTouchUi ? juce::Point<float> ((float) app::PlaylistComponent::labelWidth - 28.0f, top + rowHeight * 0.5f)
+                                         : juce::Point<float> (82.0f, top + rowHeight - 11.0f);
         return window.getLocalPoint (&playlist, knob);
     }
 

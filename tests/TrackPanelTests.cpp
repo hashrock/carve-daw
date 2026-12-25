@@ -281,7 +281,7 @@ TEST_CASE ("A double click on a track with no instrument, or on its clip, asks f
 
     const auto doubleClick = [&p] (float x, int row)
     {
-        const juce::Point<float> at { x, (float) p.firstRow + 44.0f * (float) row + 12.0f };
+        const juce::Point<float> at { x, (float) p.firstRow + (float) PlaylistComponent::wideRowHeight * (float) row + 12.0f };
         const auto now = juce::Time::getCurrentTime();
         clickOn (p.playlist, at);
         p.playlist.mouseDoubleClick ({ juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
@@ -318,8 +318,8 @@ TEST_CASE ("A click on a row's name chooses the track and lets go of the clips",
 {
     Playlist p (3);
     const auto onFirstClip = juce::Point<float> ((float) PlaylistComponent::labelWidth + 20.0f, (float) p.firstRow + 22.0f);
-    const auto onSecondName = juce::Point<float> (60.0f, (float) p.firstRow + 44.0f + 12.0f);
-    const auto onSecondMute = juce::Point<float> (16.0f, (float) p.firstRow + 44.0f + 33.0f);
+    const auto onSecondName = juce::Point<float> (60.0f, (float) (p.firstRow + PlaylistComponent::wideRowHeight) + 12.0f);
+    const auto onSecondMute = juce::Point<float> (16.0f, (float) (p.firstRow + 2 * PlaylistComponent::wideRowHeight) - 11.0f);
 
     // Clicking a clip does not choose its track.
     clickOn (p.playlist, onFirstClip);
@@ -549,8 +549,9 @@ struct KnobDrag
 
 juce::Point<float> knobOf (int row)
 {
-    const auto top = (float) (Playlist::firstRow + row * 44);
-    return app::isTouchUi ? juce::Point<float> ((float) PlaylistComponent::labelWidth - 28.0f, top + 22.0f) : juce::Point<float> (82.0f, top + 33.0f);
+    const auto top = (float) (Playlist::firstRow + row * PlaylistComponent::wideRowHeight);
+    return app::isTouchUi ? juce::Point<float> ((float) PlaylistComponent::labelWidth - 28.0f, top + (float) PlaylistComponent::wideRowHeight * 0.5f)
+                          : juce::Point<float> (82.0f, top + (float) PlaylistComponent::wideRowHeight - 11.0f);
 }
 } // namespace
 
@@ -954,7 +955,7 @@ TEST_CASE ("The volume's fader stays inside the window, clear of the knob", "[ro
 
     for (int y : { 0, 60, 300, 700, 800 })
     {
-        const juce::Rectangle<int> cell (0, y, PlaylistComponent::labelWidth, 44);
+        const juce::Rectangle<int> cell (0, y, PlaylistComponent::labelWidth, PlaylistComponent::wideRowHeight);
         const auto box = VolumeFaderPopup::placeBox (window, cell);
         INFO ("row at " << y);
         CHECK (window.contains (box));
@@ -1017,14 +1018,14 @@ TEST_CASE ("The ruler is tall enough to press, and gives way where the window is
     CHECK (p.playlist.headerHeight() == PlaylistComponent::fullHeaderHeight);
 }
 
-TEST_CASE ("A clip's chevron is a finger's button on a phone, and leaves half of a narrow clip", "[playlist]")
+TEST_CASE ("A clip's chevron is a finger's button on a touch screen, and leaves half of a narrow clip", "[playlist]")
 {
     using app::PlaylistComponent;
 
-    for (const bool onPhone : { false, true })
+    for (const bool forFinger : { false, true })
     {
-        CHECK (PlaylistComponent::menuButtonWidthFor (29.0f, onPhone) == 0.0f);
-        CHECK (PlaylistComponent::menuButtonWidthFor (30.0f, onPhone) == 15.0f);
+        CHECK (PlaylistComponent::menuButtonWidthFor (29.0f, forFinger) == 0.0f);
+        CHECK (PlaylistComponent::menuButtonWidthFor (30.0f, forFinger) == 15.0f);
     }
 
     CHECK (PlaylistComponent::menuButtonWidthFor (56.0f, true) == 28.0f);
