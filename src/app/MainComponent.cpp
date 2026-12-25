@@ -229,6 +229,9 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         return false;
     };
 
+    playlist.onUndo = [this] { undo(); };
+    playlist.onRedo = [this] { redo(); };
+
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
     {
         generatorController->selectGenerator (generatorId);
@@ -978,6 +981,10 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
                     safe->previewNote (pitch, velocity);
             });
 
+        generatorWindow->setHistoryCallbacks (
+            [safe = juce::Component::SafePointer (this)] { if (safe != nullptr) safe->undo(); },
+            [safe = juce::Component::SafePointer (this)] { if (safe != nullptr) safe->redo(); });
+
         generatorWindow->onSeekPatternBeat =
             [safe = juce::Component::SafePointer (this)] (double patternBeat)
         {
@@ -1377,6 +1384,7 @@ void MainComponent::setPhoneLayout (bool shouldBePhone)
         phoneRoll = std::make_unique<GeneratorPianoRoll> (undoManager, *generatorController);
         phoneRoll->setCompact (true);
         phoneRoll->setPreviewNoteCallback ([this] (int pitch, int velocity) { previewNote (pitch, velocity); });
+        phoneRoll->setHistoryCallbacks ([this] { undo(); }, [this] { redo(); });
         phoneRoll->onSeekPatternBeat = [this] (double beat) { seekToPatternBeat (beat); };
         addChildComponent (*phoneRoll);
         retargetPatternEditors();

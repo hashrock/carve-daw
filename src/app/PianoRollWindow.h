@@ -348,6 +348,9 @@ public:
     // on screen.
     void setPlayheadBeat (std::optional<double> beat, bool follow = false);
 
+    // Two fingers tapped the roll, and three (PianoRollComponent::onUndo).
+    void setHistoryCallbacks (std::function<void()> undo, std::function<void()> redo);
+
     // The roll knows nothing about the engine, so whoever does supplies this.
     void setPreviewNoteCallback (std::function<void (int, int)> callback);
 

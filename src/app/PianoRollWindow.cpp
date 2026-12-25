@@ -1155,6 +1155,12 @@ void PianoRollContent::setPlayheadBeat (std::optional<double> beat, bool follow)
                       beat ? std::optional<int> (pianoRoll.beatToViewX (*beat)) : std::nullopt, 0);
 }
 
+void PianoRollContent::setHistoryCallbacks (std::function<void()> undo, std::function<void()> redo)
+{
+    pianoRoll.onUndo = std::move (undo);
+    pianoRoll.onRedo = std::move (redo);
+}
+
 void PianoRollContent::setPreviewNoteCallback (std::function<void (int, int)> callback)
 {
     pianoRoll.onPreviewNote = std::move (callback);

@@ -8,6 +8,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "FingerTaps.h"
 #include "FirstFingerWait.h"
 #include "PhoneScreen.h"
 #include "WindowHost.h"
@@ -60,6 +61,11 @@ public:
 
     std::function<void (const Pinch&)> onPinch;
 
+    // Two fingers tapped the editor, or three, as in the flipbook (see
+    // FingerTaps): undo and redo. The view is back where it was before the
+    // tap moved it, and nothing the fingers did is left.
+    std::function<void (int fingers)> onTap;
+
     // Whether a press here puts something new in the song. It is kept back
     // until it lifts or moves off, a pencil's and a mouse's too: held still
     // it becomes a long press (LongPressAsRightClick), which draws nothing.
@@ -108,8 +114,15 @@ public:
 
         const auto finger = known->index;
 
+        // A third may be tapping with the other two, and is nobody's
+        // otherwise.
         if (finger > 1)
-            return true;   // a third finger is nobody's
+        {
+            if (scrolling)
+                tapDown (finger, e);
+
+            return true;
+        }
 
         current[finger] = e.getScreenPosition();
 
@@ -126,11 +139,14 @@ public:
             // goes on.
             if (swallowing && down[1])
             {
+                taps.callOff();
                 startScroll (viewport);
                 return true;
             }
 
             scrolling = swallowing = false;
+            taps = {};   // a third finger of the last ones may be down yet
+            tapDown (finger, e);
 
             // Not a right click, which is a long press that has waited
             // already.
@@ -152,6 +168,12 @@ public:
         // the last edit.
         if (! down[0])
             return true;
+
+        if (swallowing)
+            taps.callOff();   // put back, too
+
+        tapDown (finger, e);
+        viewBeforeTap = viewport != nullptr ? viewport->getViewPosition() : juce::Point<int>();
 
         // Nothing has begun: there is nothing to call off.
         const bool began = ! firstFinger.isHolding();
@@ -176,10 +198,15 @@ public:
 
         const auto finger = known->index;
 
-        if (finger > 1 || isStray (finger))
+        if (isStray (finger))
             return true;
 
         // In screen coordinates: the editor itself moves as it scrolls.
+        taps.fingerMoved (finger, (float) e.getScreenX(), (float) e.getScreenY());
+
+        if (finger > 1)
+            return true;
+
         current[finger] = e.getScreenPosition();
 
         if (firstFinger.isHolding())
@@ -222,7 +249,7 @@ public:
         return true;
     }
 
-    bool mouseUp (const juce::MouseEvent& e)
+    bool mouseUp (const juce::MouseEvent& e, juce::Viewport* viewport)
     {
         const auto known = playingBack ? std::nullopt : identify (e);
 
@@ -231,8 +258,16 @@ public:
 
         const auto finger = known->index;
 
-        if (finger > 1 || isStray (finger))
+        if (isStray (finger))
             return true;
+
+        const auto tapped = taps.fingerUp (finger, GestureTimer::timeOf (e));
+
+        if (finger > 1)
+        {
+            finishTap (tapped, viewport);
+            return true;
+        }
 
         down[finger] = false;
 
@@ -251,6 +286,7 @@ public:
         // nothing more happens until both are up.
         scrolling = false;
         swallowing = down[0] || down[1];
+        finishTap (tapped, viewport);
         return true;
     }
 
@@ -263,6 +299,7 @@ public:
     void contentChanged()
     {
         firstFinger.drop();
+        taps.callOff();
         pressIsOld = true;
     }
 
@@ -270,6 +307,25 @@ private:
     // One that was no second finger as it came down is none as it moves and
     // lifts, though the first may have come here since.
     bool isStray (int finger) const  { return finger == 1 && ! down[1]; }
+
+    void tapDown (int finger, const juce::MouseEvent& e)
+    {
+        taps.fingerDown (finger, GestureTimer::timeOf (e), (float) e.getScreenX(), (float) e.getScreenY());
+    }
+
+    // The last thing done with an event: what it undoes may be anything.
+    void finishTap (int fingers, juce::Viewport* viewport)
+    {
+        if ((fingers != 2 && fingers != 3) || ! onTap)
+            return;
+
+        // Fingers are never quite still. The zoom needs no putting back: they
+        // have moved less than it takes to begin one.
+        if (viewport != nullptr)
+            viewport->setViewPosition (viewBeforeTap);
+
+        onTap (fingers);
+    }
 
     // Fingers closer than this along an axis are not measuring it.
     static constexpr int minimumSpan = 40;
@@ -311,6 +367,9 @@ private:
     juce::Point<int> current[2], lastCentre, startSpan, lastSpan;
     bool swallowing = false, scrolling = false;
     bool pinchingX = false, pinchingY = false;
+
+    gestures::FingerTaps taps;
+    juce::Point<int> viewBeforeTap;
 
     FirstFingerWait firstFinger;
     bool playingBack = false;

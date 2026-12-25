@@ -316,13 +316,15 @@ python3 scripts/quint-traces.py --spec transport-app
 
 # touch.qnt: 指の順番
 
-Playlist に 2 本までの指が触れたとき、何が始まり、何が取り消されるかのモデル。押す・動かす・離す・80 ms の時間切れ・長押し・ポップアップの開閉・指の下の部品が消える・Esc・別の曲を開く・画面の回転を、好きな順に起こす。対応する実装（`FirstFingerWait`、`TwoFingerScroll`、`LongPressAsRightClick`、`VolumeFaderPopup`、`PlaylistComponent` のドラッグ）は、ファイルの冒頭に書いてある。
+Playlist に 2 本までの指が触れたとき、何が始まり、何が取り消されるか、いつ 2 本指のタップ（undo）になるかのモデル。押す・動かす・離す・80 ms の時間切れ・長押し・ポップアップの開閉・指の下の部品が消える・Esc・別の曲を開く・画面の回転を、好きな順に起こす。対応する実装（`FirstFingerWait`、`TwoFingerScroll`、`LongPressAsRightClick`、`VolumeFaderPopup`、`PlaylistComponent` のドラッグ）は、ファイルの冒頭に書いてある。
 
 ### 不変条件
 
 | 名前 | 内容 |
 |---|---|
 | `scrollBeginsNothing` | 2 本指のスクロールは、曲を何も変えない |
+| `tapUndoes` | 2 本がそろって触れて離れただけなら、直前の編集がちょうど 1 つ戻る（1 本目が何か始めていたら、それも残さない） |
+| `onlyATapUndoes` | 動いた、長く触れていた、離して置き直した、途中で曲が替わった 2 本指は、何も戻さない |
 | `editsStay` | 1 本目が別の場所にある 2 本目は、前の編集を取り消さない |
 | `onlyAHeldPressIsTimed` | 長押しを計るのは、押した部品の上に指があるときだけ |
 | `restIsRest` | 指が全部離れたら、何も途中で残らず、次の長押しも効く |
@@ -344,6 +346,7 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 | `touchTimesBeside` | スクロール中に離して置き直した指を止めると、長押しのリングが出る。もう 1 本を離したあとも止めていると、下の Clip が消える |
 | `touchHeldOver` | 押してから曲が替わると、待っていた押下や長押しが新しい曲に効く |
 | `touchPaintsAtOnce` | 空いた所を長押しすると、押した時点で描いた Clip がすぐ消え、undo が 2 回分残る |
+| `touchScrollUndoes` | （あったことはない版）2 本指が離れたら、いつでも undo する。スクロールのたびに編集が消える |
 | `touchKeepsOff` | つまみのドラッグが Esc や曲の差し替えで切れると、次の 1 回だけ長押しが効かない |
 | `touchHalfBack` | つまみを持ったまま画面を回すと、フェーダーが消えたままドラッグが続き、undo が 2 回に分かれる |
 | `touchEmptyStep` | 開いているフェーダーのつまみのドラッグを取り消すと、何もしない undo が 1 回残る |
@@ -355,6 +358,8 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 ### C++ へのリプレイ
 
 `tests/traces/touch/` のトレースを、`carve-sync-tests` の「Quint traces of fingers replay on the app's own playlist」（`tests/TouchTraceReplay.cpp`）が本物の Playlist で再生し、各ステップで Clip、音量、undo の数、出ているフェーダー、長押しが効くかを比べる。1 本目の指は JUCE の配送を通す（指の下の部品が消えたときの振る舞いがそこで決まるため）。デスクトップの JUCE は入力元を 1 つしか持たないので、2 本目はテストが配る。
+
+3 本指のタップ（redo）と、タップの 300 ms・12 px の境目はモデルに入れていない（`tests/FingerTapTests.cpp` と `tests/TwoFingerTests.cpp`）。タップの間に 80 ms の時間切れは 1 回までしか入らないので、モデルでは長押しまで行かなければ間に合うとしている。
 
 ピアノロールと Flipbook のキャンバスはモデルに入れていない（ピアノロールは同じ `TwoFingerScroll` を使い、`tests/TwoFingerTests.cpp` で確かめる）。
 

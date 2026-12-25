@@ -527,7 +527,7 @@ bool PianoRollComponent::nudgeSelection (double deltaBeats, int deltaPitch)
 void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
-    if (twoFingerScroll.mouseUp (e))
+    if (twoFingerScroll.mouseUp (e, getViewport()))
         return;
 
     if (draggedNote && dragMode == DragMode::resize)

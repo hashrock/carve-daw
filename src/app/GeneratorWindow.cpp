@@ -734,6 +734,11 @@ void GeneratorWindow::setPreviewNoteCallback (std::function<void (int, int)> cal
     rollContent.setPreviewNoteCallback (std::move (callback));
 }
 
+void GeneratorWindow::setHistoryCallbacks (std::function<void()> undo, std::function<void()> redo)
+{
+    rollContent.setHistoryCallbacks (std::move (undo), std::move (redo));
+}
+
 void GeneratorWindow::setSong (model::Song song)
 {
     rollContent.setSong (std::move (song));

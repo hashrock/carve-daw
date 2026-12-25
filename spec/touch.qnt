@@ -21,6 +21,9 @@
 //   held               FirstFingerWait: the press kept back for 80 ms, and on
 //                      empty grid until it lifts or moves
 //   scrollDown, swallowing    TwoFingerScroll's down[] and swallowing
+//   tap                FingerTaps: the fingers there may yet be tapping. (Two
+//                      undo. A tap's 300 ms are longer than one wait of 80
+//                      and shorter than a long press.)
 //   drag, noLongPress  PlaylistComponent's drag and noLongPressProperty
 //   popup              VolumeFaderPopup: whose fader is up, over the window
 //   timing             LongPressAsRightClick: its timer runs (so does its
@@ -60,6 +63,7 @@
 //                  and a long press begun before it clears a clip there
 //   PAINTS_AT_ONCE a press on empty grid paints when its 80 ms are over; the
 //                  long press it becomes clears the clip, in a second step
+//   SCROLL_UNDOES  two fingers up undo, whatever they did before
 //
 // quint-ci: test --main=touchFixed
 // quint-ci: run --main=touchFixed --invariant=holds --max-steps=25 --max-samples=30000
@@ -73,6 +77,7 @@
 // quint-ci: violates --main=touchTimesBeside --invariant=scrollBeginsNothing --max-steps=15 --max-samples=60000
 // quint-ci: violates --main=touchHeldOver --invariant=pressStaysInItsSong --max-steps=10 --max-samples=30000
 // quint-ci: violates --main=touchPaintsAtOnce --invariant=longPressPaintsNothing --max-steps=8 --max-samples=30000
+// quint-ci: violates --main=touchScrollUndoes --invariant=onlyATapUndoes --max-steps=10 --max-samples=30000
 
 module touch {
   const WAITS: bool
@@ -85,6 +90,7 @@ module touch {
   const TIMES_BESIDE: bool
   const HELD_OVER: bool
   const PAINTS_AT_ONCE: bool
+  const SCROLL_UNDOES: bool
 
   // Places, and components: "grid", "knob0", "knob1", "fader", "away".
   // `on` has them too, as "playlist", "fader", "away", or "" for nobody (the
@@ -109,6 +115,7 @@ module touch {
     held: Held,
     scrollDown: int -> bool,
     swallowing: bool,
+    tap: bool,
     drag: Drag,
     noLongPress: bool,
     popup: int,         // the row whose fader is up, or -1
@@ -128,8 +135,11 @@ module touch {
   // What the invariants compare with: kept beside the state, not in the app.
   //   base     the song and undo's depth as this gesture began, or, with the
   //            fader up, the one that brought it up
+  //   still    no finger on the playlist has moved, been put back or held
+  //            long since the first came down, and the song is still that one
   //   wrong    names of what went wrong at the last step
   var base: { doc: Doc, depth: int }
+  var still: bool
   var wrong: Set[str]
 
   pure val noDrag: Drag = { kind: "none", row: -1, back: 1 }
@@ -156,6 +166,16 @@ module touch {
   // last beginNewTransaction.
   pure def undoOpen(t: State): State =
     if (not(t.open)) t
+    else {
+      ...t,
+      doc: t.history[t.history.length() - 1],
+      history: t.history.slice(0, t.history.length() - 1),
+      open: false
+    }
+
+  // juce::UndoManager::undo: the whole of the last step.
+  pure def undo(t: State): State =
+    if (t.history.length() == 0) t
     else {
       ...t,
       doc: t.history[t.history.length() - 1],
@@ -232,9 +252,9 @@ module touch {
   pure def scrollPress(t0: State, finger: int, place: str): State =
     if (finger == 0) {
       val t = { ...t0, scrollDown: t0.scrollDown.set(0, true) }
-      if (REJOINS and t.swallowing and t.scrollDown.get(1)) t
-      else if (WAITS) { ...t, swallowing: false, held: { is: true, place: place, moves: 0, song: t.song, late: false } }
-      else playlistDown({ ...t, swallowing: false }, place)
+      if (REJOINS and t.swallowing and t.scrollDown.get(1)) { ...t, tap: false }
+      else if (WAITS) { ...t, swallowing: false, tap: true, held: { is: true, place: place, moves: 0, song: t.song, late: false } }
+      else playlistDown({ ...t, swallowing: false, tap: true }, place)
     }
     // The first finger is on something else: this is no second one.
     else if (not(OTHERS_FIRST) and not(t0.scrollDown.get(0))) t0
@@ -242,27 +262,34 @@ module touch {
       val began = not(t0.held.is)
       val t = { ...t0, held: noHeld }
       val called = if (began and not(t.swallowing)) cancelGesture(t) else t
-      { ...called, scrollDown: called.scrollDown.set(1, true), swallowing: true }
+      { ...called, scrollDown: called.scrollDown.set(1, true), swallowing: true, tap: t.tap and not(t.swallowing) }
     }
 
   // One that was no second finger as it came down is none as it moves or
   // lifts: the first may have come to the playlist since.
   pure def isStray(t: State, finger: int): bool = finger == 1 and not(t.scrollDown.get(1))
 
-  pure def scrollMove(t: State, finger: int): State =
-    if (isStray(t, finger)) t
+  pure def scrollMove(t0: State, finger: int): State = {
+    val t = { ...t0, tap: false }
+    if (isStray(t0, finger)) t0
     else if (t.held.is) {
       val u = { ...t, held: { ...t.held, moves: t.held.moves + 1 } }
       if (t.held.late) playHeld(u, false) else u
     }
     else if (t.swallowing) t
     else playlistMove(t)
+  }
 
   pure def scrollLift(t0: State, finger: int): State = {
     val t = { ...t0, scrollDown: t0.scrollDown.set(finger, false) }
     if (isStray(t0, finger)) t0
     else if (t.held.is) playHeld(t, true)
-    else if (t.swallowing) { ...t, swallowing: t.scrollDown.get(0) or t.scrollDown.get(1) }
+    else if (t.swallowing) {
+      val stays = t.scrollDown.get(0) or t.scrollDown.get(1)
+      val u = { ...t, swallowing: stays }
+      // PlaylistComponent's onTap: a fader up may be of the level that goes.
+      if (not(stays) and (t.tap or SCROLL_UNDOES)) undo(closePopup(u)) else u
+    }
     else playlistUp(t)
   }
 
@@ -339,11 +366,11 @@ module touch {
   // still kept back is dropped first (TwoFingerScroll::pressWasLong).
   pure def longPress(t0: State): State = {
     val at = t0.timing
-    val t = { ...t0, timing: "" }
+    val t = { ...t0, timing: "", tap: false }
     if (at == "away" or at == "window") t
     else {
       val painted = t.drag.kind == "paint"
-      val ended = scrollLift({ ...t, held: noHeld }, 0)
+      val ended = scrollLift({ ...t, held: noHeld, tap: false }, 0)
       // Begun on another song, it is nothing to this one.
       if (not(HELD_OVER) and ended.timedSong != ended.song) ended
       // The right click is a press too, and with the other finger still down
@@ -374,6 +401,7 @@ module touch {
     doc: emptyDoc,
     history: [],
     open: false,
+    tap: false,
     drag: noDrag,
     noLongPress: if (KEEPS_OFF) t.noLongPress else false,
     popup: -1,
@@ -383,9 +411,19 @@ module touch {
 
   pure def resting(t: State): bool = not(t.down.get(0)) and not(t.down.get(1))
 
+  // The last finger of a scroll lifts: the one step in it that may undo.
+  pure def endsScroll(t: State, name: str, finger: int): bool =
+    name == "lift" and t.swallowing and t.on.get(finger) == "playlist" and t.scrollDown.get(finger)
+      and not(t.scrollDown.get(1 - finger))
+
   // The step from `t` to `u`, checked for what only a step can show.
-  pure def faults(t: State, u: State, from: { doc: Doc, depth: int }, name: str, finger: int): Set[str] =
+  pure def faults(t: State, u: State, from: { doc: Doc, depth: int }, wasStill: bool, name: str, finger: int): Set[str] =
     Set(
+      // Fingers that scrolled, or stayed, or came back undo nothing; two that
+      // only touched undo the last step, whatever the first had begun.
+      if (endsScroll(t, name, finger) and not(wasStill) and u.history != t.history) "onlyATapUndoes" else "",
+      if (endsScroll(t, name, finger) and wasStill
+            and (u.doc != undo(t).doc or u.history != undo(t).history)) "tapUndoes" else "",
       // A long press on empty grid has no clip to clear, and leaves the song
       // and its undo as they were before the finger came down.
       if (name == "longPress" and t.timing == "grid" and t.timedSong == t.song
@@ -398,7 +436,7 @@ module touch {
       // Two fingers scrolling: nothing is drawn, whoever moves or lifts. (One
       // put back on the fader, which can be up still, does move that.)
       if (t.on.get(1) == "playlist" and t.scrollDown.get(1) and name != "escape" and name != "song"
-            and t.on.get(0) != "fader"
+            and t.on.get(0) != "fader" and not(endsScroll(t, name, finger))
             and u.doc != t.doc) "scrollBeginsNothing" else "",
       // Nor by a finger of the scroll that stays when the other has gone.
       if (name == "longPress" and t.swallowing and u.doc != t.doc) "scrollBeginsNothing" else "",
@@ -413,8 +451,15 @@ module touch {
   action become(u: State, name: str, finger: int, place: str): bool = all {
     s' = u,
     lastAction' = { name: name, finger: finger, place: place },
-    wrong' = faults(s, u, base, name, finger),
-    base' = if (name == "song" or name == "longPress" or (s.popup >= 0 and u.popup < 0 and u.drag.kind == "none"))
+    wrong' = faults(s, u, base, still, name, finger),
+    // Only what the playlist's own fingers do: one that is on a toolbar by
+    // now, or that was no second finger as it came down, is not of the tap.
+    still' = if (Set("longPress", "song").contains(name)) false
+             else if (name == "press" and u.on.get(finger) == "playlist" and u.scrollDown.get(finger))
+               if (finger == 0) not(s.swallowing and s.scrollDown.get(1)) else still and not(s.swallowing)
+             else if (name == "move" and s.on.get(finger) == "playlist" and s.scrollDown.get(finger)) false
+             else still,
+    base' = if (name == "song" or name == "longPress" or endsScroll(s, name, finger) or (s.popup >= 0 and u.popup < 0 and u.drag.kind == "none"))
               { doc: u.doc, depth: u.history.length() }
             else if ((name == "press" and finger == 0 and s.popup < 0) or (u.popup >= 0 and u.popup != s.popup))
               { doc: s.doc, depth: s.history.length() }
@@ -428,6 +473,7 @@ module touch {
       held: noHeld,
       scrollDown: Map(0 -> false, 1 -> false),
       swallowing: false,
+      tap: false,
       drag: noDrag,
       noLongPress: false,
       popup: -1,
@@ -442,6 +488,7 @@ module touch {
     },
     lastAction' = { name: "init", finger: 0, place: "" },
     wrong' = Set(),
+    still' = false,
     base' = { doc: emptyDoc, depth: 0 }
   }
 
@@ -507,6 +554,8 @@ module touch {
   val editsStay = not(wrong.contains("editsStay"))
   val noEmptyStep = not(wrong.contains("noEmptyStep"))
   val pressStaysInItsSong = not(wrong.contains("pressStaysInItsSong"))
+  val onlyATapUndoes = not(wrong.contains("onlyATapUndoes"))
+  val tapUndoes = not(wrong.contains("tapUndoes"))
   val longPressPaintsNothing = not(wrong.contains("longPressPaintsNothing"))
 
   // The long press is timed on a finger that is down, on what it pressed.
@@ -535,6 +584,7 @@ module touch {
 
   val holds = and {
     scrollBeginsNothing, editsStay, noEmptyStep, pressStaysInItsSong, longPressPaintsNothing,
+    onlyATapUndoes, tapUndoes,
     onlyAHeldPressIsTimed, restIsRest, oneStep, dragHasItsFader
   }
 
@@ -568,6 +618,39 @@ module touch {
     init.then(press(0, "grid")).then(wait).then(moveFinger(0)).then(press(1, "grid"))
       .then(liftFinger(1)).then(liftFinger(0))
       .expect(s.doc == emptyDoc and s.history.length() == 0)
+
+  action twoTap(place: str): bool = press(0, place).then(press(1, "grid")).then(liftFinger(0)).then(liftFinger(1))
+
+  run twoTapUndoesTest =
+    init.then(tap("grid")).then(tap("grid")).then(twoTap("grid"))
+      .expect(s.doc.clips == 1 and s.history.length() == 1)
+      .then(twoTap("clip")).then(twoTap("knob0")).expect(s.doc == emptyDoc and s.popup < 0)
+
+  // What the first finger had begun goes too, and is no step of its own.
+  run twoTapMidDragTest =
+    init.then(tap("grid")).then(tap("grid")).then(press(0, "clip")).then(wait).then(press(1, "clip"))
+      .then(liftFinger(1)).then(liftFinger(0))
+      .expect(s.doc.clips == 1 and s.history.length() == 1)
+
+  run twoTapTakesTheFaderTest =
+    init.then(tap("grid")).then(tap("knob0")).then(press(0, "knob0")).then(press(1, "knob1"))
+      .then(liftFinger(1)).then(liftFinger(0))
+      .expect(s.doc == emptyDoc and s.popup < 0)
+
+  run scrollUndoesNothingTest =
+    init.then(tap("grid")).then(press(0, "grid")).then(press(1, "grid")).then(moveFinger(1))
+      .then(liftFinger(0)).then(liftFinger(1))
+      .expect(s.doc.clips == 1)
+
+  run putBackUndoesNothingTest =
+    init.then(tap("grid")).then(press(0, "grid")).then(press(1, "grid")).then(liftFinger(1)).then(press(1, "grid"))
+      .then(liftFinger(0)).then(liftFinger(1))
+      .expect(s.doc.clips == 1)
+
+  run songOpenedMidTapTest =
+    init.then(tap("grid")).then(press(0, "grid")).then(press(1, "grid")).then(openAnother)
+      .then(liftFinger(0)).then(liftFinger(1))
+      .expect(s.doc == emptyDoc and s.song == 1)
 
   run putBackTest =
     init.then(press(0, "grid")).then(press(1, "grid")).then(liftFinger(0)).then(press(0, "grid"))
@@ -639,7 +722,7 @@ module touchFixed {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -648,7 +731,7 @@ module touchNoWait {
   import touch(
     WAITS = false, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -657,7 +740,7 @@ module touchNoRejoin {
   import touch(
     WAITS = true, REJOINS = false, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -666,7 +749,7 @@ module touchDismissTimes {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = true, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -674,7 +757,7 @@ module touchOthersFirst {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = true,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -682,7 +765,7 @@ module touchKeepsOff {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = true, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -690,7 +773,7 @@ module touchHalfBack {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = true, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -698,7 +781,7 @@ module touchEmptyStep {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = true, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -706,7 +789,7 @@ module touchTimesBeside {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = true, HELD_OVER = false,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -714,7 +797,7 @@ module touchHeldOver {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = true,
-    PAINTS_AT_ONCE = false
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = false
   ).*
 }
 
@@ -722,6 +805,14 @@ module touchPaintsAtOnce {
   import touch(
     WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
     KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
-    PAINTS_AT_ONCE = true
+    PAINTS_AT_ONCE = true, SCROLL_UNDOES = false
+  ).*
+}
+
+module touchScrollUndoes {
+  import touch(
+    WAITS = true, REJOINS = true, DISMISS_TIMES = false, OTHERS_FIRST = false,
+    KEEPS_OFF = false, HALF_BACK = false, EMPTY_STEP = false, TIMES_BESIDE = false, HELD_OVER = false,
+    PAINTS_AT_ONCE = false, SCROLL_UNDOES = true
   ).*
 }

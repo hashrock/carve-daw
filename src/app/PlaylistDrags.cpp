@@ -1201,7 +1201,7 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
     const auto e = withModifiers (event, touchModifiers);
     const int releasedRow = std::exchange (pressedBackingRow, -1);
 
-    if (twoFingerScroll.mouseUp (e))
+    if (twoFingerScroll.mouseUp (e, getViewport()))
         return;
 
     if (releasedRow >= 0)

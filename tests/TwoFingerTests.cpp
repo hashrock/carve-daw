@@ -58,7 +58,7 @@ struct Fingers
     juce::Component& on;
     juce::ModifierKeys mods;
     bool isFinger = true;   // false: a pencil, or a mouse
-    juce::Point<float> pressed[2];
+    juce::Point<float> pressed[3];
 };
 
 juce::MouseEvent rightClick (juce::Component& on, juce::Point<float> at)
@@ -436,6 +436,101 @@ TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-fing
         fingers.up (0, { 600.0f, firstRow + 22.0f });
         CHECK (song.getPlaylist().getItems().size() == 2);
         viewport.setViewedComponent (nullptr, false);
+    }
+}
+
+TEST_CASE ("Two fingers tapped undo, three redo, and nothing else does", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+    r.roll.onUndo = [&r] { r.undo.undo(); };
+    r.roll.onRedo = [&r] { r.undo.redo(); };
+
+    for (const double beat : { 8.0, 10.0 })
+    {
+        r.fingers.down (0, r.at (beat, 5));
+        r.fingers.up (0, r.at (beat, 5));
+    }
+
+    REQUIRE (r.pattern.getNumNotes() == 2);
+    const auto view = r.viewport.getViewPosition();
+    const auto tap = [&r] (int count, int heldFor, float wander)
+    {
+        for (int i = 0; i < count; ++i)
+            r.fingers.down (i, r.at (1.0 + i, 0));
+
+        waitFor (heldFor);
+
+        for (int i = 0; i < count; ++i)
+            r.fingers.move (i, r.at (1.0 + i, 0).translated (0.0f, -wander));
+
+        for (int i = 0; i < count; ++i)
+            r.fingers.up (i, r.at (1.0 + i, 0).translated (0.0f, -wander));
+
+        waitFor (late);
+    };
+
+    SECTION ("a tap, and the view stays")
+    {
+        tap (2, 60, 4.0f);
+        CHECK (r.pattern.getNumNotes() == 1);
+        CHECK (r.viewport.getViewPosition() == view);
+        tap (2, 60, 0.0f);
+        CHECK (r.pattern.getNumNotes() == 0);
+        tap (3, 60, 4.0f);
+        CHECK (r.pattern.getNumNotes() == 1);
+        CHECK (r.viewport.getViewPosition() == view);
+        tap (3, 60, 0.0f);
+        CHECK (r.pattern.getNumNotes() == 2);
+    }
+
+    SECTION ("the first finger had begun something: that goes, and one edit")
+    {
+        r.fingers.down (0, r.at (8.2, 5));   // on a note, which it takes hold of
+        waitFor (late);
+        r.fingers.down (1, r.at (12.0, 5));
+        r.fingers.up (0, r.at (8.2, 5));
+        r.fingers.up (1, r.at (12.0, 5));
+        CHECK (r.pattern.getNumNotes() == 1);
+    }
+
+    SECTION ("a scroll, a hold and a finger put back are none")
+    {
+        tap (2, 60, 30.0f);
+        tap (2, 400, 0.0f);
+        tap (3, 60, 30.0f);
+
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.down (1, r.at (2.0, 0));
+        r.fingers.up (0, r.at (1.0, 0));
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.up (0, r.at (1.0, 0));
+        r.fingers.up (1, r.at (2.0, 0));
+        CHECK (r.pattern.getNumNotes() == 2);
+        CHECK (! r.undo.canRedo());
+    }
+
+    SECTION ("nor a tap with another pattern come in between")
+    {
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.down (1, r.at (2.0, 0));
+        r.roll.setPattern (r.synth.addPattern ("B", 16.0, nullptr));
+        r.fingers.up (0, r.at (1.0, 0));
+        r.fingers.up (1, r.at (2.0, 0));
+        CHECK (r.pattern.getNumNotes() == 2);
+    }
+
+    SECTION ("a third finger left behind is no part of the next press")
+    {
+        for (int i = 0; i < 3; ++i)
+            r.fingers.down (i, r.at (1.0 + i, 0));
+
+        r.fingers.up (0, r.at (1.0, 0));
+        r.fingers.up (1, r.at (2.0, 0));
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.up (2, r.at (3.0, 0));
+        r.fingers.up (0, r.at (1.0, 0));
+        CHECK (r.pattern.getNumNotes() == 3);   // one finger, drawing
     }
 }
 

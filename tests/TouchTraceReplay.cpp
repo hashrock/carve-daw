@@ -76,6 +76,7 @@ struct Replay
             return std::optional (app::TwoFingerScroll::Finger { juce::roundToInt (e.orientation), true });
         };
         playlist.getTwoFingerScroll().onPinch = nullptr;   // the zoom is not the spec's either
+        playlist.onUndo = [this] { undo.undo(); };
         longPress.anotherFingerIsDown = [this] { return second.isDown; };
         juce::Desktop::getInstance().addGlobalMouseListener (&longPress);
     }
@@ -144,8 +145,9 @@ struct Replay
     void move (int finger)
     {
         auto& f = finger == 0 ? first : second;
-        // One bar on for a clip, a notch down for a fader.
-        f.at += f.place == "grid" || f.place == "clip" ? juce::Point<float> (barPixels, 0.0f) : juce::Point<float> (0.0f, 6.0f);
+        // One bar on for a clip, a notch down for a fader: each too far for
+        // a tap (FingerTaps::maxMovement).
+        f.at += f.place == "grid" || f.place == "clip" ? juce::Point<float> (barPixels, 0.0f) : juce::Point<float> (0.0f, 13.0f);
 
         if (finger == 0)
             touch (f.at, true);

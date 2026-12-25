@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_events/juce_events.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 namespace carve::app
 {
@@ -34,6 +34,12 @@ public:
     {
         if (testClock != nullptr)
             testClock->stop (*this);
+    }
+
+    // When an event was, by the same clock.
+    static juce::int64 timeOf (const juce::MouseEvent& e)
+    {
+        return testClock != nullptr ? (juce::int64) testClock->now() : e.eventTime.toMilliseconds();
     }
 
     // Again and again, until stopped.

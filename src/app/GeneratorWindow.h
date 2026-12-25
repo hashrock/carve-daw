@@ -192,6 +192,7 @@ public:
     GeneratorView getView() const  { return view; }
 
     void setPreviewNoteCallback (std::function<void (int, int)> callback);
+    void setHistoryCallbacks (std::function<void()> undo, std::function<void()> redo);
 
     void setSong (model::Song song);
 

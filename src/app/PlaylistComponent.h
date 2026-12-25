@@ -83,6 +83,10 @@ class PlaylistComponent : public juce::Component,
                           private juce::ValueTree::Listener
 {
 public:
+    // Two fingers tapped: undo; three: redo. The app's, which has more to do
+    // for one than the history does (MainComponent::undoOrRedo).
+    std::function<void()> onUndo, onRedo;
+
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
     void pressWasLong() override  { twoFingerScroll.pressWasLong(); }

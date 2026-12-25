@@ -66,6 +66,9 @@ public:
         return mostAtOnce;
     }
 
+    // Whatever the fingers there do now, it is no tap.
+    void callOff()  { moved = true; }
+
     bool isEmpty() const  { return fingers.empty(); }
 
 private:
