@@ -54,6 +54,13 @@ enum Op {
         #[serde(default)]
         at: Option<usize>,
     },
+    /// The tempo from a beat on, a change made there if there is none; without
+    /// a `bpm`, the change there goes.
+    TempoAt { at: f64, bpm: Option<f64> },
+    /// The same for the time signature, (numerator, denominator).
+    SignatureAt { at: f64, signature: Option<(i32, i32)> },
+    /// A tempo change, or a signature's, to another beat.
+    MoveChange { signature: bool, from: f64, to: f64 },
     /// The song's tempo and its changes, (beat, BPM), the first at beat 0, in
     /// place of those it has and of its signatures (midiio::
     /// takeTempoAndSignature). Audio stays where it is in seconds.
@@ -368,6 +375,34 @@ fn stop_hearing(tree: &mut Tree, id: &str) {
     tree.children.iter_mut().for_each(|c| stop_hearing(c, id));
 }
 
+/// Two changes this near are on one beat.
+const SAME_BEAT: f64 = 1.0e-6;
+
+/// Which of the song's tempo or signature changes is on a beat.
+fn change_at(song: &Tree, changes: &str, at: f64) -> Option<usize> {
+    song.child(changes)?.children.iter().position(|c| (c.number("start", 0.0) - at).abs() < SAME_BEAT)
+}
+
+/// Sets the change on a beat, there already or made for it; with nothing to
+/// set, it goes.
+fn set_change(song: &mut Tree, changes: &str, change: &str, at: f64, set: Option<impl Fn(&mut Tree)>) {
+    let found = change_at(song, changes, at);
+    let Some(set) = set else {
+        if let Some(i) = found {
+            list(song, changes).children.remove(i);
+        }
+        return;
+    };
+    let all = &mut list(song, changes).children;
+    let i = found.unwrap_or_else(|| {
+        let mut made = Tree::new(change);
+        made.set("start", at);
+        all.push(made);
+        all.len() - 1
+    });
+    set(&mut all[i]);
+}
+
 fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
     match op {
         Op::Song { set } => write(song, &set),
@@ -414,6 +449,45 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             match now {
                 Some(change) => change.set("bpm", bpm),
                 None => song.set("tempo", bpm),
+            }
+            Ok(())
+        }
+        Op::TempoAt { at, bpm } => {
+            let at = at.max(0.0);
+            let bpm = bpm.map(|b| b.clamp(MIN_BPM, MAX_BPM)).filter(|b| b.is_finite());
+            // The one the song opens with is its own, not a change.
+            if at < SAME_BEAT && change_at(song, "TEMPOS", at).is_none() {
+                if let Some(bpm) = bpm {
+                    song.set("tempo", bpm);
+                }
+                return Ok(());
+            }
+            set_change(song, "TEMPOS", "TEMPO", at, bpm.map(|bpm| move |t: &mut Tree| t.set("bpm", bpm)));
+            Ok(())
+        }
+        Op::SignatureAt { at, signature } => {
+            let signature = signature.map(|(n, d)| (n.clamp(1, 99), d.clamp(1, 64)));
+            set_change(
+                song,
+                "TIMESIGS",
+                "TIMESIG",
+                at.max(0.0),
+                signature.map(|(numerator, denominator)| {
+                    move |t: &mut Tree| {
+                        t.set("numerator", numerator);
+                        t.set("denominator", denominator);
+                    }
+                }),
+            );
+            Ok(())
+        }
+        Op::MoveChange { signature, from, to } => {
+            let changes = if signature { "TIMESIGS" } else { "TEMPOS" };
+            let to = to.max(0.0);
+            let it = change_at(song, changes, from).ok_or("no change there")?;
+            // One a beat, as the app keeps it: onto another it does not go.
+            if change_at(song, changes, to).is_none_or(|other| other == it) {
+                list(song, changes).children[it].set("start", to);
             }
             Ok(())
         }

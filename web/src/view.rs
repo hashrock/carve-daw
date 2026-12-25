@@ -7,7 +7,7 @@ use crate::files::{key_of, name_of};
 use crate::convert::{Problem, generators, instrument_state};
 use crate::singer::STYLE;
 use crate::tables::{Content, EffectType, GeneratorType, engine_effect_type};
-use crate::tempo::{Tempo, song_bpm, tempo_changes};
+use crate::tempo::{Tempo, signatures, song_bpm, tempo_changes};
 use crate::tree::Tree;
 
 /// More bar lines than any ruler shows.
@@ -54,6 +54,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
         "name": song.text("name"),
         "bpm": song_bpm(song),
         "tempoChanges": tempo_changes(song),
+        "signatures": signatures(song),
         "bars": bars,
         "length": length,
         "seconds": tempo.to_seconds(length),

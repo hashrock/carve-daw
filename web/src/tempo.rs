@@ -49,7 +49,7 @@ pub fn tempo_changes(song: &Tree) -> Vec<(f64, f64)> {
 }
 
 /// (beat, numerator, denominator), in beat order.
-fn signatures(song: &Tree) -> Vec<(f64, i32, i32)> {
+pub fn signatures(song: &Tree) -> Vec<(f64, i32, i32)> {
     let mut list: Vec<_> = song
         .list("TIMESIGS", "TIMESIG")
         .map(|t| (t.number("start", 0.0), t.int("numerator", 4).max(1), t.int("denominator", 4).max(1)))

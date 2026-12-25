@@ -278,6 +278,15 @@ const opened = view();
 check(opened.bpm === 170 && opened.rows.map((r) => r.name).join() === "lead: main,talk,Backing" && Object.values(opened.rows[0].patterns)[0].notes.length === 2 && Object.values(opened.rows[1].patterns)[0].notes.length === 1, `a project: ${JSON.stringify([opened.bpm, opened.rows.map((r) => r.name)])}`);
 check(decode(reader.file()).includes('numerator="3"'), "a project's time signatures");
 
+// Tempo and signature changes, put on a beat, moved and taken off.
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
+const changes = () => JSON.stringify([view().bpm, view().tempoChanges, view().signatures]);
+check(edit([{ op: "tempoAt", at: 8, bpm: 90 }, { op: "tempoAt", at: 8, bpm: 95 }, { op: "signatureAt", at: 8, signature: [3, 4] }, { op: "tempoAt", at: 0, bpm: 130 }]) && changes() === "[130,[[8,95]],[[8,3,4]]]", `changes put: ${changes()}`);
+check(view().bars.slice(0, 4).map((b) => b[0]).join() === "0,4,8,11", "the bars of a 3/4");
+check(edit([{ op: "tempoAt", at: 12, bpm: 200 }, { op: "moveChange", signature: false, from: 8, to: 12 }]) && changes() === "[130,[[8,95],[12,200]],[[8,3,4]]]", "a change goes onto another");
+check(edit([{ op: "moveChange", signature: false, from: 8, to: 5 }, { op: "moveChange", signature: true, from: 8, to: 4 }, { op: "tempoAt", at: 12 }]) && changes() === "[130,[[5,95]],[[4,3,4]]]", `changes moved: ${changes()}`);
+check(edit([{ op: "tempoAt", at: 5 }, { op: "signatureAt", at: 4 }, { op: "signatureAt", at: 0 }]) && changes() === "[130,[],[]]", "changes taken off");
+
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
 check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");

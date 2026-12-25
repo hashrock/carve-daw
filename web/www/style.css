@@ -28,6 +28,12 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #bpm:hover, #bpm:focus { border-color: var(--line); background: #232327; }
 /* A phone's browser zooms in on smaller ones. */
 @media (pointer: coarse) { #bpm { font-size: 16px; width: 60px; } }
+#change { position: fixed; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--dim); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
+#change[hidden] { display: none; }
+#change output { min-width: 0; }
+#change input { width: 56px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: #101013; color: var(--text); font: inherit; text-align: right; }
+#change select, #change button { height: 28px; padding: 0 8px; color: var(--text); }
+@media (pointer: coarse) { #change input { font-size: 16px; } }
 #singing { color: var(--dim); margin-left: auto; white-space: nowrap; }
 #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #message { margin: 0; padding: 8px 12px; background: #4a2420; }

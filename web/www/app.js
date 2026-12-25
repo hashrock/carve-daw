@@ -45,6 +45,7 @@ const host = {
     showPanel("edit");
   },
   loop: () => looping || actions.loop(),
+  change: openChange,
   sound, lyric: askLyric,
   sungLine: (...of) => engine.sungLine(...of),
   tool: showPen,
@@ -133,6 +134,7 @@ function refresh(isNew = false) {
   }
   playlist.setSong(song, isNew);
   showPosition();
+  showChange();
   showProblems();
   showRow();
   // A bus undone out of the song leaves its row's.
@@ -805,9 +807,7 @@ const tempoAt = (beat) => song.tempoChanges.findLast((t) => t[0] <= beat)?.[1] ?
 function showPosition() {
   if (!song) return;
   const { beat } = state;
-  const bar = Math.max(0, song.bars.findLastIndex((b) => b[0] <= beat + 1e-6));
-  const [at] = song.bars[bar] ?? [0];
-  $("position").textContent = `${bar + 1}.${Math.floor(beat - at + 1e-6) + 1}`;
+  $("position").textContent = barAndBeat(beat);
   if (document.activeElement !== $("bpm")) $("bpm").value = Math.round(tempoAt(beat) * 100) / 100;
 }
 
@@ -830,6 +830,64 @@ $("bpm").addEventListener("keydown", (e) => {
   else if (!by) return;
   e.preventDefault();
 });
+
+// The tempo and the time signature from a beat on, edited where the lane was
+// clicked. What is typed or chosen holds at once; it closes by a click anywhere
+// else, Enter or Esc.
+const SIGNATURES = ["4/4", "3/4", "2/4", "5/4", "6/4", "6/8", "7/8", "9/8", "12/8"];
+let changing = null; // { beat, x, y, bar: where a signature goes }
+const on = (list, beat) => list.some((c) => Math.abs(c[0] - beat) < 1e-6);
+const barAndBeat = (beat) => {
+  const bar = Math.max(0, song.bars.findLastIndex((b) => b[0] <= beat + 1e-6));
+  return `${bar + 1}.${Math.floor(beat - (song.bars[bar]?.[0] ?? 0) + 1e-6) + 1}`;
+};
+function openChange(beat, x, y) {
+  const [at, length] = song.bars.findLast((b) => b[0] <= beat + 1e-6) ?? [0, 4];
+  changing = { beat, x, y, bar: on(song.signatures, beat) ? beat : beat - at > length / 2 ? at + length : at };
+  $("change").hidden = false;
+  showChange();
+  if (matchMedia("(pointer: fine)").matches) $("change-bpm").select();
+}
+function showChange() {
+  if ($("change").hidden) return;
+  const { beat, bar, x, y } = changing;
+  const [, n, d] = song.signatures.findLast((s) => s[0] <= bar + 1e-6) ?? [0, 4, 4], now = `${n}/${d}`;
+  $("change-at").textContent = barAndBeat(beat);
+  $("change-bpm").value = Math.round(tempoAt(beat) * 100) / 100;
+  $("change-signature").replaceChildren(...[...new Set([now, ...SIGNATURES])].map((s) => new Option(s, s, false, s === now)));
+  $("change-remove").hidden = !on(song.tempoChanges, beat) && !on(song.signatures, bar);
+  const box = $("playlist").getBoundingClientRect();
+  $("change").style.left = `${Math.max(4, Math.min(box.left + x, innerWidth - $("change").offsetWidth - 4))}px`;
+  $("change").style.top = `${box.top + y + 2}px`;
+}
+function closeChange() {
+  if (!$("change").hidden) typeChange();
+  $("change").hidden = true;
+}
+function typeChange(by = 0) {
+  const { beat } = changing, bpm = (parseFloat($("change-bpm").value) || 0) + by;
+  if (bpm >= 20 && bpm <= 999 && Math.abs(bpm - tempoAt(beat)) > 0.005) edit([{ op: "tempoAt", at: beat, bpm }]);
+  else showChange();
+}
+$("change-bpm").addEventListener("change", () => $("change").hidden || typeChange());
+$("change").addEventListener("keydown", (e) => {
+  const by = e.target === $("change-bpm") && { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (by) typeChange(by);
+  else if (e.key === "Escape") {
+    $("change-bpm").value = "";
+    closeChange();
+  } else if (e.key === "Enter") closeChange();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+$("change-signature").addEventListener("change", (e) => edit([{ op: "signatureAt", at: changing.bar, signature: e.target.value.split("/").map(Number) }]));
+$("change-remove").addEventListener("click", () => {
+  const { beat, bar } = changing;
+  $("change").hidden = true;
+  edit([...(on(song.tempoChanges, beat) ? [{ op: "tempoAt", at: beat }] : []), ...(on(song.signatures, bar) ? [{ op: "signatureAt", at: bar }] : [])]);
+});
+addEventListener("pointerdown", (e) => $("change").contains(e.target) || closeChange(), true);
 
 // The clipboard is the app's too. A button may not read it unasked, so it
 // pastes what was last copied here, if anything was.

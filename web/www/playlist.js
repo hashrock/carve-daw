@@ -6,14 +6,15 @@
 import { drawPeaks, fileProps } from "./sounds.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, rowColour } from "./draw.js";
 
-const RULER = 26, ROW = 46, METER = 3, EDGE = 7;
+// The lane of tempos and time signatures, and the ruler under it.
+const LANE = 18, RULER = LANE + 26, ROW = 46, METER = 3, EDGE = 7;
 const MIN_ZOOM = 1.5, MAX_ZOOM = 160; // pixels a beat
 // The names' column: narrow on a phone, whose width is for the song.
 let LABEL = 132;
 
 export class Playlist {
   // `host`: edit(ops, step), end(), cancel(), seek(beat), choose(row, pattern),
-  // openPattern(row), media, pickAudio(row, beat), loop() once a range is made.
+  // openPattern(row), change(beat, x, y) to edit the tempo there, media, pickAudio(row, beat), loop() once a range is made.
   constructor(scroller, host) {
     this.host = host;
     this.song = null;
@@ -34,8 +35,8 @@ export class Playlist {
     });
     scroller.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch" || e.buttons) return;
-      const { zone } = this.#hit(this.surface.point(e));
-      scroller.style.cursor = zone === "edge" ? "ew-resize" : zone === "clip" ? "grab" : "default";
+      const { zone, marker } = this.#hit(this.surface.point(e));
+      scroller.style.cursor = zone === "edge" ? "ew-resize" : zone === "clip" || marker?.start !== undefined ? "grab" : "default";
     });
   }
 
@@ -128,6 +129,7 @@ export class Playlist {
 
   #hit({ x, y }) {
     if (!this.song) return { zone: "none" };
+    if (y < LANE && x >= LABEL) return { zone: "lane", marker: this.#markers().findLast((m) => x >= m.x - 2 && x < m.x + m.width + 2) };
     if (y < RULER) return { zone: x >= LABEL ? "ruler" : "none" };
     const i = Math.floor((y - RULER + this.scroller.scrollTop) / ROW), row = this.song.rows[i];
     if (!row) return { zone: "none" };
@@ -148,6 +150,7 @@ export class Playlist {
   #press(p, e) {
     const hit = this.#hit(p), { row, clip } = hit;
     if (hit.zone === "none") return null;
+    if (hit.zone === "lane") return this.#change(p, e, hit.marker);
     if (hit.zone === "ruler") return this.#rule(p, e);
     if (hit.zone === "mute" || hit.zone === "solo")
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
@@ -167,6 +170,73 @@ export class Playlist {
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
     return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
+  }
+
+  // What the lane shows, left to right: { x, width, text, signature: which of
+  // the two it is, beat, start: undefined for what the song opens with, which
+  // is no change and stays }.
+  #markers() {
+    const { bpm, tempoChanges, signatures } = this.song, g = this.surface.g;
+    const all = [
+      ...tempoChanges.map(([start, tempo]) => ({ start, beat: start, signature: false, text: String(Math.round(tempo * 100) / 100) })),
+      ...signatures.map(([start, n, d]) => ({ start, beat: start, signature: true, text: `${n}/${d}` })),
+    ];
+    if (!all.some((m) => !m.signature && m.beat < 1e-6)) all.push({ beat: 0, signature: false, text: String(Math.round(bpm * 100) / 100) });
+    if (!all.some((m) => m.signature && m.beat < 1e-6)) all.push({ beat: 0, signature: true, text: "4/4" });
+    all.sort((a, b) => a.beat - b.beat || a.signature - b.signature);
+    g.font = `10px ${FONT}`;
+    all.forEach((m, i) => {
+      const before = all[i - 1];
+      m.width = Math.ceil(g.measureText(m.text).width) + 8;
+      // The two on one beat stand side by side.
+      m.x = before && Math.abs(before.beat - m.beat) < 1e-6 ? before.x + before.width + 2 : this.xOf(m.beat);
+    });
+    return all;
+  }
+
+  // The bar line nearest a beat as the signatures but the one at `without`
+  // lay them: where that one can go.
+  #barWithout(without, beat) {
+    let start = 0, length = 4, end = Infinity;
+    for (const [at, n, d] of this.song.signatures) {
+      if (Math.abs(at - without) < 1e-6) continue;
+      if (at > beat) {
+        end = at;
+        break;
+      }
+      [start, length] = [at, (n * 4) / d];
+    }
+    return Math.min(end, start + Math.max(0, Math.round((beat - start) / length)) * length);
+  }
+
+  // A click opens the tempo and signature there for editing; a change is
+  // dragged along, a tempo by beats and a signature by bars, and a right click
+  // or a held finger removes it.
+  #change(p, e, marker) {
+    const isChange = marker?.start !== undefined, step = newId();
+    const gone = () => isChange && this.host.edit([marker.signature ? { op: "signatureAt", at: marker.start } : { op: "tempoAt", at: marker.start }]);
+    if (e.right) return { tap: gone };
+    const beat = marker?.beat ?? Math.max(0, Math.round(this.beatAt(p.x)));
+    const open = () => this.host.change(beat, marker?.x ?? this.xOf(beat), LANE);
+    if (!isChange) return { scrolls: e.touch, tap: open };
+    const others = (marker.signature ? this.song.signatures : this.song.tempoChanges).map(([at]) => at).filter((at) => Math.abs(at - marker.start) > 1e-6);
+    const grid = this.song, grip = this.beatAt(p.x) - marker.start;
+    let last = marker.start;
+    return {
+      tap: open,
+      hold: gone,
+      move: (at) => {
+        const wanted = Math.max(0, this.beatAt(at.x) - grip), now = this.song;
+        this.song = grid; // the bars as they were taken hold of
+        const to = marker.signature ? this.#barWithout(marker.start, wanted) : Math.round(wanted);
+        this.song = now;
+        if (Math.abs(to - last) < 1e-6 || others.some((b) => Math.abs(b - to) < 1e-6)) return;
+        last = to;
+        this.host.edit([{ op: "moveChange", signature: marker.signature, from: marker.start, to }], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
   }
 
   // A click goes there; a drag makes the loop range, or moves the end of it
@@ -414,9 +484,18 @@ export class Playlist {
     g.font = `11px ${FONT}`;
     g.textBaseline = "middle";
     bars.forEach(([beat], i) => {
-      if ((first + i) % step === 0) g.fillText(String(first + i + 1), this.xOf(beat) + 4, RULER / 2);
+      if ((first + i) % step === 0) g.fillText(String(first + i + 1), this.xOf(beat) + 4, (LANE + RULER) / 2);
     });
-    line(g, this.xOf(this.at), 0, h, C.playhead, 1.5);
+    line(g, this.xOf(this.at), LANE, h, C.playhead, 1.5);
+    for (const m of this.#markers()) {
+      if (m.x > w || m.x + m.width < LABEL) continue;
+      g.fillStyle = m.start === undefined ? C.ruler : C.chosen;
+      g.beginPath();
+      g.roundRect(m.x, 2, m.width, LANE - 4, 2);
+      g.fill();
+      g.fillStyle = m.start === undefined ? C.rulerInk : C.white;
+      g.fillText(m.text, m.x + 4, LANE / 2 + 0.5);
+    }
     g.restore();
   }
 
