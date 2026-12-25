@@ -10,6 +10,7 @@
 pub mod clips;
 pub mod convert;
 pub mod document;
+pub mod files;
 pub mod live;
 pub mod load;
 pub mod tables;
@@ -18,10 +19,12 @@ pub mod tree;
 pub mod view;
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use carve_core::player::{self, Player, Session, TempoMap};
 use carve_core::render;
 use document::Document;
+use files::Files;
 use live::LiveTable;
 use tree::Tree;
 
@@ -53,6 +56,12 @@ impl App {
         App { session, player, live, rate, song: None }
     }
 
+    /// The files songs are played with. One given while a song is open is
+    /// heard from the next `update`.
+    pub fn files(&self) -> &Files {
+        &self.live.files
+    }
+
     /// Opens a `.carve`: stopped, at the start. The song that was open stays
     /// when this one cannot be.
     pub fn open(&mut self, xml: &str) -> Result<(), String> {
@@ -60,7 +69,7 @@ impl App {
         self.live.clear();
         self.session.start_over();
         self.load(tree)?;
-        self.session.controller().stop()?;
+        self.stop()?;
         self.session.controller().seek(0)
     }
 
@@ -94,7 +103,8 @@ impl App {
     }
 
     fn load(&mut self, tree: Tree) -> Result<(), String> {
-        let converted = convert::convert(&tree, self.rate, &self.live)?;
+        let mut converted = convert::convert(&tree, self.rate, &self.live)?;
+        files::host_clips(&mut converted.song, self.rate, &self.live.files);
         let map = TempoMap::new(&converted.song, self.rate);
         self.session.load(&converted.song)?;
         self.song = Some(Open { tree, map });
@@ -102,10 +112,12 @@ impl App {
     }
 
     pub fn play(&mut self) -> Result<(), String> {
+        self.live.playing.set(true);
         self.session.controller().play()
     }
 
     pub fn stop(&mut self) -> Result<(), String> {
+        self.live.playing.set(false);
         self.session.controller().stop()
     }
 
@@ -148,7 +160,7 @@ impl App {
     pub fn export(&self, rate: f64) -> Result<Vec<f32>, String> {
         let song = self.song.as_ref().ok_or("no song is open")?;
         // Its own live side: a render must not hear a knob turned meanwhile.
-        let live = Box::new(LiveTable::default());
+        let live = Box::new(LiveTable::to_render(&self.live.files));
         let mut converted = convert::convert(&song.tree, rate, &live)?;
         // To a second past the last placement, as the app does. carve-core
         // counts from the last clip with something in it: ask for more, and
@@ -157,6 +169,7 @@ impl App {
         let end = tempo.to_seconds(view::length(&song.tree, &tempo));
         let clips = converted.song.tracks.iter().filter(|t| !t.mute).flat_map(|t| &t.clips).filter(|c| !c.midi.is_empty());
         let last = clips.map(|c| tempo.to_seconds(c.start + c.length)).fold(0.0, f64::max);
+        files::host_clips(&mut converted.song, rate, &live.files);
         converted.song.tail = (end - last).max(0.0) + EXPORT_TAIL + 0.1;
         let host = live.host();
         let mut out = render::render_hosted(&converted.song, Some(&host))?;
@@ -176,9 +189,9 @@ pub fn describe(tree: &Tree) -> Result<String, String> {
 
 /// A `.carve` as the song handed to carve-core, for comparing with the app's
 /// (carve-render's CARVE_DUMP_SONG).
-pub fn core_song_json(xml: &str, rate: f64) -> Result<String, String> {
+pub fn core_song_json(xml: &str, rate: f64, files: &Rc<Files>) -> Result<String, String> {
     let tree = load::song_from_xml(xml)?;
-    let converted = convert::convert(&tree, rate, &LiveTable::default())?;
+    let converted = convert::convert(&tree, rate, &LiveTable::to_render(files))?;
     serde_json::to_string(&converted.song).map_err(|e| e.to_string())
 }
 
@@ -191,6 +204,7 @@ struct Out {
     error: String,
     text: String,
     audio: Vec<f32>,
+    rate: f64,
 }
 
 thread_local! {
@@ -315,6 +329,56 @@ pub extern "C" fn wa_doc_do(what: i32) -> i32 {
 pub extern "C" fn wa_doc_status() -> i32 {
     document(|d| Ok(d.status())).unwrap_or(0)
 }
+/// The song to save packed with its files: `places` is a JSON object of where
+/// each is put, by what the song calls it.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_packed(places: *const u8, len: usize) -> *const u8 {
+    match document(|d| d.packed(text(places, len))) {
+        Ok(xml) => give(xml),
+        Err(e) => {
+            done(Err(e));
+            std::ptr::null()
+        }
+    }
+}
+
+// The files a song plays (files.rs).
+
+fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    // SAFETY: as in `text`.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+/// A WAV or AIFF read: how many channels it has (0: it is neither), one after
+/// the other at wa_audio, wa_audio_len floats in all, at wa_audio_rate.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sound_read(data: *const u8, len: usize) -> usize {
+    let Some(sound) = files::decode(bytes(data, len)) else { return 0 };
+    OUT.with_borrow_mut(|o| {
+        o.audio = sound.channels.concat();
+        o.rate = sound.rate;
+    });
+    sound.channels.len()
+}
+/// A sound for `key`: channels one after the other, floats (at any address).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_sound(a: *mut App, key: *const u8, key_len: usize, data: *const u8, len: usize, channels: usize, rate: f64) {
+    let samples: Vec<f32> = bytes(data, len).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let frames = samples.len() / channels.max(1);
+    if frames > 0 {
+        let channels = samples.chunks_exact(frames).map(<[f32]>::to_vec).collect();
+        app(a).files().give_sound(text(key, key_len), carve_core::audio_clip::AudioFile { rate, channels });
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_font(a: *mut App, key: *const u8, key_len: usize, data: *const u8, len: usize) -> i32 {
+    done(app(a).files().give_font(text(key, key_len), bytes(data, len)))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_files_forget(a: *mut App) {
+    app(a).files().forget();
+}
+
 /// The song to draw, as JSON, or to save, as XML (wa_text_len long); null on
 /// failure.
 #[unsafe(no_mangle)]
@@ -386,6 +450,14 @@ pub extern "C" fn wa_export(a: *mut App, rate: f64) -> *const f32 {
             std::ptr::null()
         }
     }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_audio() -> *const f32 {
+    OUT.with_borrow(|o| o.audio.as_ptr())
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_audio_rate() -> f64 {
+    OUT.with_borrow(|o| o.rate)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_audio_len() -> usize {

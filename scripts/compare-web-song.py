@@ -26,7 +26,8 @@ DEFAULTS = {"group": None, "panLaw": None, "pan": 0.0, "loop": None}
 
 def plain(value):
     if isinstance(value, dict):
-        return {k: plain(v) for k, v in value.items() if not (k in DEFAULTS and v == DEFAULTS[k])}
+        # What tells a rewritten file from the last: the app's is its time.
+        return {k: plain(v) for k, v in value.items() if k != "modified" and not (k in DEFAULTS and plain(v) == DEFAULTS[k])}
     if isinstance(value, list):
         return [plain(v) for v in value]
     if isinstance(value, bool) or value is None:
@@ -57,6 +58,8 @@ def differences(a, b, at=""):
         same_float = "Automation[" in at and struct.pack("f", a) == struct.pack("f", b)
         if not same_float and not math.isclose(a, b, rel_tol=1e-13, abs_tol=1e-13):
             yield f"{at}: {a!r} in the app's, {b!r} in the web's"
+    elif at.endswith(".file") and isinstance(b, str) and not b.endswith(".wav"):
+        pass  # the app plays a WAV made of it
     elif a != b:
         yield f"{at}: {a!r} in the app's, {b!r} in the web's"
 

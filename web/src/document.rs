@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::convert::instrument_state;
+use crate::files::key_of;
 use crate::load;
 use crate::tables::{EffectType, GeneratorType};
 use crate::tree::Tree;
@@ -38,7 +39,25 @@ enum Op {
     Song { set: Props },
     /// A row's: its name, mute, solo, volume.
     Generator { id: String, set: Props },
-    /// Placements, by id. What is added brings its own.
+    /// A new row, at the end.
+    AddGenerator { id: String, name: String, kind: String },
+    /// With it go its placements, and what listens to it does no longer.
+    RemoveGenerator { id: String },
+    /// The files a row plays, by where they are among its own before this
+    /// operation, as for notes.
+    Sounds {
+        generator: String,
+        #[serde(default)]
+        remove: Vec<usize>,
+        #[serde(default)]
+        change: Vec<(usize, Props)>,
+        #[serde(default)]
+        add: Vec<Props>,
+    },
+    /// Where a break slicer cuts its loop, in seconds.
+    Slices { generator: String, starts: Vec<f64> },
+    /// Placements, by id. What is added brings its own; one that names a file
+    /// is an audio clip.
     Clips {
         #[serde(default)]
         remove: Vec<String>,
@@ -190,6 +209,21 @@ impl Document {
         i32::from(!self.undo.is_empty()) | i32::from(!self.redo.is_empty()) << 1 | i32::from(self.tree != self.saved) << 2
     }
 
+    /// The song as it is saved packed with its files (SongBundle.h): each is
+    /// named by its place beside the song alone. `places`: by `key_of`.
+    pub fn packed(&self, places: &str) -> Result<String, String> {
+        fn place(tree: &mut Tree, places: &std::collections::HashMap<String, String>) {
+            if let Some(to) = places.get(key_of(tree)) {
+                tree.remove("file");
+                tree.set("relPath", to);
+            }
+            tree.children.iter_mut().for_each(|c| place(c, places));
+        }
+        let mut tree = self.tree.clone();
+        place(&mut tree, &serde_json::from_str(places).map_err(|e| e.to_string())?);
+        Ok(tree.to_xml())
+    }
+
     pub fn mark_saved(&mut self) {
         self.saved = self.tree.clone();
     }
@@ -227,6 +261,37 @@ fn made(name: &str, props: &Props) -> Result<Tree, String> {
     Ok(tree)
 }
 
+/// Children named `item`, each by where it is among them before any of this.
+fn items(parent: &mut Tree, item: &str, remove: Vec<usize>, change: Vec<(usize, Props)>, add: Vec<Props>) -> Result<(), String> {
+    let there: Vec<usize> = (0..parent.children.len()).filter(|i| parent.children[*i].name == item).collect();
+    let at = |i: usize| there.get(i).copied().ok_or_else(|| format!("no {item} {i}"));
+    for (i, set) in change {
+        write(&mut parent.children[at(i)?], &set)?;
+    }
+    let mut gone = remove.into_iter().map(at).collect::<Result<Vec<_>, _>>()?;
+    gone.sort_unstable();
+    gone.dedup();
+    for i in gone.into_iter().rev() {
+        parent.children.remove(i);
+    }
+    for props in add {
+        parent.children.push(made(item, &props)?);
+    }
+    Ok(())
+}
+
+/// No effect anywhere listens to the row that is gone (Song::removeGenerator).
+fn stop_hearing(tree: &mut Tree, id: &str) {
+    if tree.name == "EFFECT" {
+        for key in ["sidechainSource", "duckSource"] {
+            if tree.text(key) == id {
+                tree.remove(key);
+            }
+        }
+    }
+    tree.children.iter_mut().for_each(|c| stop_hearing(c, id));
+}
+
 fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
     match op {
         Op::Song { set } => write(song, &set),
@@ -243,7 +308,7 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
                 playlist.children.remove(i);
             }
             for props in add {
-                let clip = made("CLIP", &props)?;
+                let clip = made(if props.contains_key("relPath") || props.contains_key("file") { "AUDIOCLIP" } else { "CLIP" }, &props)?;
                 if clip.text("id").is_empty() || at(playlist, clip.text("id")).is_ok() {
                     return Err("a clip needs an id of its own".into());
                 }
@@ -253,21 +318,46 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         }
         Op::Notes { generator, pattern, remove, change, add } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
-            let pattern = find(list(generator, "PATTERNS"), "PATTERN", &pattern)?;
-            let notes: Vec<usize> = (0..pattern.children.len()).filter(|i| pattern.children[*i].name == "NOTE").collect();
-            let at = |i: usize| notes.get(i).copied().ok_or_else(|| format!("no note {i}"));
-            for (i, set) in change {
-                write(&mut pattern.children[at(i)?], &set)?;
+            items(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, "NOTE", remove, change, add)
+        }
+        Op::Sounds { generator, remove, change, add } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            items(list(generator, "SOUNDS"), "SOUND", remove, change, add)
+        }
+        Op::Slices { generator, starts } => {
+            let slices = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "SLICES");
+            slices.children = starts
+                .into_iter()
+                .map(|start| {
+                    let mut slice = Tree::new("SLICE");
+                    slice.set("start", start);
+                    slice
+                })
+                .collect();
+            Ok(())
+        }
+        Op::AddGenerator { id, name, kind } => {
+            let known = GeneratorType::of(&kind).ok_or_else(|| format!("no generator {kind}"))?;
+            let generators = list(song, "GENERATORS");
+            if id.is_empty() || find(generators, "GENERATOR", &id).is_ok() {
+                return Err("a row needs an id of its own".into());
             }
-            let mut gone = remove.into_iter().map(at).collect::<Result<Vec<_>, _>>()?;
-            gone.sort_unstable();
-            gone.dedup();
-            for i in gone.into_iter().rev() {
-                pattern.children.remove(i);
+            let mut generator = Tree::new("GENERATOR");
+            generator.set("id", id);
+            generator.set("name", name);
+            generator.set("type", kind);
+            // An audio row plays off the playlist: no patterns.
+            if known.family() != "audio" {
+                generator.children.push(Tree::new("PATTERNS"));
             }
-            for props in add {
-                pattern.children.push(made("NOTE", &props)?);
-            }
+            generators.children.push(generator);
+            Ok(())
+        }
+        Op::RemoveGenerator { id } => {
+            find(list(song, "GENERATORS"), "GENERATOR", &id)?;
+            list(song, "GENERATORS").children.retain(|g| g.text("id") != id);
+            list(song, "PLAYLIST").children.retain(|c| c.text("generatorId") != id);
+            stop_hearing(song, &id);
             Ok(())
         }
         Op::Pattern { generator, id, set } => {

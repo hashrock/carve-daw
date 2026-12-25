@@ -4,21 +4,25 @@
 #
 #   scripts/check-web-song.sh [file.carve ...]
 #
-# With no files: the songs the app ships and web/tests/everything.carve. Needs
+# With no files: the songs the app ships, web/tests/everything.carve, and one
+# that plays files (web/examples/files_song.rs). Needs
 # build/carve-render (./run.sh --render builds it). Neither rewrites a file.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 render=$root/build/carve-render_artefacts/Release/carve-render
 [[ -x $render ]] || { echo "No $render: build it with ./run.sh --render" >&2; exit 1; }
-[[ $# -gt 0 ]] || set -- "$root"/assets/songs/*.carve "$root/web/tests/everything.carve"
-
-export CARGO_TARGET_DIR=$root/carve-core/target
-(cd "$root/web" && cargo build --release --example song --quiet)
-"$root/scripts/web-app.sh" --once
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+export CARGO_TARGET_DIR=$root/carve-core/target
+(cd "$root/web" && cargo build --release --examples --quiet)
+if [[ $# -eq 0 ]]; then
+    mkdir "$work/files"
+    "$CARGO_TARGET_DIR/release/examples/files_song" "$work/files"
+    set -- "$root"/assets/songs/*.carve "$root/web/tests/everything.carve" "$work/files/files.carve"
+fi
+"$root/scripts/web-app.sh" --once
 
 # One song: what each made of it, compared.
 check() {

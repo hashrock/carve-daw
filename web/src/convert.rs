@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use carve_core::audio_clip::AudioClip;
 use carve_core::automation::AutoPoint;
 use carve_core::instruments::gabber_kick;
 use carve_core::instruments::vocal_model::{lyric, part};
@@ -13,6 +14,7 @@ use carve_core::song::{Bus, Send, Song, TempoChange, Track};
 use serde_json::{Map, Value, json};
 
 use crate::clips::{self, Part, Prepared};
+use crate::files::{Files, key_of};
 use crate::live::{Live, LiveTable};
 use crate::tables::{EffectType, GeneratorType, PluginType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
@@ -25,6 +27,8 @@ pub enum Problem {
     Plugin,
     /// Its instrument plays files the page has not been given.
     Files,
+    /// An SFZ is a text of its own to read, which this version does not.
+    Sfz,
     /// A UTAU voicebank.
     Voicebank,
     /// English lyrics need the app's dictionary.
@@ -41,6 +45,7 @@ impl Problem {
         match self {
             Problem::Plugin => "plugin",
             Problem::Files => "files",
+            Problem::Sfz => "sfz",
             Problem::Voicebank => "voicebank",
             Problem::English => "english",
             Problem::Modifiers => "modifiers",
@@ -50,14 +55,8 @@ impl Problem {
     }
 }
 
-/// The instruments that need files, and what is missing without them.
-const NEED_FILES: &[(&str, Problem)] = &[
-    ("carveSampler", Problem::Files),
-    ("carveSoundFont", Problem::Files),
-    ("carveSfz", Problem::Files),
-    ("carveBreak", Problem::Files),
-    ("carveUtau", Problem::Voicebank),
-];
+/// The instruments this version has no player for.
+const LEFT_OUT: &[(&str, Problem)] = &[("carveSfz", Problem::Sfz), ("carveUtau", Problem::Voicebank)];
 
 pub struct Converted {
     pub song: Song,
@@ -151,6 +150,7 @@ impl<'a> Converter<'a> {
                 mute = true;
             }
             let (instrument, clips) = self.instrument(g)?;
+            let audio_clips = if g.text("type") == "audio" { self.audio_clips(id) } else { Vec::new() };
             out.tracks.push(Track {
                 id: Some(id.into()),
                 name: g.text("name").into(),
@@ -162,7 +162,7 @@ impl<'a> Converter<'a> {
                 effects,
                 volume_automation: fader_curve(g, "volume"),
                 pan_automation: fader_curve(g, "pan"),
-                audio_clips: Vec::new(),
+                audio_clips,
                 group: groups.contains_key(g.text("groupId")).then(|| g.text("groupId").into()),
                 sends: g.list("SENDS", "SEND").map(|s| Send { to: s.text("returnId").into(), gain_db: s.float("gainDb", -12.0) }).collect(),
             });
@@ -213,15 +213,17 @@ impl<'a> Converter<'a> {
         let mut problem = |why| self.problems.push((id.into(), String::new(), why));
         let kind = GeneratorType::of(g.text("type"));
         let Some((kind, name)) = kind.and_then(|k| Some((k, k.plugin()?))) else {
-            // An audio track is its clips, whose files the page has not got.
-            problem(if kind.is_some() { Problem::Files } else { Problem::Plugin });
+            // An audio track is its clips.
+            if kind.is_none() {
+                problem(Problem::Plugin);
+            }
             return silent();
         };
         let Some(plugin) = PluginType::of(name) else {
             problem(Problem::Plugin);
             return silent();
         };
-        if let Some((_, why)) = NEED_FILES.iter().find(|n| n.0 == name) {
+        if let Some((_, why)) = LEFT_OUT.iter().find(|n| n.0 == name) {
             problem(*why);
             return silent();
         }
@@ -242,12 +244,38 @@ impl<'a> Converter<'a> {
             problem(Problem::ImportedTable);
         }
         let mut spec = json!({ "type": "native", "plugin": name, "generator": id });
-        let patch = patch_of(name, state)?;
+        let patch = match file_patch(self.song, g, name, &self.tempo, &self.live.files) {
+            Some(patch) => Some(patch),
+            None => patch_of(name, state)?,
+        };
+        if g.list("SOUNDS", "SOUND").map(key_of).any(|key| !key.is_empty() && !self.live.files.has(key)) {
+            self.problems.push((id.into(), String::new(), Problem::Files));
+        }
         self.settings(&mut spec, plugin, Some((g, "instrument")), &[], patch);
         let sings = kind.content() == clips::MODELLED;
         let live = self.bind(&spec, plugin, name, state, sings)?;
         let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, &mut |part| plan(part, state, plugin, &live));
         Ok((spec, clips))
+    }
+
+    /// An audio track's placements (CoreSong.cpp's audioClipsOf), those whose
+    /// files are here.
+    fn audio_clips(&mut self, id: &str) -> Vec<AudioClip> {
+        let of_track = |c: &&Tree| c.name == "AUDIOCLIP" && c.text("generatorId") == id && !key_of(c).is_empty();
+        let clips = self.song.child("PLAYLIST").into_iter().flat_map(|p| &p.children).filter(of_track);
+        let (here, missing): (Vec<&Tree>, Vec<&Tree>) = clips.partition(|c| self.live.files.has(key_of(c)));
+        if !missing.is_empty() {
+            self.problems.push((id.into(), String::new(), Problem::Files));
+        }
+        let mut clips: Vec<(f64, &Tree)> = here.into_iter().map(|c| (self.tempo.to_seconds(c.number("start", 0.0)), c)).collect();
+        clips.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let clip = |(start, c): (f64, &Tree)| {
+            // The app's rounding, twice over (storedAs).
+            let stored = |end: f64| start + (end - start);
+            let end = stored(stored(start + c.number("length", 0.0).max(0.1)));
+            AudioClip { start: self.tempo.to_beats(start), length: end - start, offset: c.number("offset", 0.0).max(0.0), file: key_of(c).into() }
+        };
+        clips.into_iter().map(clip).collect()
     }
 
     /// The knobs, where the plugin reads them live.
@@ -426,6 +454,45 @@ fn patch_of(plugin: &str, state: &Tree) -> Result<Option<Value>, String> {
     type Build = fn(&Tree) -> Result<Value, String>;
     const PATCHES: &[(&str, Build)] = &[("carveWavetable", wavetable_patch), ("carveGabberKick", kick_patch)];
     PATCHES.iter().find(|p| p.0 == plugin).map(|p| (p.1)(state)).transpose()
+}
+
+/// The same for one that plays its generator's files (CorePlugin.cpp's
+/// nativePatch of the three); None for the others.
+fn file_patch(song: &Tree, g: &Tree, plugin: &str, tempo: &Tempo, files: &Files) -> Option<Value> {
+    let sounds = || g.list("SOUNDS", "SOUND");
+    let first = sounds().next();
+    let path = first.map_or("", key_of);
+    Some(match plugin {
+        "carveSampler" => {
+            let sound = |s: &Tree| {
+                let (length, span) = (s.number("length", 0.0), s.number("span", 0.0).max(0.0));
+                json!({
+                    "path": key_of(s), "modified": files.version(key_of(s)), "start": s.number("start", 0.0).max(0.0),
+                    "played": if length > 0.0 && span > 0.0 { length.min(span) } else if length > 0.0 { length } else { span },
+                    "root": s.int("rootNote", 60), "min": s.int("minNote", 0), "max": s.int("maxNote", 127),
+                    "gain": s.float("gainDb", 0.0), "pan": s.float("pan", 0.0),
+                })
+            };
+            json!({ "sounds": sounds().map(sound).collect::<Vec<_>>() })
+        }
+        "carveSoundFont" => {
+            let number = |key| first.map_or(0, |s| s.int(key, 0));
+            json!({ "path": path, "modified": files.version(path), "bank": number("bank"), "program": number("program") })
+        }
+        "carveBreak" => {
+            let mut slices: Vec<f64> = g.list("SLICES", "SLICE").map(|s| s.number("start", 0.0).max(0.0)).collect();
+            slices.sort_by(f64::total_cmp);
+            // Repitched to the song's opening tempo.
+            let (beats, bpm) = if g.flag("breakRepitch", false) {
+                let bar = tempo.bars(1.0, 1).first().map_or(4.0, |b| b.1);
+                (f64::from(g.int("breakBars", 4).clamp(1, 64)) * bar, song_bpm(song))
+            } else {
+                (0.0, 0.0)
+            };
+            json!({ "path": path, "modified": files.version(path), "slices": slices, "beats": beats, "bpm": bpm })
+        }
+        _ => return None,
+    })
 }
 
 fn wavetable_patch(s: &Tree) -> Result<Value, String> {

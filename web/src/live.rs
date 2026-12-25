@@ -4,19 +4,21 @@
 //! shared objects (src/sync/CoreRender.cpp's bind); here they are this
 //! table, handed over the same C interface.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering::Relaxed};
 
-use carve_core::instruments::hosted::{CarveHostEvent, CarveInstrumentHost};
+use carve_core::instruments::hosted::CarveInstrumentHost;
 use carve_core::instruments::vocal_model::Event;
 use carve_core::instruments::vocal_model::kernel::{LiveLyric, PlanHead, PlanTable};
 use carve_core::instruments::vocal_model::lyric::read_lyric;
 use carve_core::native::CarveNativeBinding;
 use serde_json::Value;
+
+use crate::files::{self, Files};
 
 const MAX_PLANS: usize = 65536;
 
@@ -89,6 +91,9 @@ fn atoms(values: &[f32]) -> Vec<AtomicU32> {
 #[derive(Default)]
 pub struct LiveTable {
     plugins: RefCell<HashMap<String, Rc<Live>>>,
+    pub files: Rc<Files>,
+    /// Whether the song moves, for what plays by where it is (files.rs).
+    pub playing: Cell<bool>,
 }
 
 /// A spec's place in the song: whose it is, and which effect.
@@ -98,6 +103,11 @@ fn key_of(spec: &Value) -> String {
 }
 
 impl LiveTable {
+    /// For a render of its own, of the same files.
+    pub fn to_render(files: &Rc<Files>) -> LiveTable {
+        LiveTable { files: files.clone(), playing: Cell::new(true), ..LiveTable::default() }
+    }
+
     /// The live side of the plugin `spec` names, holding these values now:
     /// written into the one that is playing, if it is still that plugin.
     pub fn set(&self, spec: &Value, values: &[f32], inputs: &[f32], sings: bool) -> Rc<Live> {
@@ -136,21 +146,21 @@ impl LiveTable {
     pub fn host(&self) -> CarveInstrumentHost {
         CarveInstrumentHost {
             context: (self as *const LiveTable).cast_mut().cast(),
-            create,
-            prepare,
-            render,
-            destroy,
+            create: files::create,
+            prepare: files::prepare,
+            render: files::render,
+            destroy: files::destroy,
             latency,
             render_sidechain: None,
-            locate: None,
-            external: None,
+            locate: Some(files::locate),
+            external: Some(files::external),
             bind: Some(bind),
             unbind: Some(unbind),
             set_delay: None,
-            lend_audio: None,
-            lend_font: None,
-            release: None,
-            lend_loop: None,
+            lend_audio: Some(files::lend_audio),
+            lend_font: Some(files::lend_font),
+            release: Some(files::release),
+            lend_loop: Some(files::lend_loop),
             lend_sfz: None,
         }
     }
@@ -180,13 +190,6 @@ unsafe extern "C" fn unbind(binding: *mut c_void) {
     drop(unsafe { Rc::from_raw(binding.cast::<Live>()) });
 }
 
-// Every instrument and effect here is carve-core's own: nothing is hosted.
-unsafe extern "C" fn create(_: *mut c_void, _: *const c_char, _: *mut c_char, _: usize) -> *mut c_void {
-    ptr::null_mut()
-}
-unsafe extern "C" fn prepare(_: *mut c_void, _: f64, _: u32) {}
-unsafe extern "C" fn render(_: *mut c_void, _: *const CarveHostEvent, _: usize, _: *mut f32, _: *mut f32, _: u32) {}
-unsafe extern "C" fn destroy(_: *mut c_void) {}
 unsafe extern "C" fn latency(_: *mut c_void) -> u32 {
     0
 }

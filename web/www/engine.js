@@ -41,15 +41,38 @@ export class Engine {
   // The song to draw, as JSON's bytes; to save or play, as a .carve's.
   view() { return this.#text(0); }
   file() { return this.#text(1); }
-  #text(xml) {
-    const at = this.w.wa_doc_text(xml);
+  // To save packed with its files: `places` is JSON, where each is put.
+  packed(places) { return this.#given(this.#with(places, (p, n) => this.w.wa_doc_packed(p, n))); }
+  #text(xml) { return this.#given(this.w.wa_doc_text(xml)); }
+  #given(at) {
     return at ? this.#bytes(at, this.w.wa_text_len()) : null;
+  }
+
+  // A WAV's or AIFF's sound as the app reads it, { channels, rate }; null for
+  // another kind of file.
+  readSound(bytes) {
+    const count = this.#with(bytes, (p, n) => this.w.wa_sound_read(p, n));
+    if (!count) return null;
+    const frames = this.w.wa_audio_len() / count, at = this.w.wa_audio();
+    return { channels: Array.from({ length: count }, (_, c) => new Float32Array(this.w.memory.buffer, at + c * frames * 4, frames).slice()), rate: this.w.wa_audio_rate() };
   }
 
   // From here on, what plays.
   start(rate) {
     if (this.app) this.w.wa_drop(this.app);
     this.app = this.w.wa_new(rate);
+  }
+  // The files songs name (web/src/files.rs), heard from the next open or
+  // update. `file`: { channels, rate }, or { font } with an SF2's bytes.
+  forgetFiles() { this.w.wa_files_forget(this.app); }
+  giveFile(key, { channels, rate, font }) {
+    if (font) return this.#with(key, (p, n) => this.#with(font, (q, m) => this.w.wa_file_font(this.app, p, n, q, m))) === 1;
+    const { length } = channels[0], bytes = this.w.wa_alloc(channels.length * length * 4);
+    channels.forEach((samples, c) =>
+      new Uint8Array(this.w.memory.buffer).set(new Uint8Array(samples.buffer, samples.byteOffset, length * 4), bytes + c * length * 4));
+    this.#with(key, (p, n) => this.w.wa_file_sound(this.app, p, n, bytes, channels.length * length * 4, channels.length, rate));
+    this.w.wa_dealloc(bytes, channels.length * length * 4);
+    return true;
   }
   open(song) { return this.#with(song, (p, n) => this.w.wa_open(this.app, p, n)) === 1; }
   update(song) { return this.#with(song, (p, n) => this.w.wa_update(this.app, p, n)) === 1; }

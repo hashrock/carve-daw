@@ -3,6 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::clips::{Pattern, Placement};
+use crate::files::{key_of, name_of};
 use crate::convert::{Problem, generators, instrument_state};
 use crate::tables::{Content, EffectType, GeneratorType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
@@ -23,6 +24,10 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
                 "sends": g.list("SENDS", "SEND").map(|s| (s.text("returnId").to_string(), s.float("gainDb", -12.0).into())).collect::<Map<_, _>>(),
                 "effects": effects_of(g),
                 "instrument": instrument_of(g),
+                "sounds": g.list("SOUNDS", "SOUND").map(sound).collect::<Vec<_>>(),
+                "slices": g.list("SLICES", "SLICE").map(|s| s.number("start", 0.0)).collect::<Vec<_>>(),
+                "breakBars": g.int("breakBars", 4),
+                "breakRepitch": g.flag("breakRepitch", false),
                 "id": g.text("id"),
                 "name": g.text("name"),
                 "type": g.text("type"),
@@ -57,6 +62,17 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
         "master": master(song.child("MASTER")),
         "effectTypes": EffectType::all().map(|t| json!([t.type_name(), t.name()])).collect::<Vec<_>>(),
         "otherProblems": problems.iter().filter(|p| !generators(song).any(|g| g.text("id") == p.0)).map(|p| p.2.name()).collect::<Vec<_>>(),
+    })
+}
+
+/// A file a row plays, as it plays it. `key`: what the song calls the file.
+fn sound(s: &Tree) -> Value {
+    json!({
+        "key": key_of(s), "file": name_of(key_of(s)), "name": s.text("name"),
+        "root": s.int("rootNote", 60), "min": s.int("minNote", 0), "max": s.int("maxNote", 127),
+        "gainDb": s.float("gainDb", 0.0), "pan": s.float("pan", 0.0),
+        "start": s.number("start", 0.0), "span": s.number("span", 0.0), "length": s.number("length", 0.0),
+        "bank": s.int("bank", 0), "program": s.int("program", 0),
     })
 }
 
@@ -141,8 +157,10 @@ fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
             // A file's length is in seconds.
             "AUDIOCLIP" => {
                 let end = tempo.to_beats(tempo.to_seconds(start) + clip.number("length", 0.0));
-                let name = clip.text("file").rsplit(['/', '\\']).next().unwrap_or_default();
-                out.push(json!({ "id": clip.text("id"), "kind": "audio", "start": start, "length": end - start, "name": name }));
+                out.push(json!({
+                    "id": clip.text("id"), "kind": "audio", "start": start, "length": end - start, "name": name_of(key_of(clip)), "key": key_of(clip),
+                    "seconds": clip.number("length", 0.0), "offset": clip.number("offset", 0.0),
+                }));
             }
             "VISUALCLIP" => out.push(json!({ "id": clip.text("id"), "kind": "visual", "start": start, "length": clip.number("length", 0.0), "name": clip.text("name") })),
             _ => {}

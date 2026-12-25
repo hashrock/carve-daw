@@ -36,6 +36,7 @@ pub struct Note {
     technique: Technique,
     slide_length: f64,
     slide_out: f64,
+    slice: Slice,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +75,7 @@ impl Pattern {
             },
             slide_length: n.number("slideLen", 0.25).clamp(0.125, 2.0),
             slide_out: n.number("slideOut", 0.0).clamp(-2.0, 2.0),
+            slice: Slice::of(n),
         });
         let curve = |kind: &str, lo: f32, hi: f32| {
             let mut points: Curve = tree
@@ -237,8 +239,9 @@ fn compile(song: &Tree, generator: &Tree, kind: GeneratorType, tempo: &Tempo, si
             Content::Notes => c.notes = plain_notes(&pattern, &place),
             Content::Bass => bass_content(&pattern, &place, tempo, &mut c),
             Content::Modelled => c.triggers = sung_triggers(&pattern, &place, tempo, singer),
-            // Their instruments need files the page has not been given.
-            Content::Voicebank | Content::Break => {}
+            Content::Break => break_content(&pattern, &place, tempo, &mut c),
+            // Not sung here yet.
+            Content::Voicebank => {}
         }
         controllers(&pattern, &place, kind, &mut c.controllers);
         out.push(c);
@@ -320,6 +323,105 @@ fn controllers(pattern: &Pattern, place: &Placement, kind: GeneratorType, out: &
 /// Seven bits at a time, high first.
 fn bits21(v: i32) -> [u8; 3] {
     [(v >> 14 & 0x7f) as u8, (v >> 7 & 0x7f) as u8, (v & 0x7f) as u8]
+}
+
+/// How a break slicer's note plays its slice.
+#[derive(Clone, Copy, Debug, Default)]
+struct Slice {
+    /// Note::PlayMode's number; 0 is forward.
+    mode: u8,
+    /// Restarts a beat, 0 for none.
+    retrigger: i32,
+    /// Louder (1) or softer (-1) along the roll.
+    dynamics: i32,
+    step: i32,
+    tune: i32,
+    buzz: i32,
+    ramped: bool,
+}
+
+impl Slice {
+    const BUZZ: u8 = 6;
+
+    fn of(n: &Tree) -> Slice {
+        Slice {
+            mode: match n.text("play") {
+                "reverse" => 1,
+                "stop" => 2,
+                "fadein" => 4,
+                "fadeout" => 5,
+                "buzz" => Slice::BUZZ,
+                _ => 0,
+            },
+            retrigger: Some(n.int("retrig", 0)).filter(|r| [2, 3, 4, 6, 8, 12, 16].contains(r)).unwrap_or(0),
+            dynamics: match n.text("rollDyn") {
+                "cresc" => 1,
+                "decresc" => -1,
+                _ => 0,
+            },
+            step: n.int("rollStep", 0).clamp(-12, 12),
+            tune: n.int("tune", 0).clamp(-12, 12),
+            buzz: n.int("buzz", 48).clamp(24, 96),
+            ramped: n.flag("buzzRamp", false),
+        }
+    }
+
+    /// Note::rollVelocity
+    fn velocity(self, velocity: i32, index: usize, count: usize) -> i32 {
+        if self.dynamics == 0 || count <= 1 {
+            return velocity.clamp(1, 127);
+        }
+        let t = index as f64 / (count - 1) as f64;
+        let t = if self.dynamics < 0 { 1.0 - t } else { t };
+        round_to_int(f64::from(velocity) * (0.1 + (1.0 - 0.1) * t)).clamp(1, 127)
+    }
+}
+
+/// wantedBreakContentFor: a roll written out as the notes it plays, and in
+/// front of each that is not simply played, how.
+fn break_content(pattern: &Pattern, place: &Placement, tempo: &Tempo, out: &mut Compiled) {
+    const HEADER: [u8; 3] = [0x7d, 0x43, 0x42];
+    const MAX_NOTES: usize = 20_000;
+    let seconds = |beat: f64| tempo.to_seconds(place.start + beat);
+    for (_, offset) in repeats(place) {
+        for n in &pattern.notes {
+            let from = offset + n.start;
+            if from >= place.length - EPSILON {
+                continue;
+            }
+            let end = (from + n.length).min(place.length);
+            let pitch = (n.pitch + place.transpose).clamp(0, 127);
+            let s = n.slice;
+            let step = if s.retrigger > 0 { 1.0 / f64::from(s.retrigger) } else { end - from };
+            let climb = if s.retrigger > 0 { s.step } else { 0 };
+            let count = (((end - from) / step - EPSILON).ceil() as usize).max(1);
+            let (mut start, mut index) = (from, 0);
+            while start < end - EPSILON && out.notes.len() < MAX_NOTES {
+                let length = step.min(end - start);
+                out.notes.push(Wanted { pitch, start, length, velocity: s.velocity(n.velocity, index, count) });
+                let tune = (s.tune + climb * index as i32).clamp(-36, 36);
+                if s.mode != 0 || tune != 0 {
+                    let ms = round_to_int((seconds(start + length) - seconds(start)) * 1000.0).clamp(1, (1 << 21) - 1);
+                    let mut data = HEADER.to_vec();
+                    data.extend([s.mode, pitch as u8]);
+                    data.extend(bits21(ms));
+                    data.push((64 + tune) as u8);
+                    // What a buzz sounds, and where it comes from: a ramp
+                    // starts at a roll of sixteenths, in tenths of a hertz.
+                    if s.mode == Slice::BUZZ {
+                        let sixteenth = seconds(start + 0.25) - seconds(start);
+                        let target = 440.0 * 2f64.powf(f64::from(s.buzz - 69) / 12.0);
+                        let hertz = if s.ramped && sixteenth > 0.0 { 1.0 / sixteenth } else { target };
+                        data.push(s.buzz as u8);
+                        data.extend(bits21(round_to_int(hertz * 10.0).clamp(1, (1 << 21) - 1)));
+                    }
+                    out.triggers.push((start, data));
+                }
+                start += step;
+                index += 1;
+            }
+        }
+    }
 }
 
 fn bass_content(pattern: &Pattern, place: &Placement, tempo: &Tempo, out: &mut Compiled) {
