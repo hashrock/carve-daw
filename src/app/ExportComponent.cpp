@@ -7,6 +7,8 @@
 #include "AppSettings.h"
 #include "PhotosAndSharing.h"
 #include "PictureFile.h"
+#include "PortraitSettings.h"
+#include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "VideoShapeSwitch.h"
 #include "WindowHost.h"
@@ -139,6 +141,18 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     shareButton.onClick = [this] { shareFile (shareButton, lastVideo); };
     styleLabel (shortPictureLabel, dimTextColour, fonts::small);
     shortPictureLabel.setText (TRANS ("Picture"), juce::dontSendNotification);
+    styleLabel (portraitLabel, dimTextColour, fonts::small);
+    portraitLabel.setText (TRANS ("Character"), juce::dontSendNotification);
+    portraitButton.onClick = [this] { showPortraitMenu(); };
+    shortPortrait.onChange = [this] { portraitChanged(); };
+    shortPortrait.onProblem = [this] (const juce::String& words) { setStatus (words, errorColour); };
+    creditButton.onClick = [this]
+    {
+        // The system's own clipboard on every platform: it goes into another
+        // app's text (compare AppClipboard.h).
+        juce::SystemClipboard::copyTextToClipboard (lastCredit);
+        setStatus (TRANS ("Copied: <text>").replace ("<text>", lastCredit), okColour);
+    };
 
     rangeBox.onChange = [this]
     {
@@ -241,7 +255,10 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     addChildComponent (shortSourceBox);
     addChildComponent (shortPictureLabel);
     addChildComponent (shortPictureButton);
+    addChildComponent (portraitLabel);
+    addChildComponent (portraitButton);
     addChildComponent (shareButton);
+    addChildComponent (creditButton);
     song.state.addListener (this);
 
     setSize (preferredWidth, preferredHeight);
@@ -342,13 +359,19 @@ void ExportComponent::refreshOptions()
     for (juce::Component* c : std::initializer_list<juce::Component*> { &contentLabel, &contentBox, &sampleRateLabel, &sampleRateBox, &ditherButton })
         c->setVisible (! isShort);
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &shortSourceBox, &shortPictureLabel, &shortPictureButton })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &shortSourceBox, &shortPictureLabel, &shortPictureButton, &portraitLabel, &portraitButton })
     {
         c->setVisible (isShort);
         c->setEnabled (! rendering);
     }
 
     shareButton.setVisible (hasPhotosAndSharing && lastVideo.existsAsFile() && ! rendering);
+    creditButton.setVisible (isShort && lastCredit.isNotEmpty() && lastVideo.existsAsFile() && ! rendering);
+
+    if (isShort)
+        shortPortrait.openLast();
+    else
+        showPortraitSettings (false);
 
     if (windowHost() == nullptr || getParentComponent() == nullptr)
         setSize (preferredWidth, getWantedHeight());
@@ -390,6 +413,10 @@ void ExportComponent::refreshOptions()
              &contentBox, &formatBox, &rangeBox, &sampleRateBox, &bitDepthBox, &qualityBox, &frameBox, &tailButton, &exportButton })
         c->setEnabled (! rendering);
 
+    // A video written now would be without the character still being read.
+    if (isShort && shortPortrait.isLoading())
+        exportButton.setEnabled (false);
+
     tailButton.setEnabled (! rendering && ! isGameLoopExport());
 
     // Stems leave the master's plugins out, the mastering chain with them, so
@@ -425,9 +452,9 @@ void ExportComponent::refreshOptions()
 
 int ExportComponent::getWantedHeight() const
 {
-    // Three rows fewer, one more, and the preview.
+    // Three rows fewer, two more, and the preview.
     if (isShortVideo())
-        return preferredHeight - 30 - 30 - 26 + 30 + shortPreviewHeight;
+        return preferredHeight - 30 - 30 - 26 + 30 + 30 + shortPreviewHeight;
 
     return preferredHeight + (videoNoteLabel.isVisible() ? videoNoteHeight : 0);
 }
@@ -471,17 +498,169 @@ void ExportComponent::refreshShortVideo()
 
     shortPictureButton.setButtonText (shortPicture.isValid() ? TRANS ("Change the Picture...") : TRANS ("Choose a Picture..."));
 
+    const auto* character = shortPortrait.getChosen();
+    portraitButton.setButtonText (shortPortrait.isLoading() ? TRANS ("Reading the character...")
+                                      : character != nullptr ? character->name : TRANS ("Choose a Character..."));
+    portraitButton.setEnabled (! shortPortrait.isLoading());
+
     const auto scene = buildShortScene();
     shortPreview = juce::Image (juce::Image::RGB, scene.size.width / 2, scene.size.height / 2, true);
     juce::Graphics g (shortPreview);
     visual::renderFrame (g, shortPreview.getBounds().toFloat(), scene,
                          visual::getShortVideoPreviewTime (scene, getTimeRange().getStart()), visual::getSharedMediaCache());
+
+    if (portraitSettings != nullptr)
+        portraitSettings->setFrame (shortPreview);
+
     repaint();
 }
 
 visual::VisualScene ExportComponent::buildShortScene() const
 {
-    return visual::buildShortVideo (song, { shortSourceId.value_or (visual::getDefaultShortVideoSource (shortParts)), shortPicture });
+    visual::ShortVideo video;
+    video.sourceId = shortSourceId.value_or (visual::getDefaultShortVideoSource (shortParts));
+    video.picture = shortPicture;
+
+    if (const auto* character = shortPortrait.getChosen())
+    {
+        video.portraitSize = character->size;
+        video.portraitPosition = character->position;
+        video.portrait = shortPortrait.getPictureForVideo (visual::getVideoSize (model::Song::VideoShape::portrait));
+    }
+
+    return visual::buildShortVideo (song, video);
+}
+
+void ExportComponent::portraitChanged()
+{
+    refreshOptions();
+
+    if (portraitSettings != nullptr)
+        portraitSettings->refresh();
+}
+
+void ExportComponent::showPortraitSettings (bool show)
+{
+    if (! show)
+    {
+        portraitSettings.reset();
+        return;
+    }
+
+    if (portraitSettings != nullptr)
+        return;
+
+    portraitSettings = std::make_unique<PortraitSettings> (shortPortrait);
+    portraitSettings->onDone = [this]
+    {
+        // After the click is over: the button is in what goes.
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr)
+                safe->showPortraitSettings (false);
+        });
+    };
+    portraitSettings->setFrame (shortPreview);
+    addAndMakeVisible (*portraitSettings);
+    portraitSettings->setBounds (getLocalBounds());
+}
+
+void ExportComponent::showPortraitMenu()
+{
+    enum { settings = 1, fromFile, nobody, takeOff, firstKept = 100 };
+
+    const auto* character = shortPortrait.getChosen();
+    const auto& all = shortPortrait.getAll();
+    juce::PopupMenu menu;
+
+    if (character != nullptr)
+    {
+        menu.addItem (settings, TRANS ("Faces, Size and Credit..."));
+        menu.addSeparator();
+    }
+
+    juce::StringArray ids;
+
+    for (const auto& kept : all)
+    {
+        ids.add (kept.id);
+        menu.addItem (firstKept + ids.size() - 1, kept.name, true, &kept == character);
+    }
+
+    menu.addSeparator();
+    menu.addItem (fromFile, TRANS ("Choose a File (PSD or zip)..."));
+    menu.addItem (nobody, TRANS ("No Character"), character != nullptr);
+
+    if (character != nullptr)
+        menu.addItem (takeOff, TRANS ("Remove <name> from This List").replace ("<name>", character->name));
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (portraitButton),
+                        [safe = juce::Component::SafePointer (this), ids, chosenId = character != nullptr ? character->id : juce::String()] (int chosen)
+    {
+        if (safe == nullptr || chosen == 0)
+            return;
+
+        if (chosen == settings)
+            safe->showPortraitSettings (true);
+        else if (chosen == fromFile)
+            safe->choosePortraitFile();
+        else if (chosen == nobody)
+            safe->shortPortrait.choose ({});
+        else if (chosen == takeOff)
+            safe->shortPortrait.remove (chosenId);
+        else
+            safe->shortPortrait.choose (ids[chosen - firstKept]);
+    });
+}
+
+void ExportComponent::choosePortraitFile()
+{
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Choose a Character"), juce::File(), "*.zip;*.psd;*.psb");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
+    {
+        const auto file = takeChosenFile (chooser.getURLResult());
+
+        if (safe == nullptr || file == juce::File())
+            return;
+
+        // Its faces are shown at once: they were guessed, and its terms are
+        // there to be read before it is used.
+        const auto add = [safe, file] (const visual::PortraitSource& source)
+        {
+            if (safe != nullptr)
+                safe->shortPortrait.add (file, source, [safe]
+                {
+                    if (safe != nullptr && safe->isShortVideo())
+                        safe->showPortraitSettings (true);
+                });
+        };
+
+        safe->shortPortrait.look (file, [safe, add] (std::vector<visual::PortraitSource> sources)
+        {
+            if (safe == nullptr)
+                return;
+
+            if (sources.size() == 1)
+            {
+                add (sources.front());
+                return;
+            }
+
+            juce::PopupMenu menu;
+            menu.addSectionHeader (TRANS ("Which character?"));
+
+            for (size_t i = 0; i < sources.size(); ++i)
+                menu.addItem ((int) i + 1, sources[i].name);
+
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (safe->portraitButton),
+                                [add, sources] (int chosen)
+            {
+                if (chosen > 0)
+                    add (sources[(size_t) chosen - 1]);
+            });
+        });
+    });
 }
 
 void ExportComponent::showShortPictureMenu()
@@ -1261,6 +1440,8 @@ void ExportComponent::videoFinished()
     const auto file = videoDestination;
 
     lastVideo = error.isEmpty() ? file : juce::File();
+    const auto* character = isShortVideo() ? shortPortrait.getChosen() : nullptr;
+    lastCredit = character != nullptr ? character->credit.trim() : juce::String();
     stopVideo (error.isNotEmpty());
 
     if (error.isNotEmpty())
@@ -1327,6 +1508,9 @@ void ExportComponent::paint (juce::Graphics& g)
 
 void ExportComponent::resized()
 {
+    if (portraitSettings != nullptr)
+        portraitSettings->setBounds (getLocalBounds());
+
     auto area = getLocalBounds().reduced (14, 12);
 
     headingLabel.setBounds (area.removeFromTop (20));
@@ -1367,6 +1551,7 @@ void ExportComponent::resized()
     if (isShort)
     {
         layoutRow (shortPictureLabel, shortPictureButton);
+        layoutRow (portraitLabel, portraitButton);
 
         // What the window has over the rows; on the smallest phone that may
         // be too little to show anything in.
@@ -1403,6 +1588,12 @@ void ExportComponent::resized()
     closeButton.setBounds (buttons.removeFromRight (76));
     shareButton.setBounds (buttons.removeFromLeft (88));
     area.removeFromBottom (8);
+
+    // Where the bar was, once it is done.
+    creditButton.setBounds (area.withHeight (24).removeFromRight (juce::jmin (area.getWidth(), 150)));
+
+    if (creditButton.isVisible())
+        area.removeFromRight (creditButton.getWidth() + 8);
 
     progressBar.setBounds (area.removeFromTop (16));
     area.removeFromTop (6);

@@ -7,6 +7,8 @@
 #include "MessagePump.h"
 #include "app/ExportComponent.h"
 #include "app/PictureFile.h"
+#include "app/AppSettings.h"
+#include "app/PortraitSettings.h"
 #include "model/VisualNotes.h"
 #include "visual/ShortVideo.h"
 
@@ -42,6 +44,66 @@ struct Tune
         return image;
     }
 };
+
+// The app's folder somewhere of its own, for as long as this is there.
+struct OwnFolder
+{
+    juce::File before = app::AppSettings::getFolder();
+    juce::File folder = juce::File::createTempFile ("carve-portraits");
+
+    OwnFolder()   { folder.createDirectory(); app::AppSettings::useFolder (folder); }
+    ~OwnFolder()  { app::AppSettings::useFolder (before); folder.deleteRecursively(); }
+};
+
+juce::File seed (const char* name)   { return juce::File (CARVE_FUZZ_CORPUS_DIR).getChildFile (name); }
+
+void wait (const app::ShortPortrait& portrait)
+{
+    for (const auto end = juce::Time::getMillisecondCounter() + 60000; portrait.isLoading() && juce::Time::getMillisecondCounter() < end;)
+    {
+        carve::test::deliverMessages();
+        juce::Thread::sleep (2);
+    }
+
+    REQUIRE (! portrait.isLoading());
+}
+
+void addPortrait (app::ShortPortrait& portrait, const juce::File& file)
+{
+    portrait.look (file, [&portrait, file] (std::vector<visual::PortraitSource> sources) { portrait.add (file, sources.front(), {}); });
+    wait (portrait);
+}
+
+void checkNothingOverlaps (const juce::Component& page)
+{
+    juce::Array<juce::Component*> shown;
+
+    for (auto* child : page.getChildren())
+        if (child->isVisible() && ! child->getBounds().isEmpty())
+            shown.add (child);
+
+    for (auto* child : shown)
+    {
+        INFO (child->getBounds().toString().toStdString());
+        CHECK (page.getLocalBounds().contains (child->getBounds()));
+
+        for (auto* other : shown)
+            CHECK ((other == child || ! other->getBounds().intersects (child->getBounds())));
+    }
+}
+
+void saveShot (juce::Component& page, const juce::String& name)
+{
+    if (const auto folder = juce::SystemStats::getEnvironmentVariable ("CARVE_EDITOR_SHOTS", {}); folder.isNotEmpty())
+    {
+        const juce::File shots (folder);
+        shots.createDirectory();
+        const auto file = shots.getChildFile (name + ".png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        juce::PNGImageFormat().writeImageToStream (page.createComponentSnapshot (page.getLocalBounds(), true, 2.0f), out);
+    }
+}
 
 juce::Image halves (int width, int height, juce::Colour first, juce::Colour second, bool across)
 {
@@ -141,11 +203,185 @@ TEST_CASE ("A photo is read the way up it was taken", "[short-video]")
 }
 #endif
 
+TEST_CASE ("A character is kept as it was left, in a copy of its own", "[short-video][portrait]")
+{
+    const OwnFolder own;
+    const juce::TemporaryFile lent (".zip");
+    REQUIRE (seed ("portrait/layers.zip").copyFileTo (lent.getFile()));
+    visual::PortraitLook wanted;
+    juce::String id;
+
+    {
+        app::ShortPortrait portrait;
+        portrait.openLast();
+        CHECK (portrait.getAll().empty());
+
+        addPortrait (portrait, lent.getFile());
+        REQUIRE (portrait.getChosen() != nullptr);
+        CHECK (portrait.getChosen()->look.hasMouth());
+        CHECK (portrait.getChosen()->credit == portrait.getChosen()->name);
+        REQUIRE (portrait.getPicture() != nullptr);
+
+        // Put right by hand: a sung like i, and no blinking.
+        id = portrait.getChosen()->id;
+        wanted = portrait.getChosen()->look;
+        wanted.mouths[0] = wanted.mouths[1];
+        wanted.eyesClosed = -1;
+        const auto before = portrait.getPicture();
+        portrait.setLook (wanted);
+        wait (portrait);
+        CHECK (portrait.getPicture() != before);
+
+        portrait.setPlace (1.2f, 0.25f);
+        portrait.setCredit ("Somebody");
+
+        // The same file again is the same character, not another.
+        addPortrait (portrait, lent.getFile());
+        CHECK (portrait.getAll().size() == 1);
+    }
+
+    // The next time, with the file it came in gone.
+    lent.getFile().deleteFile();
+    app::ShortPortrait portrait;
+    juce::StringArray problems;
+    portrait.onProblem = [&problems] (const juce::String& words) { problems.add (words); };
+    portrait.openLast();
+    wait (portrait);
+
+    REQUIRE (portrait.getChosen() != nullptr);
+    CHECK (portrait.getChosen()->id == id);
+    CHECK (portrait.getChosen()->look == wanted);
+    CHECK (portrait.getChosen()->size == 1.2f);
+    CHECK (portrait.getChosen()->position == 0.25f);
+    CHECK (portrait.getChosen()->credit == "Somebody");
+    CHECK (portrait.getPicture() != nullptr);
+    CHECK (problems.isEmpty());
+
+    portrait.remove (id);
+    wait (portrait);
+    CHECK (portrait.getAll().empty());
+    CHECK (portrait.getChosen() == nullptr);
+    CHECK (app::ShortPortrait::getFolder().getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0);
+}
+
+TEST_CASE ("A file with no character in it is said to have none, and nothing is kept", "[short-video][portrait]")
+{
+    const OwnFolder own;
+    app::ShortPortrait portrait;
+    juce::StringArray problems;
+    portrait.onProblem = [&problems] (const juce::String& words) { problems.add (words); };
+
+    const juce::TemporaryFile other (".zip");
+    other.getFile().replaceWithText ("not a zip");
+    portrait.look (other.getFile(), [] (auto) { FAIL ("nothing was in it"); });
+    wait (portrait);
+    CHECK (problems.size() == 1);
+
+    // Found by its name, and then not to be read.
+    const juce::TemporaryFile broken (".psd");
+    broken.getFile().replaceWithText ("not a drawing");
+    portrait.add (broken.getFile(), {}, [] { FAIL ("it cannot be read"); });
+    wait (portrait);
+    CHECK (problems.size() == 2);
+    CHECK (portrait.getChosen() == nullptr);
+    CHECK (app::ShortPortrait::getFolder().getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0);
+}
+
+TEST_CASE ("The export dialog's character is in the video, and its page fits a phone", "[short-video][portrait]")
+{
+    if (! app::canEncodeVideo())
+        SKIP ("nothing to write a video with here");
+
+    const OwnFolder own;
+    Tune tune;
+
+    for (const auto size : { juce::Point<int> (400, 0), juce::Point<int> (390, 640), juce::Point<int> (320, 480), juce::Point<int> (820, 1000) })
+    {
+        app::ExportComponent dialog (tune.song, false);
+        dialog.chooseShortVideo();
+        addPortrait (dialog.getShortPortrait(), seed ("portrait/layers.zip"));
+
+        if (size.y > 0)
+            dialog.setSize (size.x, size.y);
+
+        INFO (size.x << " wide");
+        dialog.showPortraitSettings (true);
+        const auto* page = dynamic_cast<app::PortraitSettings*> (dialog.getChildren().getLast());
+        REQUIRE (page != nullptr);
+        CHECK (page->getBounds() == dialog.getLocalBounds());
+        checkNothingOverlaps (*page);
+    }
+}
+
+TEST_CASE ("Any layer can be chosen for a face, and the readme read", "[short-video][portrait]")
+{
+    const OwnFolder own;
+
+    for (const auto* name : { "portrait/layers.zip", "portrait/pictures.zip" })
+    {
+        INFO (name);
+        app::ShortPortrait portrait;
+        addPortrait (portrait, seed (name));
+        REQUIRE (portrait.getDrawing() != nullptr);
+        app::PortraitSettings page (portrait);
+        page.setSize (390, 640);
+
+        const auto& parts = portrait.getDrawing()->getParts();
+        const auto& look = portrait.getChosen()->look;
+        const bool inLayers = portrait.getChosen()->source.kind == visual::PortraitSource::Kind::layers;
+
+        for (int face = 0; face < 8; ++face)
+        {
+            const auto menu = page.buildLayerMenu (face);
+            const auto current = face < 6 ? look.mouths[(size_t) face] : face == 6 ? look.eyesOpen : look.eyesClosed;
+            std::set<int> offered;
+
+            for (juce::PopupMenu::MenuItemIterator items (menu, true); items.next();)
+            {
+                const auto& item = items.getItem();
+
+                if (item.itemID <= 0 || item.subMenu != nullptr)
+                    continue;
+
+                const auto part = item.itemID - app::PortraitSettings::firstLayerId;
+                CHECK (part < (int) parts.size());
+                CHECK (item.isTicked == (part == current));
+                offered.insert (part);
+            }
+
+            CHECK (offered.count (-1) == 1);
+
+            if (inLayers)
+                CHECK (offered.size() == parts.size() + 1);
+            else
+                CHECK (offered.size() > 1);
+        }
+
+        for (auto* child : page.getChildren())
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText() == TRANS ("Readme and Terms..."))
+            {
+                REQUIRE (button->isEnabled());
+
+                if (portrait.getNotes().size() == 1)
+                {
+                    const auto before = page.getNumChildComponents();
+                    button->onClick();
+                    REQUIRE (page.getNumChildComponents() == before + 1);
+                    checkNothingOverlaps (*page.getChildren().getLast());
+                    saveShot (page, "portrait-readme");
+                }
+
+                break;
+            }
+    }
+}
+
 TEST_CASE ("The export dialog's short video fits a phone", "[short-video]")
 {
     if (! app::canEncodeVideo())
         SKIP ("nothing to write a video with here");
 
+    const OwnFolder own;
     Tune tune;
 
     for (const auto size : { juce::Point<int> (400, 0), juce::Point<int> (390, 640), juce::Point<int> (320, 480) })
@@ -157,30 +393,9 @@ TEST_CASE ("The export dialog's short video fits a phone", "[short-video]")
             dialog.setSize (size.x, size.y);
 
         INFO (size.x << " wide");
-        juce::Array<juce::Component*> shown;
+        checkNothingOverlaps (dialog);
 
-        for (auto* child : dialog.getChildren())
-            if (child->isVisible() && ! child->getBounds().isEmpty())
-                shown.add (child);
-
-        for (auto* child : shown)
-        {
-            INFO (child->getBounds().toString().toStdString());
-            CHECK (dialog.getLocalBounds().contains (child->getBounds()));
-
-            for (auto* other : shown)
-                CHECK ((other == child || ! other->getBounds().intersects (child->getBounds())));
-        }
-
-        if (const auto folder = juce::SystemStats::getEnvironmentVariable ("CARVE_EDITOR_SHOTS", {}); folder.isNotEmpty())
-        {
-            const juce::File shots (folder);
-            shots.createDirectory();
-            const auto file = shots.getChildFile ("short-video-" + juce::String (dialog.getWidth()) + ".png");
-            file.deleteFile();
-            juce::FileOutputStream out (file);
-            juce::PNGImageFormat().writeImageToStream (dialog.createComponentSnapshot (dialog.getLocalBounds(), true, 2.0f), out);
-        }
+        saveShot (dialog, "short-video-" + juce::String (dialog.getWidth()));
     }
 }
 
@@ -189,10 +404,16 @@ TEST_CASE ("A song with no Video track is exported as a short video", "[short-vi
     if (! app::canEncodeVideo())
         SKIP ("nothing to write a video with here");
 
+    const OwnFolder own;
     Tune tune;
     const juce::TemporaryFile file (app::getVideoFormat()->extension);
     app::ExportComponent dialog (tune.song, false);
     dialog.chooseShortVideo();
+
+    // With a character in it; a real one, to look at, by its path.
+    const auto given = juce::SystemStats::getEnvironmentVariable ("CARVE_PORTRAIT_FILE", {});
+    addPortrait (dialog.getShortPortrait(), given.isNotEmpty() ? juce::File (given) : seed ("portrait/layers.zip"));
+    REQUIRE (dialog.getShortPortrait().getPicture() != nullptr);
     dialog.renderTo (file.getFile());
     REQUIRE (dialog.isRendering());
 
@@ -205,6 +426,8 @@ TEST_CASE ("A song with no Video track is exported as a short video", "[short-vi
 
     CHECK (! dialog.isRendering());
     CHECK (file.getFile().getSize() > 10000);
+    checkNothingOverlaps (dialog);
+    saveShot (dialog, "short-video-written");
 
     if (const auto folder = juce::SystemStats::getEnvironmentVariable ("CARVE_EDITOR_SHOTS", {}); folder.isNotEmpty())
         file.getFile().copyFileTo (juce::File (folder).getChildFile ("short.mp4"));

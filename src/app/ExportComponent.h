@@ -13,6 +13,7 @@
 #include "model/SongModel.h"
 #include "RenderJob.h"
 #include "RenderThread.h"
+#include "ShortPortrait.h"
 #include "export/AudioEncoder.h"
 #include "export/VideoEncoder.h"
 #include "visual/ShortVideo.h"
@@ -20,6 +21,8 @@
 
 namespace carve::app
 {
+
+class PortraitSettings;
 
 // Mixdown to an audio file: pick what to write, a range, a sample rate and a
 // bit depth, choose a destination, watch a progress bar. "What to write" is
@@ -78,6 +81,10 @@ public:
 
     // The choice of a short video, as the format box makes it.
     void chooseShortVideo();
+
+    // The character in the short video, and the page for it.
+    ShortPortrait& getShortPortrait()  { return shortPortrait; }
+    void showPortraitSettings (bool);
 
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
@@ -191,6 +198,18 @@ private:
     void takeShortPicture (const juce::File&);
     void putShortPicture (juce::Image);
     visual::VisualScene buildShortScene() const;
+
+    juce::Label portraitLabel;
+    juce::TextButton portraitButton;
+    ShortPortrait shortPortrait;
+    std::unique_ptr<PortraitSettings> portraitSettings;
+    void showPortraitMenu();
+    void choosePortraitFile();
+    void portraitChanged();
+
+    // Whom to name beside the last video written, to paste there.
+    juce::TextButton creditButton { TRANS ("Copy the Credit") };
+    juce::String lastCredit;
 
     // The last video written, to hand on (PhotosAndSharing.h).
     juce::TextButton shareButton { TRANS ("Share...") };

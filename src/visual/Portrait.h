@@ -90,6 +90,9 @@ public:
     int getWidth() const    { return body.getWidth(); }
     int getHeight() const   { return body.getHeight(); }
 
+    // The stretch of it with the mouth and the eyes in; empty when nothing moves.
+    juce::Rectangle<int> getMovingArea() const   { return moving; }
+
     // The figure alone, with no room left around it.
     juce::Image at (MouthShape, bool eyesClosed) const;
 

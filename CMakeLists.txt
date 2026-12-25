@@ -1225,6 +1225,8 @@ target_sources(carve PRIVATE
     src/app/EffectSlotList.cpp
     src/app/ExportComponent.h
     src/app/ExportComponent.cpp
+    src/app/PortraitSettings.cpp
+    src/app/ShortPortrait.cpp
     src/app/RenderThread.h
     src/app/RenderJob.h
     src/app/RenderJob.cpp
@@ -1844,6 +1846,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/TouchMenuTests.cpp
         tests/ShortVideoTests.cpp
         src/app/ExportComponent.cpp
+        src/app/PortraitSettings.cpp
+        src/app/ShortPortrait.cpp
         src/app/RenderJob.cpp
         # Every instrument's Inst tab and effect's window at a phone's width.
         tests/NarrowEditorTests.cpp
@@ -1914,6 +1918,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     # writes them), read from the checkout rather than copied next to the
     # binary.
     target_compile_definitions(carve-sync-tests PRIVATE
+        CARVE_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus"
         CARVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/traces"
         # What ships in the app, which carve-core has to play.
         CARVE_FACTORY_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/content"
@@ -1995,6 +2000,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/PianoRollWindow.cpp
         src/app/PhonemeBand.cpp
         src/app/FlipbookEditor.cpp
+        src/app/PortraitSettings.cpp
+        src/app/ShortPortrait.cpp
         src/app/MissingMediaWindow.cpp
         src/app/DrumPadGrid.cpp
         src/app/ClipPropertiesPanel.cpp
