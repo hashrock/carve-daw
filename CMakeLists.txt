@@ -444,7 +444,7 @@ set(CARVE_CORE_SOURCES
     src/visual/PortraitShelf.cpp
     src/visual/PortraitLayers.cpp
     src/visual/PortraitPictures.cpp
-    src/visual/ShortVideo.cpp
+    src/visual/VideoChoices.cpp
     src/visual/SongOverlays.cpp
     src/visual/Spectrum.cpp
     src/model/DemoSong.h
@@ -1657,7 +1657,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/PortraitShelf.cpp
         src/visual/PortraitLayers.cpp
         src/visual/PortraitPictures.cpp
-        src/visual/ShortVideo.cpp
+        src/visual/VideoChoices.cpp
         src/visual/SongOverlays.cpp
         src/visual/Spectrum.cpp
         src/base/JapaneseText.cpp
@@ -1819,6 +1819,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
+        # Notes edited under the playhead, and what still sounds after.
+        tests/StuckNoteTests.cpp
         # What stopped people making their first song.
         tests/FirstSongTests.cpp
         src/app/GeneratorController.cpp
@@ -1854,7 +1856,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
         tests/TouchMenuTests.cpp
-        tests/ShortVideoTests.cpp
+        tests/PortraitLibraryTests.cpp
         tests/PortraitClipTests.cpp
         tests/QuickVideoTests.cpp
         src/app/MissingMediaWindow.cpp
@@ -1926,7 +1928,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     else()
         target_sources(carve-sync-tests PRIVATE src/app/PictureFile.cpp)
     endif()
-    # The export dialog, for its short video: encoded for real by the test.
+    # The export dialog, for its video: encoded for real by the test.
     carve_add_video_encoder(carve-sync-tests)
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
@@ -2103,7 +2105,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/PortraitShelf.cpp
         src/visual/PortraitLayers.cpp
         src/visual/PortraitPictures.cpp
-        src/visual/ShortVideo.cpp
+        src/visual/VideoChoices.cpp
         src/visual/SongOverlays.cpp
         src/visual/Spectrum.cpp
         src/base/JapaneseText.cpp

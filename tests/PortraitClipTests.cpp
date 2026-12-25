@@ -6,71 +6,18 @@
 #include <catch2/catch_test_macros.hpp>
 #include <juce_cryptography/juce_cryptography.h>
 
-#include "MessagePump.h"
-#include "app/AppSettings.h"
+#include "PortraitDevice.h"
 #include "app/MissingMediaWindow.h"
-#include "app/Portraits.h"
 #include "model/SongBundle.h"
 #include "visual/PortraitShelf.h"
 #include "visual/VisualRenderer.h"
 
 using namespace carve;
 using namespace carve::model;
+using namespace carve::test;
 
 namespace
 {
-struct Folder
-{
-    juce::File dir = juce::File::createTempFile ("carve-portrait-clips");
-    Folder()   { dir.createDirectory(); }
-    ~Folder()  { dir.deleteRecursively(); }
-};
-
-// A device: the app's folder, with nothing in it yet, and what reads it.
-struct Device
-{
-    juce::File before = app::AppSettings::getFolder();
-    Folder folder;
-    std::unique_ptr<juce::SharedResourcePointer<app::Portraits>> held;
-
-    Device()
-    {
-        app::AppSettings::useFolder (folder.dir);
-        held = std::make_unique<juce::SharedResourcePointer<app::Portraits>>();
-    }
-
-    ~Device()
-    {
-        held.reset();
-        app::AppSettings::useFolder (before);
-    }
-
-    app::Portraits& portraits()  { return **held; }
-
-    void wait()
-    {
-        for (const auto end = juce::Time::getMillisecondCounter() + 60000; portraits().isLoading() && juce::Time::getMillisecondCounter() < end;)
-        {
-            carve::test::deliverMessages();
-            juce::Thread::sleep (2);
-        }
-
-        REQUIRE (! portraits().isLoading());
-    }
-
-    app::Portraits::Kept add (const juce::File& file)
-    {
-        juce::String added;
-        portraits().look (file, [&] (const std::vector<visual::PortraitSource>& sources)
-        {
-            portraits().add (file, sources.front(), [&added] (const juce::String& id) { added = id; }, {});
-        }, {});
-        wait();
-        REQUIRE (portraits().find (added) != nullptr);
-        return *portraits().find (added);
-    }
-};
-
 struct Sung
 {
     Song song = Song::create ("Sung");
@@ -95,8 +42,6 @@ struct Sung
         return image;
     }
 };
-
-juce::File seed (const char* name)   { return juce::File (CARVE_FUZZ_CORPUS_DIR).getChildFile (name); }
 
 // Where anything was drawn on the black.
 juce::Rectangle<int> drawnIn (const juce::Image& image)
@@ -158,7 +103,7 @@ TEST_CASE ("A character on a clip is drawn where it was put, singing", "[portrai
     Sung s;
     CHECK (drawnIn (s.frame (0.5)).isEmpty());
 
-    const auto kept = device.add (seed ("portrait/layers.zip"));
+    const auto kept = device.add (portraitSeed ("layers.zip"));
     const auto reference = kept.getReference();
     s.look.setPortrait (reference, nullptr);
     s.look.setPortraitSize (0.5f, nullptr);
@@ -198,14 +143,14 @@ TEST_CASE ("A character is found again on another device by its contents, or by 
 
     {
         Device first;
-        s.look.setPortrait (first.add (seed ("portrait/layers.zip")).getReference(), nullptr);
+        s.look.setPortrait (first.add (portraitSeed ("layers.zip")).getReference(), nullptr);
         s.look.setPortraitSize (0.9f, nullptr);
         hash = s.look.getPortrait().hash;
-        CHECK (hash == juce::SHA256 (seed ("portrait/layers.zip")).toHexString());
+        CHECK (hash == juce::SHA256 (portraitSeed ("layers.zip")).toHexString());
     }
 
     Device second;
-    Folder downloads;
+    TempFolder downloads;
     REQUIRE (second.portraits().findMissing (s.song).size() == 1);
 
     bool done = false;
@@ -219,9 +164,9 @@ TEST_CASE ("A character is found again on another device by its contents, or by 
 
     SECTION ("The same file under another name, without being asked for")
     {
-        REQUIRE (seed ("portrait/layers.zip").copyFileTo (downloads.dir.getChildFile ("deeper").getChildFile ("x.zip")) == false);
+        REQUIRE (portraitSeed ("layers.zip").copyFileTo (downloads.dir.getChildFile ("deeper").getChildFile ("x.zip")) == false);
         downloads.dir.getChildFile ("deeper").createDirectory();
-        REQUIRE (seed ("portrait/layers.zip").copyFileTo (downloads.dir.getChildFile ("deeper").getChildFile ("renamed.zip")));
+        REQUIRE (portraitSeed ("layers.zip").copyFileTo (downloads.dir.getChildFile ("deeper").getChildFile ("renamed.zip")));
         search (true);
         CHECK (second.portraits().findMissing (s.song).empty());
         CHECK (s.look.getPortrait().hash == hash);
@@ -231,7 +176,7 @@ TEST_CASE ("A character is found again on another device by its contents, or by 
 
     SECTION ("Another file of its name, only when it is looked for")
     {
-        REQUIRE (seed ("portrait/pictures.zip").copyFileTo (downloads.dir.getChildFile ("layers.zip")));
+        REQUIRE (portraitSeed ("pictures.zip").copyFileTo (downloads.dir.getChildFile ("layers.zip")));
         search (true);
         CHECK (second.portraits().findMissing (s.song).size() == 1);
         CHECK (s.look.getPortrait().hash == hash);
@@ -247,7 +192,7 @@ TEST_CASE ("A character is found again on another device by its contents, or by 
         int closed = 0;
         app::MissingMediaComponent window (s.song, [&closed] { ++closed; });
         CHECK (closed == 0);
-        REQUIRE (seed ("portrait/layers.zip").copyFileTo (downloads.dir.getChildFile ("layers.zip")));
+        REQUIRE (portraitSeed ("layers.zip").copyFileTo (downloads.dir.getChildFile ("layers.zip")));
         search (false);
         CHECK (closed > 0);
     }
@@ -255,19 +200,19 @@ TEST_CASE ("A character is found again on another device by its contents, or by 
 
 TEST_CASE ("A character kept before songs named them is one they can name", "[portrait][portrait-clip]")
 {
-    Folder folder;
+    TempFolder folder;
     const auto before = app::AppSettings::getFolder();
     app::AppSettings::useFolder (folder.dir);
     const auto kept = app::Portraits::getFolder().getChildFile ("old");
     kept.createDirectory();
-    REQUIRE (seed ("portrait/layers.zip").copyFileTo (kept.getChildFile ("portrait.zip")));
+    REQUIRE (portraitSeed ("layers.zip").copyFileTo (kept.getChildFile ("portrait.zip")));
     kept.getChildFile ("portrait.json").replaceWithText (R"({"file":"portrait.zip","kind":"layers","path":"","name":"Old","credit":"Old","look":[],"size":1.2,"position":0.5})");
 
     for (int time = 0; time < 2; ++time)
     {
         const juce::SharedResourcePointer<app::Portraits> portraits;
         REQUIRE (portraits->getAll().size() == 1);
-        CHECK (portraits->getAll().front().hash == juce::SHA256 (seed ("portrait/layers.zip")).toHexString());
+        CHECK (portraits->getAll().front().hash == juce::SHA256 (portraitSeed ("layers.zip")).toHexString());
         CHECK (portraits->getAll().front().fileName == "Old.zip");
     }
 

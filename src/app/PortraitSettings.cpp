@@ -106,7 +106,7 @@ private:
     juce::TextEditor text;
 };
 
-PortraitSettings::PortraitSettings (const juce::String& portraitId, bool withPlace) : id (portraitId), hasPlace (withPlace)
+PortraitSettings::PortraitSettings (const juce::String& portraitId) : id (portraitId)
 {
     const auto style = [this] (juce::Label& label, juce::Colour colour, float height, const juce::String& words)
     {
@@ -117,8 +117,6 @@ PortraitSettings::PortraitSettings (const juce::String& portraitId, bool withPla
     };
 
     style (title, textColour, fonts::title, {});
-    style (sizeLabel, dimTextColour, fonts::small, TRANS ("Size"));
-    style (positionLabel, dimTextColour, fonts::small, TRANS ("Left and right"));
     style (creditLabel, dimTextColour, fonts::small, TRANS ("Credit"));
     style (facesLabel, dimTextColour, fonts::small, TRANS ("Click a face to change its layer"));
     style (noteLabel, warningColour, fonts::small, {});
@@ -126,20 +124,6 @@ PortraitSettings::PortraitSettings (const juce::String& portraitId, bool withPla
 
     if (isTouchUi)
         facesLabel.setText (TRANS ("Tap a face to change its layer"), juce::dontSendNotification);
-
-    for (auto* slider : { &sizeSlider, &positionSlider })
-    {
-        slider->setSliderStyle (juce::Slider::LinearHorizontal);
-        slider->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-        slider->onValueChange = [this] { portraits->setPlace (id, (float) sizeSlider.getValue(), (float) positionSlider.getValue()); };
-        addAndMakeVisible (slider);
-    }
-
-    sizeSlider.setRange (model::VisualLook::smallestPortrait, model::VisualLook::largestPortrait);
-    sizeSlider.setDoubleClickReturnValue (true, model::VisualLook::defaultPortraitSize);
-    sizeSlider.setSkewFactorFromMidPoint (0.9);
-    positionSlider.setRange (0.0, 1.0);
-    positionSlider.setDoubleClickReturnValue (true, 0.5);
 
     creditEditor.setTooltip (TRANS ("Whom to name beside the video, as the character's terms ask. It can be copied once the video is written"));
     creditEditor.setFont (juce::Font (uiFont (fonts::normal)));
@@ -165,9 +149,6 @@ PortraitSettings::PortraitSettings (const juce::String& portraitId, bool withPla
         faces[(size_t) i]->onClick = [this, i] { showLayerMenu (i); };
         addAndMakeVisible (*faces[(size_t) i]);
     }
-
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &sizeLabel, &sizeSlider, &positionLabel, &positionSlider })
-        c->setVisible (hasPlace);
 
     portraits->addListener (this);
     portraits->want (id);
@@ -202,21 +183,13 @@ int& PortraitSettings::partOf (visual::PortraitLook& look, int face)
     return face == visual::numMouthShapes ? look.eyesOpen : look.eyesClosed;
 }
 
-void PortraitSettings::setFrame (juce::Image image)
-{
-    frame = std::move (image);
-    frameIsVideo = true;
-    repaint (frameBounds.expanded (2));
-}
-
 void PortraitSettings::refresh()
 {
     const auto* chosen = portraits->find (id);
     const auto* opened = portraits->getOpened (id);
     const bool ready = chosen != nullptr && opened != nullptr;
 
-    for (auto* c : std::initializer_list<juce::Component*> { &sizeSlider, &positionSlider, &creditEditor })
-        c->setEnabled (ready);
+    creditEditor.setEnabled (ready);
 
     notesButton.setEnabled (ready && ! opened->notes.empty());
 
@@ -235,9 +208,6 @@ void PortraitSettings::refresh()
     const auto* drawing = opened->drawing.get();
     const auto picture = opened->picture;
 
-    sizeSlider.setValue (chosen->size, juce::dontSendNotification);
-    positionSlider.setValue (chosen->position, juce::dontSendNotification);
-
     if (creditEditor.getText() != chosen->credit)
         creditEditor.setText (chosen->credit, false);
 
@@ -249,11 +219,8 @@ void PortraitSettings::refresh()
     if (std::exchange (shown, picture) == picture)
         return;
 
-    if (! frameIsVideo)
-    {
-        frame = picture->at (visual::MouthShape::closed, false);
-        repaint (frameBounds.expanded (2));
-    }
+    frame = picture->at (visual::MouthShape::closed, false);
+    repaint (frameBounds.expanded (2));
 
     // Around what moves, which is the face; all of the figure when nothing does.
     const juce::Rectangle<int> whole (picture->getWidth(), picture->getHeight());
@@ -495,16 +462,6 @@ void PortraitSettings::resized()
     area.removeFromLeft (10);
 
     auto settings = area.removeFromTop (settingsHeight);
-
-    for (auto [label, slider] : { std::pair (&sizeLabel, &sizeSlider), std::pair (&positionLabel, &positionSlider) })
-    {
-        if (! hasPlace)
-            break;
-
-        label->setBounds (settings.removeFromTop (14));
-        slider->setBounds (settings.removeFromTop (24));
-        settings.removeFromTop (2);
-    }
 
     creditLabel.setBounds (settings.removeFromTop (14));
     settings.removeFromTop (2);

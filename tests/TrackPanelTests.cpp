@@ -494,10 +494,11 @@ TEST_CASE ("A file picked and not to be had is not a cancelled chooser", "[chose
     CHECK (app::describeMissingChosen (chosen.missing).contains ("not here 1.mp3"));
 }
 
-TEST_CASE ("An empty song offers a UST to begin with, at any size", "[empty-hint]")
+TEST_CASE ("An empty song offers an instrument and a UST to begin with, at any size", "[empty-hint]")
 {
     app::PlaylistEmptyHint hint;
-    int ust = 0;
+    int added = 0, ust = 0;
+    hint.onAddGenerator = [&added] (juce::Rectangle<int> area) { added += area.isEmpty() ? 0 : 1; };
     hint.onOpenUst = [&ust] { ++ust; };
 
     for (const auto [width, height] : { std::pair { 1000, 400 }, { 1000, 160 }, { 420, 300 } })
@@ -505,7 +506,7 @@ TEST_CASE ("An empty song offers a UST to begin with, at any size", "[empty-hint
         hint.setSize (width, height);
         hint.setState (app::PlaylistEmptyHint::State::noGenerators);
         const auto buttons = allIn<juce::TextButton> (hint);
-        REQUIRE (buttons.size() == 3);
+        REQUIRE (buttons.size() == 4);
 
         for (size_t i = 0; i < buttons.size(); ++i)
         {
@@ -520,6 +521,7 @@ TEST_CASE ("An empty song offers a UST to begin with, at any size", "[empty-hint
         }
     }
 
+    CHECK (added == 3);
     CHECK (ust == 3);
 }
 

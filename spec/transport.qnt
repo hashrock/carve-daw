@@ -140,7 +140,10 @@ module transport {
 
   // Two notes on one key of a track never overlap: the app's MIDI leaves out
   // the release of a note another on its key overlaps (CoreSong.cpp), and
-  // the player pairs what it gets back into notes the same way.
+  // the player pairs what it gets back into notes the same way. So the model
+  // does not see how many times a key was struck before its one release
+  // (TrackState::struck: a release for each, or Slate holds a voice for
+  // good); carve-core's release_tests do.
   pure def overlaps(x: Note, y: Note): bool = x != y and x.k == y.k and x.s < y.e and y.s < x.e
   pure def fits(ns: Set[Note], x: Note): bool = ns.forall(y => not(overlaps(x, y)))
 

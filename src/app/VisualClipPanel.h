@@ -120,6 +120,15 @@ public:
         setUpKnob (figure, TRANS ("Size"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setPortraitSize (value, um); });
         figure.dial.setRange (100.0 * model::VisualLook::smallestPortrait, 100.0 * model::VisualLook::largestPortrait, 1.0);
         figure.dial.setDoubleClickReturnValue (true, 100.0 * model::VisualLook::defaultPortraitSize);
+
+        // Where it goes in the next song too.
+        for (auto* k : { &across, &figure })
+            k->dial.onDragEnd = [this]
+            {
+                if (const auto* kept = look ? portraits->find (look->getPortrait()) : nullptr)
+                    portraits->setPlace (juce::String (kept->id), look->getPortraitSize(), look->getAcross());
+            };
+
         setUpKnob (amount, TRANS ("Amount"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
         setUpKnob (opacity, TRANS ("Opacity"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
         amount.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultAmount * 100.0);
