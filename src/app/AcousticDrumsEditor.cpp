@@ -1,4 +1,5 @@
 #include "AcousticDrumsEditor.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -63,7 +64,9 @@ AcousticDrumsEditor::AcousticDrumsEditor (plugins::PluginRef ref)
     kitHint.setFont (uiFont (fonts::small));
     kitHint.setColour (juce::Label::textColourId, juce::Colour (graphs::colours::faint));
     kitHint.setJustificationType (juce::Justification::topLeft);
-    kitHint.setText (TRANS ("Click a drum to hear it and edit it. The number is its MIDI note; "
+    kitHint.setText (isTouchUi ? TRANS ("Tap a drum to hear it and edit it. The number is its MIDI note; "
+                                       "the bar under it, its level. A dot marks a drum that has been changed.")
+                               : TRANS ("Click a drum to hear it and edit it. The number is its MIDI note; "
                            "the bar under it, its level. A dot marks a drum that has been changed."),
                      juce::dontSendNotification);
     addAndMakeVisible (kitHint);
@@ -71,7 +74,9 @@ AcousticDrumsEditor::AcousticDrumsEditor (plugins::PluginRef ref)
     legend.setFont (uiFont (fonts::small));
     legend.setColour (juce::Label::textColourId, juce::Colour (graphs::colours::faint));
     legend.setJustificationType (juce::Justification::topLeft);
-    legend.setText (TRANS ("Drag a layer's dot up or down for its level, the tail's sideways for the decay. "
+    legend.setText (isTouchUi ? TRANS ("Drag a layer's dot up or down for its level, the tail's sideways for the decay. "
+                                      "Double tap a dot to put it back.")
+                              : TRANS ("Drag a layer's dot up or down for its level, the tail's sideways for the decay. "
                           "Double-click a dot to put it back."),
                     juce::dontSendNotification);
     addAndMakeVisible (legend);

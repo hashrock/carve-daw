@@ -88,6 +88,9 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
 {
     carve::perf::Scope perfProbe ("lib.component.ctor");
     style (listStateLabel, dimText, fonts::small);
+    style (noticeLabel, text, fonts::normal);
+    noticeLabel.setMinimumHorizontalScale (0.8f);
+    addChildComponent (noticeLabel);
     style (refreshButton);
     refreshButton.onClick = [this] { library.refreshList(); };
 
@@ -454,6 +457,18 @@ juce::String SoundLibraryComponent::describeStatus (const SoundLibrary::Pack& pa
     return {};
 }
 
+void SoundLibraryComponent::updateNotice()
+{
+    const auto notice = describeWhyOpen ? describeWhyOpen() : juce::String();
+
+    if (notice == noticeLabel.getText())
+        return;
+
+    noticeLabel.setText (notice, juce::dontSendNotification);
+    noticeLabel.setVisible (notice.isNotEmpty());
+    resized();
+}
+
 void SoundLibraryComponent::updateDetail()
 {
     carve::perf::Scope perfProbe ("lib.updateDetail");
@@ -603,13 +618,18 @@ void SoundLibraryComponent::resized()
 {
     carve::perf::Scope perfProbe ("lib.resized");
     const bool onePane = isOnePane();
-    listPane.setBounds (getLocalBounds());
-    detailPane.setBounds (getLocalBounds());
+    auto whole = getLocalBounds();
+
+    if (noticeLabel.isVisible())
+        noticeLabel.setBounds (whole.removeFromTop (onePane ? 52 : 36).withTrimmedTop (8).reduced (12, 0));
+
+    listPane.setBounds (whole);
+    detailPane.setBounds (whole);
     listPane.setVisible (! onePane || ! detailShown);
     detailPane.setVisible (! onePane || detailShown);
     backButton.setVisible (onePane);
 
-    auto area = getLocalBounds().reduced (12);
+    auto area = whole.withZeroOrigin().reduced (12);
     auto left = area;
 
     // With the width to itself, each has the room for buttons a finger can hit.

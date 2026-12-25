@@ -13,7 +13,7 @@ namespace carve::app::appfiles
 // outside the app is one the app may only touch in place: no temporary file
 // beside it to rename over it, no new files in its folder -- which is how
 // songs, renders and stems are all written. So on the iPad the app writes
-// into its own Documents folder, which Files shows as On My iPad > Carve DAW,
+// into its own Documents folder, which Files shows as On My iPad (or iPhone) > Carve DAW,
 // and the user carries files on from there. On the desktop nothing here is
 // used; the save panels go wherever the user likes.
 #if JUCE_IOS
@@ -87,13 +87,19 @@ inline bool canSaveInPlace (const juce::File& file)
             || sandbox::isInsideGrantedFolder (file.getParentDirectory());
 }
 
+// What the Files app calls the device's own storage.
+inline juce::String onThisDevice()
+{
+    return juce::SystemStats::getDeviceDescription().startsWith ("iPhone") ? TRANS ("On My iPhone") : TRANS ("On My iPad");
+}
+
 // A place as the user would find it: through Files on the iPad -- the real
 // path there is a container's, a long string of IDs -- and as a path
 // everywhere else.
 inline juce::String describe (const juce::File& file)
 {
     if (writesIntoDocuments && isInDocuments (file))
-        return ("On My iPad > Carve DAW > " + file.getRelativePathFrom (documents()).replace ("/", " > "))
+        return (onThisDevice() + " > Carve DAW > " + file.getRelativePathFrom (documents()).replace ("/", " > "))
                    .trimCharactersAtEnd ("> ").trimEnd();
 
     if (writesIntoDocuments)

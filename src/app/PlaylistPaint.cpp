@@ -301,7 +301,7 @@ void PlaylistComponent::paintAutomationLane (juce::Graphics& g, int row,
 
         g.setColour (juce::Colours::white.withAlpha (0.25f));
         g.setFont (uiFont (fonts::small));
-        g.drawText (TRANS ("click to add a point"), curveArea.toNearestInt().reduced (8, 0),
+        g.drawText (isTouchUi ? TRANS ("tap to add a point") : TRANS ("click to add a point"), curveArea.toNearestInt().reduced (8, 0),
                     juce::Justification::centredLeft);
         return;
     }

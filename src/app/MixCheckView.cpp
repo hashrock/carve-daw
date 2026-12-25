@@ -9,6 +9,7 @@
 
 #include "Fonts.h"
 #include "PhoneLayout.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -550,7 +551,7 @@ void MixCheckView::paintTimeline (juce::Graphics& g, juce::Rectangle<int> area) 
     }
     g.setFont (uiFont (11.0f));
     g.setColour (juce::Colours::white.withAlpha (0.4f));
-    g.drawText (TRANS ("wheel: zoom, drag: scroll, click: playhead"), area.removeFromBottom (14), juce::Justification::centredRight);
+    g.drawText (isTouchUi ? TRANS ("drag: scroll, tap: playhead") : TRANS ("wheel: zoom, drag: scroll, click: playhead"), area.removeFromBottom (14), juce::Justification::centredRight);
 
     if (plot.isEmpty() || t.masterLow.size() <= (size_t) timelineBand || t.barSecs.empty())
         return;

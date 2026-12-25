@@ -44,6 +44,7 @@ namespace
         void voicebankDroppedOnSelected (const juce::File&) override {}
         void setVoiceStyleValueForSelected (const juce::Identifier&, double) override {}
         void openSoundLibrary() override {}
+        void getVoiceForSelected() override {}
         void chooseBreakForSelected() override {}
         void breakDroppedOnSelected (const juce::File&) override {}
         void setBreakCutsForSelected (const std::vector<double>&) override {}

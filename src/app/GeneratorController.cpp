@@ -380,6 +380,9 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
                             ? generator.createPattern (&undoManager, newPatternLengthBeats()).getId()
                             : juce::String();
 
+    if (const auto pattern = generator.findPattern (selectedPatternId); pattern && placesFirstPattern && placesFirstPattern())
+        song.getPlaylist().addClip (generator, *pattern, 0.0, &undoManager);
+
     if (generator.isVisual() && ! generator.showsPictures())
     {
         // In front of the pictures, which it is there to be seen over: a new
@@ -966,6 +969,35 @@ void GeneratorController::openSoundLibrary()
 {
     if (onOpenSoundLibrary)
         onOpenSoundLibrary();
+}
+
+void GeneratorController::getVoiceForSelected()
+{
+    const auto generator = getSelectedGenerator();
+
+    if (! generator || ! generator->getTypeInfo().readsSingParams)
+        return;
+
+    // One of a UST's that have none is given it together with the others.
+    const auto awaiting = singersAwaiting (false);
+    voiceTargets = awaiting.contains (generator->getId()) ? awaiting : juce::StringArray { generator->getId() };
+
+    if (onOpenVoiceLibrary)
+        onOpenVoiceLibrary();
+}
+
+juce::String GeneratorController::describeMissingVoice() const
+{
+    const auto singers = liveVoiceTargets();
+
+    if (singers.empty() || ! std::all_of (singers.begin(), singers.end(), [] (const auto& s) { return s.getSounds().empty(); }))
+        return {};
+
+    const auto isFromUst = std::any_of (awaitingVoice.begin(), awaitingVoice.end(),
+                                        [&singers] (const AwaitingVoice& w) { return w.generatorId == singers[0].getId(); });
+
+    return isFromUst ? TRANS ("The UST is open. To hear it sung, choose a voicebank, download it, then use it.")
+                     : TRANS ("This singer has no voice yet. Choose a voicebank, download it, then use it.");
 }
 
 double GeneratorController::getBeatsPerBar() const

@@ -1,5 +1,6 @@
 #include "SoundFontEditor.h"
 #include "HelpLink.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -47,7 +48,8 @@ SoundFontEditor::SoundFontEditor (plugins::PluginRef ref)
     list.setOutlineThickness (1);
     addAndMakeVisible (list);
 
-    hint.setText (TRANS ("Click a preset to hear it.  Drop an .sf2 anywhere here to load it."),
+    hint.setText (isTouchUi ? TRANS ("Tap a preset to hear it.")
+                            : TRANS ("Click a preset to hear it.  Drop an .sf2 anywhere here to load it."),
                   juce::dontSendNotification);
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     hint.setJustificationType (juce::Justification::centred);

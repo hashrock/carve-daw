@@ -287,11 +287,15 @@ std::vector<juce::ValueTree> PianoRollComponent::getLyricTargets() const
         return targets;
 
     const auto ordered = model::singing::inSingingOrder (pattern->getNotes());
-    bool started = selectedNotes.size() != 1;
+
+    // The last note has none after it to pour over, and is the one selected
+    // when a melody has just been drawn: that is no place chosen to start from.
+    const bool startsAtSelected = selectedNotes.size() == 1 && ! ordered.empty() && ordered.back().state != selectedNotes.front();
+    bool started = ! startsAtSelected;
 
     for (const auto& note : ordered)
     {
-        if (selectedNotes.size() == 1 && note.state == selectedNotes.front())
+        if (startsAtSelected && note.state == selectedNotes.front())
             started = true;
 
         if (started && (selectedNotes.size() < 2 || isSelected (note.state)))

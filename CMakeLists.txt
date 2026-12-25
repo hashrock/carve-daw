@@ -1179,10 +1179,10 @@ juce_add_gui_app(carve
     # src/app/AudioDevices.cpp), and an Info.plist that says why it wants the microphone
     # is a claim that it does -- one App Review holds an app to.
     MICROPHONE_PERMISSION_ENABLED FALSE
-    # iOS only. iPad alone, any way up, and the app's Documents folder shows
-    # in Files so songs can get in and out. The two that would otherwise
+    # iOS only. An iPad any way up, an iPhone upright, and the app's Documents
+    # folder shows in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
-    TARGETED_DEVICE_FAMILY "2"
+    TARGETED_DEVICE_FAMILY "1,2"
     # An iPhone is held upright: its layout (PhoneLayout.h) goes by a narrow
     # screen, and on its side there is no height for either layout.
     IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait
@@ -1813,6 +1813,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
+        # What stopped people making their first song.
+        tests/FirstSongTests.cpp
+        src/app/GeneratorController.cpp
         tests/ShortcutsTests.cpp
         # Settings > Editing on its own: a list scrolled by its buttons.
         tests/EditingSettingsTests.cpp

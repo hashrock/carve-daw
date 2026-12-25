@@ -76,6 +76,10 @@ public:
     // the three parts that have none". Empty for a new singer.
     juce::String describeVoiceTargets() const;
 
+    // Why the library is open, for the top of it, while those singers have no
+    // voicebank at all. Empty once they have.
+    juce::String describeMissingVoice() const;
+
     // A Recent entry clicked: loads it into the selected generator, if that
     // is the kind it is for.
     void recentMediaChosen (MediaKind, const juce::File&) override;
@@ -255,6 +259,7 @@ public:
     // The singer's "Get More Singers...": onOpenSoundLibrary, as the Add
     // menu's Browse does.
     void openSoundLibrary() override;
+    void getVoiceForSelected() override;
 
     // The bar length the slicer turns its bars into a tempo with: the
     // song's, at its start.
@@ -320,6 +325,12 @@ public:
     // (voice/SingerMatch.h): the ones used lately, the library's, the ones
     // unpacked from zips, OpenUtau's, and the folder one was last chosen in.
     juce::Array<juce::File> getVoicebankPlaces() const;
+
+    // Whether a new instrument's first pattern goes onto the playlist too, at
+    // bar 1: while the playlist is on show, where a row with nothing in it
+    // gives nothing to open. In Pattern mode it is on show as it is, and a
+    // clip put where nobody is looking would be heard later.
+    std::function<bool()> placesFirstPattern;
 
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;

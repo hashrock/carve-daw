@@ -40,7 +40,7 @@ class UtauEditor : public InstrumentEditorBase<plugins::UtauTarget>,
 public:
     std::function<void()> onLoadVoicebank;
     std::function<void()> onLoadVoicebankZip;   // a voicebank as the zip it came in (#166)
-    std::function<void()> onOpenSoundLibrary;
+    std::function<void()> onGetSinger;          // the sound library, for a voicebank for this one
     std::function<void (const juce::File& folder)> onVoicebankDropped;
 
     // A voice knob let go of: which one (ids::voiceGender etc.) and where.
@@ -164,6 +164,10 @@ private:
 
     SoundButton singerButton { "Singer", TRANS ("Choose a singer"),
                                TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder") };
+    // The library, one press away while there is no singer: on a first run the
+    // list under it is empty, and the menu's last line was the only way there.
+    juce::TextButton getSingerButton { TRANS ("Get a Singer...") };
+
     // The singer's page in the interactive help (HelpLink.h).
     juce::TextButton helpButton { "?" };
     juce::Label statusLabel;

@@ -5,6 +5,7 @@
 #include "KeyNames.h"
 #include "ChosenFile.h"
 #include "SandboxAccess.h"
+#include "AppFiles.h"
 #include "visual/MediaCache.h"
 #include "visual/VisualRenderer.h"
 
@@ -672,7 +673,7 @@ std::vector<browserplaces::Place> SampleBrowser::appPlaces()
     // copied from AirDrop or another app lands, and the only folder an
     // iPad user can put things in without a picker.
     result.push_back ({ juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
-                        TRANS ("On My iPad"), true });
+                        appfiles::onThisDevice(), true });
    #endif
 
     return result;

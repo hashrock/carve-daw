@@ -9,6 +9,7 @@
 
 #include "Fonts.h"
 #include "Palette.h"
+#include "PhoneLayout.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -208,10 +209,12 @@ private:
         return titleHeight + titleGap + stepsHeight + heightOfButtons() <= getHeight() - 16;
     }
 
-    static std::vector<juce::String> getSteps()
+    std::vector<juce::String> getSteps() const
     {
         return {
-            TRANS ("+ Generator: add an instrument"),
+            // As the button is labelled: a phone's has no room for the word.
+            PhoneLayout::appliesTo (getWidth()) ? TRANS ("+: add an instrument or a singer")
+                                                : TRANS ("+ Generator: add an instrument or a singer"),
             isTouchUi ? TRANS ("Double tap its pattern, then tap or drag to draw notes in the Piano Roll")
                       : TRANS ("Double-click its pattern, then click or drag to draw notes in the Piano Roll"),
             isTouchUi ? TRANS ("Play to hear it") : TRANS ("Space to play")

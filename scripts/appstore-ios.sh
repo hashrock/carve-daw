@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
-# Build the App Store package of the iPad app, and upload it if asked, as
+# Build the App Store package of the iPhone and iPad app, and upload it if asked, as
 # scripts/appstore.sh, its Mac counterpart, does.
 #
-#   scripts/appstore-ios.sh               build, check, cloud-sign: dist/appstore/CarveDAW-iPad-<version>-<build>.ipa
+#   scripts/appstore-ios.sh               build, check, cloud-sign: dist/appstore/CarveDAW-iOS-<version>-<build>.ipa
 #   scripts/appstore-ios.sh --check-only  build and check only. Nothing is sent to Apple but
 #                                         the development signing a device build needs
 #   scripts/appstore-ios.sh --upload      all of the first, then send it to App Store Connect (no Transporter)
 #
-# The iPad build is always the store's licences (see LICENSING.md): there is
-# no AGPL iPad binary, and configuring for iOS turns CARVE_APP_STORE on.
+# The iOS build is always the store's licences (see LICENSING.md): there is
+# no AGPL iOS binary, and configuring for iOS turns CARVE_APP_STORE on.
 #
 # How it is made: the Xcode generator builds and signs the app for a device
 # with the team's development certificate (Automatic signing, profiles made
@@ -103,7 +103,7 @@ check_app()
 {
     local app=$1
     local bin="$app/$product" info="$app/Info.plist"
-    local found minimum key
+    local found minimum key size
 
     [[ -f $bin ]] || die "no executable at $bin"
     lipo "$bin" -verify_arch arm64 || die "the executable has no arm64 slice"
@@ -124,7 +124,14 @@ check_app()
     [[ $(plist "$info" CFBundleIdentifier) == "$bundle_id" ]] || die "CFBundleIdentifier is not $bundle_id"
     [[ $(plist "$info" ITSAppUsesNonExemptEncryption) == false ]] || die "ITSAppUsesNonExemptEncryption is not false"
     [[ $(plist "$info" CFBundleVersion) == "$build_number" ]] || die "CFBundleVersion is $(plist "$info" CFBundleVersion), not $build_number"
-    [[ $(plist "$info" UIDeviceFamily:0) == 2 && -z $(plist "$info" UIDeviceFamily:1) ]] || die "UIDeviceFamily is not the iPad alone"
+    [[ $(plist "$info" UIDeviceFamily:0) == 1 && $(plist "$info" UIDeviceFamily:1) == 2 && -z $(plist "$info" UIDeviceFamily:2) ]] \
+        || die "UIDeviceFamily is not the iPhone and the iPad"
+
+    # An iPhone upright only: on its side it is wide enough for the iPad's
+    # layout and too low for it (src/app/PhoneLayout.h).
+    [[ $(plist "$info" UISupportedInterfaceOrientations:0) == UIInterfaceOrientationPortrait \
+        && -z $(plist "$info" UISupportedInterfaceOrientations:1) ]] || die "an iPhone is not held to portrait"
+    [[ -n $(plist "$info" "UISupportedInterfaceOrientations~ipad:3") ]] || die "an iPad does not turn all four ways"
 
     for key in CFBundleShortVersionString CFBundleDisplayName NSHumanReadableCopyright UILaunchStoryboardName \
                DTSDKName DTXcode DTPlatformName; do
@@ -151,11 +158,12 @@ check_app()
     strings -a "$bin" > "$work/strings.txt"
     grep -q "is not offered under the GNU Affero General" "$work/strings.txt" || die "About is not the App Store text"
 
-    # The icons the store's checks ask an iPad app for: the iPad Pro's
-    # 167 x 167 and the store's 1024 x 1024.
+    # The icons the store's checks ask for: an iPhone's 120 x 120 and
+    # 180 x 180, the iPad Pro's 167 x 167 and the store's 1024 x 1024.
     xcrun assetutil --info "$app/Assets.car" > "$work/assets.json" 2>/dev/null || die "Assets.car does not open"
-    grep -q '"PixelWidth" : 167' "$work/assets.json" || die "the asset catalogue has no 167 x 167 icon"
-    grep -q '"PixelWidth" : 1024' "$work/assets.json" || die "the asset catalogue has no 1024 x 1024 icon"
+    for size in 120 180 167 1024; do
+        grep -q "\"PixelWidth\" : $size" "$work/assets.json" || die "the asset catalogue has no $size x $size icon"
+    done
 
     codesign --verify --deep --strict "$app" || die "the signature does not verify"
 
@@ -201,10 +209,10 @@ echo "appstore-ios: checks passed (development signature): $app"
 
 info="$app/Info.plist"
 version=$(plist "$info" CFBundleShortVersionString)
-archive="$build_dir/CarveDAW-iPad.xcarchive"
+archive="$build_dir/CarveDAW-iOS.xcarchive"
 export_dir="$work/export"
 log="$build_dir/appstore-export.log"
-ipa="dist/appstore/CarveDAW-iPad-$version-$build_number.ipa"
+ipa="dist/appstore/CarveDAW-iOS-$version-$build_number.ipa"
 
 rm -rf "$archive"
 mkdir -p "$archive/Products/Applications"
@@ -223,7 +231,7 @@ plutil -create xml1 "$archive_info"
     -c "Add :ApplicationProperties:SigningIdentity string Apple Development" \
     -c "Add :ApplicationProperties:Team string $team_id" \
     -c "Add :ArchiveVersion integer 2" \
-    -c "Add :Name string CarveDAW-iPad" \
+    -c "Add :Name string CarveDAW-iOS" \
     -c "Add :SchemeName string CarveDAW" "$archive_info" > /dev/null
 plutil -insert CreationDate -date "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$archive_info"
 

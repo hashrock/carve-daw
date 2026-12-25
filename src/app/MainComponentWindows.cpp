@@ -196,6 +196,10 @@ SoundLibraryWindow& MainComponent::showSoundLibraryWindow()
         soundLibraryWindow->setDescribeVoicebankUse ([safe = juce::Component::SafePointer (this)]
         {
             return safe != nullptr ? safe->generatorController->describeVoiceTargets() : juce::String();
+        },
+        [safe = juce::Component::SafePointer (this)]
+        {
+            return safe != nullptr ? safe->generatorController->describeMissingVoice() : juce::String();
         });
     }
 

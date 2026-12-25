@@ -1,5 +1,7 @@
 #include "UtauEditor.h"
 #include "HelpLink.h"
+#include "Palette.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -53,6 +55,11 @@ UtauEditor::UtauEditor (plugins::PluginRef ref)
     helpButton.setTooltip (TRANS ("How UTAU singing works, in the interactive help (opens the browser)"));
     helpButton.onClick = [] { helpPageFor (plugins::UtauKernel::info.xmlTypeName).launchInDefaultBrowser(); };
     addAndMakeVisible (helpButton);
+
+    getSingerButton.setColour (juce::TextButton::buttonColourId, palette::accent());
+    getSingerButton.setColour (juce::TextButton::textColourOffId, palette::onAccent());
+    getSingerButton.onClick = [this] { if (onGetSinger) onGetSinger(); };
+    addChildComponent (getSingerButton);
 
     statusLabel.setMinimumHorizontalScale (0.7f);
     statusLabel.setFont (uiFont (fonts::small));
@@ -162,7 +169,10 @@ void UtauEditor::resized()
 
     // Without a voicebank there is nothing to colour: the singers on
     // offer take the knobs' place, and all the room there is.
-    recent.setBounds (area.withWidth (juce::jmin (area.getWidth(), maxSingerWidth)));
+    auto offered = area.withWidth (juce::jmin (area.getWidth(), maxSingerWidth));
+    getSingerButton.setBounds (offered.removeFromTop (forTouch (30, touchTarget::button)));
+    offered.removeFromTop (sectionGap);
+    recent.setBounds (offered);
 
     const auto voiceSize = getSectionSize (voice, getWidth()), expressionSize = getSectionSize (expression, getWidth());
     voice.setBounds (area.getX(), area.getY(), voiceSize.x, voiceSize.y);
@@ -233,7 +243,7 @@ void UtauEditor::showSingerMenu()
     singerButton.showMenu (singers, currentFolder(),
                            { { TRANS ("Choose Zip (Recommended)..."), [this] { if (onLoadVoicebankZip) onLoadVoicebankZip(); } },
                              { TRANS ("Choose Folder..."),            [this] { if (onLoadVoicebank) onLoadVoicebank(); } },
-                             { TRANS ("Get More Singers..."),         [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); } } },
+                             { TRANS ("Get More Singers..."),         [this] { if (onGetSinger) onGetSinger(); } } },
                            [this] (const juce::File& folder) { if (onRecentChosen) onRecentChosen (folder); });
 }
 
@@ -264,7 +274,8 @@ void UtauEditor::refreshFromPlugin (plugins::UtauTarget& singer)
     }
     else if (bank == nullptr)
     {
-        status = TRANS ("Pick a singer below, or drop a voicebank's zip here");
+        status = isTouchUi ? TRANS ("No voice yet: get a singer, or pick one below")
+                           : TRANS ("No voice yet: get a singer, pick one below, or drop a voicebank's zip here");
     }
     else if (const auto pending = singer.getNumPending(); pending > 0)
     {
@@ -291,6 +302,7 @@ void UtauEditor::refreshFromPlugin (plugins::UtauTarget& singer)
 
     const bool empty = bank == nullptr;
     recent.setVisible (empty);
+    getSingerButton.setVisible (empty);
     voice.setVisible (! empty);
     expression.setVisible (! empty);
     pitchPreview.setVisible (! empty);

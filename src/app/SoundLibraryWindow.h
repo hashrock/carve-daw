@@ -147,7 +147,11 @@ public:
     // What Use does with a voicebank, asked each time the button is drawn up;
     // empty for a new generator. refreshUse when the answer may have changed.
     std::function<juce::String()> describeVoicebankUse;
-    void refreshUse()  { updateDetail(); }
+    void refreshUse()  { updateNotice(); updateDetail(); }
+
+    // Why it was opened, over the list and the pack both, asked at the same
+    // times; empty for nothing to say.
+    std::function<juce::String()> describeWhyOpen;
 
 private:
     int getNumRows() override;
@@ -160,6 +164,7 @@ private:
     void rebuildCategoryButtons();
     void showCategory (std::optional<LibraryCategory>);
     void updateDetail();
+    void updateNotice();
     bool isOnePane() const;
     void showDetail (bool);
     void loadTerms();
@@ -185,7 +190,7 @@ private:
     bool detailShown = false;   // of the two, when there is room for one
     IconButton backButton { TRANS ("Back"), Icon::back };
 
-    juce::Label listStateLabel;
+    juce::Label noticeLabel, listStateLabel;
     juce::TextButton refreshButton { TRANS ("Refresh") };
     juce::ListBox list;
 
@@ -213,9 +218,10 @@ public:
     void setVoicebanksOnly (bool only)    { content.setVoicebanksOnly (only); }
     void refreshUse()                     { content.refreshUse(); }
 
-    void setDescribeVoicebankUse (std::function<juce::String()> describe)
+    void setDescribeVoicebankUse (std::function<juce::String()> describe, std::function<juce::String()> whyOpen)
     {
         content.describeVoicebankUse = std::move (describe);
+        content.describeWhyOpen = std::move (whyOpen);
         content.refreshUse();
     }
 

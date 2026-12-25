@@ -369,7 +369,7 @@ void LyricsBar::Field::paintButton (juce::Graphics& g, bool highlighted, bool do
     const bool empty = text.isEmpty();
     g.setFont (uiFont (fonts::normal));
     g.setColour (juce::Colour (empty ? 0xff6a6a74 : 0xffe6e6ea).withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
-    g.drawText (empty ? TRANS ("Click to type the lyrics...") : text,
+    g.drawText (empty ? (isTouchUi ? TRANS ("Tap to type the lyrics...") : TRANS ("Click to type the lyrics...")) : text,
                 inner, juce::Justification::centredLeft, true);
 }
 
@@ -1749,9 +1749,10 @@ void PianoRollContent::showLyricsPanel()
 
     const auto numTargets = (int) targets.size();
     const auto selected = pianoRoll.getNumSelectedNotes();
+    const bool isAll = targets.size() == pianoRoll.getAllNotesInSingingOrder().size();
     const auto whichNotes = (selected >= 2 ? TRANS ("the <notes> selected")
-                             : selected == 1 ? TRANS ("<notes> from the selected one")
-                                             : TRANS ("all <notes>")).replace ("<notes>", notesText (numTargets));
+                             : isAll       ? TRANS ("all <notes>")
+                                           : TRANS ("<notes> from the selected one")).replace ("<notes>", notesText (numTargets));
 
     auto panel = std::make_unique<LyricsPanel> (pianoRoll.getLyricText (targets), pianoRoll.getLyricReading(),
                                                 numTargets, whichNotes, getWidth());
