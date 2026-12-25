@@ -17,8 +17,10 @@ TrackPanel::TrackPanel (juce::UndoManager& um) : undoManager (um)
     note.setFont (uiFont (fonts::small));
     note.setJustificationType (juce::Justification::centredTop);
     note.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
-    note.setText (TRANS ("A visual track makes no sound: nothing to mix"), juce::dontSendNotification);
+    note.setText (TRANS ("The frame of the whole video: every video track, the preview and the export"), juce::dontSendNotification);
+    shapeSwitch.onChoose = [this] (model::Song::VideoShape shape) { chooseVideoShape (song, shape, &undoManager); };
     addChildComponent (title);
+    addChildComponent (shapeSwitch);
     addChildComponent (note);
 
     song.state.addListener (this);
@@ -58,6 +60,8 @@ void TrackPanel::rebuild()
     const bool silent = generator && ! generator->makesSound();
     title.setVisible (silent);
     note.setVisible (silent);
+    shapeSwitch.setVisible (silent);
+    shapeSwitch.setShape (song.getVideoShape());
 
     if (silent)
         title.setText (generator->getName(), juce::dontSendNotification);
@@ -98,6 +102,9 @@ bool TrackPanel::isOwn (const juce::ValueTree& tree) const
 
 void TrackPanel::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)
 {
+    if (tree == song.state && property == model::ids::videoShape)
+        shapeSwitch.setShape (song.getVideoShape());
+
     // The send rows carry the returns' names from when they were made. A
     // rename is one edit, never a drag.
     if (tree.hasType (model::ids::RETURN) && property == model::ids::name)
@@ -172,6 +179,9 @@ void TrackPanel::resized()
 
     area.reduce (8, 8);
     title.setBounds (area.removeFromTop (20));
+    area.removeFromTop (8);
+    shapeSwitch.setBounds (area.removeFromTop (VideoShapeSwitch::preferredHeight)
+                               .withSizeKeepingCentre (juce::jmin (VideoShapeSwitch::preferredWidth, area.getWidth()), VideoShapeSwitch::preferredHeight));
     area.removeFromTop (8);
     note.setBounds (area.removeFromTop (60));
 }

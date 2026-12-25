@@ -7,6 +7,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "TouchUi.h"
+#include "VideoShapeSwitch.h"
 #include "visual/VisualRenderer.h"
 
 namespace carve::app
@@ -39,10 +40,11 @@ public:
     // window is resized to it.
     std::function<void (visual::VideoSize)> onFrameSizeChanged;
 
-    // The menu's choice of shape, for the owner to write into the song.
+    // A choice of shape, the menu's or the switch's over the picture
+    // (VideoPanel), for the owner to write into the song.
     std::function<void (model::Song::VideoShape)> onChooseShape;
 
-    VideoView()
+    explicit VideoView (visual::VideoSize initialSize = {}) : frameSize (initialSize)
     {
         setOpaque (true);
         startTimerHz (visual::videoFps);
@@ -101,29 +103,87 @@ private:
     visual::VideoSize frameSize;
 };
 
+// The picture, and over it the switch that turns it upright or across. A bar of
+// its own rather than on the picture: what is on the picture is the video.
+class VideoPanel final : public juce::Component
+{
+public:
+    explicit VideoPanel (visual::VideoSize initialSize) : view (initialSize)
+    {
+        shapeSwitch.onChoose = [this] (model::Song::VideoShape shape) { if (view.onChooseShape) view.onChooseShape (shape); };
+        addAndMakeVisible (shapeSwitch);
+        addAndMakeVisible (view);
+        showShape();
+
+        view.onFrameSizeChanged = [this] (visual::VideoSize size)
+        {
+            showShape();
+
+            if (onFrameSizeChanged != nullptr)
+                onFrameSizeChanged (size);
+        };
+    }
+
+    std::function<void (visual::VideoSize)> onFrameSizeChanged;
+
+    VideoView& getView()  { return view; }
+
+    // The panel's size with the picture's longer side `longSide`.
+    juce::Point<int> getSizeFor (int longSide) const
+    {
+        const auto size = view.getFrameSize();
+        const auto scale = (float) longSide / (float) juce::jmax (size.width, size.height);
+        return { juce::roundToInt ((float) size.width * scale), juce::roundToInt ((float) size.height * scale) + barHeight };
+    }
+
+    static constexpr int barHeight = VideoShapeSwitch::preferredHeight + 2 * forTouch (5, 6);
+
+    void paint (juce::Graphics& g) override  { g.fillAll (juce::Colour (0xff2b2b30)); }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        const auto bar = area.removeFromTop (barHeight);
+        shapeSwitch.setBounds (bar.withSizeKeepingCentre (juce::jmin (VideoShapeSwitch::preferredWidth, bar.getWidth() - 8),
+                                                          VideoShapeSwitch::preferredHeight));
+        view.setBounds (area);
+    }
+
+private:
+    void showShape()
+    {
+        const auto size = view.getFrameSize();
+        shapeSwitch.setShape (size.height > size.width ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape);
+    }
+
+    VideoShapeSwitch shapeSwitch;
+    VideoView view;
+};
+
 class VideoWindow final : public juce::DocumentWindow
 {
 public:
-    VideoWindow (std::function<void()> onCloseCallback,
+    VideoWindow (visual::VideoSize initialSize,
+                 std::function<void()> onCloseCallback,
                  std::function<bool (const juce::KeyPress&)> keyHandler)
         : juce::DocumentWindow ("Video", juce::Colours::black, juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          onKey (std::move (keyHandler))
+          onKey (std::move (keyHandler)),
+          panel (initialSize)
     {
-        view.setSize (visual::videoWidth / 2, visual::videoHeight / 2);
-        setContentNonOwned (&view, true);
+        const auto size = panel.getSizeFor (visual::videoWidth / 2);
+        panel.setSize (size.x, size.y);
+        setContentNonOwned (&panel, true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (135, 135, 3840, 3840);
+        setResizeLimits (VideoShapeSwitch::preferredWidth + 8, 135 + VideoPanel::barHeight, 3840, 3840);
 
         // Turned on its side when the song's frame is: a 16:9 window would
         // show an upright video as a strip down the middle.
-        view.onFrameSizeChanged = [this] (visual::VideoSize size)
+        panel.onFrameSizeChanged = [this] (visual::VideoSize)
         {
-            const auto longSide = juce::jmax (view.getWidth(), view.getHeight());
-            const auto scale = (float) longSide / (float) juce::jmax (size.width, size.height);
-            setContentComponentSize (juce::roundToInt ((float) size.width * scale),
-                                     juce::roundToInt ((float) size.height * scale));
+            const auto turned = panel.getSizeFor (juce::jmax (getView().getWidth(), getView().getHeight()));
+            setContentComponentSize (turned.x, turned.y);
         };
 
         // Beside the main window rather than over the middle of it, which
@@ -138,7 +198,7 @@ public:
         toFront (true);
     }
 
-    VideoView& getView()  { return view; }
+    VideoView& getView()  { return panel.getView(); }
 
     void closeButtonPressed() override
     {
@@ -157,7 +217,7 @@ public:
 private:
     std::function<void()> onClose;
     std::function<bool (const juce::KeyPress&)> onKey;
-    VideoView view;
+    VideoPanel panel;
 };
 
 } // namespace carve::app

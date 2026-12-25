@@ -8,6 +8,7 @@
 #include "ChannelStrip.h"
 #include "FaderLookAndFeel.h"
 #include "PanelTooltipWindow.h"
+#include "VideoShapeSwitch.h"
 #include "model/SongModel.h"
 
 namespace carve::app
@@ -68,7 +69,11 @@ private:
 
     juce::Viewport viewport;
     std::unique_ptr<ChannelStrip> strip;
-    juce::Label title, note;   // of a track with no strip
+    // Of a track with no strip, a video track: what is the whole video's
+    // rather than the track's, but this is the one place on a phone that is
+    // about the video at all.
+    juce::Label title, note;
+    VideoShapeSwitch shapeSwitch;
 
     // The peak kept for this meter is from when it last asked, a track or a
     // clip ago: the next one is thrown away.

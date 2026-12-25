@@ -223,20 +223,13 @@ void MainComponent::openVideo()
     {
         return safe != nullptr && safe->handleGlobalKey (key);
     };
-    videoWindow = std::make_unique<VideoWindow> (std::move (onClose), std::move (keyHandler));
+    videoWindow = std::make_unique<VideoWindow> (visual::getVideoSize (song.getVideoShape()), std::move (onClose), std::move (keyHandler));
 
     auto& view = videoWindow->getView();
     view.getPositionSeconds = [this] { return getPlayheadSeconds(); };
     view.getScene = [this]() -> const visual::VisualScene& { return getVisualScene(); };
     view.getSpectrum = [this] { return getHeardSpectrum(); };
-    view.onChooseShape = [this] (model::Song::VideoShape shape)
-    {
-        if (shape == song.getVideoShape())
-            return;
-
-        undoManager.beginNewTransaction (TRANS ("Video frame"));
-        song.setVideoShape (shape, &undoManager);
-    };
+    view.onChooseShape = [this] (model::Song::VideoShape shape) { chooseVideoShape (song, shape, &undoManager); };
 }
 
 double MainComponent::getPlayheadSeconds() const

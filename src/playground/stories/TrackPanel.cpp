@@ -16,6 +16,7 @@ namespace
         int returns = 2;
         bool grouped = false;
         bool heard = true;
+        bool across = false;   // the video 16:9
         int height = 540;
     };
 
@@ -35,6 +36,9 @@ namespace
 
             if (setup.grouped)
                 track.setGroupId (song.addGroup ("Drums and percussion", nullptr).getId(), nullptr);
+
+            if (setup.across)
+                song.setVideoShape (model::Song::VideoShape::landscape, nullptr);
 
             track.setPan (-0.3f, nullptr);
             panel.setSong (song);
@@ -70,5 +74,6 @@ CARVE_STORY ("Song", "TrackPanel")
     story.add ("Many effects and sends", panel ({ .effects = 14, .returns = 5 }));
     story.add ("Reference track", panel ({ .type = model::Generator::referenceType, .name = "Reference", .effects = 0 }));
     story.add ("Video track", panel ({ .type = model::Generator::visualSamplerType, .name = "Pictures", .effects = 0, .returns = 0 }));
+    story.add ("Video track, HD", panel ({ .type = model::Generator::visualSamplerType, .name = "Pictures", .effects = 0, .returns = 0, .across = true }));
     story.add ("Short", panel ({ .height = 240 }));
 }

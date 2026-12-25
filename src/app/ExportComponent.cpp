@@ -8,6 +8,7 @@
 #include "PhotosAndSharing.h"
 #include "PictureFile.h"
 #include "SandboxAccess.h"
+#include "VideoShapeSwitch.h"
 #include "WindowHost.h"
 #include "Fonts.h"
 #include "sync/CoreRender.h"
@@ -176,16 +177,7 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
                                 "the Video window shows the same frame"));
     frameBox.onChange = [this]
     {
-        const auto shape = (model::Song::VideoShape) (frameBox.getSelectedId() - 1);
-
-        if (shape != song.getVideoShape())
-        {
-            if (undoManager != nullptr)
-                undoManager->beginNewTransaction (TRANS ("Video frame"));
-
-            song.setVideoShape (shape, undoManager);
-        }
-
+        chooseVideoShape (song, (model::Song::VideoShape) (frameBox.getSelectedId() - 1), undoManager);
         updateRangeSummary();
     };
 

@@ -135,6 +135,15 @@ std::optional<Generator> Song::findGenerator (const juce::String& generatorId) c
     return Generator (found);
 }
 
+bool Song::hasVisualGenerator() const
+{
+    for (const auto& generator : state.getChildWithName (ids::GENERATORS))
+        if (generator.hasType (ids::GENERATOR) && Generator (generator).isVisual())
+            return true;
+
+    return false;
+}
+
 Generator Song::addGenerator (const juce::String& name, const juce::String& type, juce::UndoManager* um)
 {
     juce::ValueTree generator (ids::GENERATOR);
@@ -147,6 +156,12 @@ Generator Song::addGenerator (const juce::String& name, const juce::String& type
     // offer a pattern grid for a row that can't play one.
     if (getGeneratorTypeInfo (type).family != GeneratorFamily::audio)
         generator.appendChild (juce::ValueTree (ids::PATTERNS), nullptr);
+
+    // Written with the song's first video track, and undone with it. Not
+    // with a later one: a song that has one and says nothing is 16:9
+    // (getVideoShape), and stays so.
+    if (Generator (generator).isVisual() && ! state.hasProperty (ids::videoShape) && ! hasVisualGenerator())
+        setVideoShape (VideoShape::portrait, um);
 
     getOrCreateChild (state, ids::GENERATORS).appendChild (generator, um);
     return Generator (generator);

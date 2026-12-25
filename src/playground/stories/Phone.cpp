@@ -29,6 +29,7 @@ namespace
         bool pattern = false;    // Pattern mode, so the rack
         bool lyrics = false;     // the lyrics panel open on the roll
         bool length = false;     // scrolled to the pattern's end, the length panel open on its handle
+        bool video = false;      // a video track, and the one selected
         bool modelled = false;   // tracks named as the app names the modelled instruments
         int width = 362, height = 779;   // an iPhone's 390 x 844 inside the window's margins
     };
@@ -69,6 +70,11 @@ namespace
                 song.getPlaylist().addClip (bass, riff, 0.0, nullptr).setLength (16.0, nullptr);
             }
 
+            auto selected = singer ? singer->getId() : juce::String();
+
+            if (o.video)
+                selected = song.addGenerator ("Video", model::Generator::visualSamplerType, nullptr).getId();
+
             bar.setSong (song);
             bar.setPhoneLayout (true);
             bar.setPatternMode (o.pattern);
@@ -78,7 +84,7 @@ namespace
             playlist.setCompact (true);
 
             playlist.setSong (song);
-            playlist.setSelection (singer ? singer->getId() : juce::String(), verse ? verse->getId() : juce::String());
+            playlist.setSelection (selected, verse && ! o.video ? verse->getId() : juce::String());
             viewport.setViewedComponent (&playlist, false);
 
             if (isTouchUi)
@@ -104,7 +110,7 @@ namespace
 
 
             trackPanel.setSong (song);
-            trackPanel.setGenerator (singer ? singer->getId() : juce::String());
+            trackPanel.setGenerator (selected);
             clipPanel.setSong (song);
             pane.show (singer ? DetailsPane::Shows::track : DetailsPane::Shows::clip);
 
@@ -200,6 +206,7 @@ CARVE_STORY ("Song", "Phone")
     story.add ("Small phone, Lyrics panel", phone ({ .view = PhoneView::pianoRoll, .lyrics = true, .width = 320, .height = 600 }));
     story.add ("Pattern length", phone ({ .view = PhoneView::pianoRoll, .length = true }));
     story.add ("Details", phone ({ .sheet = true }));
+    story.add ("Details of a video track", phone ({ .sheet = true, .video = true }));
     story.add ("Empty song", phone ({ .empty = true }));
     story.add ("Pattern mode", phone ({ .pattern = true }));
     story.add ("Modelled instruments", phone ({ .empty = true, .modelled = true }));
