@@ -104,8 +104,7 @@ namespace
     public:
         OverlayClipHarness (const juce::String& type, bool portrait)
         {
-            if (portrait)
-                demo.song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+            demo.song.setVideoShape (portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
 
             auto look = demo.addOverlay (type);
             look.setSourceId (demo.singer.getId(), nullptr);

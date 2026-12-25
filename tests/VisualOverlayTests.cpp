@@ -33,6 +33,7 @@ struct Fixture
 
     Fixture()
     {
+        song.setVideoShape (Song::VideoShape::landscape, nullptr);   // what frame() draws
         tune.addNote (0.0, 1.0, 60, 127, nullptr);
         tune.addNote (3.0, 1.0, 72, 127, nullptr);
         line.addNote (0.0, 4.0, 36, 127, nullptr);

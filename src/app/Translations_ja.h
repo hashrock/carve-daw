@@ -1336,7 +1336,7 @@ R"ja(
 "- group -" = "- Group -"
 "Which group bus this track plays through" = "このトラックを通す Group バス"
 "Output: <name>" = "出力: <name>"
-"A visual track makes no sound: nothing to mix" = "映像の行は音を出さないので、ここで調整するものはありません"
+"The frame of the whole video: every video track, the preview and the export" = "動画全体の画面の形です。すべての映像の行とプレビュー、書き出しに効きます"
 "Hear this reference instead of the mix (backslash)" = "ミックスの代わりにこの Reference を聴く (バックスラッシュ)"
 "Trim on the reference, on top of the loudness match" = "ラウドネスを合わせたうえでの、Reference の音量の微調整"
 "Mastering mode (<mastering>): hear the mastering chain. Off, it is bypassed -- no CPU, no latency -- but a mixdown export still goes through it" = "Mastering モード (<mastering>)：マスタリングチェーンを通して聴きます。オフのときはバイパスされ（CPU も遅延も使いません）、ミックスダウンの書き出しだけがチェーンを通ります"
