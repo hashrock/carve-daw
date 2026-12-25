@@ -10,6 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::breaks::{self, Cut};
 use crate::clipboard;
 use crate::clips::{CONTROLLERS, Pattern, stroke};
 use crate::convert::instrument_state;
@@ -102,8 +103,8 @@ enum Op {
         #[serde(default)]
         add: Vec<Props>,
     },
-    /// Where a break slicer cuts its loop, in seconds.
-    Slices { generator: String, starts: Vec<f64> },
+    /// A break slicer's cuts (breaks.rs), in a loop `seconds` long.
+    Break { generator: String, seconds: f64, cut: Cut },
     /// Placements, by id. What is added brings its own; one that names a file
     /// is an audio clip.
     Clips {
@@ -353,7 +354,7 @@ fn write(tree: &mut Tree, props: &Props) -> Result<(), String> {
 }
 
 /// The child list of that name, made when there is none.
-fn list<'a>(tree: &'a mut Tree, name: &str) -> &'a mut Tree {
+pub(crate) fn list<'a>(tree: &'a mut Tree, name: &str) -> &'a mut Tree {
     let at = tree.children.iter().position(|c| c.name == name).unwrap_or_else(|| {
         tree.children.push(Tree::new(name));
         tree.children.len() - 1
@@ -564,17 +565,9 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
             items(list(generator, "SOUNDS"), "SOUND", remove, change, add)
         }
-        Op::Slices { generator, starts } => {
-            let slices = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "SLICES");
-            slices.children = starts
-                .into_iter()
-                .map(|start| {
-                    let mut slice = Tree::new("SLICE");
-                    slice.set("start", start);
-                    slice
-                })
-                .collect();
-            Ok(())
+        Op::Break { generator, seconds, cut } => {
+            let bar = Tempo::of(song).bars(1.0, 1).first().map_or(4.0, |b| b.1);
+            breaks::edit(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, seconds, bar, cut)
         }
         Op::Tempos { tempos, signatures } => {
             let before = Tempo::of(song);

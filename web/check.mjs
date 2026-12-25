@@ -9,6 +9,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hits } from "./www/cuts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wasm = process.argv[2] ?? join(here, "www/carve_web_app.wasm");
@@ -304,6 +305,15 @@ edit([{ op: "addPattern", generator: "a", id: bent, set: { lengthBeats: 4 } }]);
 const wheel = (what) => edit([{ op: "curve", generator: "a", pattern: bent, kind: "bend", ...what }]);
 const bend = () => JSON.stringify(view().rows.find((r) => r.id === "a").patterns[bent].curves.bend);
 check(wheel({ path: [[0, 0], [0.0625, 2]] }) && bend() === "[[0,0],[0.03125,0.5],[0.0625,1]]" && wheel({ path: [[0, 0], [1, 0]], erase: true }) && bend() === undefined, `a curve: ${bend()}`);
+
+// A loop cut at its hits: a click every quarter second over silence.
+const clicks = { rate: 8000, channels: [Float32Array.from({ length: 8000 }, (_, i) => (i % 2000 < 200 ? Math.cos(i) * Math.exp((-i % 2000) / 40) : 0))] };
+const found = hits(clicks, 0.5);
+check(found.length === 4 && found.every((cut, i) => cut <= i / 4 && cut > i / 4 - 0.01), `cuts at the hits: ${found}`);
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS><GENERATOR id="k" type="break" breakBars="1"/></GENERATORS><PLAYLIST/></SONG>'));
+const cut = (how) => edit([{ op: "break", generator: "k", seconds: 1, cut: how }]);
+const broken = () => JSON.stringify([view().rows[0].slices, Object.values(view().rows[0].patterns).map((p) => p.notes.map((n) => [n[0], n[2]]))]);
+check(cut({ load: { was: null, bars: 1, starts: [0, 0.5], pattern: null, id: "p", name: "P" } }) && cut({ add: 0.25 }) && cut({ move: [2, 0.75] }) && cut({ remove: 0 }) && broken() === "[[0.25,0.75],[[[1,36],[3,37]]]]", `a break: ${broken()}`);
 
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));

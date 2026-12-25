@@ -1,7 +1,8 @@
 // What a row plays from files, in the Generator panel: a sampler's sound, a
 // drum kit's pads, an SF2's preset, a break slicer's loop and its cuts.
 
-import { C, newId, rowColour } from "./draw.js";
+import { cutsView, evenly, hits } from "./cuts.js";
+import { newId } from "./draw.js";
 import { button, menu, slider } from "./gesture.js";
 import { isFont, isSound } from "./media.js";
 import { words } from "./words.js";
@@ -31,11 +32,12 @@ export function guessBars(seconds, beats, name) {
   const far = (n) => Math.abs(Math.log2((n * beats * 60) / seconds / 140));
   return [1, 2, 4, 8, 16].reduce((best, n) => (far(n) < far(best) ? n : best));
 }
-const evenly = (count, seconds) => Array.from({ length: count }, (_, i) => (seconds * i) / count);
 
 // The operations that make a row play `key`, already held as `media`. `index`:
-// in place of which of its sounds; none is one more pad of a kit.
-export function useFile(row, key, name, media, song, index) {
+// in place of which of its sounds; none is one more pad of a kit. `plays`: for
+// a break, `was`, the loop's length before, and `pattern`, `id` and `name`
+// (breaks.rs, Cut::Load).
+export function useFile(row, key, name, media, song, index, plays) {
   const about = { ...fileProps(key), name: stem(name) };
   const of = { op: "sounds", generator: row.id };
   if (row.type === "drum-sampler") {
@@ -47,16 +49,13 @@ export function useFile(row, key, name, media, song, index) {
   }
   const ops = [{ ...of, remove: row.sounds.map((_, i) => i), add: [{ id: newId(), ...about }] }];
   if (row.type === "break")
-    ops.push(
-      { op: "generator", id: row.id, set: { breakBars: guessBars(media.seconds, song.bars[0]?.[1] ?? 4, stem(name)) } },
-      { op: "slices", generator: row.id, starts: evenly(EVEN_CUTS, media.seconds) },
-    );
+    ops.push({ op: "break", generator: row.id, seconds: media.seconds, cut: { load: { ...plays, bars: guessBars(media.seconds, song.bars[0]?.[1] ?? 4, stem(name)), starts: evenly(EVEN_CUTS, media.seconds) } } });
   return ops;
 }
 
 // What decides whether the editor is built again.
 export const soundsShown = (row, media) =>
-  row && playsFiles(row.type) && [row.sounds.map((s) => [s.key, media.has(s.key), s.bank, s.program]), row.slices, row.breakBars, row.breakRepitch];
+  row && playsFiles(row.type) && [row.sounds.map((s) => [s.key, media.has(s.key), s.bank, s.program]), row.breakBars, row.breakRepitch];
 
 // `read()`: the row as it is now. `host`: edit, sound(row, key, velocity),
 // pick(accept, multiple, done), use(row, files, index), media, song().
@@ -139,43 +138,31 @@ export function soundEditor(read, host, gesture) {
     const bars = [...new Set([1, 2, 3, 4, 6, 8, 12, 16, row.breakBars])].sort((a, b) => a - b);
     const fit = make("input", { type: "checkbox", checked: row.breakRepitch });
     fit.addEventListener("change", () => host.edit([{ op: "generator", id: row.id, set: { breakRepitch: fit.checked ? 1 : null } }]));
-    const controls = make("div", { className: "sound" }, menu(words.loopLength, bars.map((n) => [String(n), words.bars(n)]), String(row.breakBars), (n) => host.edit([{ op: "generator", id: row.id, set: { breakBars: Number(n) } }])));
-    if (loop)
-      controls.append(menu(words.cuts, [["", words.cutsNow(row.slices.length)], ...[4, 8, 16, 32].map((n) => [String(n), words.cutEvenly(n)])], "", (n) => n && host.edit([{ op: "slices", generator: row.id, starts: evenly(Number(n), loop.seconds) }])));
+    const cut = (what, bars) => host.edit([what ? { op: "break", generator: row.id, seconds: loop.seconds, cut: what } : { op: "generator", id: row.id, set: { breakBars: bars } }]);
+    const controls = make("div", { className: "sound" }, menu(words.loopLength, bars.map((n) => [String(n), words.bars(n)]), String(row.breakBars), (n) => cut(loop ? { bars: Number(n) } : null, Number(n))));
+    if (loop) {
+      const ways = { big: 0.15, hits: 0.5, all: 0.85 };
+      const pick = menu(words.cuts, [["", ""], ...Object.keys(ways).map((k) => [k, words.cutAt[k]]), ...[4, 8, 16, 32].map((n) => [String(n), words.cutEvenly(n)])], "", (way) => {
+        pick.value = "";
+        if (way) cut({ set: way in ways ? hits(loop.sound, ways[way]) : evenly(Number(way), loop.seconds) });
+      });
+      const refresh = () => (pick.options[0].textContent = words.cutsNow(read()?.slices.length ?? 0));
+      refresh();
+      parts.push({ refresh });
+      controls.append(pick);
+    }
     controls.append(make("label", {}, fit, ` ${words.repitch}`));
     body.append(controls);
-    if (loop) body.append(wave(loop, read, host));
+    if (loop) {
+      const view = cutsView(loop, read, host);
+      parts.push(view);
+      body.append(view.element, make("p", { className: "hint", textContent: words.cutsHint(matchMedia("(pointer: coarse)").matches) }));
+    }
   }
   return { element: body, refresh: () => parts.forEach((p) => p.refresh()) };
 }
 
 export const noteName = (n) => `${["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][n % 12]}${Math.floor(n / 12) - 2}`;
-
-// The loop and its cuts; a slice sounds while it is held.
-function wave(loop, read, host) {
-  const canvas = make("canvas", { className: "wave" });
-  const at = (e) => (e.offsetX / canvas.clientWidth) * loop.seconds;
-  const paint = () => {
-    const dpr = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d");
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    g.scale(dpr, dpr);
-    g.fillStyle = C.ruler;
-    g.fillRect(0, 0, w, h);
-    drawPeaks(g, loop, (x) => (x / w) * loop.seconds, 0, w, 0, h, rowColour(host.song().rows.findIndex((r) => r.id === read()?.id), 0.9));
-    g.fillStyle = C.loop;
-    for (const cut of read()?.slices ?? []) g.fillRect(Math.round((cut / loop.seconds) * w), 0, 1, h);
-  };
-  new ResizeObserver(paint).observe(canvas);
-  canvas.addEventListener("pointerdown", (e) => {
-    const slice = read().slices.filter((s) => s <= at(e)).length - 1;
-    if (slice < 0) return;
-    canvas.setPointerCapture(e.pointerId);
-    host.sound(read(), FIRST_PAD + slice, 0.8);
-  });
-  for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => host.sound(null));
-  return canvas;
-}
 
 // A sound's outline from x0 to x1; `secondsAt(x)` is where in it a pixel is.
 export function drawPeaks(g, { peaks, seconds }, secondsAt, x0, x1, y, height, colour) {

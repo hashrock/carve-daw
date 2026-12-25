@@ -484,7 +484,11 @@ async function bringEach(files, act) {
 async function use(r, files, index) {
   await bringEach(r.type === "drum-sampler" && index === undefined ? files : files.slice(0, 1), (key, name) => {
     const now = song.rows.find((other) => other.id === r.id);
-    if (now) edit(useFile(now, key, name, media.get(key), song, index));
+    if (!now) return;
+    const id = newId(), was = media.get(now.sounds[0]?.key)?.seconds ?? null;
+    edit(useFile(now, key, name, media.get(key), song, index, { was, pattern: host.patternOf(now) ?? null, id, name: nextName(now) }));
+    // One made to play a break.
+    if (song.rows.find((other) => other.id === r.id)?.patterns[id]) choose(r.id, id);
   });
 }
 

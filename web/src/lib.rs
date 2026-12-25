@@ -7,6 +7,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+pub mod breaks;
 pub mod clipboard;
 pub mod clips;
 pub mod convert;
