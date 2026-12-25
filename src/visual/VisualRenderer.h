@@ -64,6 +64,9 @@ struct VisualScene
     // The song's tempo map, kept to turn the transport's seconds into beats.
     juce::ValueTree songCopy;
 
+    // Under every layer, of the frame's own size, in place of black (ShortVideo).
+    juce::Image backdrop;
+
     // The frame the pictures are laid out in: the song's shape.
     VideoSize size;
     model::Song::VideoShape getShape() const;
