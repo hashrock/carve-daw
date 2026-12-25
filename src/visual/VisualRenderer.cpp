@@ -134,6 +134,10 @@ namespace
 
         juce::Point<float> centre ((float) scene.size.width * 0.5f,
                                    (float) scene.size.height * hit.look.getPlace (content, scene.getShape()).position);
+
+        if (content == model::VisualContent::text)
+            centre.x = (float) scene.size.width * hit.look.getAcross();
+
         const PortraitPicture* portrait = nullptr;
         juce::Rectangle<float> standing;
 
@@ -145,7 +149,7 @@ namespace
                 return;
 
             portrait = found->second.get();
-            standing = getPortraitPlace (hit.look.getPortraitSize(), hit.look.getAcross(), *portrait, scene.size);
+            standing = getPortraitPlace (hit.look.getPortraitSize(), hit.look.getAcross(), hit.look.getDown(), *portrait, scene.size);
 
             // From its feet, which are on the ground.
             centre = { standing.getCentreX(), juce::jmin (standing.getBottom(), (float) scene.size.height) };
@@ -421,14 +425,32 @@ const model::VisualPart* VisualScene::findSungPart (const model::VisualLook& loo
     return chosen != nullptr ? chosen : model::findSinger (parts);
 }
 
-juce::Rectangle<float> getPortraitPlace (float portraitSize, float across, const PortraitPicture& picture, VideoSize size)
+juce::Rectangle<float> getPortraitPlace (float portraitSize, float across, float down, const PortraitPicture& picture, VideoSize size)
 {
     constexpr float highestHead = 0.36f;
 
     const auto height = juce::jlimit (model::VisualLook::smallestPortrait, model::VisualLook::largestPortrait, portraitSize) * (float) size.height;
     const auto width = height * (float) picture.getWidth() / (float) picture.getHeight();
     const auto top = juce::jmax ((float) size.height - height, highestHead * (float) size.height);
-    return { across * (float) size.width - width * 0.5f, top, width, height };
+    return { across * (float) size.width - width * 0.5f, top + (down - 0.5f) * (float) size.height, width, height };
+}
+
+juce::Rectangle<float> getPlacedBounds (const VisualScene& scene, model::VisualContent content, const model::VisualLook& look)
+{
+    if (content == model::VisualContent::text)
+        return overlay::getTextBounds (scene, look);
+
+    if (content == model::VisualContent::portrait)
+        if (const auto found = scene.portraits.find (look.state[model::ids::id].toString()); found != scene.portraits.end())
+            return getPortraitPlace (look.getPortraitSize(), look.getAcross(), look.getDown(), *found->second, scene.size);
+
+    return {};
+}
+
+juce::Rectangle<float> getFrameArea (juce::Rectangle<float> bounds, VideoSize size)
+{
+    return juce::RectanglePlacement (juce::RectanglePlacement::centred)
+               .appliedTo (juce::Rectangle<float> ((float) size.width, (float) size.height), bounds);
 }
 
 model::Song::VideoShape VisualScene::getShape() const
@@ -464,9 +486,7 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     if (scene.isEmpty())
         return;
 
-    // Letterboxed to the frame's shape inside whatever it was given.
-    const auto area = juce::RectanglePlacement (juce::RectanglePlacement::centred)
-                          .appliedTo (juce::Rectangle<float> ((float) scene.size.width, (float) scene.size.height), bounds);
+    const auto area = getFrameArea (bounds, scene.size);
 
     const model::Song song (scene.songCopy);
     const auto beat = song.beatsFromSeconds (seconds);

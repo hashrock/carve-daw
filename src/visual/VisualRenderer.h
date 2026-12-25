@@ -107,8 +107,17 @@ struct VisualScene
 
 // Where a character stands: on the bottom of the frame, until it is so tall
 // that its head would leave the frame or go behind the notes. From there on
-// it comes nearer, and its feet go out instead.
-juce::Rectangle<float> getPortraitPlace (float size, float across, const PortraitPicture&, VideoSize);
+// it comes nearer, and its feet go out instead. `down` moves it from there:
+// 0.5 for not at all, 1 for half the frame lower.
+juce::Rectangle<float> getPortraitPlace (float size, float across, float down, const PortraitPicture&, VideoSize);
+
+// Where what can be put anywhere in the frame is, at rest, in the frame's
+// pixels: a text's words, a character. Empty for the other kinds, and while
+// there is nothing of it to see.
+juce::Rectangle<float> getPlacedBounds (const VisualScene&, model::VisualContent, const model::VisualLook&);
+
+// The part of `bounds` a frame is drawn in: letterboxed to its shape.
+juce::Rectangle<float> getFrameArea (juce::Rectangle<float> bounds, VideoSize);
 
 // What an effect does to a picture at a moment of one of its rounds, in video
 // pixels: apart from the drawing, for a test to read.

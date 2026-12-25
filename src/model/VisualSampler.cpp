@@ -214,6 +214,9 @@ void VisualLook::setPortraitSize (float size, juce::UndoManager* um)
 float VisualLook::getAcross() const                               { return readUnit (state, ids::visualAcross, 0.5f); }
 void VisualLook::setAcross (float a, juce::UndoManager* um)       { storeUnit (state, ids::visualAcross, a, 0.5f, um); }
 
+float VisualLook::getDown() const                                 { return readUnit (state, ids::visualPosition, 0.5f); }
+void VisualLook::setDown (float d, juce::UndoManager* um)         { storeUnit (state, ids::visualPosition, d, 0.5f, um); }
+
 void VisualLook::setShowsLyrics (bool shows, juce::UndoManager* um)
 {
     if (shows)

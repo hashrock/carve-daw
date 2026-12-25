@@ -12,6 +12,7 @@
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "PortraitChooser.h"
+#include "VisualPlaceHandle.h"
 #include "model/VisualSampler.h"
 #include "visual/VisualRenderer.h"
 
@@ -115,19 +116,42 @@ public:
         setUpKnob (position, TRANS ("Position"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setPosition (value, um); });
         setUpKnob (size, TRANS ("Size"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setSize (value, um); });
         size.dial.setRange (100.0 * model::VisualLook::minSize, 100.0, 1.0);
-        setUpKnob (across, TRANS ("Position"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAcross (value, um); });
+        setUpKnob (across, "X", [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAcross (value, um); });
         across.dial.setDoubleClickReturnValue (true, 50.0);
+        setUpKnob (down, "Y", [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setDown (value, um); });
+        down.dial.setDoubleClickReturnValue (true, 50.0);
         setUpKnob (figure, TRANS ("Size"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setPortraitSize (value, um); });
         figure.dial.setRange (100.0 * model::VisualLook::smallestPortrait, 100.0 * model::VisualLook::largestPortrait, 1.0);
         figure.dial.setDoubleClickReturnValue (true, 100.0 * model::VisualLook::defaultPortraitSize);
 
-        // Where it goes in the next song too.
-        for (auto* k : { &across, &figure })
-            k->dial.onDragEnd = [this]
+        for (auto* k : { &across, &down, &figure })
+            k->dial.onDragEnd = [this] { keepPortraitPlace(); };
+
+        placeHandle.onMove = [this] (juce::Point<float> place, bool first)
+        {
+            if (! look || onEdit == nullptr)
+                return;
+
+            if (first)
+                moving = look->state;
+
+            // Another clip was selected under the drag.
+            if (moving != look->state)
+                return;
+
+            onEdit ([place, isText = content == model::VisualContent::text] (model::VisualLook& target, juce::UndoManager* um)
             {
-                if (const auto* kept = look ? portraits->find (look->getPortrait()) : nullptr)
-                    portraits->setPlace (juce::String (kept->id), look->getPortraitSize(), look->getAcross());
-            };
+                target.setAcross (place.x, um);
+
+                if (isText)
+                    target.setPosition (place.y, um);
+                else
+                    target.setDown (place.y, um);
+            }, first);
+            showPlace();
+        };
+        placeHandle.onDragDone = [this] { keepPortraitPlace(); };
+        addChildComponent (placeHandle);
 
         setUpKnob (amount, TRANS ("Amount"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
         setUpKnob (opacity, TRANS ("Opacity"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
@@ -161,7 +185,7 @@ public:
         for (auto* c : { &effect, &interval, &loop, &speed, &fit })
             c->box.setEnabled (has);
 
-        for (auto* k : { &amount, &opacity, &position, &size, &across, &figure })
+        for (auto* k : { &amount, &opacity, &position, &size, &across, &down, &figure })
             k->dial.setEnabled (has);
 
         if (! has)
@@ -178,6 +202,7 @@ public:
         if (content == model::VisualContent::portrait)
         {
             across.setValue (look->getAcross() * 100.0);
+            down.setValue (look->getDown() * 100.0);
             figure.setValue (look->getPortraitSize() * 100.0);
             refreshPortrait();
             return;
@@ -187,6 +212,7 @@ public:
         {
             const auto shape = overlayScene.getShape();
             const auto place = look->getPlace (content, shape), usual = model::VisualLook::defaultPlaceOf (content, shape);
+            across.setValue (look->getAcross() * 100.0);
             position.setValue (place.position * 100.0);
             position.dial.setDoubleClickReturnValue (true, usual.position * 100.0);
             size.setValue (place.size * 100.0);
@@ -258,6 +284,8 @@ public:
     {
         auto area = getLocalBounds();
         previewBounds = area.removeFromTop (previewHeight (area.getWidth()));
+        placeHandle.setBounds (previewBounds);
+        showPlace();
         area.removeFromTop (10);
 
         auto comboRow = [&] (Combo& c)
@@ -274,11 +302,13 @@ public:
             k.value.setBounds (column.removeFromBottom (18));
             k.dial.setBounds (column.withSizeKeepingCentre (48, 48));
         };
-        auto knobRow = [&] (Knob& left, Knob& right)
+        auto knobRow = [&] (const std::vector<Knob*>& row)
         {
             auto knobs = area.removeFromTop (84);
-            placeKnob (left, knobs.removeFromLeft (knobs.getWidth() / 2));
-            placeKnob (right, knobs);
+
+            for (size_t i = 0; i < row.size(); ++i)
+                placeKnob (*row[i], knobs.removeFromLeft (knobs.getWidth() / (int) (row.size() - i)));
+
             area.removeFromTop (6);
         };
 
@@ -305,14 +335,14 @@ public:
             row.removeFromRight (6);
             portraitButton.setBounds (row);
             area.removeFromTop (6);
-            knobRow (across, figure);
         }
-        else if (hasPlace())
-            knobRow (position, size);
+
+        if (hasPlace())
+            knobRow (placeKnobs());
 
         comboRow (effect);
         comboRow (interval);
-        knobRow (amount, opacity);
+        knobRow ({ &amount, &opacity });
 
         for (auto* combo : combosBelow())
             comboRow (*combo);
@@ -347,6 +377,27 @@ private:
             value.setText (juce::String (juce::roundToInt (percent)) + " %", juce::dontSendNotification);
         }
     };
+
+    // Where it is put goes for the character's next song too.
+    void keepPortraitPlace()
+    {
+        if (const auto* kept = look && content == model::VisualContent::portrait ? portraits->find (look->getPortrait()) : nullptr)
+            portraits->setPlace (juce::String (kept->id), look->getPortraitSize(), look->getAcross(), look->getDown());
+    }
+
+    // Has the handle over what the preview shows. The scene's clip is the
+    // song's own, so this keeps up with a drag.
+    void showPlace()
+    {
+        const bool isText = content == model::VisualContent::text;
+        placeHandle.setVisible (look && (isText || content == model::VisualContent::portrait));
+
+        if (! placeHandle.isVisible())
+            return;
+
+        placeHandle.setThing (visual::getPlacedBounds (overlayScene, content, *look), overlayScene.size,
+                              { look->getAcross(), isText ? look->getPlace (content, overlayScene.getShape()).position : look->getDown() });
+    }
 
     void showColourPicker()
     {
@@ -421,16 +472,18 @@ private:
 
             const auto* chosen = portraits->find (id);
             const auto reference = chosen != nullptr ? chosen->getReference() : model::VisualLook::Portrait();
-            const auto usualSize = chosen != nullptr ? chosen->size : 0.0f, usualAcross = chosen != nullptr ? chosen->position : 0.0f;
+            const auto usualSize = chosen != nullptr ? chosen->size : 0.0f, usualAcross = chosen != nullptr ? chosen->position : 0.0f,
+                       usualDown = chosen != nullptr ? chosen->down : 0.0f;
             portraits->setUsual (id);
 
-            onEdit ([reference, usualSize, usualAcross] (model::VisualLook& edited, juce::UndoManager* um)
+            onEdit ([reference, usualSize, usualAcross, usualDown] (model::VisualLook& edited, juce::UndoManager* um)
             {
                 // Where it was last put, unless this clip has a place for one.
                 if (edited.getPortrait().isEmpty() && ! reference.isEmpty() && ! edited.state.hasProperty (model::ids::visualSize))
                 {
                     edited.setPortraitSize (usualSize, um);
                     edited.setAcross (usualAcross, um);
+                    edited.setDown (usualDown, um);
                 }
 
                 edited.setPortrait (reference, um);
@@ -447,6 +500,24 @@ private:
 
     // Somewhere in the frame, and not all over it.
     bool hasPlace() const  { return isOverlay() && content != model::VisualContent::colour; }
+
+    // Those that say where. A roll and a spectrum are as wide as the frame, so
+    // there is only up and down to put them.
+    std::vector<Knob*> placeKnobs()
+    {
+        switch (content)
+        {
+            case model::VisualContent::pianoRoll:
+            case model::VisualContent::spectrum:   return { &position, &size };
+            case model::VisualContent::text:       return { &across, &position, &size };
+            case model::VisualContent::portrait:   return { &across, &down, &figure };
+            case model::VisualContent::pictures:
+            case model::VisualContent::colour:
+            case model::VisualContent::none:       break;
+        }
+
+        return {};
+    }
 
     // Upright frames get a taller box, or a roll in one is too small to judge.
     int previewHeight (int width) const
@@ -503,11 +574,14 @@ private:
         for (auto* k : { &amount, &opacity })
             show (*k, true);
 
-        for (auto* k : { &position, &size })
-            show (*k, hasPlace() && ! isPortrait);
+        const auto placing = placeKnobs();
 
-        for (auto* k : { &across, &figure })
-            show (*k, isPortrait);
+        for (auto* k : { &position, &size, &across, &down, &figure })
+            show (*k, std::find (placing.begin(), placing.end(), k) != placing.end());
+
+        const auto name = content == model::VisualContent::text ? juce::String ("Y") : TRANS ("Position");
+        position.label.setText (name, juce::dontSendNotification);
+        position.dial.setTitle (name);
 
         for (juce::Component* c : std::initializer_list<juce::Component*> { &portraitButton, &facesButton, &portraitNote })
             c->setVisible (isPortrait);
@@ -656,7 +730,9 @@ private:
     juce::Rectangle<int> previewBounds;
     Combo effect, interval, loop, speed, part, beats, style, align, colour, lyrics, fit;
     ColourSwatch swatch;
-    Knob amount, opacity, position, size, across, figure;
+    Knob amount, opacity, position, size, across, down, figure;
+    VisualPlaceHandle placeHandle;
+    juce::ValueTree moving;   // the clip its drag began on
     juce::TextButton portraitButton, facesButton;
     juce::Label portraitNote;
     std::optional<model::Song> liveSong;

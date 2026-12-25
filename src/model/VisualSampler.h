@@ -156,13 +156,20 @@ public:
     Portrait getPortrait() const;
     void setPortrait (const Portrait&, juce::UndoManager*);
 
-    // Its height, of the frame's -- over 1, it is nearer and cut off below --
-    // and its middle, across the frame.
+    // A portrait's height, of the frame's: over 1, it is nearer and cut off
+    // below.
     static constexpr float defaultPortraitSize = 0.62f, smallestPortrait = 0.3f, largestPortrait = 2.0f;
     float getPortraitSize() const;
     void setPortraitSize (float, juce::UndoManager*);
+
+    // How far a portrait or a text is moved from where it would be, 0..1 of
+    // the frame with 0.5 for not at all: across it (a portrait's middle, a
+    // text's from where its alignment has it), and a portrait's down from
+    // where it stands. How far down a text is, is its place's position.
     float getAcross() const;
     void setAcross (float, juce::UndoManager*);
+    float getDown() const;
+    void setDown (float, juce::UndoManager*);
 
     juce::ValueTree state;
 };

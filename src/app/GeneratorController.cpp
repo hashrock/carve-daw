@@ -458,6 +458,7 @@ void GeneratorController::addOverlayClip (const model::Generator& generator, dou
             look.setPortrait (usual->getReference(), &undoManager);
             look.setPortraitSize (usual->size, &undoManager);
             look.setAcross (usual->position, &undoManager);
+            look.setDown (usual->down, &undoManager);
         }
     }
 }

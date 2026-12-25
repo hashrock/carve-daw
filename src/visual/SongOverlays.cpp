@@ -396,43 +396,76 @@ void drawSpectrum (juce::Graphics& g, const VisualScene& scene, const Look& look
     g.fillPath (shapes);
 }
 
-void drawText (juce::Graphics& g, const VisualScene& scene, const Look& look)
+namespace
 {
-    const auto width = (float) scene.size.width, height = (float) scene.size.height;
-    const auto place = look.getPlace (model::VisualContent::text, scene.getShape());
-    const auto lines = juce::StringArray::fromLines (look.getText());
-    const auto margin = width * 0.05f;
-
-    std::vector<const juce::Path*> paths;
-    auto size = place.size * height;
-
-    // All of it smaller, rather than a long line off the frame's sides.
-    for (const auto& line : lines)
+    struct TextLine
     {
-        const auto found = scene.words.find (line);
-        paths.push_back (found != scene.words.end() ? found->second.get() : nullptr);
+        const juce::Path* path;
+        juce::Point<float> origin;   // of its baseline
+        float size;                  // the font's height
+    };
 
-        if (paths.back() != nullptr && ! paths.back()->isEmpty())
-            size = juce::jmin (size, (width - 2.0f * margin) * wordHeight / paths.back()->getBounds().getWidth());
-    }
-
-    const auto spacing = size * 1.2f;
-    auto baseline = place.position * height - spacing * (float) (lines.size() - 1) * 0.5f + size * 0.35f;
-
-    for (const auto* path : paths)
+    std::vector<TextLine> layOutText (const VisualScene& scene, const Look& look)
     {
-        if (path != nullptr && ! path->isEmpty())
+        const auto width = (float) scene.size.width, height = (float) scene.size.height;
+        const auto place = look.getPlace (model::VisualContent::text, scene.getShape());
+        const auto lines = juce::StringArray::fromLines (look.getText());
+        const auto margin = width * 0.05f;
+
+        std::vector<const juce::Path*> paths;
+        auto size = place.size * height;
+
+        // All of it smaller, rather than a long line off the frame's sides.
+        for (const auto& line : lines)
         {
-            const auto bounds = path->getBounds();
-            const auto drawn = bounds.getWidth() * size / wordHeight;
-            const auto left = look.getAlign() == Look::Align::left    ? margin
-                            : look.getAlign() == Look::Align::right   ? width - margin - drawn
-                                                                      : (width - drawn) * 0.5f;
-            fillWords (g, *path, { left - bounds.getX() * size / wordHeight, baseline }, size, colourFor (look.getTint(), juce::Colours::white));
+            const auto found = scene.words.find (line);
+            paths.push_back (found != scene.words.end() ? found->second.get() : nullptr);
+
+            if (paths.back() != nullptr && ! paths.back()->isEmpty())
+                size = juce::jmin (size, (width - 2.0f * margin) * wordHeight / paths.back()->getBounds().getWidth());
         }
 
-        baseline += spacing;
+        const auto spacing = size * 1.2f;
+        const auto moved = (look.getAcross() - 0.5f) * width;
+        auto baseline = place.position * height - spacing * (float) (lines.size() - 1) * 0.5f + size * 0.35f;
+        std::vector<TextLine> laidOut;
+
+        for (const auto* path : paths)
+        {
+            if (path != nullptr && ! path->isEmpty())
+            {
+                const auto bounds = path->getBounds();
+                const auto drawn = bounds.getWidth() * size / wordHeight;
+                const auto left = look.getAlign() == Look::Align::left    ? margin
+                                : look.getAlign() == Look::Align::right   ? width - margin - drawn
+                                                                          : (width - drawn) * 0.5f;
+                laidOut.push_back ({ path, { left + moved - bounds.getX() * size / wordHeight, baseline }, size });
+            }
+
+            baseline += spacing;
+        }
+
+        return laidOut;
     }
+}
+
+void drawText (juce::Graphics& g, const VisualScene& scene, const Look& look)
+{
+    for (const auto& line : layOutText (scene, look))
+        fillWords (g, *line.path, line.origin, line.size, colourFor (look.getTint(), juce::Colours::white));
+}
+
+juce::Rectangle<float> getTextBounds (const VisualScene& scene, const Look& look)
+{
+    juce::Rectangle<float> all;
+
+    for (const auto& line : layOutText (scene, look))
+    {
+        const auto bounds = line.path->getBounds() * (line.size / wordHeight) + line.origin;
+        all = all.isEmpty() ? bounds : all.getUnion (bounds);
+    }
+
+    return all;
 }
 
 } // namespace carve::visual::overlay

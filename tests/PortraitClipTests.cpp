@@ -8,6 +8,7 @@
 
 #include "PortraitDevice.h"
 #include "app/MissingMediaWindow.h"
+#include "app/VisualClipPanel.h"
 #include "model/SongBundle.h"
 #include "visual/PortraitShelf.h"
 #include "visual/VisualRenderer.h"
@@ -78,6 +79,7 @@ TEST_CASE ("A clip names its character, and only that is saved and undone", "[po
     s.look.setPortrait (wanted, &um);
     s.look.setPortraitSize (1.6f, &um);
     s.look.setAcross (0.2f, &um);
+    s.look.setDown (0.3f, &um);
     CHECK (s.look.getPortrait() == wanted);
 
     const auto again = Song::fromXml (s.song.toXmlString());
@@ -86,6 +88,7 @@ TEST_CASE ("A clip names its character, and only that is saved and undone", "[po
     CHECK (reloaded.getPortrait() == wanted);
     CHECK (reloaded.getPortraitSize() == 1.6f);
     CHECK (reloaded.getAcross() == 0.2f);
+    CHECK (reloaded.getDown() == 0.3f);
 
     um.beginNewTransaction();
     s.look.setPortrait ({}, &um);
@@ -120,6 +123,11 @@ TEST_CASE ("A character on a clip is drawn where it was put, singing", "[portrai
     s.look.setAcross (0.4f, nullptr);
     CHECK (std::abs (drawnIn (s.frame (0.5)).getCentreX() - 288) < 12);
 
+    s.look.setDown (0.4f, nullptr);
+    CHECK (std::abs (drawnIn (s.frame (0.5)).getY() - (standing.getY() - 128)) <= 4);
+    s.look.setDown (0.5f, nullptr);
+    CHECK_FALSE (s.look.state.hasProperty (ids::visualPosition));
+
     // Not a later look of the picture: what the app has now.
     CHECK (device.portraits().getCredits (s.song) == juce::StringArray { kept.credit });
     device.portraits().letGoOfAllBut (Song::create ("Another"));
@@ -134,6 +142,48 @@ TEST_CASE ("A character on a clip is drawn where it was put, singing", "[portrai
     device.wait();
     CHECK (drawnIn (s.frame (0.5)).isEmpty());
     CHECK (s.look.getPortrait() == reference);
+}
+
+TEST_CASE ("A character is dragged over the preview, and goes there in the next song", "[portrait][portrait-clip]")
+{
+    Device device;
+    Sung s;
+    const auto kept = device.add (portraitSeed ("layers.zip"));
+    s.look.setPortrait (kept.getReference(), nullptr);
+    visual::MediaCache cache;
+    app::VisualClipPanel panel (cache);
+    panel.onEdit = [&s] (app::VisualClipPanel::Edit edit, bool) { edit (s.look, nullptr); };
+    panel.setSize (260, 900);
+    panel.setLook (s.look, VisualContent::portrait, s.song, { 0.0, 8.0 });
+
+    app::VisualPlaceHandle* handle = nullptr;
+
+    for (auto* child : panel.getChildren())
+        if (auto* found = dynamic_cast<app::VisualPlaceHandle*> (child))
+            handle = found;
+
+    REQUIRE (handle != nullptr);
+    REQUIRE (! handle->getThingArea().isEmpty());
+
+    const auto event = [handle] (juce::Point<float> at, juce::Point<float> from)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.0f, 0.0f,
+                                 0.0f, 0.0f, 0.0f, handle, handle, now, from, now, 1, at != from);
+    };
+    const auto from = handle->getThingArea().getCentre();
+    const auto to = from + juce::Point<float> (-30.0f, -40.0f);
+    handle->mouseDown (event (from, from));
+    handle->mouseDrag (event (to, from));
+    handle->mouseUp (event (to, from));
+
+    CHECK (handle->getThingArea().getCentre().getDistanceFrom (to) < 0.5f);
+    CHECK (s.look.getAcross() < 0.45f);
+    CHECK (s.look.getDown() < 0.45f);
+    const auto* now = device.portraits().find (kept.id);
+    REQUIRE (now != nullptr);
+    CHECK (now->position == s.look.getAcross());
+    CHECK (now->down == s.look.getDown());
 }
 
 TEST_CASE ("A character is found again on another device by its contents, or by its name", "[portrait][portrait-clip]")

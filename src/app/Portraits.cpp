@@ -128,6 +128,7 @@ std::vector<Portraits::Kept> Portraits::readAll()
         kept.look = lookFrom (info["look"]);
         kept.size = within (info["size"], model::VisualLook::smallestPortrait, model::VisualLook::largestPortrait, kept.size);
         kept.position = within (info["position"], 0.0f, 1.0f, kept.position);
+        kept.down = within (info["down"], 0.0f, 1.0f, kept.down);
 
         if (! kept.file.existsAsFile())
             continue;
@@ -164,6 +165,7 @@ bool Portraits::write (const Kept& kept)
     info->setProperty ("look", toVar (kept.look));
     info->setProperty ("size", kept.size);
     info->setProperty ("position", kept.position);
+    info->setProperty ("down", kept.down);
     return kept.file.getSiblingFile (infoName).replaceWithText (juce::JSON::toString (holder));
 }
 
@@ -510,12 +512,14 @@ void Portraits::setLook (const juce::String& id, const visual::PortraitLook& loo
     });
 }
 
-void Portraits::setPlace (const juce::String& id, float size, float position)
+void Portraits::setPlace (const juce::String& id, float size, float position, float down)
 {
-    if (auto* kept = findKept (id); kept != nullptr && (! juce::exactlyEqual (kept->size, size) || ! juce::exactlyEqual (kept->position, position)))
+    if (auto* kept = findKept (id); kept != nullptr && (! juce::exactlyEqual (kept->size, size) || ! juce::exactlyEqual (kept->position, position)
+                                                        || ! juce::exactlyEqual (kept->down, down)))
     {
         kept->size = size;
         kept->position = position;
+        kept->down = down;
         write (*kept);
         changed();
     }

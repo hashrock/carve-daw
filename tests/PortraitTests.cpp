@@ -201,15 +201,18 @@ TEST_CASE ("A character stands on the bottom of the frame, and comes nearer when
     const PortraitPicture picture (*drawing, drawing->getGuess().look);
     constexpr VideoSize upright { 720, 1280 };
 
-    const auto place = getPortraitPlace (0.5f, 0.5f, picture, upright);
+    const auto place = getPortraitPlace (0.5f, 0.5f, 0.5f, picture, upright);
     CHECK (place.getBottom() == 1280.0f);
     CHECK (place.getHeight() == 640.0f);
     CHECK (std::abs (place.getCentreX() - 360.0f) < 0.5f);
-    CHECK (std::abs (getPortraitPlace (0.5f, 0.25f, picture, upright).getCentreX() - 180.0f) < 0.5f);
+    CHECK (std::abs (getPortraitPlace (0.5f, 0.25f, 0.5f, picture, upright).getCentreX() - 180.0f) < 0.5f);
 
     // Larger than there is room for under the notes: nearer, not higher.
-    CHECK (getPortraitPlace (1.5f, 0.5f, picture, upright).getY() == 0.36f * 1280.0f);
-    CHECK (getPortraitPlace (1.5f, 0.5f, picture, upright).getHeight() == 1920.0f);
+    CHECK (getPortraitPlace (1.5f, 0.5f, 0.5f, picture, upright).getY() == 0.36f * 1280.0f);
+    CHECK (getPortraitPlace (1.5f, 0.5f, 0.5f, picture, upright).getHeight() == 1920.0f);
+
+    // Moved from where it stands, and no other size for it.
+    CHECK (getPortraitPlace (0.5f, 0.5f, 0.25f, picture, upright) == place.translated (0.0f, -320.0f));
 }
 
 TEST_CASE ("A drawing in layers opens with its mouths and eyes found", "[portrait]")

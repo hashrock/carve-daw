@@ -17,5 +17,6 @@ std::shared_ptr<const juce::Path> pathForWords (const juce::String& words);
 void drawPianoRoll (juce::Graphics&, const VisualScene&, const model::VisualHit&, double beat);
 void drawSpectrum (juce::Graphics&, const VisualScene&, const model::VisualLook&, const SpectrumLevels&);
 void drawText (juce::Graphics&, const VisualScene&, const model::VisualLook&);
+juce::Rectangle<float> getTextBounds (const VisualScene&, const model::VisualLook&);
 
 } // namespace carve::visual::overlay

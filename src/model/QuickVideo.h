@@ -25,7 +25,7 @@ struct QuickVideo
 
     // Where a character that was not there goes in. One that was stays where
     // it has been put since.
-    float portraitSize = VisualLook::defaultPortraitSize, portraitAcross = 0.5f;
+    float portraitSize = VisualLook::defaultPortraitSize, portraitAcross = 0.5f, portraitDown = 0.5f;
 };
 
 // What a song's marked rows are now, or nothing in a song without any.

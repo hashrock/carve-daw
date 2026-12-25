@@ -109,6 +109,7 @@ std::optional<QuickVideo> readQuickVideo (const Song& song)
         video.portrait = portrait->getPortrait();
         video.portraitSize = portrait->getPortraitSize();
         video.portraitAcross = portrait->getAcross();
+        video.portraitDown = portrait->getDown();
     }
 
     if (background)
@@ -183,6 +184,7 @@ void putQuickVideo (Song& song, const QuickVideo& video, juce::UndoManager* um)
             {
                 look.setPortraitSize (video.portraitSize, um);
                 look.setAcross (video.portraitAcross, um);
+                look.setDown (video.portraitDown, um);
             }
         }
     }

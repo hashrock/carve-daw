@@ -32,7 +32,7 @@ TEST_CASE ("A character is kept as it was left, in a copy of its own", "[portrai
     device.portraits().setLook (kept.id, wanted);
     device.wait();
     CHECK (device.portraits().getOpened (kept.id)->picture != before);
-    device.portraits().setPlace (kept.id, 1.2f, 0.25f);
+    device.portraits().setPlace (kept.id, 1.2f, 0.25f, 0.4f);
     device.portraits().setCredit (kept.id, "Somebody");
     device.portraits().setUsual (kept.id);
 
@@ -52,6 +52,7 @@ TEST_CASE ("A character is kept as it was left, in a copy of its own", "[portrai
     CHECK (now->look == wanted);
     CHECK (now->size == 1.2f);
     CHECK (now->position == 0.25f);
+    CHECK (now->down == 0.4f);
     CHECK (now->credit == "Somebody");
     CHECK (now->getReference() == kept.getReference());
     CHECK (device.portraits().getOpened (kept.id) != nullptr);

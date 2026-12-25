@@ -281,6 +281,34 @@ TEST_CASE ("A clip drawn from the song keeps its look, and stays on a row of its
     CHECK (clip.fitsOn (words));
 }
 
+TEST_CASE ("A text is moved across from where its alignment has it, and is where its bounds say", "[visual][overlay]")
+{
+    Fixture f;
+    auto look = f.overlay (Generator::visualTextType);
+    look.setText ("Carve\nsong", nullptr);
+    look.setAlign (GENERATE (VisualLook::Align::left, VisualLook::Align::centre, VisualLook::Align::right), nullptr);
+    const auto bounds = [&] { return visual::getPlacedBounds (visual::VisualScene::build (f.song, nullptr), VisualContent::text, look); };
+    const auto unmoved = bounds();
+    const auto by = GENERATE (-0.2f, 0.0f, 0.2f);
+    look.setAcross (0.5f + by, nullptr);
+    look.setPosition (0.5f, nullptr);
+    CHECK (std::abs (bounds().getX() - unmoved.getX() - by * (float) visual::videoWidth) < 0.1f);
+
+    const auto image = f.frame (0.1, juce::Colours::black);
+    juce::Rectangle<int> drawn;
+
+    for (int y = 0; y < image.getHeight(); y += 2)
+        for (int x = 0; x < image.getWidth(); x += 2)
+            if (image.getPixelAt (x, y).getPerceivedBrightness() > 0.6f)
+                drawn = drawn.isEmpty() ? juce::Rectangle<int> (x, y, 2, 2) : drawn.getUnion ({ x, y, 2, 2 });
+
+    const auto seen = bounds().getIntersection (image.getBounds().toFloat());
+    CHECK (std::abs ((float) drawn.getX() - seen.getX()) < 4.0f);
+    CHECK (std::abs ((float) drawn.getRight() - seen.getRight()) < 4.0f);
+    CHECK (std::abs ((float) drawn.getY() - seen.getY()) < 4.0f);
+    CHECK (std::abs ((float) drawn.getBottom() - seen.getBottom()) < 4.0f);
+}
+
 TEST_CASE ("A colour clip is the whole frame behind the rest, whatever its effect does", "[visual][overlay]")
 {
     Fixture f;

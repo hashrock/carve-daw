@@ -45,7 +45,7 @@ public:
         visual::PortraitLook look;
 
         // Where it was last put: where it goes in the next song.
-        float size = model::VisualLook::defaultPortraitSize, position = 0.5f;
+        float size = model::VisualLook::defaultPortraitSize, position = 0.5f, down = 0.5f;
 
         // What a song's clip says of it.
         model::VisualLook::Portrait getReference() const;
@@ -116,7 +116,7 @@ public:
     void remove (const juce::String& id);      // its copy as well
 
     void setLook (const juce::String& id, const visual::PortraitLook&);
-    void setPlace (const juce::String& id, float size, float position);
+    void setPlace (const juce::String& id, float size, float position, float down);
     void setCredit (const juce::String& id, const juce::String&);
 
     // The clips of a song whose character is not on this device: one clip for

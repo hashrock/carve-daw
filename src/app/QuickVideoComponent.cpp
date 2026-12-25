@@ -383,6 +383,7 @@ void QuickVideoComponent::takePortrait (const juce::String& id)
     {
         video.portraitSize = kept->size;
         video.portraitAcross = kept->position;
+        video.portraitDown = kept->down;
     }
 
     video.portrait = kept->getReference();

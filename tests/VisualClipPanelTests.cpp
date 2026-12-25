@@ -3,7 +3,10 @@
 // all of each: a knob's value once stayed behind, and was drawn over the
 // knob now in its place.
 
+#include <stdexcept>
+
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "app/VisualClipPanel.h"
 
@@ -21,8 +24,9 @@ struct Clips
     };
 
     static constexpr Kind kinds[] {
-        { model::Generator::visualTextType, model::VisualContent::text, 4 },
-        { model::Generator::visualPortraitType, model::VisualContent::portrait, 4 },
+        { model::Generator::visualTextType, model::VisualContent::text, 5 },
+        { model::Generator::visualPortraitType, model::VisualContent::portrait, 5 },
+        { model::Generator::visualPianoRollType, model::VisualContent::pianoRoll, 4 },
         { model::Generator::visualColourType, model::VisualContent::colour, 2 },
         { model::Generator::visualSamplerType, model::VisualContent::pictures, 2 }
     };
@@ -40,7 +44,7 @@ struct Clips
         std::vector<juce::Component*> found;
 
         for (auto* child : panel.getChildren())
-            if (child->isVisible() && ! child->getBounds().isEmpty())
+            if (child->isVisible() && ! child->getBounds().isEmpty() && dynamic_cast<app::VisualPlaceHandle*> (child) == nullptr)
                 found.push_back (child);
 
         return found;
@@ -104,5 +108,144 @@ TEST_CASE ("A visual clip's knobs show no value with no clip selected", "[visual
         c.select (kind);
         c.panel.setLook (std::nullopt, kind.content);
         CHECK (c.percentagesShown() == 0);
+    }
+}
+
+namespace
+{
+// A text or a character on the panel, and a finger on its preview.
+struct Placing
+{
+    explicit Placing (const char* type)
+        : look (song.getPlaylist().addVisualClip (song.addGenerator ("Row", type, nullptr), {}, 0.0, 4.0, nullptr).state)
+    {
+        song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+        look.setText ("Carve", nullptr);
+        panel.setSize (260, 900);
+        panel.onEdit = [this] (app::VisualClipPanel::Edit edit, bool newTransaction)
+        {
+            if (newTransaction)
+                undo.beginNewTransaction();
+
+            edit (look, &undo);
+        };
+    }
+
+    void show (model::VisualContent content)  { panel.setLook (look, content, song, { 0.0, 4.0 }); }
+
+    app::VisualPlaceHandle& handle()
+    {
+        for (auto* child : panel.getChildren())
+            if (auto* found = dynamic_cast<app::VisualPlaceHandle*> (child))
+                return *found;
+
+        throw std::runtime_error ("no handle");
+    }
+
+    void drag (juce::Point<float> by, int steps = 4)
+    {
+        auto& h = handle();
+        const auto from = h.getThingArea().getCentre();
+        h.mouseDown (event (from, from));
+
+        for (int i = 1; i <= steps; ++i)
+            h.mouseDrag (event (from + by * ((float) i / (float) steps), from));
+    }
+
+    void lift()
+    {
+        const auto at = handle().getThingArea().getCentre();
+        handle().mouseUp (event (at, at));
+    }
+
+    juce::MouseEvent event (juce::Point<float> at, juce::Point<float> from)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                 &handle(), &handle(), now, from, now, 1, at != from };
+    }
+
+    float down (model::VisualContent content = model::VisualContent::text) const  { return look.getPlace (content, song.getVideoShape()).position; }
+
+    model::Song song = model::Song::create ("Placing");
+    model::VisualLook look;
+    juce::UndoManager undo;
+    visual::MediaCache cache;
+    app::VisualClipPanel panel { cache };
+};
+}
+
+TEST_CASE ("A text is dragged over the preview to where it goes, in one undo step", "[visual-clip-panel]")
+{
+    Placing p (model::Generator::visualTextType);
+    p.show (model::VisualContent::text);
+    auto& handle = p.handle();
+    const auto before = handle.getThingArea();
+    const auto was = p.down();
+    REQUIRE (! before.isEmpty());
+
+    // On the words the mouse is the handle's; beside them, the panel's.
+    const auto on = [&p, &handle] (juce::Point<float> at) { return p.panel.getComponentAt ((at + handle.getPosition().toFloat()).toInt()); };
+    CHECK (on (before.getCentre()) == &handle);
+    CHECK (on ({ before.getCentreX(), before.getBottom() + 40.0f }) == &p.panel);
+
+    p.drag ({ 1.0f, 0.0f }, 1);
+    p.lift();
+    CHECK_FALSE (p.undo.canUndo());
+
+    // As far as the finger went, while it is still down.
+    const juce::Point<float> by (30.0f, 60.0f);
+    p.drag (by);
+    const auto moved = handle.getThingArea().getCentre() - before.getCentre();
+    CHECK (std::abs (moved.x - by.x) < 0.5f);
+    CHECK (std::abs (moved.y - by.y) < 0.5f);
+    CHECK (p.look.getAcross() > 0.55f);
+    CHECK (p.down() > was + 0.1f);
+    p.lift();
+
+    REQUIRE (p.undo.undo());
+    CHECK (p.look.getAcross() == 0.5f);
+    CHECK (p.down() == was);
+    CHECK_FALSE (p.undo.canUndo());
+}
+
+TEST_CASE ("What is dragged is drawn to the middle, and never all the way out", "[visual-clip-panel]")
+{
+    const auto align = GENERATE (model::VisualLook::Align::left, model::VisualLook::Align::centre, model::VisualLook::Align::right);
+    Placing p (model::Generator::visualTextType);
+    p.look.setAlign (align, nullptr);
+    p.look.setAcross (0.6f, nullptr);
+    p.show (model::VisualContent::text);
+    auto& handle = p.handle();
+    const auto middle = (float) handle.getWidth() * 0.5f;
+
+    // Two pixels short of it.
+    p.drag ({ middle - handle.getThingArea().getCentreX() + 2.0f, 30.0f });
+    CHECK (handle.isCentred());
+    CHECK (std::abs (handle.getThingArea().getCentreX() - middle) < 0.1f);
+    p.lift();
+    CHECK_FALSE (handle.isCentred());
+
+    for (const auto by : { juce::Point<float> (-900.0f, -900.0f), juce::Point<float> (900.0f, 900.0f) })
+    {
+        p.drag (by);
+        p.lift();
+        CHECK (handle.getLocalBounds().toFloat().reduced (8.0f).intersects (handle.getThingArea()));
+    }
+}
+
+TEST_CASE ("Only what can go anywhere in the frame has a handle", "[visual-clip-panel]")
+{
+    for (const auto& kind : Clips::kinds)
+    {
+        INFO (kind.type);
+        Placing p (kind.type);
+        p.show (kind.content);
+        CHECK (p.handle().isVisible() == (kind.content == model::VisualContent::text || kind.content == model::VisualContent::portrait));
+
+        // Nobody chosen yet: nothing to take hold of.
+        CHECK (p.handle().getThingArea().isEmpty() == (kind.content != model::VisualContent::text));
+        p.panel.setLook (std::nullopt, kind.content);
+        CHECK_FALSE (p.handle().isVisible());
     }
 }

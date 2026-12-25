@@ -173,8 +173,11 @@
 // │  │                               visual-colour row is, "ffrrggbb").
 // │  │                               A picture may have visualFit ("fill":
 // │  │                               the frame filled, the rest cut off).
-// │  │                               A visual-portrait's has visualAcross
-// │  │                               (0..1 of the frame's width), and names
+// │  │                               A visual-text's and a visual-portrait's
+// │  │                               may have visualAcross (0..1 of the
+// │  │                               frame's width, 0.5 for not moved), and
+// │  │                               a portrait's visualPosition is as much
+// │  │                               down from where it stands. It names
 // │  │                               its character without being it:
 // │  │                               portraitHash (the file's SHA-256),
 // │  │                               portraitBytes, portraitPath (in the
