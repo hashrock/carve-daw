@@ -1,5 +1,6 @@
 // Checking for a newer version: at startup once the user has said yes, on
-// request from the menu, and offering the release that was found.
+// request from the menu, and offering the release that was found. And what a
+// new version says of itself the first time it runs.
 
 #include "MainComponent.h"
 #include "AppSettings.h"
@@ -26,6 +27,30 @@ void MainComponent::startupUpdateCheck()
          && updates::isDue (settings.getValue (updates::lastCheckKey).getLargeIntValue(),
                             juce::Time::currentTimeMillis()))
         checkForUpdates (false);
+}
+
+void MainComponent::introduceTouchEditing()
+{
+    if constexpr (! isTouchUi)
+        return;
+
+    constexpr const char* introducedKey = "touchEditingIntroduced";
+    auto& settings = AppSettings::get();
+
+    if (settings.getBoolValue (introducedKey, false))
+        return;
+
+    settings.setValue (introducedKey, true);
+    settings.saveIfNeeded();
+
+    // Nobody who is new to it has anything to unlearn.
+    if (recentSongNames().isEmpty())
+        return;
+
+    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Editing by touch has changed"),
+                 juce::StringArray { TRANS ("Drag to move the view. What is selected moves when you drag it."),
+                                     TRANS ("Tap to add or to select. Hold for a menu, or hold and drag to select a range."),
+                                     TRANS ("To draw along a drag as before, turn on the pencil.") }.joinIntoString ("\n\n"));
 }
 
 void MainComponent::askAboutUpdateChecks()

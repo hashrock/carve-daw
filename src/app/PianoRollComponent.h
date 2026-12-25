@@ -643,6 +643,7 @@ private:
     void setFingerDoes (Does does) override;
     void fingerHeld (const juce::MouseEvent&) override;
     void fingerHoldTakenBack() override;
+    Edges edgesFor (Does) const override;
     void fingerMenu (const juce::MouseEvent&) override;
     void showNoteMenu (juce::Rectangle<int> screenArea);
     void showGridMenu (double beat, juce::Rectangle<int> screenArea);
@@ -651,6 +652,14 @@ private:
     // The note a finger is on: the selected one, where notes lie over each
     // other.
     std::optional<model::Note> noteUnderFinger (juce::Point<float>) const;
+
+    // What a drag or a long press there is on: what is selected reaches
+    // further than it is drawn (FingerReach.h).
+    Place placeUnderFinger (juce::Point<float>) const;
+    std::optional<model::Note> noteToHold (juce::Point<float>) const;
+
+    // The selected note that ends last, whose grip a touch screen shows.
+    std::optional<model::Note> noteWithGrip() const;
 
     // What the mouse calls under way are, when they are a finger's.
     Does fingerDoes = Does::nothing;

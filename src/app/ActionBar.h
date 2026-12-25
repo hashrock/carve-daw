@@ -179,7 +179,7 @@ namespace actionbar
 // clip's pattern (or flipbook) in its editor, a handle that lengthens or
 // shortens the clips as it is dragged sideways (a pattern clip's pattern
 // itself, as the grip on its edge does), duplicate -- tapped, or dragged to
-// carry the copy -- delete,
+// carry the copy -- copy, delete,
 // and a tick that lets go of the selection. Moving needs no handle here: a
 // clip is dragged by itself, as with a mouse. The playlist wires the
 // callbacks; the bar only says what was asked.
@@ -196,12 +196,14 @@ public:
         duplicateButton.onDragStart = [this] { if (onDuplicateDragBegin) onDuplicateDragBegin(); };
         duplicateButton.onDrag = [this] (juce::Point<float> moved) { if (onDuplicateDrag) onDuplicateDrag (moved.x); };
         duplicateButton.onEnd = [this] { if (onDuplicateDragEnd) onDuplicateDragEnd(); };
+        copyButton.onTap = [this] { if (onCopy) onCopy(); };
         deleteButton.onTap = [this] { if (onDelete) onDelete(); };
         doneButton.onTap = [this] { if (onDone) onDone(); };
 
         openButton.setTitle (TRANS ("Open in editor"));
         lengthHandle.setTitle (TRANS ("Length"));
         duplicateButton.setTitle (TRANS ("Duplicate"));
+        copyButton.setTitle (TRANS ("Copy"));
         deleteButton.setTitle (TRANS ("Delete"));
         doneButton.setTitle (TRANS ("Deselect"));
 
@@ -209,7 +211,7 @@ public:
             addAndMakeVisible (*c);
     }
 
-    std::function<void()> onOpen, onLengthBegin, onLengthEnd, onDuplicate, onDelete, onDone;
+    std::function<void()> onOpen, onLengthBegin, onLengthEnd, onDuplicate, onCopy, onDelete, onDone;
     std::function<void (float pixelsMoved)> onLengthDrag;
 
     // Dragging the duplicate pad: copies stay where the clips were and the
@@ -222,11 +224,11 @@ public:
     void setCanOpen (bool canOpen)  { openButton.setEnabled (canOpen); }
 
     static constexpr int preferredHeight = 44;
-    static constexpr int preferredWidth = 5 * 44 + 8 + actionbar::doneGap;
+    static constexpr int preferredWidth = 6 * 44 + 8 + actionbar::doneGap;
 
     void resized() override
     {
-        actionbar::layOut (getLocalBounds(), { &openButton, &lengthHandle, &duplicateButton, &deleteButton, &doneButton });
+        actionbar::layOut (getLocalBounds(), { &openButton, &lengthHandle, &duplicateButton, &copyButton, &deleteButton, &doneButton });
     }
 
     void paint (juce::Graphics& g) override
@@ -235,11 +237,12 @@ public:
     }
 
 private:
-    std::array<ActionPad*, 5> pads()  { return { &openButton, &lengthHandle, &duplicateButton, &deleteButton, &doneButton }; }
+    std::array<ActionPad*, 6> pads()  { return { &openButton, &lengthHandle, &duplicateButton, &copyButton, &deleteButton, &doneButton }; }
 
     ActionPad openButton { ActionPad::Glyph::open, ActionPad::editColour };
     ActionPad lengthHandle { ActionPad::Glyph::stretch, ActionPad::editColour };
     ActionPad duplicateButton { ActionPad::Glyph::duplicate, ActionPad::editColour };
+    ActionPad copyButton { ActionPad::Glyph::copy, ActionPad::editColour };
     ActionPad deleteButton { ActionPad::Glyph::remove, ActionPad::deleteColour };
     ActionPad doneButton { ActionPad::Glyph::done, ActionPad::doneColour };
 };

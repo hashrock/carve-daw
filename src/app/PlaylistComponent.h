@@ -486,6 +486,7 @@ private:
         juce::ValueTree clip;
         std::vector<juce::ValueTree> targets;
         double lastEnd = 0.0;
+        double grabOffsetBeats = 0.0;
     };
 
     // A pattern clip's right edge without ⌘: the pattern itself. The clips
@@ -503,6 +504,7 @@ private:
         // painting makes -- could otherwise not be made longer by any of its
         // clips, and a finger has no ⌘ to resize one alone with.
         std::optional<double> cutsOthersAt {};   // the pattern's length at the press
+        double grabOffsetBeats = 0.0;            // how far past the edge a finger has the grip
     };
 
     // The ruler: the end of the loop range that stays put, plus whether the
@@ -743,6 +745,7 @@ private:
     void setFingerDoes (Does) override;
     void fingerHeld (const juce::MouseEvent&) override;
     void fingerHoldTakenBack() override;
+    Edges edgesFor (Does) const override;
     void fingerMenu (const juce::MouseEvent&) override;
     void beginRubberBand (const juce::MouseEvent&);
     void showClipMenu (juce::Rectangle<int> screenArea);
@@ -794,6 +797,17 @@ private:
     void placeActionBar (juce::Component& bar, juce::Rectangle<float> target, int width, int height);
 
     void updateClipBar();
+
+    // The selected clip that ends last, whose grip a touch screen shows.
+    std::optional<juce::Rectangle<float>> fingerGripClip (juce::ValueTree* itself = nullptr) const;
+    int rowOf (const juce::ValueTree& clip) const;   // -1 for none
+
+    // The clip a finger at this point means by a tap, and the place a drag or
+    // a long press there is on: what is selected reaches further than it is
+    // drawn (FingerReach.h).
+    juce::ValueTree clipUnderFinger (juce::Point<float>) const;
+    Place placeUnderFinger (juce::Point<float>) const;
+    juce::ValueTree clipToHold (juce::Point<float>) const;
     juce::Rectangle<float> selectionBounds() const;   // empty when nothing is selected
     void openSelectedClip();
 

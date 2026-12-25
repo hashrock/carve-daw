@@ -89,6 +89,11 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         clipBar->onDuplicateDragBegin = [this] { beginDuplicateDrag(); };
         clipBar->onDuplicateDrag = [this] (float pixels) { dragDuplicateBy (pixels); };
         clipBar->onDuplicateDragEnd = [this] { endDuplicateDrag(); };
+        clipBar->onCopy = [this]
+        {
+            copySelection();
+            tellFinger (TRANS ("Copied. Hold an empty place to paste there"));
+        };
         clipBar->onDelete = [this] { deleteSelection(); };
         clipBar->onDone = [this] { clearSelection(); };
         addChildComponent (*clipBar);
@@ -675,7 +680,11 @@ void PlaylistComponent::placeActionBar (juce::Component& bar, juce::Rectangle<fl
     if (auto* viewport = getViewport())
         view.setSize (viewport->getViewWidth(), viewport->getViewHeight());
 
-    view = view.withTrimmedTop (headerHeight()).withTrimmedLeft (labelColumnWidth()).reduced (4);
+    view = view.withTrimmedTop (headerHeight()).reduced (4);
+
+    // Beside the rows' names, but for a bar that a small phone has no room
+    // for there.
+    view = view.withTrimmedLeft (juce::jmin (labelColumnWidth(), juce::jmax (0, view.getWidth() - width)));
 
     const auto area = target.toNearestInt();
     constexpr int gap = 6;

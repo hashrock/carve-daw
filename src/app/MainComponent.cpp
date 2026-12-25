@@ -457,7 +457,10 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     juce::Timer::callAfterDelay (2000, [safe = juce::Component::SafePointer (this)]
     {
         if (safe != nullptr)
+        {
             safe->startupUpdateCheck();
+            safe->introduceTouchEditing();
+        }
     });
 
     portraits->addListener (this);

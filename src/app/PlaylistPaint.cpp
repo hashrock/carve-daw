@@ -150,7 +150,7 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
     g.setColour (selected ? juce::Colours::white : juce::Colours::black.withAlpha (0.5f));
     g.drawRoundedRectangle (r, 3.0f, selected ? 1.6f : 1.0f);
 
-    const auto grip = showGrip ? trimHandleBounds (r) : juce::Rectangle<float>();
+    const auto grip = showGrip && ! isTouchUi ? trimHandleBounds (r) : juce::Rectangle<float>();
 
     if (! grip.isEmpty())
     {
@@ -297,7 +297,7 @@ void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioCli
 
     // The grip that trims the placement, drawn so it is findable without
     // hunting for the edge.
-    const auto grip = showGrip ? trimHandleBounds (r) : juce::Rectangle<float>();
+    const auto grip = showGrip && ! isTouchUi ? trimHandleBounds (r) : juce::Rectangle<float>();
 
     if (! grip.isEmpty())
     {
@@ -978,7 +978,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
             // The grip that resizes the clip in bars, under the chevron so
             // the two never draw over each other.
-            if (const auto grip = trimHandleBounds (r); controls && ! grip.isEmpty())
+            if (const auto grip = trimHandleBounds (r); controls && ! isTouchUi && ! grip.isEmpty())
             {
                 g.setColour (juce::Colours::black.withAlpha (0.3f));
                 g.fillRect (grip.withTop (juce::jmax (r.getCentreY(), menuRect.getBottom()) + 1.0f).reduced (1.0f, 3.0f));
@@ -1019,6 +1019,11 @@ void PlaylistComponent::paint (juce::Graphics& g)
         if (isRowExpanded (row))
             paintAutomationLane (g, row, generator, rowColour);
     }
+
+    // On top of the clip beside it, which is where it is grabbed.
+    if (isTouchUi && ! rackMode)
+        if (const auto clip = fingerGripClip())
+            fingerreach::paintGrip (g, *clip);
 
     // ghost of the bar the paint tool would fill, so the tool's effect is
     // visible before committing to it

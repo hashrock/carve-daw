@@ -123,7 +123,62 @@ std::optional<model::Note> PianoRollComponent::noteUnderFinger (juce::Point<floa
         if (const model::Note note (state); noteBounds (note).contains (position))
             return note;
 
-    return noteAt (position);
+    if (const auto note = noteAt (position); note || ! pattern)
+        return note;
+
+    for (const auto& note : pattern->getNotes())
+        if (! isSelected (note.state) && fingerreach::isJustBeside (noteBounds (note), position))
+            return note;
+
+    return std::nullopt;
+}
+
+std::optional<model::Note> PianoRollComponent::noteWithGrip() const
+{
+    std::optional<model::Note> last;
+
+    for (const auto& state : selectedNotes)
+        if (const model::Note note (state); ! last || note.getStart() + note.getLength() > last->getStart() + last->getLength())
+            last = note;
+
+    return last;
+}
+
+FingerEditor::Place PianoRollComponent::placeUnderFinger (juce::Point<float> position) const
+{
+    if (const auto note = noteWithGrip(); note && fingerreach::gripBeside (noteBounds (*note)).contains (position))
+        return { On::grip, note->state };
+
+    const auto note = noteUnderFinger (position);
+
+    if (note && isSelected (note->state))
+        return { On::selected, note->state };
+
+    for (const auto& state : selectedNotes)
+        if (fingerreach::around (noteBounds (model::Note (state))).contains (position))
+            return { On::selected, state };
+
+    return note ? Place { On::item, note->state } : Place {};
+}
+
+std::optional<model::Note> PianoRollComponent::noteToHold (juce::Point<float> position) const
+{
+    if (const auto note = noteUnderFinger (position))
+        return note;
+
+    const auto place = placeUnderFinger (position);
+    return place.item.isValid() ? std::optional (model::Note (place.item)) : std::nullopt;
+}
+
+FingerEditor::Edges PianoRollComponent::edgesFor (Does does) const
+{
+    const auto* viewport = getViewport();
+
+    if (viewport == nullptr || (does != Does::move && does != Does::stretch && does != Does::band))
+        return {};
+
+    const auto view = viewport->getViewArea();
+    return { localAreaToGlobal (view.withLeft (juce::jmax (view.getX(), getKeyboardWidth()))), does != Does::stretch };
 }
 
 std::optional<FingerEditor::Place> PianoRollComponent::fingerIsOn (const juce::MouseEvent& e) const
@@ -132,15 +187,7 @@ std::optional<FingerEditor::Place> PianoRollComponent::fingerIsOn (const juce::M
         || (singsPitch() && tool == Tool::pitch))
         return std::nullopt;
 
-    const auto note = noteUnderFinger (e.position);
-
-    if (! note)
-        return Place {};
-
-    if (! isSelected (note->state))
-        return Place { On::item, note->state };
-
-    return Place { isOverResizeZone (*note, e.position) ? On::grip : On::selected, note->state };
+    return placeUnderFinger (e.position);
 }
 
 void PianoRollComponent::setFingerDoes (Does does)
@@ -159,7 +206,7 @@ void PianoRollComponent::fingerHeld (const juce::MouseEvent& press)
 {
     selectionBeforeHold = selectedNotes;
 
-    if (const auto note = noteUnderFinger (press.position))
+    if (const auto note = noteToHold (press.position))
     {
         selectionIsJustDrawn = false;
         selectNote (*note, false);
@@ -191,7 +238,7 @@ void PianoRollComponent::fingerMenu (const juce::MouseEvent& press)
 
     const auto area = juce::Rectangle<int> (1, 1).withPosition (press.getScreenPosition());
 
-    if (noteUnderFinger (press.position))
+    if (noteToHold (press.position))
         showNoteMenu (area);
     else
         showGridMenu (pasteBeatAt (press.position.x, {}), area);
@@ -394,7 +441,16 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
-    if (auto note = byFinger ? noteUnderFinger (e.position) : noteAt (e.position); note && fingerDoes != Does::band)
+    const auto fingerNote = [&]() -> std::optional<model::Note>
+    {
+        if (fingerDoes == Does::tap)
+            return noteUnderFinger (e.position);
+
+        const auto place = placeUnderFinger (e.position);
+        return place.item.isValid() ? std::optional (model::Note (place.item)) : std::nullopt;
+    };
+
+    if (auto note = byFinger ? fingerNote() : noteAt (e.position); note && fingerDoes != Does::band)
     {
         if (byFinger)
             selectionIsJustDrawn = false;
@@ -406,6 +462,9 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
             draggedNote = note;
             dragMode = DragMode::resize;
 
+            // A finger has hold of the grip, past the edge.
+            grabOffsetBeats = byFinger ? xToBeat (e.position.x) - note->getStart() - note->getLength() : 0.0;
+
             // Dragging the edge of a note that is part of the selection sets
             // the length of the whole selection: giving a chord's notes the
             // same length one at a time is exactly the tedium a selection is
@@ -414,6 +473,13 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
             resizeTargets = isSelected (note->state) && selectedNotes.size() > 1
                                 ? selectedNotes
                                 : std::vector<juce::ValueTree> { note->state };
+
+            // The drag measures from the first of these. A mouse's is left at
+            // whichever was selected first, as it has been; the grip is on the
+            // last to end, and has to stay under the finger.
+            if (byFinger)
+                if (const auto grabbed = std::find (resizeTargets.begin(), resizeTargets.end(), note->state); grabbed != resizeTargets.end())
+                    std::iter_swap (resizeTargets.begin(), grabbed);
 
             resizeOriginLengths.clear();
 
@@ -666,7 +732,11 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& event)
         // The pointer sets the length of the note it grabbed; the rest of the
         // selection changes by the same amount, not to the same edge or the
         // same length, so a resize keeps the shape of what was selected.
-        const auto grabbedLength = snapUp (xToBeat (e.position.x) - draggedNote->getStart(), e.mods);
+        const auto wanted = xToBeat (e.position.x) - grabOffsetBeats - draggedNote->getStart();
+
+        // The grip starts out at the edge itself, so it takes half a step
+        // either way; a pointer is inside the note, and what it is in counts.
+        const auto grabbedLength = fingerDoes == Does::stretch ? snapNearest (wanted, e.mods) : snapUp (wanted, e.mods);
         resizeSelectionBy (grabbedLength - resizeOriginLengths.front(), e.mods);
     }
 }
@@ -688,6 +758,8 @@ bool PianoRollComponent::cancelDrag()
 {
     if (dragMode == DragMode::none)
         return false;
+
+    twoFingerScroll.editCalledOff();
 
     // The band only ever changed the selection, so it is the selection that
     // goes back; every other drag wrote to the pattern inside the transaction

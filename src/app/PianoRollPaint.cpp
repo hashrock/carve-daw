@@ -214,6 +214,10 @@ void PianoRollComponent::paint (juce::Graphics& g)
         g.drawRect (rubberBand, 1.0f);
     }
 
+    if (isTouchUi)
+        if (const auto note = noteWithGrip())
+            fingerreach::paintGrip (g, noteBounds (*note).reduced (0.0f, 1.0f));
+
     // The empty cell a finger is held on.
     if (! heldCell.isEmpty())
     {

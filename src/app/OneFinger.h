@@ -10,6 +10,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "FingerEdit.h"
+#include "FingerReach.h"
 #include "FirstFingerWait.h"
 #include "GestureTimer.h"
 #include "Haptics.h"
@@ -54,6 +55,17 @@ struct FingerEditor
     virtual void fingerHeld (const juce::MouseEvent& press) = 0;
     virtual void fingerHoldTakenBack() = 0;
 
+    // The part of the grid that is on the screen, whose edges move the view
+    // on under a finger that drags something to them; and whether that goes
+    // up and down too. Empty where this gesture does no such thing.
+    struct Edges
+    {
+        juce::Rectangle<int> onScreen;
+        bool upAndDown = false;
+    };
+
+    virtual Edges edgesFor (Does) const = 0;
+
     // The held finger lifted where it was.
     virtual void fingerMenu (const juce::MouseEvent& press) = 0;
 };
@@ -78,7 +90,9 @@ public:
         viewport = v;
         place = where;
         pressed.emplace (e);
-        lastAt = e.getScreenPosition();
+        pressedOnScreen = lastAt = e.getScreenPosition();
+        lastMove.reset();
+        keepsToView = false;
         waiting.clear();
         samples.clear();
         onlyStops = stoppedTheView;
@@ -94,7 +108,7 @@ public:
 
         if (edit.isStill() || edit.isHeld())
         {
-            if (e.getScreenPosition().getDistanceFrom (pressed->getScreenPosition()) <= FirstFingerWait::slopPixels)
+            if (e.getScreenPosition().getDistanceFrom (pressedOnScreen) <= FirstFingerWait::slopPixels)
                 return;
 
             ring.hide();
@@ -109,6 +123,7 @@ public:
                 return;
             }
 
+            lastMove.emplace (e);
             waiting.push_back (e);
             begin (does);
             return;
@@ -126,6 +141,7 @@ public:
         }
         else if (edit.isEditing())
         {
+            lastMove.emplace (e);
             play (Step::move, e);
         }
         else
@@ -177,6 +193,10 @@ public:
 
         return began;
     }
+
+    // The editor called its drag off, for Esc: the finger moves nothing now,
+    // the view neither.
+    void editCalledOff()  { keepsToView = true; }
 
     void endEdit()  { editor->setFingerDoes (Does::nothing); }
 
@@ -289,6 +309,12 @@ private:
         if (held >= FirstFingerWait::waitMs)
             begin (edit.waited());
 
+        if (edit.isEditing())
+        {
+            scrollAtEdge();
+            return;
+        }
+
         if (! edit.isStill() || place.on == FingerEditor::On::grip || onlyStops)
             return;
 
@@ -307,6 +333,28 @@ private:
         }
     }
 
+    // The finger is still, but what is under it is not: it is where it was
+    // on the screen, somewhere else on the grid.
+    void scrollAtEdge()
+    {
+        if (keepsToView || viewport == nullptr || ! lastMove || lastMove->eventComponent == nullptr)
+            return;
+
+        const auto edges = editor->edgesFor (edit.whatItDoes());
+        const auto area = edges.onScreen;
+        const juce::Point<int> by { fingerreach::edgeStep (lastAt.x, pressedOnScreen.x, area.getX(), area.getRight()),
+                                    edges.upAndDown ? fingerreach::edgeStep (lastAt.y, pressedOnScreen.y, area.getY(), area.getBottom()) : 0 };
+
+        if (by.isOrigin())
+            return;
+
+        const auto before = viewport->getViewPosition();
+        viewport->setViewPosition (before + by);
+
+        if (viewport->getViewPosition() != before)
+            play (Step::move, lastMove->withNewPosition (lastMove->eventComponent->getLocalPoint (nullptr, lastAt.toFloat())));
+    }
+
     static constexpr float leastSpeed = 0.03f;   // pixels a millisecond
 
     struct Sample
@@ -319,11 +367,12 @@ private:
     FingerEditor::Place place;
     juce::Component::SafePointer<juce::Viewport> viewport;
     std::optional<juce::MouseEvent> pressed;
-    juce::Point<int> lastAt;
+    juce::Point<int> lastAt, pressedOnScreen;
+    std::optional<juce::MouseEvent> lastMove;
     std::vector<juce::MouseEvent> waiting;
     juce::uint32 pressedAt = 0, glidedAt = 0;
     HoldRing ring;
-    bool onlyStops = false, secondTap = false;
+    bool onlyStops = false, secondTap = false, keepsToView = false;
     juce::ValueTree lastTapped;
     std::vector<Sample> samples;
     juce::Point<float> velocity, gliding;

@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <vector>
 
@@ -64,7 +65,12 @@ struct Fingers
         on.mouseDown (event (finger, at, false));
     }
 
-    void move (int finger, juce::Point<float> at)  { on.mouseDrag (event (finger, at, true)); }
+    void move (int finger, juce::Point<float> at)
+    {
+        onGlass[finger] = on.localPointToGlobal (at);
+        on.mouseDrag (event (finger, at, true));
+    }
+
     void up (int finger, juce::Point<float> at)    { on.mouseUp (event (finger, at, false)); }
 
     juce::MouseEvent event (int finger, juce::Point<float> at, bool dragged) const
@@ -590,6 +596,128 @@ TEST_CASE ("One finger on the playlist's rows", "[two-finger]")
     }
 }
 
+TEST_CASE ("What is selected is grabbed from further off than it is drawn, but tapped where it is", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+    const auto drag = [&r] (juce::Point<float> from, juce::Point<float> by)
+    {
+        r.fingers.down (0, from);
+        waitFor (late);
+        r.fingers.move (0, from + by);
+        r.fingers.up (0, from + by);
+    };
+    const auto beat = (float) r.roll.getPixelsPerBeat();
+
+    r.fingers.tap (r.at (4.0, 0));
+    r.pattern.getNote (0).setLength (0.2, nullptr);
+    r.roll.deselectAll();
+    const auto left = r.at (4.0, 0).x - 4.0f, right = left + beat * 0.2f, y = r.at (4.0, 0).y;
+
+    // Thin, and not selected: just beside it is on it, further off is not.
+    r.fingers.tap ({ left - 4.0f, y });
+    CHECK (r.pattern.getNumNotes() == 1);
+    REQUIRE (r.roll.getNumSelectedNotes() == 1);
+
+    SECTION ("the grip is outside, and starts from the edge")
+    {
+        drag ({ right + 24.0f, y }, { beat, 0.0f });
+        CHECK (r.pattern.getNote (0).getLength() == 1.25);
+        CHECK (r.pattern.getNote (0).getStart() == 4.0);
+        r.undo.undo();
+        CHECK (r.pattern.getNote (0).getLength() == 0.2);
+    }
+
+    SECTION ("the note itself all over, and a little round it")
+    {
+        drag ({ right - 1.0f, y }, { beat, 0.0f });
+        CHECK (r.pattern.getNote (0).getStart() == 5.0);
+        CHECK (r.pattern.getNote (0).getLength() == 0.2);
+        drag ({ left + beat - 6.0f, y + 12.0f }, { beat, 0.0f });
+        CHECK (r.pattern.getNote (0).getStart() == 6.0);
+    }
+
+    SECTION ("a tap beside a note just put down puts down the next")
+    {
+        r.roll.deselectAll();
+        r.fingers.tap (r.at (8.0, 0));
+        REQUIRE (r.pattern.getNumNotes() == 2);
+        const auto end = r.pattern.getNote (1).getStart() + r.pattern.getNote (1).getLength();
+        r.fingers.tap (r.at (end, 0));   // under the grip
+        CHECK (r.pattern.getNumNotes() == 3);
+    }
+
+    SECTION ("of several, the last has the grip")
+    {
+        r.pattern.addNote (6.0, 1.0, r.pattern.getNote (0).getPitch(), 100, nullptr);
+        r.roll.selectAllNotes();
+        drag ({ left + beat * 3.0f + 14.0f, y }, { beat, 0.0f });
+        CHECK (std::abs (r.pattern.getNote (0).getLength() - 1.2) < 1.0e-6);
+        CHECK (r.pattern.getNote (1).getLength() == 2.0);
+    }
+}
+
+TEST_CASE ("A drag held at the edge moves the view on, until it ends", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+    r.fingers.tap (r.at (1.0, 0));
+    REQUIRE (r.pattern.getNumNotes() == 1);
+    const auto start = [&r] { return r.pattern.getNote (0).getStart(); };
+    const auto x = [&r] { return r.viewport.getViewPositionX(); };
+    const auto y = r.at (1.0, 0).y;
+    const juce::Point<float> atEdge { (float) r.viewport.getViewWidth() - 8.0f, y };
+
+    r.fingers.down (0, r.at (1.0, 0));
+    waitFor (late);
+    CHECK (x() == 0);   // it lies there, but has not been brought there
+    r.fingers.move (0, atEdge);
+    const auto brought = start();
+    waitFor (320);
+
+    SECTION ("the note keeps up with the finger, which is still")
+    {
+        CHECK (x() > 60);
+        CHECK (start() > brought);
+        r.fingers.liftHere (0);
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        r.undo.undo();   // one step
+        CHECK (start() == 1.0);
+    }
+
+    SECTION ("a second finger ends it")
+    {
+        r.fingers.down (1, r.at (3.0, 0));
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        CHECK (start() == 1.0);
+        r.fingers.up (1, r.at (3.0, 0));
+        r.fingers.up (0, atEdge);
+    }
+
+    SECTION ("Esc ends it")
+    {
+        r.roll.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        CHECK (start() == 1.0);
+        r.fingers.up (0, atEdge);
+    }
+
+    SECTION ("back from the edge it stops")
+    {
+        r.fingers.slide (0, { atEdge.x - 300.0f - r.fingers.onGlass[0].x, 0.0f });
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        r.fingers.liftHere (0);
+    }
+}
+
 // Laid along a drag, clips of one pattern touch, and all of them follow its
 // length. Growing it used to be refused, without a word, as soon as any of
 // them had a neighbour.
@@ -641,10 +769,10 @@ TEST_CASE ("The bar's length handle makes a clip longer beside others of its pat
     SECTION ("the grip under a finger does the same")
     {
         g.fingers.tap (g.at (9.0));
-        g.fingers.down (0, g.at (12.0).translated (-4.0f, 0.0f));
+        g.fingers.down (0, g.at (12.0).translated (20.0f, 0.0f));
         waitFor (late);
-        g.fingers.move (0, g.at (16.0).translated (-4.0f, 0.0f));
-        g.fingers.up (0, g.at (16.0).translated (-4.0f, 0.0f));
+        g.fingers.move (0, g.at (16.0).translated (20.0f, 0.0f));
+        g.fingers.up (0, g.at (16.0).translated (20.0f, 0.0f));
         CHECK (g.lengthAt (8.0) == 8.0);
         CHECK (g.lengthAt (4.0) == 4.0);
     }

@@ -122,6 +122,9 @@ public:
     bool isScrolling() const  { return phase == Phase::moving && doing == Does::scroll; }
     bool isEditing() const    { return phase == Phase::moving && isEdit (doing) && isAlone; }
 
+    // The edit under way, while isEditing.
+    Does whatItDoes() const   { return doing; }
+
     // The next drag picks a range, wherever it starts: asked for in a menu.
     void pickRangeNext()      { rangeNext = true; }
 
