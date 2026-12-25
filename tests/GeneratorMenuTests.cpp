@@ -216,3 +216,20 @@ TEST_CASE ("A modelled voice becomes a UTAU singer from the menu, with the voice
     CHECK (s.librariesOpened == 1);
     CHECK (row.isUtau());
 }
+
+TEST_CASE ("Settings are those of the folder asked for, whichever was asked for first", "[settings]")
+{
+    const auto before = app::AppSettings::getFolder();
+    const auto folder = juce::File::createTempFile ("carve-settings-each");
+    const juce::String key = "recentVoicebanks";
+
+    app::AppSettings::useFolder (folder.getChildFile ("one"));
+    app::AppSettings::get().setValue (key, "mine");
+    app::AppSettings::useFolder (folder.getChildFile ("two"));
+    CHECK_FALSE (app::AppSettings::get().containsKey (key));
+    app::AppSettings::useFolder (folder.getChildFile ("one"));
+    CHECK (app::AppSettings::get().getValue (key) == "mine");
+
+    app::AppSettings::useFolder (before);
+    folder.deleteRecursively();
+}

@@ -1,5 +1,7 @@
 #include "AppSettings.h"
 
+#include <map>
+
 namespace carve::app
 {
 
@@ -81,14 +83,18 @@ juce::PropertiesFile& AppSettings::get()
     // Saved as each value changes rather than on a timer: this one outlives
     // the message loop, and a timer still running at exit would be stopped
     // on a timer thread already gone.
-    static const auto fallback = [] {
-        auto opened = openIn (getFolder(), fileName, 0);
+    // One for each folder useFolder() names: a test that asks for its own
+    // must not be given the one an earlier test, or nobody, asked for.
+    static std::map<juce::String, std::unique_ptr<juce::PropertiesFile>> fallbacks;
+    auto& fallback = fallbacks[getFolder().getFullPathName()];
+
+    if (fallback == nullptr)
+    {
+        fallback = openIn (getFolder(), fileName, 0);
 
         if (auto tracktion = openTracktionSettings())
-            takeOverFromTracktion (*tracktion, *opened);
-
-        return opened;
-    }();
+            takeOverFromTracktion (*tracktion, *fallback);
+    }
 
     return *fallback;
 }
