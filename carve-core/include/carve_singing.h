@@ -1,7 +1,7 @@
 // What Carve's singers share (carve-core/src/singing), for carve-daw's
-// src/voice: how English lyrics are read, the pitch a UTAU singer sings, and
-// the note it makes of a recording. Implemented in src/ffi_singing.rs; keep
-// the two in step. None of it is for the audio thread; any thread else, and
+// src/voice: how English lyrics are read, a UTAU voicebank and which of its
+// recordings sing a note, the pitch it is sung at, and the note made of a
+// recording. Implemented in src/ffi_singing.rs; keep the two in step. None of it is for the audio thread; any thread else, and
 // several at once.
 #pragma once
 
@@ -19,6 +19,10 @@ typedef struct CarveText
     const char* text;
     size_t len;
 } CarveText;
+
+// From here on a panic ends the process, as a crash would, rather than being
+// caught and answered as for nothing: for the fuzzers, which would not see it.
+void carve_abort_on_panic (void);
 
 // The pronouncing dictionary ("word arpabet..." a line). Kept where it is, not
 // copied: it must live as long as the process. The first one handed in stays.
@@ -108,6 +112,115 @@ int carve_sung_note_samples (double length_ms, double sample_rate);
 // err, when it cannot be.
 bool carve_sing_note (const CarveRecording* recording, const CarveSungNote* note, float* out, int capacity,
                       char* err, size_t err_len);
+
+//==============================================================================
+// Kana and romaji (singing/kana.rs). Text is written with a 0 at its end, cut
+// to fit.
+
+// The vowel a lyric ends on: a, i, u, e, o, or n for ん. 0 for none.
+char carve_kana_vowel_of (CarveText lyric);
+// Hiragana for a lyric in romaji, at most three bytes a letter; empty when it
+// is not romaji.
+void carve_kana_from_romaji (CarveText romaji, char* out, size_t capacity);
+// The names of a lyric's first consonant, likeliest first, a space between
+// them: under 32 bytes.
+void carve_kana_consonants_of (CarveText lyric, char* out, size_t capacity);
+// "C4" is 60; -1 for no note of MIDI's.
+int carve_midi_note_from_name (CarveText name);
+
+//==============================================================================
+// A UTAU voicebank (singing/voicebank.rs), from the text of its files. Never
+// changed once made. Its entries go by number, from 0; -1 is none.
+typedef struct CarveVoicebank CarveVoicebank;
+
+// The singer's name in a character.txt, no longer than it; empty for none.
+void carve_voicebank_name (CarveText character, char* out, size_t capacity);
+
+CarveVoicebank* carve_voicebank_new (const CarveText* otos, int count, CarveText prefix_map, CarveText character_yaml);
+void carve_voicebank_free (CarveVoicebank*);
+int carve_voicebank_size (const CarveVoicebank*);
+// 0 Japanese, a recording a lyric; 1 ARPAsing, 2 Korean, the steps between sounds.
+int carve_voicebank_kind (const CarveVoicebank*);
+
+// An entry's times in ms: voice/Voicebank.h's OtoEntry.
+typedef struct CarveOto
+{
+    double offset_ms, consonant_ms, cutoff_ms, preutter_ms, overlap_ms;
+} CarveOto;
+
+// The oto.ini it is from, by its place in what the bank was made of, and the
+// recording as a path from that file's folder. The text is the bank's.
+typedef struct CarveOtoEntry
+{
+    CarveText alias;
+    int oto;
+    CarveText wav;
+    CarveOto times;
+} CarveOtoEntry;
+
+bool carve_voicebank_entry (const CarveVoicebank*, int i, CarveOtoEntry* out);
+
+// The prefix and suffix of the recordings for a note. The text is the bank's.
+void carve_voicebank_register (const CarveVoicebank*, int midi, CarveText* prefix, CarveText* suffix);
+
+// An alias just as it is; and in a note's register first.
+int carve_voicebank_find (const CarveVoicebank*, CarveText alias);
+int carve_voicebank_lookup (const CarveVoicebank*, CarveText alias, int midi);
+// Which sings a lyric, after another (empty for none); which leads from its
+// vowel into the next one's consonant; and which live notes are played from.
+int carve_voicebank_resolve (const CarveVoicebank*, CarveText lyric, CarveText previous, int midi);
+int carve_voicebank_resolve_vc (const CarveVoicebank*, CarveText lyric, CarveText next, int midi);
+int carve_voicebank_preview (const CarveVoicebank*);
+
+//==============================================================================
+// Where recordings sit around a note (singing/layout.rs), in ms from its
+// start: voice/UtauLayout.h's Timing, Part and NoteInput.
+typedef struct CarveTiming
+{
+    int consonant, preutter_ms, overlap_ms;
+} CarveTiming;
+
+typedef struct CarvePart
+{
+    double stretch, asked_preutter_ms, anchor_ms, preutter_ms, overlap_ms, end_ms, fade_in_ms, fade_out_ms;
+} CarvePart;
+
+typedef struct CarveUtauNote
+{
+    CarveText lyric;
+    int midi;
+    double length_ms;
+    CarveTiming timing;
+    bool has_previous;
+    CarveText previous_lyric;
+    double previous_length_ms;
+    bool has_next;
+    CarveText next_lyric;
+    int next_midi;
+    double next_start_ms;
+    CarveTiming next_timing;
+} CarveUtauNote;
+
+// The recordings that sing a note: how many, at most two -- its own, then a
+// CVVC bank's into the next note's consonant. Room for two of each.
+int carve_voicebank_lay_out (const CarveVoicebank*, const CarveUtauNote* note, int* entries, CarvePart* parts);
+
+// One recording by itself, but for where it ends: its preutterance point at
+// anchor_ms, previous_ms after the sound before it (NaN: there is none).
+CarvePart carve_utau_place (CarveOto oto, CarveTiming timing, double anchor_ms, double previous_ms);
+
+// Where in its file a recording's sound ends. end_limit_ms: where it has to
+// stop whatever its cutoff, 0 for nowhere.
+double carve_oto_end_ms (CarveOto oto, double end_limit_ms, double file_ms);
+
+// What of its file it is sung from, for a preutterance and a consonant
+// stretched as sung.
+typedef struct CarveRegion
+{
+    double from_ms, to_ms, consonant_ms;
+} CarveRegion;
+
+CarveRegion carve_oto_region (CarveOto oto, double preutter_ms, double stretch, double end_limit_ms, double file_ms);
 
 #ifdef __cplusplus
 }

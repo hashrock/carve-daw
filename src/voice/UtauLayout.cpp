@@ -1,6 +1,8 @@
 #include "UtauLayout.h"
 
-#include <cmath>
+#include <limits>
+
+#include <carve_singing.h>
 
 #include "Korean.h"
 #include "LyricText.h"
@@ -10,53 +12,35 @@ namespace carve::voice::utau
 
 namespace
 {
-    // UTAU's own rule for a part that follows a short one: the preutterance
-    // and overlap together may take at most half the part before, and are
-    // shrunk in proportion to fit.
-    void scaleToPrevious (double& preutterMs, double& overlapMs, double previousLengthMs)
-    {
-        const auto taken = preutterMs - overlapMs;
-        const auto allowed = previousLengthMs * 0.5;
+    // A note of an English or a Korean bank left to fade does so over this
+    // long, as a Japanese one's does.
+    constexpr double releaseMs = 30.0;
 
-        if (taken > allowed && taken > 0.0)
-        {
-            const auto factor = juce::jmax (0.0, allowed / taken);
-            preutterMs *= factor;
-            overlapMs *= factor;
-        }
+    CarveText text (const juce::String& s)  { return { s.toRawUTF8(), s.getNumBytesAsUTF8() }; }
+
+    CarveTiming toCore (const Timing& t)  { return { t.consonant, t.preutterMs, t.overlapMs }; }
+
+    Part partOf (const OtoEntry& entry, const CarvePart& p)
+    {
+        return { entry, p.stretch, p.asked_preutter_ms, p.anchor_ms, p.preutter_ms, p.overlap_ms, p.end_ms, p.fade_in_ms, p.fade_out_ms };
     }
 
-    // A recording with the note's own adjustments: the preutterance and
-    // overlap as the note is sung (the consonant's stretch included), before
-    // scaleToPrevious.
-    Part placed (const OtoEntry& entry, const Timing& timing)
+    // A recording with the note's own adjustments, its preutterance point at
+    // anchorMs; shortened by UTAU's rule against the sound before it, when
+    // there is one, previousMs earlier.
+    Part placed (const OtoEntry& entry, const Timing& timing, double anchorMs, std::optional<double> previousMs)
     {
-        Part part;
-        part.entry = entry;
-        part.stretch = consonantStretchFor (timing.consonant);
-        part.preutterMs = juce::jmax (0.0, entry.preutterMs * part.stretch + timing.preutterMs);
-        part.askedPreutterMs = part.preutterMs;
-        part.overlapMs = entry.overlapMs * part.stretch + timing.overlapMs;
-        return part;
+        return partOf (entry, carve_utau_place ({ entry.offsetMs, entry.consonantMs, entry.cutoffMs, entry.preutterMs, entry.overlapMs },
+                                                toCore (timing), anchorMs,
+                                                previousMs.value_or (std::numeric_limits<double>::quiet_NaN())));
     }
-}
-
-double consonantStretchFor (int consonant)
-{
-    return std::pow (2.0, juce::jlimit (-100, 100, consonant) / 100.0);
 }
 
 AskedEdges askedEdges (const OtoEntry& entry, double anchorMs, const Timing& timing)
 {
-    // As placed() asks for them, before scaleToPrevious.
-    const auto stretch = consonantStretchFor (timing.consonant);
-    const auto preutterMs = juce::jmax (0.0, entry.preutterMs * stretch + timing.preutterMs);
-
-    AskedEdges edges;
-    edges.startMs = anchorMs - preutterMs;
-    edges.overlapEndMs = edges.startMs + juce::jmax (0.0, entry.overlapMs * stretch + timing.overlapMs);
-    edges.consonantEndMs = edges.startMs + entry.consonantMs * stretch;
-    return edges;
+    const auto part = placed (entry, timing, anchorMs, {});   // nothing before it to shorten it
+    return { part.startMs(), part.startMs() + juce::jmax (0.0, part.overlapMs),
+             part.startMs() + entry.consonantMs * part.stretch };
 }
 
 juce::String lyricOrDefault (const juce::String& lyric)
@@ -131,15 +115,9 @@ namespace
             if (entry == nullptr)
                 continue;
 
-            auto part = placed (*entry, parts.empty() ? note.timing : Timing { note.timing.consonant, 0, 0 });
-            part.anchorMs = phone.anchorMs;
-
-            if (previousAnchor)
-                scaleToPrevious (part.preutterMs, part.overlapMs, phone.anchorMs - *previousAnchor);
-
-            part.fadeInMs = previousAnchor ? juce::jmax (attackMs, part.overlapMs) : attackMs;
+            parts.push_back (placed (*entry, parts.empty() ? note.timing : Timing { note.timing.consonant, 0, 0 }, phone.anchorMs,
+                                     previousAnchor ? std::optional (phone.anchorMs - *previousAnchor) : std::nullopt));
             previousAnchor = phone.anchorMs;
-            parts.push_back (part);
         }
 
         if (parts.empty())
@@ -157,9 +135,7 @@ namespace
 
         if (afterEntry != nullptr)
         {
-            auto after = placed (*afterEntry, note.nextTiming);
-            after.anchorMs = phones.after->anchorMs;
-            scaleToPrevious (after.preutterMs, after.overlapMs, after.anchorMs - last.anchorMs);
+            const auto after = placed (*afterEntry, note.nextTiming, phones.after->anchorMs, phones.after->anchorMs - last.anchorMs);
             last.endMs = after.startMs() + after.overlapMs;
             last.fadeOutMs = juce::jmax (0.0, after.overlapMs);
         }
@@ -195,64 +171,22 @@ Layout layoutNote (const Voicebank& bank, const NoteInput& note)
     if (note.phones)
         return layoutPhones (bank, note);
 
+    const auto lyric = lyricOrDefault (note.lyric), previous = lyricOrDefault (note.previousLyric), next = lyricOrDefault (note.nextLyric);
+    const CarveUtauNote asked { text (lyric), note.pitch, note.lengthMs, toCore (note.timing),
+                                note.hasPrevious, text (previous), note.previousLengthMs,
+                                note.hasNext, text (next), note.nextPitch, note.nextStartMs, toCore (note.nextTiming) };
+    int entries[2] = {};
+    CarvePart parts[2] = {};
+    const auto count = carve_voicebank_lay_out (bank.getCore(), &asked, entries, parts);
+
     Layout layout;
-    const auto lyric = lyricOrDefault (note.lyric);
-    const auto previousLyric = note.hasPrevious ? lyricOrDefault (note.previousLyric) : juce::String();
-    const auto* entry = bank.resolve (lyric, previousLyric, note.pitch);
 
-    if (entry == nullptr)
-        return layout;
+    if (count > 0)
+        layout.main = partOf (*bank.entryAt (entries[0]), parts[0]);
 
-    auto main = placed (*entry, note.timing);
+    if (count > 1)
+        layout.vc = partOf (*bank.entryAt (entries[1]), parts[1]);
 
-    if (note.hasPrevious)
-        scaleToPrevious (main.preutterMs, main.overlapMs, note.previousLengthMs);
-
-    // Where this note's sound ends: under the next note's head when one
-    // follows straight on -- that note's own sound starts its preutterance
-    // before it, and the two overlap by its overlap -- or at its own end,
-    // fading.
-    main.endMs = note.lengthMs;
-    auto fadeOutMs = juce::jmin (releaseMs, note.lengthMs * 0.5);
-
-    if (note.hasNext)
-    {
-        const auto nextLyric = lyricOrDefault (note.nextLyric);
-
-        if (const auto* nextEntry = bank.resolve (nextLyric, lyric, note.nextPitch))
-        {
-            auto next = placed (*nextEntry, note.nextTiming);
-            scaleToPrevious (next.preutterMs, next.overlapMs, note.lengthMs);
-
-            const auto nextSoundStartMs = note.nextStartMs - next.preutterMs;
-            main.endMs = nextSoundStartMs + next.overlapMs;
-            fadeOutMs = juce::jmax (0.0, next.overlapMs);
-
-            // A CVVC bank's VC part, between this note's vowel and the next
-            // one's consonant: its own consonant starts where the next
-            // note's sound does, so the two run on, never in the first half
-            // of the note, which is its vowel's. UTAU's rule shortens it
-            // against the note's own CV, what comes before it.
-            if (const auto* vcEntry = bank.resolveVC (lyric, nextLyric, note.pitch))
-            {
-                auto vc = placed (*vcEntry, {});
-                vc.anchorMs = juce::jmax (nextSoundStartMs, note.lengthMs * 0.5);
-                scaleToPrevious (vc.preutterMs, vc.overlapMs, vc.anchorMs);
-                vc.endMs = juce::jmax (vc.anchorMs, nextSoundStartMs + next.overlapMs);
-                vc.fadeInMs = juce::jmax (attackMs, vc.overlapMs);
-                vc.fadeOutMs = juce::jmax (attackMs, next.overlapMs);
-
-                main.endMs = vc.startMs() + vc.overlapMs;
-                fadeOutMs = juce::jmax (0.0, vc.overlapMs);
-                layout.vc = vc;
-            }
-        }
-    }
-
-    main.endMs = juce::jmax (main.endMs, 10.0);
-    main.fadeInMs = note.hasPrevious ? juce::jmax (attackMs, main.overlapMs) : attackMs;
-    main.fadeOutMs = fadeOutMs;
-    layout.main = main;
     return layout;
 }
 

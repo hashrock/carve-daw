@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <carve_singing.h>
 #include <juce_core/juce_core.h>
 
 // What every fuzz target in fuzz/targets shares. Each target is one
@@ -34,6 +35,10 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size);
 
 namespace carve::fuzz
 {
+
+// carve-core's C interface catches a panic and answers as for nothing, which
+// would hide the bug from the fuzzer: here it stops the run, as a crash does.
+inline const bool panicsStopTheRun = (carve_abort_on_panic(), true);
 
 inline juce::String utf8 (const std::uint8_t* data, size_t size)
 {

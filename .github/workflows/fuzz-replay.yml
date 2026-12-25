@@ -12,6 +12,8 @@ on:
       - fuzz/**
       - patches/**
       - carve-core/src/instruments/sfz.rs
+      - carve-core/src/singing/**
+      - carve-core/src/ffi_singing.rs
       - src/model/**
       - src/voice/**
       - src/visual/**

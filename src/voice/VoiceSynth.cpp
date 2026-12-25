@@ -80,11 +80,9 @@ namespace
         return mono;
     }
 
-    // Where an entry's sound ends, in ms from the start of the file.
-    double cutoffEndMs (const OtoEntry& entry, double fileLengthMs)
+    CarveOto timesOf (const OtoEntry& entry)
     {
-        const auto end = entry.cutoffMs < 0.0 ? entry.offsetMs - entry.cutoffMs : fileLengthMs - entry.cutoffMs;
-        return entry.endLimitMs > 0.0 ? juce::jmin (end, entry.endLimitMs) : end;
+        return { entry.offsetMs, entry.consonantMs, entry.cutoffMs, entry.preutterMs, entry.overlapMs };
     }
 
     double fileLengthMsOf (const juce::File& file)
@@ -224,13 +222,11 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     // and takes that much off the fixed (consonant) part, so the note still
     // lands on the same point of the recording.
     const auto stretch = juce::jlimit (0.25, 4.0, request.consonantStretch);
-    const auto shift = juce::jmax (0.0, entry.preutterMs - request.preutterMs / stretch);
-    const auto startMs = entry.offsetMs + shift;
-    const auto endMs = juce::jmax (startMs + 2.0 * framePeriodMs, cutoffEndMs (entry, fileLengthMs));
+    const auto region = carve_oto_region (timesOf (entry), request.preutterMs, stretch, entry.endLimitMs, fileLengthMs);
 
     int fs = 44100;
     double unusedLength = 0.0;
-    const auto x = readRegion (entry.file, startMs, endMs, fs, unusedLength, error);
+    const auto x = readRegion (entry.file, region.from_ms, region.to_ms, fs, unusedLength, error);
 
     if (x.size() < (size_t) (fs * 3 * framePeriodMs / 1000.0))
     {
@@ -240,7 +236,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         return std::nullopt;
     }
 
-    const auto analysis = analyseCached (entry.file, startMs, endMs, x, fs, error);
+    const auto analysis = analyseCached (entry.file, region.from_ms, region.to_ms, x, fs, error);
 
     if (analysis == nullptr)
     {
@@ -265,7 +261,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
 
     CarveSungNote note {};
     note.stretch = stretch;
-    note.consonant_ms = juce::jmax (0.0, entry.consonantMs - shift);
+    note.consonant_ms = region.consonant_ms;
     note.length_ms = request.lengthMs;
     note.preutter_ms = request.preutterMs;
     note.anchor_ms = request.anchorMs;
@@ -313,7 +309,7 @@ std::optional<RawSample> readRawSample (const OtoEntry& entry, juce::String& err
 
     int fs = 44100;
     double unusedLength = 0.0;
-    const auto x = readRegion (entry.file, entry.offsetMs, cutoffEndMs (entry, fileLengthMs), fs, unusedLength, error);
+    const auto x = readRegion (entry.file, entry.offsetMs, carve_oto_end_ms (timesOf (entry), entry.endLimitMs, fileLengthMs), fs, unusedLength, error);
 
     if (x.empty())
         return std::nullopt;

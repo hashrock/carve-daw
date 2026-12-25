@@ -91,9 +91,9 @@ node check.mjs www/carve_web.wasm /tmp/n.f32 carveWavetable "Bass: Reese" 48000
 - **Web**: `carve-render --dump-web-generators` が表を `generators.json` の `layout` に書き出し、`www/layout.js` がアプリと同じ寸法で描く (つまみの描き方は `RotaryDial::paint` を写した)。表のある型は、playground でもスライダーの代わりにこのパネルが出る。
 - **ヘルプ**: `www/help/<ページ>/index.html` が 1 型 1 ページ。左に記事、右にその型のパネル (`help/help.js`)。記事の中の `<button data-set='{"kickDecay":1.4}' data-play="36">` は、押すとつまみを動かして鳴らす。ページの名前は表の `helpPage` に書き、アプリのプリセットの帯の「?」がそのページを開く (`src/app/HelpLink.h`)。
 - **UTAU のページ** (`www/help/utau/`、2026-12-24): このページだけ `help.js` を使わず、自前のパネル (`panel.js`) を持つ。ボイスバンクは配れないので、見る人のパソコンのフォルダーを `<input webkitdirectory>` で選んでもらい、ブラウザーの中だけで読む (どこにも送らない)。
-  - `voicebank.js`: oto.ini (Shift_JIS / UTF-8)、prefix.map、WAV の読み込みと、録音の選び方・並べ方。アプリの `Voicebank.cpp` と `UtauLayout.cpp` の日本語の部分 (単独音、連続音、CVVC) を JS に移したもの。英語 (ARPAsing) と韓国語のバンクは、見分けて「歌えません」と出すだけ。
-  - `src/utau.rs`: ページの頼み (JSON) を読んで carve-core に渡すだけ。1 ノートの合成 (`carve_core::singing::utau`)、高さの線 (`carve_core::singing::pitch`)、重ね方 (`carve_core::instruments::utau`) は、どれもアプリと同じもの。`worker.js` がノートを Web Worker で合成し、`panel.js` がつないで鳴らす。
-  - `voicebank.js` はアプリの C++ と 2 つの実装になっている。どちらかの規則 (録音の選び方、並べ方) を変えたら、もう片方も直す。移したときは、連続音のバンクと、それから作った小さな CVVC のバンクで、8 ノートのフレーズを 3 通りのつまみで歌わせて比べた。並べ方はすべて一致し、音の差は最大 -156 dBFS。この比較は手元で 1 度しただけで、CI では回らない。
+  - `voicebank.js`: フォルダーから oto.ini、prefix.map、character.txt、character.yaml を探し、文字コード (Shift_JIS / UTF-8) を直して渡す。WAV の読み込みも。英語 (ARPAsing) と韓国語のバンクは、見分けて「歌えません」と出すだけ。
+  - `src/utau.rs`: ページの頼み (JSON) を読んで carve-core に渡すだけ。ボイスバンクの読み取りと録音の選び方 (`carve_core::singing::voicebank`)、並べ方 (`carve_core::singing::layout`)、1 ノートの合成 (`carve_core::singing::utau`)、高さの線 (`carve_core::singing::pitch`)、重ね方 (`carve_core::instruments::utau`) は、どれもアプリと同じもの。`worker.js` がノートを Web Worker で合成し、`panel.js` がつないで鳴らす。
+  - 録音の選び方、並べ方、合成はアプリと同じ 1 つの実装なので、carve-core を直せば両方が変わる。ページだけにあるのは、文字を NFC にそろえること (macOS のファイル名が「が」を 2 文字で書くため) と、フォルダーの並べ方。
   - `check.mjs` は、その場で作った小さなバンクを、ページと同じコードで読んで歌わせる。
 - **公開**: サイト全体を出す `.github/workflows/pages.yml` が、紹介ページ (`website/`) の下の `docs/` に `www/` と wasm を置いて GitHub Pages に出す。https://hashrock.github.io/carve-daw/docs/ が playground、`/docs/help/<ページ>/` がヘルプ。Pages の公開はサイト全体の置き換えなので、ワークフローを分けると紹介ページと更新フィードが消える (2026-12-13 に一度消えた)。公開されるのは `www/` の中身だけで、`generators.json` はアプリの工場出荷のプリセットとパラメーターの表だけを持つ。
 - **確かめ方**: アプリ側は `carve-playground --story LayoutPage` (表から作ったパネルを、エンジンなしの値で出す)。Web 側はこのページを開いて比べる。

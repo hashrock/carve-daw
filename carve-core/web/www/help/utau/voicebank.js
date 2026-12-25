@@ -1,11 +1,12 @@
-// A UTAU voicebank read in the page, from files the visitor chose: its
-// oto.ini files and prefix.map, which recording sings a lyric, and where each
-// recording of a phrase falls. The app's rules, from src/voice/Voicebank.cpp
-// and src/voice/UtauLayout.cpp, for Japanese banks (single sounds, connected
-// ones and CVVC); an English or a Korean one is only recognised, to say so.
+// A UTAU voicebank read in the page, from files the visitor chose. What is
+// here finds the files and decodes them; carve-core (utau.rs, through
+// singer.js) reads their text, and picks and places the recordings, as it does
+// for the app. For Japanese banks (single sounds, connected ones and CVVC); an
+// English or a Korean one is only recognised, to say so.
 //
 // No DOM here: check.mjs runs it in node.
 
+// Names are compared as text, and macOS writes が as two characters.
 const nfc = (s) => s.normalize("NFC");
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
@@ -18,134 +19,53 @@ export function decodeText(bytes) {
   }
 }
 
-const VOWELS = {
-  a: "あかさたなはまやらわがざだばぱぁゃゎゕ",
-  i: "いきしちにひみりゐぎじぢびぴぃ",
-  u: "うくすつぬふむゆるぐずづぶぷぅゅゔ",
-  e: "えけせてねへめれゑげぜでべぺぇゖ",
-  o: "おこそとのほもよろをごぞどぼぽぉょ",
-  n: "ん",
+const problems = {
+  arpasing: "英語 (ARPAsing) のボイスバンクです。このページで歌えるのは日本語のボイスバンクだけです。アプリでは歌えます。",
+  korean: "韓国語のボイスバンクです。このページで歌えるのは日本語のボイスバンクだけです。アプリでは歌えます。",
 };
-const toHiragana = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-
-// The vowel a lyric ends on ("a".."o", "n" for ん), or "".
-export function vowelOf(lyric) {
-  const text = lyric.trim();
-  if (/^[a-z]+$/i.test(text)) return /[aeioun]$/i.test(text) ? text.at(-1).toLowerCase() : "";
-  const last = [...toHiragana(text)].filter((c) => c !== "ー" && c !== "っ").at(-1);
-  return Object.keys(VOWELS).find((v) => last && VOWELS[v].includes(last)) ?? "";
-}
-
-// Romaji and the kana it spells: "row: a i u e o", "." for none.
-const ROMAJI = new Map();
-for (const line of `
-  k かきくけこ|g がぎぐげご|s さしすせそ|z ざじずぜぞ|t たちつてと|d だぢづでど|n なにぬねの|h はひふへほ|b ばびぶべぼ
-  p ぱぴぷぺぽ|m まみむめも|r らりるれろ|y や.ゆ.よ|w わ...を`.split(/[\n|]/)) {
-  const [row, kana] = line.trim().split(" ");
-  if (kana) [...kana].forEach((k, i) => k !== "." && ROMAJI.set(row + "aiueo"[i], k));
-}
-for (const [row, first] of Object.entries({ ky: "き", gy: "ぎ", sh: "し", sy: "し", j: "じ", jy: "じ", zy: "じ", ch: "ち", ty: "ち", cy: "ち", dy: "ぢ", ny: "に", hy: "ひ", by: "び", py: "ぴ", my: "み", ry: "り" })) {
-  ROMAJI.set(row + "a", first + "ゃ").set(row + "u", first + "ゅ").set(row + "o", first + "ょ");
-  if (!["sy", "jy", "zy", "ty", "cy", "dy"].includes(row)) ROMAJI.set(row + "e", first + "ぇ");
-}
-for (const pair of "a:あ i:い u:う e:え o:お shi:し chi:ち tsu:つ fu:ふ ji:じ fa:ふぁ fi:ふぃ fe:ふぇ fo:ふぉ va:ゔぁ vi:ゔぃ vu:ゔ ve:ゔぇ vo:ゔぉ wi:うぃ we:うぇ ye:いぇ tsa:つぁ tsi:つぃ tse:つぇ tso:つぉ thi:てぃ dhi:でぃ twu:とぅ dwu:どぅ".split(" ")) ROMAJI.set(...pair.split(":"));
-
-// "" for anything that is not romaji.
-export function romajiToKana(lyric) {
-  let rest = lyric.trim().toLowerCase();
-  if (!/^[a-z'-]+$/.test(rest)) return "";
-  let kana = "";
-  while (rest) {
-    const size = [3, 2, 1].find((n) => rest.length >= n && ROMAJI.has(rest.slice(0, n)));
-    if (size) {
-      kana += ROMAJI.get(rest.slice(0, size));
-      rest = rest.slice(size);
-    } else if (rest[0] === "n") {
-      kana += "ん";
-      rest = rest.slice(rest[1] === "n" || rest[1] === "'" ? 2 : 1);
-    } else if (rest[0] === rest[1] && rest[0] !== "-") {
-      kana += "っ";
-      rest = rest.slice(1);
-    } else if (rest[0] === "-") {
-      kana += "ー";
-      rest = rest.slice(1);
-    } else {
-      return "";
-    }
-  }
-  return kana;
-}
-
-// The names a lyric's first consonant goes by in a CVVC bank, likeliest first.
-export function consonantsOf(lyric) {
-  const kana = toHiragana(romajiToKana(lyric) || lyric.trim());
-  const syllable = kana.match(/^.[ゃゅょぁぃぅぇぉ]*/u)?.[0];
-  if (!syllable) return [];
-  if (syllable === "ん") return ["n"];
-  const found = [...new Set([...ROMAJI].filter(([, k]) => k === syllable).map(([r]) => r.slice(0, -1)).filter(Boolean))];
-  const preferred = (c) => ["sh", "ch", "ts", "j", "f"].includes(c);
-  found.sort((a, b) => preferred(b) - preferred(a) || b.length - a.length);
-  return [...new Set([...found, ...found.filter((c) => c.length > 1 && c.endsWith("y")).map((c) => c.slice(0, -1))])];
-}
-
-export function midiNoteFromName(name) {
-  const m = name.trim().toUpperCase().match(/^([A-G])(#?)(-?\d+)$/);
-  if (!m) return -1;
-  const note = (Number(m[3]) + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0);
-  return note >= 0 && note <= 127 ? note : -1;
-}
 
 export class Voicebank {
   name = "";
-  aliases = new Map(); // alias -> { alias, path, offset, consonant, cutoff, preutter, overlap } in ms
+  entries = []; // { alias, path, offset, consonant, cutoff, preutter, overlap }, in ms
+  problem = ""; // why the page cannot sing it
   #files = new Map(); // path, without case -> the file
-  #registers = []; // midi note -> [prefix, suffix]
+  #singer;
+  #bank;
 
   // `files` is [{ path, file }], the path from the chosen folder down, and a
-  // file anything with arrayBuffer().
-  static async load(files) {
+  // file anything with arrayBuffer(). free() lets the bank go.
+  static async load(singer, files) {
     const bank = new Voicebank();
     const sorted = files.map(({ path, file }) => ({ path: nfc(path), file }));
     for (const { path, file } of sorted) bank.#files.set(path.toLowerCase(), file);
 
     const root = sorted[0]?.path.split("/")[0] ?? "";
-    const at = (path) => bank.#files.get(path.toLowerCase());
-    const read = async (file) => decodeText(new Uint8Array(await file.arrayBuffer()));
-
-    bank.name = root;
-    const character = at(`${root}/character.txt`);
-    if (character) bank.name = (await read(character)).match(/^\s*name=(.*\S)/im)?.[1].trim() || root;
+    const read = async (file) => (file ? nfc(decodeText(new Uint8Array(await file.arrayBuffer()))) : "");
+    const text = (name) => read(bank.#files.get(`${root}/${name}`.toLowerCase()));
+    bank.name = singer.nameIn(await text("character.txt")) || root;
 
     // The folder's own first, then its subfolders' by name, each with its
     // own subfolders after it; two levels down at most.
     const folderOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
     const otos = sorted.filter(({ path }) => /\/oto\.ini$/i.test(path) && path.split("/").length <= 4);
     otos.sort((a, b) => folderOf(a.path).localeCompare(folderOf(b.path), "ja", { numeric: true }));
-    for (const { path, file } of otos) bank.#addOto(folderOf(path), await read(file));
 
-    const map = at(`${root}/prefix.map`);
-    if (map) {
-      for (const line of (await read(map)).split(/\r?\n/)) {
-        const [name, prefix = "", suffix = ""] = line.split("\t");
-        const note = midiNoteFromName(name);
-        if (note >= 0) bank.#registers[note] = [nfc(prefix), nfc(suffix)];
-      }
-    }
+    bank.#singer = singer;
+    bank.#bank = singer.readBank({
+      otos: await Promise.all(otos.map(({ file }) => read(file))),
+      prefixMap: await text("prefix.map"),
+      characterYaml: await text("character.yaml"),
+    });
+    const { kind, entries } = singer.describe(bank.#bank);
+    bank.entries = entries.map(({ oto, wav, ...entry }) => ({ ...entry, path: folderOf(otos[oto].path) + wav }));
+    bank.problem = entries.length ? problems[kind] ?? ""
+      : "oto.ini が見つかりませんでした。oto.ini の入っているフォルダー (またはその上のフォルダー) を選んでください。zip のままのときは、先に展開してください。";
     return bank;
   }
 
-  #addOto(folder, text) {
-    for (const line of text.split(/\r?\n/)) {
-      const equals = line.indexOf("=");
-      if (equals <= 0) continue;
-      const path = folder + nfc(line.slice(0, equals).trim()).replaceAll("\\", "/");
-      const fields = line.slice(equals + 1).split(",");
-      // No alias means the file's own name, as a plain CV bank has it.
-      const alias = nfc(fields[0].trim()) || path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]*$/, "");
-      const [offset, consonant, cutoff, preutter, overlap] = [1, 2, 3, 4, 5].map((i) => parseFloat(fields[i]) || 0);
-      // The first of a repeated alias wins, as in UTAU.
-      if (!this.aliases.has(alias)) this.aliases.set(alias, { alias, path, offset, consonant, cutoff, preutter, overlap });
-    }
+  free() {
+    this.#singer.freeBank(this.#bank);
+    this.#bank = 0;
   }
 
   // The recording an entry names, or undefined if the folder lacks it.
@@ -153,146 +73,14 @@ export class Voicebank {
     return this.#files.get(entry.path.toLowerCase());
   }
 
-  // Why the page cannot sing it, or "".
-  get problem() {
-    if (!this.aliases.size) return "oto.ini が見つかりませんでした。oto.ini の入っているフォルダー (またはその上のフォルダー) を選んでください。zip のままのときは、先に展開してください。";
-    const has = (...names) => [48, 55, 60, 67, 72].some((n) => names.every((a) => this.lookup(a, n)));
-    if (has("hh ah") || has("- hh")) return "英語 (ARPAsing) のボイスバンクです。このページで歌えるのは日本語のボイスバンクだけです。アプリでは歌えます。";
-    if (has("geu", "geo", "eu g", "eo g")) return "韓国語のボイスバンクです。このページで歌えるのは日本語のボイスバンクだけです。アプリでは歌えます。";
-    return "";
+  // The parts that sing each of `notes` ([{ lyric, midi, lengthMs }], each
+  // straight after the one before), in ms from the note's start: the note's
+  // own recording, then a CVVC bank's step into the next. None where the bank
+  // cannot sing it.
+  layOut(notes) {
+    const asked = notes.map(({ lyric, midi, lengthMs }) => ({ lyric: nfc(lyric), midi, lengthMs }));
+    return this.#singer.layOut(this.#bank, asked).map((parts) => parts.map((part) => ({ ...part, entry: this.entries[part.entry] })));
   }
-
-  // An alias in the note's register (prefix.map), or without one.
-  lookup(alias, midi) {
-    const [prefix, suffix] = this.#registers[clamp(midi, 0, 127)] ?? ["", ""];
-    return this.aliases.get(prefix + alias + suffix) ?? this.aliases.get(alias);
-  }
-
-  // The recording that sings `lyric`; `previous` is the lyric it follows
-  // straight on from, "" at the start of a phrase.
-  resolve(lyric, previous, midi) {
-    lyric = nfc(lyric.trim());
-    if (!lyric) return undefined;
-    const written = (text) => {
-      const vowel = vowelOf(previous);
-      const names = text.includes(" ") ? [text] : [];
-      if (!previous) names.push(`- ${text}`);
-      else if (vowel) names.push(`${vowel} ${text}`);
-      names.push(text, `- ${text}`, `* ${text}`);
-      for (const name of names) {
-        const entry = this.lookup(name, midi);
-        if (entry) return entry;
-      }
-    };
-    const kana = romajiToKana(lyric);
-    return written(lyric) ?? (kana ? written(kana) : undefined);
-  }
-
-  // A CVVC bank's step from `lyric`'s vowel into `next`'s consonant.
-  resolveVC(lyric, next, midi) {
-    lyric = lyric.trim();
-    next = nfc(next.trim());
-    const vowel = vowelOf(lyric);
-    if (!vowel || !next || lyric.includes(" ") || next.includes(" ")) return undefined;
-    // A connected recording of the two carries the consonant already.
-    if ([next, romajiToKana(next)].some((t) => t && this.lookup(`${vowel} ${t}`, midi))) return undefined;
-    for (const c of consonantsOf(next)) {
-      const entry = this.lookup(`${vowel} ${c}`, midi);
-      if (entry) return entry;
-    }
-  }
-}
-
-//==============================================================================
-// Where the recordings of a phrase fall (utau::layoutNote).
-
-const RELEASE_MS = 30, ATTACK_MS = 5;
-
-// UTAU's rule after a short sound: at most half of it is taken.
-function scaleToPrevious(part, previousMs) {
-  const taken = part.preutter - part.overlap, allowed = previousMs * 0.5;
-  if (taken > allowed && taken > 0) {
-    const factor = Math.max(0, allowed / taken);
-    part.preutter *= factor;
-    part.overlap *= factor;
-  }
-}
-
-const placed = (entry) => ({ entry, anchor: 0, preutter: Math.max(0, entry.preutter), overlap: entry.overlap, end: 0, fadeIn: 0, fadeOut: 0 });
-
-// The parts that sing note `i` of `notes` ([{ lyric, midi, startMs, lengthMs }],
-// each straight after the one before), in ms from the note's start: the
-// note's own recording, then a CVVC bank's step into the next. Empty when the
-// bank cannot sing it.
-export function layoutNote(bank, notes, i) {
-  const note = notes[i], previous = notes[i - 1], next = notes[i + 1];
-  const entry = bank.resolve(note.lyric, previous?.lyric ?? "", note.midi);
-  if (!entry) return [];
-
-  const main = placed(entry);
-  if (previous) scaleToPrevious(main, previous.lengthMs);
-  main.end = note.lengthMs;
-  main.fadeOut = Math.min(RELEASE_MS, note.lengthMs * 0.5);
-  main.fadeIn = previous ? Math.max(ATTACK_MS, main.overlap) : ATTACK_MS;
-  const parts = [main];
-
-  const nextEntry = next && bank.resolve(next.lyric, note.lyric, next.midi);
-  if (nextEntry) {
-    const head = placed(nextEntry);
-    scaleToPrevious(head, note.lengthMs);
-    const headStart = note.lengthMs - head.preutter;
-    main.end = headStart + head.overlap;
-    main.fadeOut = Math.max(0, head.overlap);
-
-    const vcEntry = bank.resolveVC(note.lyric, next.lyric, note.midi);
-    if (vcEntry) {
-      const vc = placed(vcEntry);
-      vc.anchor = Math.max(headStart, note.lengthMs * 0.5);
-      scaleToPrevious(vc, vc.anchor);
-      vc.end = Math.max(vc.anchor, headStart + head.overlap);
-      vc.fadeIn = Math.max(ATTACK_MS, vc.overlap);
-      vc.fadeOut = Math.max(ATTACK_MS, head.overlap);
-      main.end = vc.anchor - vc.preutter + vc.overlap;
-      main.fadeOut = Math.max(0, vc.overlap);
-      parts.push(vc);
-    }
-  }
-  main.end = Math.max(main.end, 10);
-  return parts;
-}
-
-// A part as utau.rs's `sing` asks for it (UtauSinger::prepareAfresh and the
-// head of renderNote): the stretch of the recording to cut out, and how to
-// sing it. `style` is the knobs (VoiceStyle).
-export function requestFor(part, notes, i, style, fileMs) {
-  const { entry } = part, note = notes[i], previous = notes[i - 1], next = notes[i + 1];
-  // A shortened preutterance enters the recording later by the same amount.
-  const shift = Math.max(0, Math.max(0, entry.preutter) - part.preutter);
-  const from = entry.offset + shift;
-  const to = Math.max(from + 10, entry.cutoff < 0 ? entry.offset - entry.cutoff : fileMs - entry.cutoff);
-  const lengthMs = Math.max(10, part.preutter + part.end - part.anchor);
-  return {
-    from, to,
-    request: {
-      stretch: 1, consonantMs: Math.max(0, entry.consonant - shift), lengthMs,
-      preutterMs: part.preutter, anchorMs: part.anchor,
-      fadeInMs: Math.max(0, part.fadeIn), fadeOutMs: Math.min(part.fadeOut, lengthMs), gain: 1,
-      ...lineOf(notes, i, style),
-      gender: style.gender, breath: style.breath, brightness: style.brightness,
-      modulation: style.modulation, normalize: style.normalize,
-    },
-  };
-}
-
-// What the note's pitch line depends on: all utau.rs's cu_line needs.
-export function lineOf(notes, i, style) {
-  const note = notes[i], before = notes[i - 1]?.midi ?? null, after = notes[i + 1]?.midi ?? null;
-  return {
-    midi: note.midi, fromMidi: before, beforeMidi: before, afterMidi: after, nextMidi: after,
-    nextStartMs: note.lengthMs, noteLengthMs: note.lengthMs,
-    portamento: style.portamento, vibrato: style.vibrato, vibratoRate: style.vibratoRate,
-    overshoot: style.overshoot, scoop: style.scoop, snap: style.snap,
-  };
 }
 
 //==============================================================================

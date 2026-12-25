@@ -1,11 +1,11 @@
 #pragma once
 
-#include <array>
-#include <map>
 #include <memory>
 #include <vector>
 
 #include <juce_core/juce_core.h>
+
+struct CarveVoicebank;
 
 namespace carve::voice
 {
@@ -59,7 +59,9 @@ juce::StringArray consonantsOf (const juce::String& lyric);
 // A voicebank: every oto.ini under its folder, merged. A singer's folder
 // usually holds several banks -- single-sound (CV), connected (VCV), extras
 // -- each in a subfolder with its own oto.ini, and a lyric is sung from
-// whichever has the best alias for it (see resolve).
+// whichever has the best alias for it (see resolve). carve-core reads the
+// files' text and picks the recordings (carve-core/src/singing/voicebank.rs);
+// what is here finds the files and decodes them.
 class Voicebank
 {
 public:
@@ -134,17 +136,20 @@ public:
     // played from: the bank's plain "あ" (a Korean one's "a"), or failing that its first alias.
     const OtoEntry* getPreviewEntry() const;
 
+    // carve-core's side of it, for what else asks it (UtauLayout), and the
+    // entry one of its numbers is: nullptr for -1.
+    const CarveVoicebank* getCore() const   { return core.get(); }
+    const OtoEntry* entryAt (int number) const;
+
 private:
-    const OtoEntry* resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
-    void addOto (const juce::File& otoFile);
-    bool readPrefixMap (const juce::File&);   // false: not there, or nothing in it
-    void useSubbanks (const juce::String& characterYaml);
+    struct FreeCore  { void operator() (CarveVoicebank*) const; };
+
     void limitDiphonesToTheirSounds();
 
     juce::File folder;
     juce::String name;
-    std::map<juce::String, OtoEntry> entries;
-    std::array<std::pair<juce::String, juce::String>, 128> prefixMap;   // by MIDI note: prefix, suffix
+    std::unique_ptr<CarveVoicebank, FreeCore> core;
+    std::vector<OtoEntry> entries;   // by carve-core's numbers
     static juce::Array<juce::File> otoFilesIn (const juce::File& folder);
     static juce::String signatureOf (const juce::File& folder, const juce::Array<juce::File>& otoFiles);
 

@@ -1,6 +1,6 @@
 # libFuzzer dictionary for the voicebank target: the file separator the
 # target splits its input on, and what oto.ini, prefix.map, character.txt and
-# character.yaml are made of (src/voice/Voicebank.cpp).
+# character.yaml are made of (carve-core/src/singing/voicebank.rs).
 "\x00\x00"
 ".wav="
 "\x0d\x0a"

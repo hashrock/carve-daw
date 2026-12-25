@@ -1,14 +1,14 @@
 // The UTAU help page's panel: a voicebank from the visitor's own disk, sung
-// as the app sings it. voicebank.js reads the bank and lays the phrase out,
-// the workers sing its notes (utau.rs, in carve_web.wasm), and the phrase is
-// played whole. Nothing the visitor chooses leaves the page.
+// as the app sings it. voicebank.js finds the bank's files, utau.rs (in
+// carve_web.wasm) lays the phrase out on it, the workers sing its notes with
+// the same, and the phrase is played whole. Nothing the visitor chooses leaves the page.
 //
 // As in the app, the notes are sung ahead of time, whenever something about
 // them changes, and one that did not change keeps its sound.
 
 import { renderControls } from "../../controls.js";
 import { compileWasm } from "../../audio.js";
-import { Voicebank, layoutNote, requestFor, lineOf, readWav, cut } from "./voicebank.js";
+import { Voicebank, readWav, cut } from "./voicebank.js";
 import { Singer } from "./singer.js";
 
 const el = (id) => document.getElementById(id);
@@ -127,7 +127,7 @@ async function prepare() {
         continue;
       }
       if (mine !== pass) return null;
-      const { from, to, request } = requestFor(part, notes, i, voice, wav.ms);
+      const { from, to, request } = singer.requestFor(part, notes, i, voice, wav.ms);
       const region = `${singing.serial}|${part.entry.path}|${from}|${to}`;
       wanted.push({ note, part, key: `${region}|${JSON.stringify(request)}`, job: { key: region, samples: cut(wav, from, to), rate: wav.rate, request } });
     }
@@ -191,7 +191,8 @@ function layOut() {
     note.lengthMs = note.beats * beatMs;
     startMs += note.lengthMs;
   });
-  notes.forEach((note, i) => { note.parts = bank ? layoutNote(bank, notes, i) : []; });
+  const parts = bank?.layOut(notes);
+  notes.forEach((note, i) => { note.parts = parts?.[i] ?? []; });
 }
 
 function chooseMelody(name) {
@@ -322,7 +323,7 @@ function drawRoll() {
   g.beginPath();
   notes.forEach((note, i) => {
     const step = 5, count = Math.ceil(note.lengthMs / step) + 1;
-    singer.line(lineOf(notes, i, voice), 0, step, count).forEach((midi, k) => {
+    singer.line(notes, i, voice, 0, step, count).forEach((midi, k) => {
       const px = x(note.startMs + Math.min(k * step, note.lengthMs));
       if (i === 0 && k === 0) g.moveTo(px, y(midi));
       else g.lineTo(px, y(midi));
@@ -446,16 +447,18 @@ async function loadBank(files) {
   pass++;
   clearTimeout(waiting);
   try {
-    const loaded = await Voicebank.load(files);
+    const loaded = await Voicebank.load(singer, files);
     if (loaded.problem) {
+      loaded.free();
       status(loaded.problem, true);
       return;
     }
     // Its own sounds from here on, whatever its files are called.
     loaded.serial = ++serial;
     recordings.clear();
+    bank?.free();
     bank = loaded;
-    el("singer").textContent = `${bank.name} (${bank.aliases.size} 音)`;
+    el("singer").textContent = `${bank.name} (${bank.entries.length} 音)`;
     status("");
     changed();
   } catch (e) {

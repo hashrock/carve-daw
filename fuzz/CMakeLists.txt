@@ -4,7 +4,7 @@
 # a .ust, a MIDI file, a GIF, a UTAU voicebank's text files, an .sfz -- each behind
 # one LLVMFuzzerTestOneInput in targets/. None of them reaches the engine,
 # so, like carve-tests, they link the JUCE modules they need and the model
-# sources they read, and not carve-core.
+# sources they read; and carve-core, which some of them ask.
 #
 # Each target is built twice:
 #
@@ -121,7 +121,7 @@ target_link_libraries(carve-fuzz-sources
     PUBLIC
         carve-fuzz-juce
         carve-instrument-data
-        carve-core-rust-lib   # reads English lyrics; plays the SFZ target's instrument
+        carve-core-rust-lib   # reads lyrics and voicebanks; plays the SFZ target's instrument
     PRIVATE
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

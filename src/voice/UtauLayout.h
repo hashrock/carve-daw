@@ -11,9 +11,10 @@
 // Where a UTAU singer's recordings sit around one of its notes: which oto.ini
 // entries sing it, where each one's sound starts and ends, where its
 // consonant gives way to its vowel, and how it overlaps the sound before.
-// One definition, used by the singer (UtauPlugin), which synthesises and
-// triggers the parts where this says, and by the piano roll's phoneme band,
-// which draws them -- so what is drawn is what is sung.
+// One definition, carve-core's (carve-core/src/singing/layout.rs), used by the
+// singer (UtauPlugin), which synthesises and triggers the parts where this
+// says, and by the piano roll's phoneme band, which draws them -- so what is
+// drawn is what is sung.
 //
 // Times are in ms from the note's start; negative is before it.
 namespace carve::voice::utau
@@ -91,10 +92,6 @@ struct AskedEdges
 
 AskedEdges askedEdges (const OtoEntry&, double anchorMs, const Timing&);
 
-// How much longer the consonant is sung for a consonant offset (-100..100):
-// 0.5x to 2x, UTAU's consonant velocity.
-double consonantStretchFor (int consonant);
-
 struct Layout
 {
     std::optional<Part> main;            // nothing: the bank cannot sing the lyric
@@ -110,10 +107,5 @@ Layout layoutNote (const Voicebank&, const NoteInput&);
 // Every note's recordings for a bank that singsPhones(), the notes in singing
 // order: an English one's (voice::arpasing) or a Korean one's (voice::korean).
 std::vector<arpasing::NotePhones> phonesFor (const Voicebank&, const std::vector<arpasing::SungNote>&);
-
-// A note left to fade with nothing after it does so over this long, at most
-// half the note; one with nothing before it fades in over attackMs.
-constexpr double releaseMs = 30.0;
-constexpr double attackMs = 5.0;
 
 } // namespace carve::voice::utau

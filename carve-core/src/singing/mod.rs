@@ -2,5 +2,8 @@
 //! how it is laid out and sung.
 
 pub mod english;
+pub mod kana;
+pub mod layout;
 pub mod pitch;
 pub mod utau;
+pub mod voicebank;
