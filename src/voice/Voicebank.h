@@ -68,7 +68,8 @@ public:
     static std::shared_ptr<const Voicebank> load (const juce::File& folder, juce::String& error);
 
     // The same, but shared: two generators singing from one voicebank parse
-    // its files once. A folder whose oto.ini files changed since is read again.
+    // its files once. A folder whose oto.ini files, prefix.map or
+    // character.yaml changed since is read again.
     static std::shared_ptr<const Voicebank> loadShared (const juce::File& folder, juce::String& error);
 
     // The name from character.txt, or the folder's name.
@@ -91,8 +92,9 @@ public:
     //   - starting a phrase: "- <lyric>"
     //   - "<lyric>", then "- <lyric>", then "* <lyric>"
     //
-    // Each is tried with the pitch's prefix/suffix from prefix.map first (the
-    // bank's recordings for that register), then without. A lyric in romaji
+    // Each is tried with the pitch's prefix/suffix first (the bank's
+    // recordings for that register: prefix.map, or for a bank without one
+    // character.yaml's subbanks), then without. A lyric in romaji
     // that finds nothing is tried again as the kana it spells. Nothing when
     // none of them is there.
     const OtoEntry* resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
@@ -119,7 +121,7 @@ public:
     // (utau::phonesFor), not one found for each lyric.
     bool singsPhones() const   { return arpasing || korean; }
 
-    // An alias in the note's register (prefix.map), or without one.
+    // An alias in the note's register (prefix.map or subbanks), or without one.
     const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
 
     // The recording for the step from `previous` into `symbol` (ARPAbet;
@@ -135,7 +137,8 @@ public:
 private:
     const OtoEntry* resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
     void addOto (const juce::File& otoFile);
-    void readPrefixMap (const juce::File&);
+    bool readPrefixMap (const juce::File&);   // false: not there, or nothing in it
+    void useSubbanks (const juce::String& characterYaml);
     void limitDiphonesToTheirSounds();
 
     juce::File folder;
@@ -143,9 +146,9 @@ private:
     std::map<juce::String, OtoEntry> entries;
     std::array<std::pair<juce::String, juce::String>, 128> prefixMap;   // by MIDI note: prefix, suffix
     static juce::Array<juce::File> otoFilesIn (const juce::File& folder);
-    static juce::String signatureOf (const juce::Array<juce::File>& otoFiles);
+    static juce::String signatureOf (const juce::File& folder, const juce::Array<juce::File>& otoFiles);
 
-    juce::String signature;   // every oto.ini's path and time, to tell a changed bank
+    juce::String signature;   // the described files' paths and times, to tell a changed bank
     bool arpasing = false, korean = false;
 };
 

@@ -70,6 +70,96 @@ struct KoreanBank
 };
 
 using Names = std::vector<juce::String>;
+
+// A TABI bank, as POND8 KR CVVC is laid out: with pitches, an empty oto.ini
+// at the top, a folder a pitch with every alias ending in it, the ranges in
+// character.yaml alone, and the breaths in a folder of their own without a
+// pitch. Without, the same aliases in one oto.ini.
+struct TabiBank
+{
+    explicit TabiBank (const juce::StringArray& pitches)
+    {
+        folder.createDirectory();
+
+        if (pitches.isEmpty())
+        {
+            write ("oto.ini", otoOf ({}) + breaths);
+        }
+        else
+        {
+            write ("oto.ini", {});
+            write ("_ETC/oto.ini", breaths);
+
+            for (const auto& pitch : pitches)
+                write (pitch + "/oto.ini", otoOf (pitch));
+
+            write ("character.yaml", "text_file_encoding: ks_c_5601-1987\n"
+                                     "subbanks:\n"
+                                     "- color: \"\"\n  prefix: \"\"\n  suffix: B4\n  tone_ranges:\n  - B4-B7\n"
+                                     "- color: \"\"\n  prefix: \"\"\n  suffix: G4\n  tone_ranges:\n  - F4-A#4\n"
+                                     "- color: \"\"\n  prefix: \"\"\n  suffix: C4\n  tone_ranges:\n  - A#3-E4\n"
+                                     "- color: \"\"\n  prefix: \"\"\n  suffix: G3\n  tone_ranges:\n  - C1-A3\n");
+        }
+
+        juce::String error;
+        bank = Voicebank::load (folder, error);
+    }
+
+    ~TabiBank()  { folder.deleteRecursively(); }
+
+    void write (const juce::String& path, const juce::String& text) const
+    {
+        const auto file = folder.getChildFile (path);
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText (text, false, false, "\n");
+    }
+
+    static juce::String otoOf (const juce::String& pitch)
+    {
+        juce::String oto;
+
+        for (const auto* alias : { "- a", "a", "eo", "ga", "geu", "geo", "gyeo", "na", "nyeo", "ha", "sa", "se", "yo", "ni", "da",
+                                   "mi", "chi", "- n", "- h", "- hy", "- s", "- y", "a g", "eu g", "eo g", "a n", "a s", "a t", "a h",
+                                   "a N", "a M", "eo NG", "N n", "M n", "M h", "NG h", "e y", "i d", "a R", "i R", "o R", "a -" })
+            oto << "x.wav=" << alias << pitch << ",100,100,-300,60,20\n";
+
+        return oto;
+    }
+
+    // The recordings themselves that sing these on one note, a phrase.
+    Names recordings (const std::vector<const char*>& lyrics, int midi) const
+    {
+        std::vector<arpasing::SungNote> notes;
+
+        for (size_t i = 0; i < lyrics.size(); ++i)
+            notes.push_back ({ u8 (lyrics[i]), 500.0 * (double) i, 500.0, i > 0, midi });
+
+        Names out;
+
+        for (const auto& phones : utau::phonesFor (*bank, notes))
+        {
+            utau::NoteInput input;
+            input.pitch = input.nextPitch = midi;
+            input.phones = phones;
+            const auto layout = utau::layoutNote (*bank, input);
+
+            if (layout.main)
+                out.push_back (layout.main->entry.alias);
+
+            for (const auto& part : layout.more)
+                out.push_back (part.entry.alias);
+        }
+
+        return out;
+    }
+
+    const juce::String breaths { "br1.wav=br,0,100,-300,0,0\nbr2.wav=br2,0,100,-300,0,0\ne.wav=a *,0,100,-300,0,0\n" };
+    juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getNonexistentChildFile ("carve-tabi-test", "", false);
+    std::shared_ptr<const Voicebank> bank;
+};
+
+const juce::StringArray fourPitches { "G3", "C4", "G4", "B4" };
 } // namespace
 
 TEST_CASE ("Korean: a lyric's syllables, in Hangul either way it is encoded, or romanised", "[korean]")
@@ -160,6 +250,105 @@ TEST_CASE ("Korean: the recordings a phrase is sung from", "[korean][voicebank]"
     CHECK (korean::sings (*korean.bank, "br", 60));
     CHECK_FALSE (korean::sings (*korean.bank, u8 ("뷁"), 60));
     CHECK_FALSE (korean::sings (*korean.bank, u8 ("か"), 60));
+}
+
+TEST_CASE ("Korean: a TABI bank of several pitches sings each note from its own", "[korean][voicebank]")
+{
+    const TabiBank tabi (fourPitches);
+    REQUIRE (tabi.bank != nullptr);
+    REQUIRE (tabi.bank->isKoreanCvvc());
+
+    // Both sides of every edge, and past the ends of the ranges.
+    const std::pair<int, const char*> notes[] = { { 0, "G3" }, { 24, "G3" }, { 55, "G3" }, { 57, "G3" }, { 58, "C4" },
+                                                  { 64, "C4" }, { 65, "G4" }, { 70, "G4" }, { 71, "B4" }, { 107, "B4" },
+                                                  { 127, "B4" } };
+
+    for (const auto& [midi, pitch] : notes)
+    {
+        INFO (midi);
+        const auto* entry = tabi.bank->lookupAt ("ga", midi);
+        REQUIRE (entry != nullptr);
+        CHECK (entry->alias == juce::String ("ga") + pitch);
+        CHECK (entry->file.getParentDirectory().getFileName() == pitch);
+    }
+
+    // The breaths have no pitch, and are found from every one.
+    for (const auto midi : { 50, 60, 67, 75 })
+    {
+        CHECK (tabi.recordings ({ "br" }, midi) == Names { "br" });
+        CHECK (korean::sings (*tabi.bank, "br", midi));
+    }
+
+    REQUIRE (tabi.bank->getPreviewEntry() != nullptr);
+    CHECK (tabi.bank->getPreviewEntry()->alias == "aC4");
+}
+
+TEST_CASE ("Korean: a TABI bank's pitches sing what one without them does", "[korean][voicebank]")
+{
+    const TabiBank many (fourPitches), one ({});
+    REQUIRE (many.bank != nullptr);
+    REQUIRE (one.bank != nullptr);
+    REQUIRE (one.bank->isKoreanCvvc());
+
+    const std::vector<const char*> phrases[] = { { "안", "녕", "하", "세", "요" }, { "감", "사", "합", "니", "다" }, { "같", "이" } };
+
+    for (const auto& phrase : phrases)
+        for (const auto& [midi, pitch] : { std::pair (52, "G3"), std::pair (60, "C4"), std::pair (67, "G4"), std::pair (72, "B4") })
+        {
+            auto expected = one.recordings (phrase, midi);
+            CHECK (expected.size() > phrase.size());
+
+            for (auto& alias : expected)
+                alias << pitch;
+
+            CHECK (many.recordings (phrase, midi) == expected);
+        }
+
+    CHECK (one.recordings ({ "안", "녕" }, 60) == Names { "- a", "a N", "N n", "nyeo", "eo NG" });
+    CHECK (one.recordings ({ "같", "이" }, 60) == Names { "ga", "a t", "chi", "i R" });
+}
+
+TEST_CASE ("Korean: a phrase starts on the consonant alone where that is what a bank has", "[korean][voicebank]")
+{
+    const TabiBank tabi ({});
+    REQUIRE (tabi.bank != nullptr);
+
+    CHECK (tabi.recordings ({ "나" }, 60) == Names { "- n", "na", "a R" });
+    CHECK (tabi.recordings ({ "녀" }, 60) == Names { "- n", "nyeo" });               // no "- ny": the plain one
+    CHECK (tabi.recordings ({ "요" }, 60) == Names { "- y", "yo", "o R" });
+    CHECK (tabi.recordings ({ "아" }, 60) == Names { "- a", "a R" });
+    CHECK (tabi.recordings ({ "가" }, 60) == Names { "ga", "a R" });                 // no "- g"
+    CHECK (tabi.recordings ({ "아", "나" }, 60) == Names { "- a", "a n", "na", "a R" });   // only at the start
+
+    // Ahead of the note, whose start the syllable keeps.
+    const auto phones = korean::phonesFor (*tabi.bank, { { u8 ("나"), 1000.0, 500.0, false, 60 } });
+    REQUIRE (phones[0].phones.size() == 3);
+    CHECK (phones[0].phones[0].anchorMs < 0.0);
+    CHECK (juce::exactlyEqual (phones[0].phones[1].anchorMs, 0.0));
+
+    // A bank with whole syllables from silence (말차식) sings those, whether
+    // or not it has the consonants too, and one with neither starts as it did.
+    for (const auto* consonants : { "", "x.wav=- n,0,100,-300,60,20\n" })
+    {
+        const TabiBank files ({});
+        files.write ("oto.ini", juce::String ("x.wav=- na,0,100,-300,60,20\nx.wav=na,0,100,-300,60,20\nx.wav=ga,0,100,-300,60,20\n"
+                                              "x.wav=geu,0,100,-300,60,20\nx.wav=geo,0,100,-300,60,20\n"
+                                              "x.wav=eu g,0,100,-300,60,20\nx.wav=eo g,0,100,-300,60,20\n"
+                                              "x.wav=a R,0,100,-300,60,20\n") + consonants);
+        juce::String error;
+        const auto whole = Voicebank::load (files.folder, error);
+        REQUIRE (whole != nullptr);
+
+        const auto starts = [&] (const char* lyric)
+        {
+            return korean::phonesFor (*whole, { { u8 (lyric), 0.0, 500.0, false, 60 } })[0].phones;
+        };
+
+        REQUIRE (starts ("나").size() == 2);
+        CHECK (starts ("나")[0].alias == "- na");
+        REQUIRE (starts ("가").size() == 2);
+        CHECK (starts ("가")[0].alias == "ga");
+    }
 }
 
 TEST_CASE ("Properties: Korean recordings run in time order within their notes", "[korean][voicebank][properties]")
