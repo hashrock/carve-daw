@@ -640,10 +640,20 @@ void GeneratorWindow::applySplitSetting()
 {
     splitPreferred = appSettings.getBoolValue (generatorSplitSettingKey, false);
 
-    if (splitPreferred && hasRoll)
+    if (isSplitWanted())
         setView (GeneratorView::split);
-    else if (! splitPreferred && view == GeneratorView::split)
+    else if (view == GeneratorView::split)
         setView (GeneratorView::pianoRoll);   // the tab the window opens on
+}
+
+void GeneratorWindow::setRollElsewhere (std::function<void()> show)
+{
+    rollElsewhere = std::move (show);
+
+    if (rollElsewhere != nullptr)
+        setView (GeneratorView::instrument);
+    else if (isSplitWanted())
+        setView (GeneratorView::split);
 }
 
 void GeneratorWindow::setPlayheadPatternBeat (std::optional<double> beat, bool follow)
@@ -653,7 +663,7 @@ void GeneratorWindow::setPlayheadPatternBeat (std::optional<double> beat, bool f
 
 void GeneratorWindow::showTab (Tab tab)
 {
-    if (splitPreferred && hasRoll)
+    if (isSplitWanted())
     {
         if (view != GeneratorView::split)
             setView (GeneratorView::split);
@@ -673,6 +683,12 @@ void GeneratorWindow::setView (GeneratorView next)
 {
     if (! hasRoll)
         next = GeneratorView::instrument;
+
+    if (rollElsewhere != nullptr && next != GeneratorView::instrument)
+    {
+        rollElsewhere();
+        return;
+    }
 
     // Also when it is the view already: coming back to the size it was
     // left at must not undo the user's resize of it.
@@ -766,7 +782,7 @@ void GeneratorWindow::setGenerator (const std::optional<model::Generator>& gener
 
     if (! hasRoll && view != GeneratorView::instrument)
         setView (GeneratorView::instrument);
-    else if (hasRoll && splitPreferred && view != GeneratorView::split)
+    else if (isSplitWanted() && view != GeneratorView::split)
         setView (GeneratorView::split);
 
     titlePrefix = {};

@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "MessagePump.h"
+#include "app/AppSettings.h"
 #include "app/EditorHost.h"
 #include "app/EffectParameterWindow.h"
 #include "app/EffectPreviewSource.h"
@@ -15,6 +16,10 @@
 #include "app/GeneratorWindow.h"
 #include "model/SongModel.h"
 #include "sync/SongPlugins.h"
+
+#if JUCE_MAC
+ #include <objc/runtime.h>
+#endif
 
 using namespace carve;
 using G = model::Generator;
@@ -184,3 +189,104 @@ TEST_CASE ("Every effect fits across a phone", "[narrow-editors]")
         write (content, "mac/" + juce::String (row.type));
     }
 }
+
+#if JUCE_MAC
+namespace
+{
+    // Real windows, kept off the screen of whoever runs this.
+    struct NoWindowsShown
+    {
+        NoWindowsShown()
+        {
+            const auto nothing = (IMP) +[] (id, SEL, id) {};
+            stub ("orderFront:", nothing);
+            stub ("makeKeyAndOrderFront:", nothing);
+            stub ("orderFrontRegardless", (IMP) +[] (id, SEL) {});
+            stub ("orderWindow:relativeTo:", (IMP) +[] (id, SEL, long, long) {});
+        }
+
+        ~NoWindowsShown()
+        {
+            for (const auto& [method, was] : replaced)
+                method_setImplementation (method, was);
+        }
+
+        void stub (const char* selector, IMP with)
+        {
+            if (auto* method = class_getInstanceMethod (objc_getClass ("NSWindow"), sel_registerName (selector)))
+                replaced.emplace_back (method, method_setImplementation (method, with));
+        }
+
+        std::vector<std::pair<Method, IMP>> replaced;
+    };
+
+    app::GeneratorTabBar* tabsOf (juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren())
+            if (auto* tabs = dynamic_cast<app::GeneratorTabBar*> (child))
+                return tabs;
+            else if (auto* inner = tabsOf (*child))
+                return inner;
+
+        return nullptr;
+    }
+}
+
+TEST_CASE ("On a phone a generator's window hands its piano roll to the main one", "[generator-window]")
+{
+    const auto before = app::AppSettings::getFolder();
+    const auto folder = juce::File::createTempFile ("carve-settings");
+    folder.createDirectory();
+    app::AppSettings::useFolder (folder);
+
+    {
+        const NoWindowsShown quiet;
+        using View = app::GeneratorView;
+        using Tab = app::GeneratorWindow::Tab;
+
+        NoHost host;
+        juce::UndoManager undo;
+        auto song = model::Song::create ("Tabs");
+        auto generator = song.addGenerator ("Singer", G::utauType, nullptr);
+        auto pattern = generator.createPattern (nullptr, 4.0);
+
+        app::GeneratorWindow window (undo, host, [] {}, [] (const juce::KeyPress&) { return false; });
+        window.setSong (song);
+        window.setGenerator (generator, pattern, "Singer / 1");
+        auto* tabs = tabsOf (window);
+        REQUIRE (tabs != nullptr);
+
+        // Anywhere else the window has its own.
+        tabs->instTab.onClick();
+        CHECK (window.getView() == View::instrument);
+        tabs->rollTab.onClick();
+        CHECK (window.getView() == View::pianoRoll);
+
+        int shown = 0;
+        window.setRollElsewhere ([&shown] { ++shown; });
+        CHECK (window.getView() == View::instrument);
+        CHECK (shown == 0);
+
+        tabs->rollTab.onClick();
+        CHECK (shown == 1);
+        window.showTab (Tab::pianoRoll);
+        CHECK (shown == 2);
+        CHECK (window.getView() == View::instrument);
+        CHECK (tabs->rollTab.isVisible());
+
+        // Settings > Generator window has nothing to split there.
+        app::AppSettings::get().setValue (app::generatorSplitSettingKey, true);
+        test::deliverMessages();
+        window.showTab (Tab::instrument);
+        window.setGenerator (generator, pattern, "Singer / 1");
+        CHECK (window.getView() == View::instrument);
+        CHECK (shown == 2);
+
+        window.setRollElsewhere (nullptr);
+        CHECK (window.getView() == View::split);
+    }
+
+    app::AppSettings::useFolder (before);
+    folder.deleteRecursively();
+}
+#endif

@@ -189,6 +189,7 @@ private:
     // One window per selection, the tab picking which half is in front. The
     // pattern editor above and the playlist's label double-click land here.
     void openGeneratorWindow (GeneratorWindow::Tab);
+    void updateWhereRollIs();   // this window on a phone, its own anywhere else
     void retargetPatternEditors();
 
     // On a phone, two views in this window, one at a time, instead of a

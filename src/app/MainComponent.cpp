@@ -968,6 +968,8 @@ void MainComponent::openPatternEditor()
 {
     if (phone)
     {
+        // Asked for from a window, or with one up, it is behind it.
+        windowTabs.show (nullptr);
         setPhoneView (PhoneView::pianoRoll);
         return;
     }
@@ -1020,11 +1022,19 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
             if (safe != nullptr)
                 safe->seekToPatternBeat (patternBeat);
         };
+
+        updateWhereRollIs();
     }
 
     retargetPatternEditors();
     generatorWindow->showTab (tab);
     bringForward (*generatorWindow);
+}
+
+void MainComponent::updateWhereRollIs()
+{
+    if (generatorWindow != nullptr)
+        generatorWindow->setRollElsewhere (phone ? std::function<void()> ([this] { openPatternEditor(); }) : nullptr);
 }
 
 void MainComponent::retargetPatternEditors()
@@ -1438,14 +1448,18 @@ void MainComponent::setPhoneLayout (bool shouldBePhone)
 
     playlist.setCompact (phone);
     phoneWindow() = phone ? this : nullptr;
+    updateWhereRollIs();
     showPhoneView();
 }
 
 void MainComponent::layOutForPhone()
 {
+    // The roll has a way back to the Playlist, and the tabs are there: it is
+    // the same size with windows open as without.
+    const bool rollAlone = phoneView == PhoneView::pianoRoll && ! windowTabs.isWindowUp();
     const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
                                                .topBarHeight = transportBar->getHeightForWidth (getWidth()),
-                                               .tabsHeight = windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0,
+                                               .tabsHeight = windowTabs.hasWindows() && ! rollAlone ? WindowTabs::preferredHeight : 0,
                                                .details = detailsSlide });
     auto& strip = transportBar->getTransportStrip();
 
@@ -1492,8 +1506,13 @@ void MainComponent::showPhoneView()
     gestureHelpButton.setVisible (isTouchUi && ! roll);   // what it lists is the playlist's
     transportBar->setPhoneRollTitle (roll ? generator->getName() : juce::String());
 
-    if (phoneRoll != nullptr)
+    if (phoneRoll != nullptr && phoneRoll->isVisible() != roll)
+    {
         phoneRoll->setVisible (roll);
+
+        if (phone)
+            layOutForPhone();
+    }
 
     updateEmptyHint();
 }

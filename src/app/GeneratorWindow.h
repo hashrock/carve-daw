@@ -191,6 +191,12 @@ public:
 
     GeneratorView getView() const  { return view; }
 
+    // On a phone the main window has the piano roll (PhoneLayout.h), laid out
+    // for its width, and there is no second one here: whatever asks this
+    // window for the roll calls `show`, and it stays on the instrument. Null
+    // for a window with a roll of its own.
+    void setRollElsewhere (std::function<void()> show);
+
     void setPreviewNoteCallback (std::function<void (int, int)> callback);
     void setHistoryCallbacks (std::function<void()> undo, std::function<void()> redo);
 
@@ -251,6 +257,7 @@ private:
     // The settings file changed: Settings may have turned the split on or off.
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void applySplitSetting();
+    bool isSplitWanted() const  { return splitPreferred && hasRoll && rollElsewhere == nullptr; }
 
     // Resizes the content, capped at what the display can show, and keeps the
     // window on the screen if growing it would have pushed it off.
@@ -268,6 +275,7 @@ private:
 
     std::function<void()> onClose;
     std::function<bool (const juce::KeyPress&)> onKey;
+    std::function<void()> rollElsewhere;
     juce::String titlePrefix;
     juce::PropertiesFile& appSettings;
     GeneratorView view = GeneratorView::pianoRoll;
