@@ -16,8 +16,12 @@ namespace carve::app::video
 
 constexpr int fps = visual::videoFps;
 
-// How many frames the job's range is: at least one.
+// How many frames the video is: the job's range, which is at least one, and
+// the logo when it ends with that.
 int totalFramesFor (const VideoEncodeJob&);
+
+// The silence under the logo.
+double silenceAfter (const VideoEncodeJob&);
 
 // Where frame `frame` is shown, in whole units of `unitsPerSecond` (100 ns
 // for Media Foundation). From the frame number each time, so the rounding
@@ -39,6 +43,8 @@ public:
     const juce::Image& render (int frameIndex);
 
 private:
+    void renderSong (juce::Graphics&, juce::Rectangle<float> area, double seconds);
+
     // What a spectrum on the frame at `seconds` shows: the mixdown there.
     visual::SpectrumLevels spectrumOf (double seconds);
 
@@ -51,16 +57,18 @@ private:
     bool soundLookedFor = false;
 };
 
-// The mixdown, read from the start in blocks, interleaved.
+// The mixdown and any silence after it, read from the start in blocks,
+// interleaved.
 class MixdownReader
 {
 public:
-    explicit MixdownReader (const juce::File&);
+    explicit MixdownReader (const juce::File&, double silentSeconds = 0.0);
 
     bool isOpen() const  { return reader != nullptr; }
     double getSampleRate() const;
     int getNumChannels() const  { return channels; }   // 1 or 2
-    std::int64_t getTotalSamples() const;
+    std::int64_t getTotalSamples() const;    // with the silence
+    std::int64_t getSilentSamples() const  { return silent; }
     std::int64_t getPosition() const  { return position; }
     bool isFinished() const  { return position >= getTotalSamples(); }
 
@@ -75,7 +83,7 @@ private:
     juce::AudioFormatManager formats;
     std::unique_ptr<juce::AudioFormatReader> reader;
     int channels = 1;
-    std::int64_t position = 0;
+    std::int64_t position = 0, silent = 0;
     juce::AudioBuffer<float> block;
 };
 

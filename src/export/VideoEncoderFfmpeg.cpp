@@ -265,7 +265,7 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
     if (! found.plan)
         return getVideoUnavailableReason();
 
-    video::MixdownReader mixdown (job.audioFile);
+    video::MixdownReader mixdown (job.audioFile, video::silenceAfter (job));
 
     if (! mixdown.isOpen())
         return "Could not read the rendered audio";
@@ -282,6 +282,7 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
     command.fps = video::fps;
     command.audioFile = job.audioFile;
     command.audioChannels = mixdown.getNumChannels();
+    command.silentSamples = mixdown.getSilentSamples();
     command.output = partial;
 
     FfmpegProcess process;

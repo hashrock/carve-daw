@@ -301,6 +301,11 @@ private:
     juce::Label loudnessLabel;
     juce::ComboBox loudnessBox;
     juce::ToggleButton ditherButton { TRANS ("Dither (TPDF) at 16 bit") };
+
+    // In the dither's place, which a video has no use for. Of the app and not
+    // the song: whoever wants it once wants it on the next video too.
+    juce::ToggleButton logoButton { TRANS ("End with the Carve logo (+4 s)") };
+    bool endsWithLogo() const;
     std::shared_ptr<sync::RenderReport> lastReport;
     juce::Label summaryLabel, statusLabel;
     juce::ProgressBar progressBar { progressForBar };

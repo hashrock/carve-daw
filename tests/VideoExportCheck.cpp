@@ -168,7 +168,8 @@ int runVideoExportCheck (const juce::File& destination)
 
     std::cout << "Wrote " << portrait.destination.getFullPathName() << " (" << portrait.destination.getSize() << " bytes)\n";
 
-    // What is drawn from the song, as "<name>-overlays"; and its spectrum
+    // What is drawn from the song, as "<name>-overlays", with the logo after
+    // it; and its spectrum
     // really is the mixdown's, not the silence a file that didn't open gives.
     if (! writeTone (tone))
     {
@@ -178,6 +179,7 @@ int runVideoExportCheck (const juce::File& destination)
 
     auto overlays = portrait;
     overlays.paint = nullptr;
+    overlays.endsWithLogo = true;
     overlays.scene = visual::VisualScene::build (overlaySong(), nullptr);
     overlays.destination = job.destination.getSiblingFile (job.destination.getFileNameWithoutExtension() + "-overlays"
                                                            + job.destination.getFileExtension());

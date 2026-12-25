@@ -16,6 +16,7 @@
 #include "sync/CoreRender.h"
 #include "sync/SongPlugins.h"
 #include "sync/TempoMap.h"
+#include "visual/LogoEnding.h"
 #include "visual/VisualRenderer.h"
 
 namespace carve::app
@@ -34,6 +35,8 @@ namespace
     // choice that only makes the menu longer.
     constexpr int candidateSampleRates[] = { 44100, 48000, 88200, 96000 };
     constexpr int candidateBitDepths[] = { 16, 24, 32 };
+
+    constexpr const char* logoKey = "videoEndsWithLogo";
 
     juce::String formatDuration (double seconds)
     {
@@ -83,6 +86,15 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     ditherButton.setColour (juce::ToggleButton::textColourId, dimTextColour);
     ditherButton.setTooltip (TRANS ("Add a little noise as the floats are rounded to 16 bits, so quiet passages fade "
                                     "into hiss rather than into distortion"));
+
+    logoButton.setToggleState (AppSettings::get().getBoolValue (logoKey, false), juce::dontSendNotification);
+    logoButton.setColour (juce::ToggleButton::textColourId, dimTextColour);
+    logoButton.setTooltip (TRANS ("After the song is over, in silence: nothing in the song moves for it"));
+    logoButton.onClick = [this]
+    {
+        AppSettings::get().setValue (logoKey, logoButton.getToggleState());
+        updateRangeSummary();
+    };
 
     contentLabel.setText (TRANS ("Content"), juce::dontSendNotification);
     formatLabel.setText (TRANS ("Format"), juce::dontSendNotification);
@@ -218,6 +230,7 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
         form.addAndMakeVisible (c);
 
     form.addChildComponent (masteringNoteLabel);
+    form.addChildComponent (logoButton);
     formScroll.setViewedComponent (&form, false);
     formScroll.setScrollBarsShown (true, false);
 
@@ -415,6 +428,9 @@ void ExportComponent::refreshOptions()
     // Normalising is for a finished track; dither for the one depth that needs it.
     loudnessBox.setEnabled (! rendering && ! isStemExport());
     ditherButton.setEnabled (! rendering && ! ogg && ! mp4 && bitDepthBox.getSelectedId() == 16);
+    ditherButton.setVisible (! mp4);
+    logoButton.setVisible (mp4);
+    logoButton.setEnabled (! rendering && ! isGameLoopExport());   // that one is to join up with itself
 
     // The chain is heard only in mastering mode but rendered by default, so
     // with it off the file is not what was being listened to -- louder,
@@ -458,6 +474,11 @@ void ExportComponent::setOnQuickVideo (std::function<void()> callback)
 bool ExportComponent::isStemExport() const
 {
     return contentBox.getSelectedId() == (int) Content::stems;
+}
+
+bool ExportComponent::endsWithLogo() const
+{
+    return isMp4Export() && ! isGameLoopExport() && logoButton.getToggleState();
 }
 
 ExportComponent::StemPlan ExportComponent::planStems() const
@@ -689,9 +710,10 @@ void ExportComponent::updateRangeSummary()
         return;
     }
 
+    const auto ending = endsWithLogo() ? visual::logoSeconds : 0.0;
     auto text = formatDuration (range.getStart())
-                    + " - " + formatDuration (range.getEnd())
-                    + "  (" + juce::String (seconds, 1) + " s, "
+                    + " - " + formatDuration (range.getEnd() + ending)
+                    + "  (" + juce::String (seconds + ending, 1) + " s, "
                     + (isMp4Export() ? [this]
                        {
                            const auto size = visual::getVideoSize (song.getVideoShape());
@@ -1170,6 +1192,7 @@ void ExportComponent::startVideo()
     job.size = job.scene.size;
     job.startSeconds = range.getStart();
     job.lengthSeconds = range.getLength();
+    job.endsWithLogo = endsWithLogo();
 
     videoThread = std::make_unique<VideoThread> (std::move (job));
     videoThread->startThread (juce::Thread::Priority::normal);
@@ -1305,6 +1328,7 @@ int ExportComponent::layOutForm (int width)
     layoutRow (loudnessLabel, loudnessBox);
 
     ditherButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
+    logoButton.setBounds (ditherButton.getBounds());
     area.removeFromTop (4);
 
     tailButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
