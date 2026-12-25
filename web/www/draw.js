@@ -114,11 +114,12 @@ const HOLD_MS = 450, SLOP = 6;
 //   up(moved)            let go
 //   cancel()             given up: Esc, or a second finger
 //   tap(point)           let go without having moved
-//   hold(point)          a finger that stays put
+//   hold(point)          a finger that stays put; may give another such object,
+//                        for what it does from there on
 //   scrolls              a finger's drag scrolls; only tap and hold are taken
 export function onPress(surface, press) {
   const { canvas } = surface;
-  let now = null; // { id, from, moved, on, timer }
+  let now = null; // { id, from, moved, on, timer, kept: the browser may not scroll with it }
   const finish = (how) => {
     if (!now) return;
     const { on, timer } = now;
@@ -132,6 +133,7 @@ export function onPress(surface, press) {
     const on = press(surface.point(e.touches[0]), { touch: true, asking: true });
     if (on && !on.scrolls) e.preventDefault();
   }, { passive: false });
+  canvas.addEventListener("touchmove", (e) => now?.kept && e.cancelable && e.preventDefault(), { passive: false });
   canvas.addEventListener("pointerdown", (e) => {
     if (now) return;
     const touch = e.pointerType === "touch";
@@ -143,7 +145,10 @@ export function onPress(surface, press) {
       now.timer = setTimeout(() => {
         const { on: held } = now;
         now = null;
-        held.hold(from);
+        const on = held.hold(from);
+        if (!on) return;
+        now = { id: e.pointerId, from, moved: true, on, kept: true };
+        canvas.setPointerCapture(e.pointerId);
       }, HOLD_MS);
     if (!on.scrolls) canvas.setPointerCapture(e.pointerId);
   });
@@ -167,6 +172,37 @@ export function onPress(surface, press) {
   canvas.addEventListener("pointercancel", () => finish("cancel"));
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   return { cancel: () => { const was = now !== null; finish("cancel"); return was; } };
+}
+
+// A range pulled out from `p`: `pick(beats, heights)` is told both of its spans,
+// each low to high, the heights down what is scrolled. `view` has `surface`,
+// `scroller`, `beatAt`, and `band` to paint from (paintBand).
+export function pullBand(view, p, pick) {
+  const from = [view.beatAt(p.x), p.y + view.scroller.scrollTop];
+  const at = ({ x, y }) => {
+    const to = [view.beatAt(x), y + view.scroller.scrollTop];
+    view.band = [0, 1].map((i) => [Math.min(from[i], to[i]), Math.max(from[i], to[i])]);
+    pick(...view.band);
+    view.surface.draw();
+  };
+  const done = () => {
+    view.band = null;
+    view.surface.draw();
+  };
+  at(p);
+  return { move: at, up: done, cancel: done };
+}
+export function paintBand(g, view) {
+  if (!view.band) return;
+  const [[a, b], [top, bottom]] = view.band, s = view.scroller.scrollTop;
+  // Seen under a finger, too, before it is pulled out.
+  const grown = b - a < 1e-9 && bottom - top < 1 ? 22 : 0;
+  const box = [view.xOf(a) - grown, top - s - grown, view.xOf(b) - view.xOf(a) + grown * 2, bottom - top + grown * 2];
+  g.fillStyle = "rgba(255, 255, 255, 0.1)";
+  g.fillRect(...box);
+  g.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  g.lineWidth = 1;
+  g.strokeRect(...box);
 }
 
 export const newId = () => crypto.randomUUID().replaceAll("-", "");

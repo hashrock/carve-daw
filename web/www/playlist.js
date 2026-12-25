@@ -5,7 +5,7 @@
 
 import { drawPeaks, fileProps } from "./sounds.js";
 import { FADERS } from "./generator.js";
-import { C, FONT, Surface, line, newId, onPinch, onPress, rowColour } from "./draw.js";
+import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
 // The lane of tempos and time signatures, and the ruler under it.
 const LANE = 18, RULER = LANE + 26, ROW = 46, METER = 3, EDGE = 7;
@@ -33,6 +33,7 @@ export class Playlist {
     this.selected = new Set(); // clips' ids
     this.row = null; // the chosen row's id
     this.lanes = new Map(); // row's id → { target, param, all: what it can show, select }, for those unfolded
+    this.band = null; // the range being pulled out
     this.gap = null; // where a row being carried would go: before this one
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.scroller = scroller;
@@ -185,7 +186,8 @@ export class Playlist {
 
   #press(p, e) {
     const hit = this.#hit(p), { row, clip } = hit;
-    if (hit.zone === "none") return null;
+    const band = (at) => this.#lasso(at);
+    if (hit.zone === "none") return !this.song || p.y < RULER || p.x < LABEL ? null : e.shift ? band(p) : e.touch ? { scrolls: true, hold: band } : null;
     if (hit.zone === "lane") return this.#change(p, e, hit.marker);
     if (hit.zone === "ruler") return this.#rule(p, e);
     if (hit.zone === "mute" || hit.zone === "solo")
@@ -194,9 +196,10 @@ export class Playlist {
     if (hit.zone === "lane-below") return this.#point(p, e, hit);
     if (hit.zone === "label") return this.#carry(row, e);
     if (e.right) return this.#erase(p);
-    if (!clip && row.family === "audio") return { scrolls: e.touch, tap: () => this.host.pickAudio(row, this.#barAt(hit.beat)[0]) };
+    if (!clip && e.shift) return band(p);
+    if (!clip && row.family === "audio") return { scrolls: e.touch, tap: () => this.host.pickAudio(row, this.#barAt(hit.beat)[0]), ...(e.touch && { hold: band }) };
     if (!clip) {
-      if (e.touch) return { scrolls: true, tap: () => this.#place(row, hit.beat) };
+      if (e.touch) return { scrolls: true, tap: () => this.#place(row, hit.beat), hold: band };
       return this.#draw(row, hit.beat);
     }
     // A finger moves what is chosen; anywhere else it scrolls.
@@ -433,6 +436,12 @@ export class Playlist {
     this.selected = new Set([clip.id]);
     this.host.choose(row.id, clip.pattern);
     this.surface.draw();
+  }
+  #lasso(p) {
+    return pullBand(this, p, ([a, b], heights) => {
+      const [top, bottom] = heights.map((y) => y - this.scroller.scrollTop);
+      this.selected = new Set(this.song.rows.flatMap((r, i) => (this.#top(i) < bottom && this.#top(i) + ROW > top ? r.clips.filter((c) => c.start < b && c.start + c.length > a).map((c) => c.id) : [])));
+    });
   }
   #toggle(id) {
     if (!this.selected.delete(id)) this.selected.add(id);
@@ -675,6 +684,8 @@ export class Playlist {
         if (clip.start + clip.length >= from && clip.start <= to) this.#clip(g, row, clip, i, y, silent, w);
       if (this.lanes.has(row.id)) this.#lane(g, row, i, y + ROW, w);
     });
+
+    paintBand(g, this);
 
     // Over what scrolls under them: the names, then the ruler.
     song.rows.forEach((row, i) => {

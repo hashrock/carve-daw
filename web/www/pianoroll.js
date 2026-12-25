@@ -1,7 +1,7 @@
 // The piano roll: one pattern's notes, drawn and handled as the app does.
 // Like the playlist, it changes nothing itself.
 
-import { C, FONT, Surface, line, newId, onPinch, onPress, rowColour } from "./draw.js";
+import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
 const KEYS = 46, RULER = 20, KEY = 14, VELOCITY = 56, EDGE = 6;
 const MIN_ZOOM = 12, MAX_ZOOM = 400;
@@ -33,6 +33,7 @@ export class PianoRoll {
     this.zoom = 60;
     this.length = 0.5; // the next note's: the last one's
     this.velocity = 100;
+    this.band = null; // the range being pulled out
     this.shows = "vel"; // or one of CURVES
     this.drawn = null; // the value under the pen
     this.lanes = scroller.parentElement.querySelector("#lane");
@@ -154,7 +155,7 @@ export class PianoRoll {
     if (e.right) return this.#erase(p);
     if (hit.note === undefined) {
       if (e.shift) return this.#lasso(p);
-      if (e.touch) return { scrolls: true, tap: () => this.#add(hit).up() };
+      if (e.touch) return { scrolls: true, tap: () => this.#add(hit).up(), hold: (at) => this.#lasso(at) };
       return this.#add(hit);
     }
     const remove = () => this.remove([hit.note]);
@@ -274,22 +275,10 @@ export class PianoRoll {
   }
 
   #lasso(p) {
-    const from = { beat: this.beatAt(p.x), y: p.y + this.scroller.scrollTop };
-    return {
-      move: (at) => {
-        const to = { beat: this.beatAt(at.x), y: at.y + this.scroller.scrollTop };
-        const [a, b] = [from.beat, to.beat].sort((x, y) => x - y), [top, bottom] = [from.y, to.y].sort((x, y) => x - y);
-        this.band = [a, b, top, bottom];
-        const keyOf = (y) => 127 - Math.floor((y - RULER) / KEY);
-        this.selected = new Set(this.pattern.notes.flatMap(([s, l, k], i) => (s < b && s + l > a && k <= keyOf(top) && k >= keyOf(bottom) ? [i] : [])));
-        this.surface.draw();
-      },
-      up: () => {
-        this.band = null;
-        this.surface.draw();
-      },
-      cancel: () => (this.band = null),
-    };
+    const keyOf = (y) => 127 - Math.floor((y - RULER) / KEY);
+    return pullBand(this, p, ([a, b], [top, bottom]) => {
+      this.selected = new Set(this.pattern.notes.flatMap(([s, l, k], i) => (s < b && s + l > a && k <= keyOf(top) && k >= keyOf(bottom) ? [i] : [])));
+    });
   }
 
   // A stroke over the bars writes them; over the chosen ones, all together.
@@ -530,11 +519,7 @@ export class PianoRoll {
       g.fillRect(x, h - 4 - tall, 4, tall);
     });
 
-    if (this.band) {
-      const [a, b, y0, y1] = this.band, s = this.scroller.scrollTop;
-      g.fillStyle = "rgba(255, 255, 255, 0.1)";
-      g.fillRect(this.xOf(a), y0 - s, (b - a) * this.zoom, y1 - y0);
-    }
+    paintBand(g, this);
     if (this.at !== null) line(g, Math.max(KEYS, this.xOf(this.at)), RULER, h, C.playhead, 1.5);
 
     // The keys and the ruler, over what scrolls under them.
