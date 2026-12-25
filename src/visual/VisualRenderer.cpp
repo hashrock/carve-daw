@@ -369,10 +369,10 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
 
 void VisualScene::addSongContent (const model::Song& song)
 {
-    const auto addWords = [this] (const juce::String& line, const juce::String& font)
+    const auto addWords = [this] (const juce::String& line, const juce::String& font, int weight)
     {
-        if (line.isNotEmpty() && ! words.contains ({ font, line }))
-            words[{ font, line }] = overlay::pathForWords (line, font);
+        if (line.isNotEmpty() && ! words.contains ({ font, weight, line }))
+            words[{ font, weight, line }] = overlay::pathForWords (line, font, weight);
     };
 
     for (const auto& layer : layers)
@@ -384,7 +384,7 @@ void VisualScene::addSongContent (const model::Song& song)
         {
             if (layer.content == model::VisualContent::text)
                 for (const auto& line : juce::StringArray::fromLines (hit.look.getText()))
-                    addWords (line, hit.look.getFont());
+                    addWords (line, hit.look.getFont(), hit.look.getWeight());
 
             const bool isPortrait = layer.content == model::VisualContent::portrait;
 
@@ -407,7 +407,7 @@ void VisualScene::addSongContent (const model::Song& song)
             // Lyrics are written on a part shown by itself.
             if (const auto* part = findPart (hit.look.getSourceId()); part != nullptr && hit.look.showsLyrics())
                 for (const auto& note : part->notes)
-                    addWords (note.lyric, {});
+                    addWords (note.lyric, {}, model::VisualLook::defaultWeight);
         }
     }
 }

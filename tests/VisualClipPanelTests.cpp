@@ -25,7 +25,7 @@ struct Clips
     };
 
     static constexpr Kind kinds[] {
-        { model::Generator::visualTextType, model::VisualContent::text, 5 },
+        { model::Generator::visualTextType, model::VisualContent::text, 7 },
         { model::Generator::visualPortraitType, model::VisualContent::portrait, 5 },
         { model::Generator::visualPianoRollType, model::VisualContent::pianoRoll, 4 },
         { model::Generator::visualColourType, model::VisualContent::colour, 2 },
@@ -263,6 +263,40 @@ TEST_CASE ("A font the device lacks is said to be missing, and its name kept", "
         return label != nullptr && label->isVisible() && label->getText().startsWith ("Not on this device");
     }));
     CHECK (p.look.getFont() == "No Such Font 4711");
+}
+
+TEST_CASE ("A text's weights are those of its font, and one is picked in one step", "[visual-clip-panel]")
+{
+    Placing p (model::Generator::visualTextType);
+    p.show (model::VisualContent::text);
+    juce::ComboBox* weights = nullptr;
+
+    for (auto* child : p.panel.getChildren())
+        if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->isVisible() && box->getTitle() == "Weight")
+            weights = box;
+
+    REQUIRE (weights != nullptr);
+    CHECK (weights->getNumItems() == 2);
+    CHECK (weights->getText() == "Bold");
+
+    weights->setSelectedItemIndex (0, juce::sendNotificationSync);
+    CHECK (p.look.getWeight() == 400);
+
+    // The nearest the font has is what is shown, and what was asked for stays.
+    p.look.setWeight (900, nullptr);
+    p.show (model::VisualContent::text);
+    CHECK (weights->getText() == "Bold");
+    CHECK (p.look.getWeight() == 900);
+
+    for (const auto& name : visual::getTextFonts())
+        if (const auto styles = visual::getTextStyles (name); styles.size() > 2)
+        {
+            INFO (name);
+            p.look.setFont (name, nullptr);
+            p.show (model::VisualContent::text);
+            CHECK (weights->getNumItems() == (int) styles.size());
+            break;
+        }
 }
 
 TEST_CASE ("The list of fonts reports what is picked, and nothing as it is filtered", "[visual-clip-panel]")

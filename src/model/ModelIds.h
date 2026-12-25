@@ -170,7 +170,10 @@
 // │  │                               visualText, visualAlign (left | centre
 // │  │                               | right), visualFont (a family's name
 // │  │                               alone, as the device has it; none for
-// │  │                               the usual one), visualLyrics (false: a roll
+// │  │                               the usual one), visualWeight (100..900,
+// │  │                               as CSS counts them; 700), visualOutline
+// │  │                               and visualShadow (0..1; 0.5 and 0: a
+// │  │                               text's), visualLyrics (false: a roll
 // │  │                               without its words), visualColour (what a
 // │  │                               visual-colour row is, "ffrrggbb").
 // │  │                               A picture may have visualFit ("fill":
@@ -342,6 +345,9 @@ CARVE_DECLARE_ID (visualBeats)
 CARVE_DECLARE_ID (visualStyle)
 CARVE_DECLARE_ID (visualText)
 CARVE_DECLARE_ID (visualFont)
+CARVE_DECLARE_ID (visualWeight)
+CARVE_DECLARE_ID (visualOutline)
+CARVE_DECLARE_ID (visualShadow)
 CARVE_DECLARE_ID (visualAlign)
 CARVE_DECLARE_ID (visualLyrics)
 CARVE_DECLARE_ID (visualColour)

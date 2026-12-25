@@ -104,7 +104,7 @@ namespace
     class OverlayClipHarness : public juce::Component
     {
     public:
-        OverlayClipHarness (const juce::String& type, bool portrait, const juce::String& font)
+        OverlayClipHarness (const juce::String& type, bool portrait, const juce::String& font, bool isEdged)
         {
             demo.song.setVideoShape (portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
 
@@ -112,6 +112,14 @@ namespace
             look.setSourceId (demo.singer.getId(), nullptr);
             look.setText (juce::String::fromUTF8 ("きらきら\nひかる"), nullptr);
             look.setFont (font, nullptr);
+
+            if (isEdged)
+            {
+                look.setWeight (400, nullptr);
+                look.setOutline (0.9f, nullptr);
+                look.setShadow (0.8f, nullptr);
+            }
+
             panel.setSong (demo.song);
             panel.setSelection ({ model::PlaylistItem (look.state) });
             addAndMakeVisible (panel);
@@ -166,9 +174,9 @@ namespace
         return [which, upright] { return std::make_unique<PortraitClipHarness> (which, upright); };
     }
 
-    carve::playground::Factory overlayPanel (const juce::String& type, bool portrait = false, const juce::String& font = {})
+    carve::playground::Factory overlayPanel (const juce::String& type, bool portrait = false, const juce::String& font = {}, bool isEdged = false)
     {
-        return [type, portrait, font] { return std::make_unique<OverlayClipHarness> (type, portrait, font); };
+        return [type, portrait, font, isEdged] { return std::make_unique<OverlayClipHarness> (type, portrait, font, isEdged); };
     }
 
     carve::playground::Factory clipPanel (ClipOptions o)
@@ -192,6 +200,7 @@ CARVE_STORY ("Song", "ClipPropertiesPanel")
     story.add ("Spectrum clip", overlayPanel (model::Generator::visualSpectrumType));
     story.add ("Text clip", overlayPanel (model::Generator::visualTextType));
     story.add ("Text clip, in a font", overlayPanel (model::Generator::visualTextType, false, "Hiragino Mincho ProN"));
+    story.add ("Text clip, lighter, with an edge and a shadow", overlayPanel (model::Generator::visualTextType, false, "Hiragino Sans", true));
     story.add ("Text clip, its font missing", overlayPanel (model::Generator::visualTextType, false, "Somebody's Hand"));
     story.add ("Fonts to choose from", [] { return std::make_unique<carve::app::FontList> ("Hiragino Mincho ProN", juce::String::fromUTF8 ("きらきら\nひかる")); });
     story.add ("Colour clip", overlayPanel (model::Generator::visualColourType));

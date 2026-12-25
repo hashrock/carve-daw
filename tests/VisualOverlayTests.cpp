@@ -371,6 +371,97 @@ TEST_CASE ("A text takes a family's bold, and leaves one without it as it is", "
     CHECK (visual::chooseTextStyle ({}).isEmpty());
 }
 
+TEST_CASE ("A text is drawn in the nearest weight its font has, and keeps the one asked for", "[visual][overlay]")
+{
+    using Styles = std::vector<visual::TextStyle>;
+    const juce::StringArray family { "Heavy", "Regular", "Condensed Bold", "Bold Italic", "Bold", "Demi Bold", "Book" };
+    CHECK (visual::weighTextStyles (family) == Styles { { "Regular", 400 }, { "Demi Bold", 600 }, { "Bold", 700 }, { "Heavy", 850 } });
+    CHECK (visual::weighTextStyles ({ "Thin", "UltraLight" }).front().name == "UltraLight");
+    CHECK (visual::chooseTextStyle (family, 100) == "Regular");
+    CHECK (visual::chooseTextStyle (family, 600) == "Demi Bold");
+    CHECK (visual::chooseTextStyle (family, 900) == "Heavy");
+    CHECK (visual::chooseTextStyle ({ "W3", "W6" }, 400) == "W3");
+    CHECK (visual::chooseTextStyle ({ "Condensed" }, 400) == "Condensed");   // says no weight
+    CHECK (visual::chooseTextStyle ({}, 400).isEmpty());
+
+    Fixture f;
+    auto look = f.overlay (Generator::visualTextType);
+    look.setText ("Carve", nullptr);
+    const auto bold = marked (f.frame (0.1, juce::Colours::darkblue), juce::Colours::darkblue);
+    look.setWeight (400, nullptr);
+    CHECK (VisualLook (juce::ValueTree::fromXml (look.state.toXmlString())).getWeight() == 400);
+    CHECK (visual::getTextStyles ({})[(size_t) visual::findTextStyle ({}, 400)].weight == 400);
+    CHECK (marked (f.frame (0.1, juce::Colours::darkblue), juce::Colours::darkblue) < bold);
+
+    look.setWeight (VisualLook::defaultWeight, nullptr);
+    CHECK_FALSE (look.state.hasProperty (ids::visualWeight));
+
+    // What the list has selected is what is drawn, whatever the font.
+    for (const auto& name : visual::getTextFonts())
+        for (const auto& style : visual::getTextStyles (name))
+        {
+            INFO (name << " " << style.name);
+            const auto found = visual::findTextStyle (name, style.weight);
+            REQUIRE (found >= 0);
+
+            if (style.weight != VisualLook::defaultWeight)
+                CHECK (visual::getTextStyles (name)[(size_t) found] == style);
+        }
+}
+
+TEST_CASE ("A text's edge and shadow are as strong as they are set", "[visual][overlay]")
+{
+    Fixture f;
+    auto look = f.overlay (Generator::visualTextType);
+    look.setText ("Carve\nsong", nullptr);
+
+    // How dark a white frame gets around white words, in all.
+    const auto darkness = [&f]
+    {
+        const auto image = f.frame (0.1, juce::Colours::white);
+        double sum = 0.0;
+
+        for (int y = 0; y < image.getHeight(); y += 2)
+            for (int x = 0; x < image.getWidth(); x += 2)
+                sum += 1.0 - image.getPixelAt (x, y).getPerceivedBrightness();
+
+        return sum;
+    };
+
+    // A song from before there was a choice has the edge it had.
+    const auto usual = darkness();
+    look.setOutline (VisualLook::defaultOutline, nullptr);
+    look.setShadow (VisualLook::defaultShadow, nullptr);
+    CHECK_FALSE (look.state.hasProperty (ids::visualOutline));
+    CHECK_FALSE (look.state.hasProperty (ids::visualShadow));
+
+    look.setOutline (0.0f, nullptr);
+    CHECK (darkness() == 0.0);
+    look.setOutline (0.25f, nullptr);
+    const auto faint = darkness();
+    look.setOutline (1.0f, nullptr);
+    const auto strong = darkness();
+    CHECK (faint > 0.0);
+    CHECK (faint < usual);
+    CHECK (strong > 1.5 * usual);
+
+    look.setOutline (0.0f, nullptr);
+    look.setShadow (0.5f, nullptr);
+    const auto shaded = darkness();
+    look.setShadow (1.0f, nullptr);
+    CHECK (shaded > 0.0);
+    CHECK (darkness() > shaded);
+
+    // The shadow of an edge is of the edge's own size, not a slab behind the words.
+    look.setOutline (1.0f, nullptr);
+    CHECK (darkness() < 2.0 * strong);
+    look.setOutline (0.0f, nullptr);
+
+    const VisualLook again (juce::ValueTree::fromXml (look.state.toXmlString()));
+    CHECK (again.getOutline() == 0.0f);
+    CHECK (again.getShadow() == 1.0f);
+}
+
 TEST_CASE ("A colour clip is the whole frame behind the rest, whatever its effect does", "[visual][overlay]")
 {
     Fixture f;

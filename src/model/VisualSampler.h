@@ -125,6 +125,21 @@ public:
     juce::String getFont() const  { return state[ids::visualFont]; }
     void setFont (const juce::String&, juce::UndoManager*);
 
+    // How heavy its strokes are, as CSS counts them. A family has only some
+    // weights, so it is drawn in the nearest of its own; this stays as asked
+    // for, for the next font tried.
+    static constexpr int lightestWeight = 100, defaultWeight = 700, heaviestWeight = 900;
+    int getWeight() const  { return juce::jlimit (lightestWeight, heaviestWeight, (int) state.getProperty (ids::visualWeight, defaultWeight)); }
+    void setWeight (int, juce::UndoManager*);
+
+    // 0..1: how strong a text's dark edge is, and the shadow it casts. The
+    // default edge is the soft one everything drawn from the song has.
+    static constexpr float defaultOutline = 0.5f, defaultShadow = 0.0f;
+    float getOutline() const;
+    void setOutline (float, juce::UndoManager*);
+    float getShadow() const;
+    void setShadow (float, juce::UndoManager*);
+
     Align getAlign() const;
     void setAlign (Align, juce::UndoManager*);
 

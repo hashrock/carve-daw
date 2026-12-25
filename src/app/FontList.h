@@ -23,8 +23,10 @@ class FontList final : public juce::Component,
                        private juce::ListBoxModel
 {
 public:
-    // `currentFont` is empty for the usual one.
-    FontList (const juce::String& currentFont, const juce::String& text) : current (currentFont)
+    // `currentFont` is empty for the usual one. The words are shown in the
+    // clip's weight, or the nearest each font has.
+    FontList (const juce::String& currentFont, const juce::String& text, int clipWeight = model::VisualLook::defaultWeight)
+        : current (currentFont), weight (clipWeight)
     {
         // Whatever was installed since the last time.
         visual::refreshTextFonts();
@@ -124,7 +126,7 @@ private:
         g.setFont (uiFont (fonts::small));
         g.drawText (getNameForRow (row), area.removeFromTop (16), juce::Justification::centredLeft, true);
 
-        const auto words = visual::overlay::pathForWords (sample, shown[row]);
+        const auto words = visual::overlay::pathForWords (sample, shown[row], weight);
         const auto bounds = words->getBounds();
 
         if (bounds.isEmpty())
@@ -137,6 +139,7 @@ private:
     }
 
     juce::String current, sample;
+    int weight;
     juce::StringArray shown;   // the usual one is empty
     bool isShowing = false;
     juce::TextEditor filter;

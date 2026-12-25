@@ -1,6 +1,10 @@
 #pragma once
 
+#include <vector>
+
 #include <juce_graphics/juce_graphics.h>
+
+#include "model/VisualSampler.h"
 
 // The fonts a text clip can be drawn in: those of the device. A song keeps
 // only a font's name, as the fonts themselves are not ours to hand on, so one
@@ -17,11 +21,32 @@ void refreshTextFonts();
 bool hasTextFont (const juce::String& name);
 
 // The usual font for an empty name, and for one the device does not have.
-juce::Font makeTextFont (const juce::String& name, float height);
+juce::Font makeTextFont (const juce::String& name, int weight, float height);
 
-// Which of a family's styles a text is drawn in: words over a picture want a
-// bold one, as the usual font is. A family with none is drawn as it is, not
-// thickened by machine.
-juce::String chooseTextStyle (const juce::StringArray& styles);
+// A style of a family that differs from its others by weight alone, which is
+// counted as CSS does.
+struct TextStyle
+{
+    juce::String name;
+    int weight = 0;
+
+    bool operator== (const TextStyle&) const = default;
+};
+
+// Those among `styles`, lightest first and one for each weight. Slanted and
+// narrow ones are none of them, nor is a style whose name says no weight.
+std::vector<TextStyle> weighTextStyles (const juce::StringArray& styles);
+
+// Those a font can be drawn in: of the usual font for an empty name, and for
+// one the device does not have.
+std::vector<TextStyle> getTextStyles (const juce::String& name);
+
+// Which of a family's styles a text is drawn in: the nearest to `weight`, but
+// for the default any bold one, as words over a picture want it. A family with
+// none is drawn as it is, not thickened by machine.
+juce::String chooseTextStyle (const juce::StringArray& styles, int weight = model::VisualLook::defaultWeight);
+
+// The style of getTextStyles() that makeTextFont() takes; -1 if it is none of them.
+int findTextStyle (const juce::String& name, int weight);
 
 } // namespace carve::visual

@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 #include <juce_graphics/juce_graphics.h>
@@ -75,10 +76,11 @@ struct VisualScene
     model::Song::VideoShape getShape() const;
 
     // The song's notes, when a layer is a piano roll, and the outlines of
-    // every word a layer writes, by the font asked for and the words (see
-    // SongOverlays.h).
+    // every word a layer writes, by the font and the weight asked for and
+    // the words (see SongOverlays.h).
     std::vector<model::VisualPart> parts;
-    std::map<std::pair<juce::String, juce::String>, std::shared_ptr<const juce::Path>> words;
+    using WordsKey = std::tuple<juce::String, int, juce::String>;
+    std::map<WordsKey, std::shared_ptr<const juce::Path>> words;
 
     // The characters its layers show, by the clip: those that are ready. The
     // others are not drawn.

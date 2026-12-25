@@ -5,6 +5,7 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <tuple>
 #include <utility>
 
 namespace carve::visual::overlay
@@ -64,14 +65,71 @@ namespace
         return juce::jlimit (0.0f, 1.0f, juce::jmin (x, width - x) / (edgeFade * width));
     }
 
+    juce::AffineTransform placeWords (juce::Point<float> at, float height)
+    {
+        return juce::AffineTransform::scale (height / wordHeight).translated (at);
+    }
+
+    // The dark edge of words `height` tall, 0..1. Up to the default it only
+    // darkens, as wide on any words; over it it widens too, by their height,
+    // as a caption's does. The width is the frame's own pixels: a path is
+    // moved and scaled before it is stroked.
+    struct Edge
+    {
+        Edge (float strength, float height)
+            : alpha (juce::jmin (1.0f, strength <= Look::defaultOutline ? 1.1f * strength : 0.55f + 1.8f * (strength - Look::defaultOutline))),
+              width (11.0f + 0.4f * height * juce::jmax (0.0f, strength - Look::defaultOutline))
+        {
+        }
+
+        void draw (juce::Graphics& g, const juce::Path& path, const juce::AffineTransform& transform, float opacity, float scale = 1.0f) const
+        {
+            if (alpha <= 0.0f)
+                return;
+
+            g.setColour (shade (alpha * opacity));
+            g.strokePath (path, juce::PathStrokeType (width * scale, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), transform);
+        }
+
+        float alpha, width;
+    };
+
     // Words with their left end and baseline at `at`, `height` tall.
     void fillWords (juce::Graphics& g, const juce::Path& path, juce::Point<float> at, float height, juce::Colour colour)
     {
-        const auto transform = juce::AffineTransform::scale (height / wordHeight).translated (at);
-        g.setColour (shade (0.55f * colour.getFloatAlpha()));
-        g.strokePath (path, juce::PathStrokeType (wordHeight * 0.11f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), transform);
+        const auto transform = placeWords (at, height);
+        Edge (Look::defaultOutline, height).draw (g, path, transform, colour.getFloatAlpha());
         g.setColour (colour);
         g.fillPath (path, transform);
+    }
+
+    // What words and their edge cast, down to the right. It is blurred small
+    // and drawn up to size, which a blur does not show: at the size of a
+    // video's title it would take longer than the rest of the frame.
+    void castShadow (juce::Graphics& g, const juce::Path& path, juce::Point<float> at, float height, float outline, float strength)
+    {
+        constexpr float castHeight = 32.0f;
+        constexpr int blur = 5, offset = 2, margin = 2 * blur;
+        const Edge edge (outline, height);
+        const auto scale = castHeight / wordHeight, edgeScale = castHeight / height;
+        const auto area = (path.getBounds() * scale).expanded (edge.width * edgeScale * 0.5f).getSmallestIntegerContainer().expanded (margin);
+        juce::Image cast (juce::Image::ARGB, area.getWidth(), area.getHeight(), true, juce::SoftwareImageType());
+        {
+            juce::Graphics inside (cast);
+            const auto transform = juce::AffineTransform::scale (scale).translated (-area.getPosition().toFloat());
+            edge.draw (inside, path, transform, 1.0f, edgeScale);
+            inside.setColour (juce::Colours::black);
+            inside.fillPath (path, transform);
+        }
+
+        const juce::Graphics::ScopedSaveState saved (g);
+        g.addTransform (juce::AffineTransform::translation (area.getPosition().toFloat()).scaled (height / castHeight).translated (at));
+
+        // Twice in the upper half: a blur leaves a thin stroke's shadow faint
+        // however dark it is drawn.
+        for (const auto alpha : { juce::jmin (1.0f, 2.0f * strength), 2.0f * strength - 1.0f })
+            if (alpha > 0.0f)
+                juce::DropShadow (shade (alpha), blur, { offset, offset }).drawForImage (g, cast);
     }
 
     // Song beats and MIDI pitches to the frame's pixels.
@@ -209,7 +267,7 @@ namespace
             const bool over = std::exchange (before, note.pitch) <= note.pitch;
 
             const auto x = view.xOf (note.start);
-            const auto words = scene.words.find ({ {}, note.lyric });
+            const auto words = scene.words.find ({ {}, Look::defaultWeight, note.lyric });
 
             if (x < 0.0f || words == scene.words.end())
                 continue;
@@ -222,14 +280,14 @@ namespace
     }
 }
 
-std::shared_ptr<const juce::Path> pathForWords (const juce::String& words, const juce::String& font)
+std::shared_ptr<const juce::Path> pathForWords (const juce::String& words, const juce::String& font, int weight)
 {
     static std::mutex lock;
-    static std::map<std::pair<juce::String, juce::String>, std::shared_ptr<const juce::Path>> made;
+    static std::map<VisualScene::WordsKey, std::shared_ptr<const juce::Path>> made;
 
     // By the font it comes out in, so that one missing is looked for again
     // once it has been installed.
-    const std::pair key (hasTextFont (font) ? font : juce::String(), words);
+    const VisualScene::WordsKey key (hasTextFont (font) ? font : juce::String(), weight, words);
     const std::scoped_lock held (lock);
 
     if (const auto found = made.find (key); found != made.end())
@@ -240,7 +298,7 @@ std::shared_ptr<const juce::Path> pathForWords (const juce::String& words, const
         made.clear();
 
     juce::GlyphArrangement glyphs;
-    glyphs.addLineOfText (makeTextFont (key.first, wordHeight), words, 0.0f, 0.0f);
+    glyphs.addLineOfText (makeTextFont (std::get<0> (key), weight, wordHeight), words, 0.0f, 0.0f);
     auto path = std::make_shared<juce::Path>();
     glyphs.createPath (*path);
     made[key] = path;
@@ -423,7 +481,7 @@ namespace
         // All of it smaller, rather than a long line off the frame's sides.
         for (const auto& line : lines)
         {
-            const auto found = scene.words.find ({ look.getFont(), line });
+            const auto found = scene.words.find ({ look.getFont(), look.getWeight(), line });
             paths.push_back (found != scene.words.end() ? found->second.get() : nullptr);
 
             if (paths.back() != nullptr && ! paths.back()->isEmpty())
@@ -456,8 +514,21 @@ namespace
 
 void drawText (juce::Graphics& g, const VisualScene& scene, const Look& look)
 {
-    for (const auto& line : layOutText (scene, look))
-        fillWords (g, *line.path, line.origin, line.size, colourFor (look.getTint(), juce::Colours::white));
+    const auto lines = layOutText (scene, look);
+
+    // All of each before the next, or a line's edge and shadow lie over the
+    // words of the one above it.
+    if (const auto shadow = look.getShadow(); shadow > 0.0f)
+        for (const auto& line : lines)
+            castShadow (g, *line.path, line.origin, line.size, look.getOutline(), shadow);
+
+    for (const auto& line : lines)
+        Edge (look.getOutline(), line.size).draw (g, *line.path, placeWords (line.origin, line.size), 1.0f);
+
+    g.setColour (colourFor (look.getTint(), juce::Colours::white));
+
+    for (const auto& line : lines)
+        g.fillPath (*line.path, placeWords (line.origin, line.size));
 }
 
 juce::Rectangle<float> getTextBounds (const VisualScene& scene, const Look& look)

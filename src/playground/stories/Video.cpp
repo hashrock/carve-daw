@@ -198,6 +198,7 @@ namespace
         bool portrait = false;
         bool pale = false;     // over a white picture
         double seconds = 2.4;
+        bool isEdged = false;  // the words, light with a strong edge and a shadow
     };
 
     class OverlayHarness : public juce::Component
@@ -227,7 +228,17 @@ namespace
                                                                                             : model::VisualLook::Style::bars, nullptr);
 
             if (o.what == What::words || o.what == What::shortVideo)
-                demo.addOverlay (Type::visualTextType).setText (juce::String::fromUTF8 ("きらきらひかる\nCarve feat. UTAU"), nullptr);
+            {
+                auto words = demo.addOverlay (Type::visualTextType);
+                words.setText (juce::String::fromUTF8 ("きらきらひかる\nCarve feat. UTAU"), nullptr);
+
+                if (o.isEdged)
+                {
+                    words.setWeight (400, nullptr);
+                    words.setOutline (0.8f, nullptr);
+                    words.setShadow (0.8f, nullptr);
+                }
+            }
 
             scene = visual::VisualScene::build (demo.song, nullptr);
             view.getScene = [this]() -> const visual::VisualScene& { return scene; };
@@ -314,5 +325,6 @@ CARVE_STORY ("Video", "VideoView")
     story.add ("Spectrum, mirror, upright", overlay ({ .what = What::mirror, .portrait = true }));
     story.add ("Spectrum, line, over a pale picture", overlay ({ .what = What::line, .pale = true }));
     story.add ("Text", overlay ({ .what = What::words }));
+    story.add ("Text, lighter, with an edge and a shadow, over a pale picture", overlay ({ .what = What::words, .pale = true, .isEdged = true }));
     story.add ("Singer, spectrum and text, upright", overlay ({ .what = What::shortVideo, .portrait = true }));
 }

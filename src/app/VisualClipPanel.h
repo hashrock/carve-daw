@@ -89,6 +89,15 @@ public:
         swatch.onClick = [this] { showColourPicker(); };
         addChildComponent (swatch);
 
+        setUpCombo (weight, TRANS ("Weight"), {}, [this] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setWeight (weights[(size_t) index].weight, um);
+        });
+        setUpKnob (outline, TRANS ("Outline"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOutline (value, um); });
+        outline.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultOutline * 100.0);
+        setUpKnob (shadow, TRANS ("Shadow"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setShadow (value, um); });
+        shadow.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultShadow * 100.0);
+
         styleLabel (fontLabel, TRANS ("Font"), juce::Justification::centredLeft);
         fontButton.onClick = [this] { showFontList(); };
         fontNote.setFont (uiFont (fonts::small));
@@ -196,7 +205,7 @@ public:
         for (auto* c : { &effect, &interval, &loop, &speed, &fit })
             c->box.setEnabled (has);
 
-        for (auto* k : { &amount, &opacity, &position, &size, &across, &down, &figure })
+        for (auto* k : { &amount, &opacity, &position, &size, &across, &down, &figure, &outline, &shadow })
             k->dial.setEnabled (has);
 
         if (! has)
@@ -232,6 +241,8 @@ public:
             align.box.setSelectedItemIndex ((int) look->getAlign(), juce::dontSendNotification);
             lyrics.box.setSelectedItemIndex (look->showsLyrics() ? 0 : 1, juce::dontSendNotification);
             swatch.show (juce::Colour (look->getColour()));
+            outline.setValue (look->getOutline() * 100.0);
+            shadow.setValue (look->getShadow() * 100.0);
 
             // One part's alone are written.
             lyrics.box.setEnabled (part.box.getSelectedItemIndex() > 0);
@@ -362,6 +373,9 @@ public:
         if (hasPlace())
             knobRow (placeKnobs());
 
+        if (content == model::VisualContent::text)
+            knobRow ({ &outline, &shadow });
+
         comboRow (effect);
         comboRow (interval);
         knobRow ({ &amount, &opacity });
@@ -374,7 +388,7 @@ public:
     int getPreferredHeight (int width) const
     {
         const auto combos = 2 + (int) combosAbove().size() + (int) combosBelow().size();
-        return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (hasPlace() ? 2 : 1)
+        return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (content == model::VisualContent::text ? 3 : hasPlace() ? 2 : 1)
                  + (content == model::VisualContent::text ? wordsHeight + 6 + fontRowHeight + 6 : 0)
                  + (isFontMissing() ? fontNoteHeight + 6 : 0)
                  + (content == model::VisualContent::colour ? swatchHeight + 6 : 0)
@@ -459,8 +473,49 @@ private:
             else
                 fontButton.removeColour (id);
 
+        showWeights();
         fontNote.setVisible (missing);
         fontNote.setText (missing ? TRANS ("Not on this device: shown in the default font") : juce::String(), juce::dontSendNotification);
+    }
+
+    // The weights there are to choose from: those of the font it is drawn in.
+    void showWeights()
+    {
+        const bool isText = look && content == model::VisualContent::text;
+
+        if (auto found = isText ? visual::getTextStyles (look->getFont()) : std::vector<visual::TextStyle>(); found != weights)
+        {
+            weights = std::move (found);
+            weight.box.clear (juce::dontSendNotification);
+
+            for (size_t i = 0; i < weights.size(); ++i)
+                weight.box.addItem (nameOf (weights[i]), (int) i + 1);
+        }
+
+        weight.box.setEnabled (weights.size() > 1);
+        weight.box.setSelectedItemIndex (isText ? visual::findTextStyle (look->getFont(), look->getWeight()) : -1, juce::dontSendNotification);
+    }
+
+    static juce::String nameOf (const visual::TextStyle& style)
+    {
+        // Hiragino's own, which say more to who knows them than a word would.
+        if (style.name.startsWithChar ('W') && style.name.substring (1).containsOnly ("0123456789"))
+            return style.name;
+
+        switch (style.weight)
+        {
+            case 100:  return TRANS ("Ultra Light");
+            case 150:  return TRANS ("Thin");
+            case 200:  return TRANS ("Extra Light");
+            case 300:  return TRANS ("Light");
+            case 400:  return TRANS ("Regular");
+            case 500:  return TRANS ("Medium");
+            case 600:  return TRANS ("Semi Bold");
+            case 700:  return TRANS ("Bold");
+            case 800:  return TRANS ("Extra Bold");
+            case 850:  return TRANS ("Heavy");
+            default:   return TRANS ("Extra Heavy");
+        }
     }
 
     void showFontList()
@@ -468,7 +523,7 @@ private:
         if (! look)
             return;
 
-        auto fontList = std::make_unique<FontList> (look->getFont(), look->getText());
+        auto fontList = std::make_unique<FontList> (look->getFont(), look->getText(), look->getWeight());
 
         // One undo step for all that are tried.
         fontList->onPick = [safe = juce::Component::SafePointer (this), state = look->state, first = true] (const juce::String& name) mutable
@@ -600,7 +655,7 @@ private:
         {
             case model::VisualContent::pianoRoll:  return { &self.part, &self.lyrics, &self.beats, &self.colour };
             case model::VisualContent::spectrum:   return { &self.style, &self.colour };
-            case model::VisualContent::text:       return { &self.align, &self.colour };
+            case model::VisualContent::text:       return { &self.weight, &self.align, &self.colour };
             case model::VisualContent::pictures:   return { &self.fit };
             case model::VisualContent::portrait:   return { &self.part };
             case model::VisualContent::colour:
@@ -620,7 +675,7 @@ private:
     {
         const auto above = combosAbove(), below = combosBelow();
 
-        for (auto* c : { &part, &lyrics, &beats, &style, &align, &colour, &fit, &loop, &speed })
+        for (auto* c : { &part, &lyrics, &beats, &style, &weight, &align, &colour, &fit, &loop, &speed })
         {
             const bool shows = std::find (above.begin(), above.end(), c) != above.end() || std::find (below.begin(), below.end(), c) != below.end();
             c->label.setVisible (shows);
@@ -644,6 +699,9 @@ private:
 
         for (auto* k : { &position, &size, &across, &down, &figure })
             show (*k, std::find (placing.begin(), placing.end(), k) != placing.end());
+
+        for (auto* k : { &outline, &shadow })
+            show (*k, content == model::VisualContent::text);
 
         const auto name = content == model::VisualContent::text ? juce::String ("Y") : TRANS ("Position");
         position.label.setText (name, juce::dontSendNotification);
@@ -669,6 +727,16 @@ private:
         overlayScene.songCopy = song->state.createCopy();
         const model::Song copy (overlayScene.songCopy);
         overlayScene.size = visual::getVideoSize (copy.getVideoShape());
+
+        // Grey behind a text: over the black of an empty frame its edge and
+        // shadow could be turned all the way with nothing to see.
+        if (content == model::VisualContent::text)
+        {
+            model::VisualLook behind { juce::ValueTree (model::ids::VISUALCLIP) };
+            behind.setColour (0xff74747e, nullptr);
+            overlayScene.layers.push_back ({ {}, { { behind, clipBeats.getStart(), clipBeats.getEnd() } }, true, model::VisualContent::colour });
+        }
+
         overlayScene.layers.push_back ({ {}, { { *look, clipBeats.getStart(), clipBeats.getEnd() } }, true, content });
         overlayScene.addSongContent (copy);
         overlaySeconds = { copy.secondsFromBeats (clipBeats.getStart()), copy.secondsFromBeats (clipBeats.getEnd()) };
@@ -795,9 +863,10 @@ private:
     bool typing = false;
 
     juce::Rectangle<int> previewBounds;
-    Combo effect, interval, loop, speed, part, beats, style, align, colour, lyrics, fit;
+    std::vector<visual::TextStyle> weights;   // the weight list's
+    Combo effect, interval, loop, speed, part, beats, style, weight, align, colour, lyrics, fit;
     ColourSwatch swatch;
-    Knob amount, opacity, position, size, across, down, figure;
+    Knob amount, opacity, position, size, across, down, figure, outline, shadow;
     VisualPlaceHandle placeHandle;
     juce::ValueTree moving;   // the clip its drag began on
     juce::TextButton portraitButton, facesButton, fontButton;

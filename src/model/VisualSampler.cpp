@@ -262,6 +262,20 @@ void VisualLook::setFont (const juce::String& name, juce::UndoManager* um)
         state.setProperty (ids::visualFont, name, um);
 }
 
+void VisualLook::setWeight (int weight, juce::UndoManager* um)
+{
+    if (weight == defaultWeight)
+        state.removeProperty (ids::visualWeight, um);
+    else
+        state.setProperty (ids::visualWeight, juce::jlimit (lightestWeight, heaviestWeight, weight), um);
+}
+
+float VisualLook::getOutline() const                              { return readUnit (state, ids::visualOutline, defaultOutline); }
+void VisualLook::setOutline (float o, juce::UndoManager* um)      { storeUnit (state, ids::visualOutline, o, defaultOutline, um); }
+
+float VisualLook::getShadow() const                               { return readUnit (state, ids::visualShadow, defaultShadow); }
+void VisualLook::setShadow (float s, juce::UndoManager* um)       { storeUnit (state, ids::visualShadow, s, defaultShadow, um); }
+
 EffectRound effectRoundAt (const Song& song, double beat, VisualLook::Interval interval)
 {
     // A frame on the beat can come out of the tempo map a hair before it,
