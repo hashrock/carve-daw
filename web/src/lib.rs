@@ -358,6 +358,15 @@ pub extern "C" fn wa_doc_line(generator: *const u8, generator_len: usize, patter
     });
     line.map_or(std::ptr::null(), |l| give(l.to_string()))
 }
+
+/// A plugin's knobs that can be automated: [what a lane calls it, its
+/// property, lowest, highest, default] each.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_params(kind: *const u8, len: usize) -> *const u8 {
+    let params = tables::PluginType::of(text(kind, len)).into_iter().flat_map(tables::PluginType::params);
+    give(serde_json::Value::from_iter(params.map(|p| serde_json::json!([p.id, p.property, p.min, p.max, p.default]))).to_string())
+}
+
 /// What to put on the clipboard (clipboard.rs), or null for nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_doc_copy(what: *const u8, len: usize) -> *const u8 {

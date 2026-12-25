@@ -13,12 +13,34 @@ import { playsFiles, soundEditor, soundsShown } from "./sounds.js";
 import { words } from "./words.js";
 
 let plugins = null; // by type: params, choices, presets, layout
+let loading = null;
 async function loadPlugins(module) {
   const [response] = await Promise.all([fetch("play/generators.json"), loadEffectWasm(await module)]);
   if (!response.ok) throw new Error(response.statusText);
   const { generators, effects } = await response.json();
   plugins = new Map([...generators, ...effects].map((p) => [p.type, p]));
 }
+
+// What of a row can be automated, the fader and the pan first: { target, param,
+// name, min, max, value: where it stands, reversed }.
+const offered = new Map(); // by type
+export async function paramsOf(row, engine, module) {
+  await (loading ??= loadPlugins(module).finally(() => plugins || (loading = null)));
+  const of = ({ plugin, values }, target, suffix) => {
+    if (!plugins.has(plugin)) return [];
+    if (!offered.has(plugin)) offered.set(plugin, engine.params(plugin));
+    const knobs = new Map(plugins.get(plugin).params.map((p) => [p.property, p]));
+    return offered.get(plugin).filter(([, property]) => knobs.has(property)).map(([param, property, min, max, standard]) => {
+      const set = valueOf(values[property]);
+      return { target, param, name: knobs.get(property).name + suffix, min, max, value: typeof set === "number" ? set : standard, reversed: knobs.get(property).reversed };
+    });
+  };
+  return [...FADERS, ...(row.instrument ? of(row.instrument, "instrument", "") : []), ...row.effects.flatMap((e) => (e.plugin ? of(e, e.id, ` (${e.name})`) : []))];
+}
+export const FADERS = [
+  { target: "volume", param: "", name: "Volume", min: 0, max: 1, value: 0.65 },
+  { target: "pan", param: "", name: "Pan", min: -1, max: 1, value: 0 },
+];
 
 // As a number where it is one: the song has its knobs as text.
 const valueOf = (text) => (text === undefined || text === "" || !Number.isFinite(Number(text)) ? text : Number(text));
@@ -55,9 +77,9 @@ export class GeneratorPanel {
     if (this.root.hidden) return;
     if (!plugins) {
       try {
-        await (this.loading ??= loadPlugins(this.module));
+        await (loading ??= loadPlugins(this.module));
       } catch (e) {
-        this.loading = null;
+        loading = null;
         this.root.textContent = words.noEditors(e.message);
         return;
       }

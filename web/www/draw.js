@@ -38,15 +38,17 @@ export class Surface {
   }
 
   layout() {
+    // As it was, the canvas may be what a scrollbar is there for.
+    this.canvas.style.width = this.canvas.style.height = 0;
+    const { width, height } = this.size();
+    this.space.style.width = `${width}px`;
+    this.space.style.height = `${height}px`;
     const { clientWidth: w, clientHeight: h } = this.scroller;
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
-    const { width, height } = this.size();
-    this.space.style.width = `${width}px`;
-    this.space.style.height = `${height}px`;
     this.draw();
   }
 

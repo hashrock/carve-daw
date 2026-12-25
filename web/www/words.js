@@ -11,6 +11,7 @@ const JA = {
   stop: "停止 (Space)",
   bar: "小節",
   bars: (n) => `${n} 小節`,
+  automated: "オートメーションするつまみ (* は点があるもの)",
   buttons: {
     start: "先頭へ (Home)", loop: "ループ範囲を繰り返す", undo: "取り消し (⌘Z)", redo: "やり直し (⇧⌘Z)", copy: "コピー (⌘C)", paste: "貼り付け (⌘V)", bpm: "テンポ (↑↓ で 1 ずつ)", save: "曲をダウンロード (⌘S)。足したファイルがあれば .zip にまとめます", export: "WAV に書き出す (24 bit)", delete: "選んだものを削除 (Delete)",
     pattern: "Pattern", "new-pattern": "新しい Pattern", clone: "この Pattern の複製", shorter: "1 小節短く", longer: "1 小節長く", grid: "グリッド",
@@ -99,6 +100,7 @@ const EN = {
   stop: "Stop (Space)",
   bar: "Bar",
   bars: (n) => `${n} ${n === 1 ? "bar" : "bars"}`,
+  automated: "The knob to automate (* has points)",
   buttons: {
     start: "To the start (Home)", loop: "Repeat the loop range", undo: "Undo (⌘Z)", redo: "Redo (⇧⌘Z)", copy: "Copy (⌘C)", paste: "Paste (⌘V)", bpm: "Tempo (↑↓ by 1)", save: "Download the song (⌘S), as a .zip when files were added to it", export: "Export as WAV (24 bit)", delete: "Delete what is selected (Delete)",
     pattern: "Pattern", "new-pattern": "New pattern", clone: "Clone this pattern", shorter: "A bar shorter", longer: "A bar longer", grid: "Grid",

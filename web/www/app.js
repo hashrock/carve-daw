@@ -5,7 +5,7 @@
 import { Choir } from "./choir.js";
 import { newId } from "./draw.js";
 import { Engine } from "./engine.js";
-import { GeneratorPanel } from "./generator.js";
+import { GeneratorPanel, paramsOf } from "./generator.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
@@ -46,6 +46,7 @@ const host = {
   },
   loop: () => looping || actions.loop(),
   change: openChange,
+  words, paramsOf: (r) => paramsOf(r, engine, wasm),
   sound, lyric: askLyric,
   sungLine: (...of) => engine.sungLine(...of),
   tool: showPen,

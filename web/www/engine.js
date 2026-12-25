@@ -102,6 +102,11 @@ export class Engine {
     const at = this.#with(encoded[0], (p, n) => this.#with(encoded[1], (q, m) => this.w.wa_doc_line(p, n, q, m, from, step, count)));
     return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
   }
+  // A plugin's knobs that can be automated: [id, property, min, max, default].
+  params(type) {
+    const at = this.#with(encode(type), (p, n) => this.w.wa_params(p, n));
+    return JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())));
+  }
   // The notes the UTAU singers are short of, as JSON's bytes: [serial, bank,
   // recording, request] each. Made by another instance (below), given here.
   asks() { return this.#given(this.w.wa_asks(this.app)); }

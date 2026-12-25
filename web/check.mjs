@@ -292,6 +292,12 @@ reader.openDocument(encode('<SONG tempo="120"><GENERATORS><GENERATOR id="a" type
 const order = () => view().rows.map((r) => r.id).join("");
 check(edit([{ op: "moveGenerator", id: "a", at: 1 }]) && order() === "bac" && edit([{ op: "moveGenerator", id: "a", at: 9 }]) && order() === "bca" && edit([{ op: "moveGenerator", id: "c", at: 0 }]) && order() === "cba", `rows moved: ${order()}`);
 
+// Points of what moves a knob: the first makes the lane, each by its place.
+const lane = (what) => edit([{ op: "automation", generator: "a", target: "instrument", param: "filterFreq", ...what }]);
+const curve = () => JSON.stringify(view().rows.find((r) => r.id === "a").automation);
+check(lane({ add: [{ beat: 4, value: 50 }, { beat: 0, value: 20 }] }) && lane({ change: [[0, { beat: 3 }]] }) && lane({ remove: [1] }) && curve() === '[{"param":"filterFreq","points":[[3,50]],"target":"instrument"}]', `automation: ${curve()}`);
+check(reader.params("carveCompressor").some(([id, property]) => id === "output gain" && property === "outputDb"), "a plugin's knobs");
+
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
 check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");

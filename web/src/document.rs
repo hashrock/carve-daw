@@ -114,6 +114,21 @@ enum Op {
         #[serde(default)]
         add: Vec<Props>,
     },
+    /// Points of what moves a knob over the song, by where they are among
+    /// their lane's (as the view lists them). `target`: "volume", "pan",
+    /// "instrument" or an effect's id; `param` names the knob of the last two.
+    Automation {
+        generator: String,
+        target: String,
+        #[serde(default)]
+        param: String,
+        #[serde(default)]
+        remove: Vec<usize>,
+        #[serde(default)]
+        change: Vec<(usize, Props)>,
+        #[serde(default)]
+        add: Vec<Props>,
+    },
     /// Notes, by where they are among their pattern's (as the view lists
     /// them) before this operation. What is added goes to the end.
     Notes {
@@ -439,6 +454,21 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         Op::Notes { generator, pattern, remove, change, add } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
             items(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, "NOTE", remove, change, add)
+        }
+        Op::Automation { generator, target, param, remove, change, add } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let lanes = &mut list(generator, "AUTOMATION").children;
+            // The first point makes the lane; the last leaves it, empty.
+            let i = lanes.iter().position(|l| l.name == "AUTOCURVE" && l.text("target") == target && l.text("param") == param).unwrap_or_else(|| {
+                let mut lane = Tree::new("AUTOCURVE");
+                lane.set("target", &target);
+                if !param.is_empty() {
+                    lane.set("param", &param);
+                }
+                lanes.push(lane);
+                lanes.len() - 1
+            });
+            items(&mut lanes[i], "PT", remove, change, add)
         }
         Op::PasteNotes { generator, pattern, text, at } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;

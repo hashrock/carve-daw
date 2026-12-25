@@ -41,6 +41,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
                 "clips": clips_of(song, g, &tempo),
                 "patterns": patterns,
                 "patternOrder": order,
+                "automation": automation_of(g),
             })
         })
         .collect();
@@ -170,6 +171,12 @@ pub fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
         }
     }
     out
+}
+
+/// What moves over the song: (beat, value) by lane, in the song's own order.
+fn automation_of(generator: &Tree) -> Vec<Value> {
+    let points = |l: &Tree| l.all("PT").map(|p| json!([p.number("beat", 0.0), p.float("value", 0.0)])).collect::<Vec<_>>();
+    generator.list("AUTOMATION", "AUTOCURVE").map(|l| json!({ "target": l.text("target"), "param": l.text("param"), "points": points(l) })).collect()
 }
 
 /// The patterns by id, and their ids as the app lists them.
