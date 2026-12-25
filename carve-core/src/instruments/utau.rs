@@ -108,7 +108,7 @@ pub fn parse_trigger(m: &MidiMessage) -> Option<(i32, f64)> {
 }
 
 /// voice::sungDynamics::fromStep: CC 11's step as dB.
-fn dynamics_db(step: i32) -> f32 {
+pub fn dynamics_db(step: i32) -> f32 {
     let step = jlimit(0, 127, step);
     if step <= DYNAMICS_REST_STEP {
         DYNAMICS_MIN_DB * (1.0 - step as f32 / DYNAMICS_REST_STEP as f32)

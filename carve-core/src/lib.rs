@@ -19,7 +19,6 @@ pub mod ffi_song;
 mod ffi_util;
 pub mod ffi_vocal;
 pub mod ffi_wavetable;
-pub mod ffi_world;
 pub mod instrument;
 pub mod instruments;
 pub mod kept;

@@ -388,26 +388,38 @@ TEST_CASE ("valueOn reads a curve the way getControllerValue does", "[song][cont
     CHECK (Pattern::valueOn ({}, 1.0) == 0.0f);
 }
 
+// The line itself is carve-core's, and tested there (singing/pitch.rs): here,
+// that the shape reaches it whole.
 TEST_CASE ("The sung line glides across a note's start and vibrates once it is held", "[song][controllers]")
 {
     namespace sung = carve::voice::sung;
     sung::Shape shape;
     shape.midi = 64.0;
-    shape.fromMidi = 60.0;
+    shape.fromMidi = shape.beforeMidi = 60.0;
     shape.glideMs = 50.0;
-    shape.vibrato = 100.0;
 
     CHECK (sung::glidedPitchAt (shape, -50.0) == 60.0);
     CHECK_THAT (sung::glidedPitchAt (shape, 0.0), WithinAbs (62.0, 1.0e-9));   // halfway on the beat
     CHECK (sung::glidedPitchAt (shape, 50.0) == 64.0);
+    CHECK (sung::pitchAt (shape, 700.0) == 64.0);
+    CHECK (sung::leadMsOf (shape) == 50.0);
 
-    CHECK (sung::vibratoAt (shape, sung::vibratoDelayMs) == 0.0);              // not before it settles
-    double widest = 0.0;
+    shape.vibrato = 100.0;
+    CHECK (sung::pitchAt (shape, 700.0) != 64.0);
+    CHECK (sung::glidedPitchAt (shape, 700.0) == 64.0);
+    shape.handoverMs = 700.0;
+    CHECK (sung::pitchAt (shape, 700.0) == 64.0);                              // gone as the next takes over
 
-    for (double ms = 0.0; ms < 2000.0; ms += 1.0)
-        widest = std::max (widest, std::abs (sung::vibratoAt (shape, ms)));
+    shape.overshoot = 100.0;
+    CHECK (sung::glidedPitchAt (shape, 75.0) > 64.4);
+    CHECK (sung::leadMsOf (shape) > 50.0);                                     // and the dip before the leap
 
-    CHECK_THAT (widest, WithinAbs (0.5, 0.01));                                // half a semitone at 100
+    shape.overshoot = 0.0;
+    shape.lengthMs = 800.0;
+    shape.scoop = 100.0;
+    CHECK (sung::glidedPitchAt (shape, 50.0) < 64.0);
+    shape.afterMidi = 69.0;
+    CHECK (sung::glidedPitchAt (shape, 50.0) == 64.0);                         // no scoop below the next
 
     shape.fromMidi.reset();
     CHECK (sung::glidedPitchAt (shape, -50.0) == 64.0);                        // nothing to glide from
@@ -446,112 +458,8 @@ TEST_CASE ("Snap pulls the sung line onto the semitones: a glide becomes steps",
     CHECK (! tree.hasProperty (ids::voiceSnap));
 }
 
-TEST_CASE ("the sung line's ornaments: overshoot and preparation, scoop", "[sing]")
+TEST_CASE ("a singer's ornaments are kept on the generator, only when set", "[sing]")
 {
-    namespace sung = carve::voice::sung;
-
-    sung::Shape plain;
-    plain.midi = 64.0;
-    plain.fromMidi = plain.beforeMidi = 60.0;
-    plain.glideMs = 40.0;
-    plain.lengthMs = 1000.0;
-
-    // All off: the eased glide alone, as it was.
-    for (double ms = -300.0; ms <= 1200.0; ms += 5.0)
-    {
-        const auto a = juce::jlimit (0.0, 1.0, (ms + 40.0) / 80.0);
-        CHECK_THAT (sung::glidedPitchAt (plain, ms), WithinAbs (60.0 + 4.0 * (0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * a)), 1.0e-9));
-    }
-
-    // A leap up lands above the note by 14% of it, peaks after the glide
-    // arrives, and is settled about a hundred ms later.
-    auto leap = plain;
-    leap.overshoot = 100.0;
-    double highest = 0.0, highestAt = 0.0;
-
-    for (double ms = 0.0; ms <= 400.0; ms += 1.0)
-        if (const auto midi = sung::glidedPitchAt (leap, ms); midi > highest)
-        {
-            highest = midi;
-            highestAt = ms;
-        }
-
-    CHECK_THAT (highest, WithinAbs (64.56, 0.01));
-    CHECK (highestAt > 40.0);
-    CHECK (highestAt < 90.0);
-    CHECK_THAT (sung::glidedPitchAt (leap, 130.0), WithinAbs (64.0, 1.0e-9));
-
-    // ... and first dips away from it, 5% of the leap, before its glide.
-    double lowest = 60.0;
-
-    for (double ms = -200.0; ms <= -40.0; ms += 1.0)
-        lowest = std::min (lowest, sung::glidedPitchAt (leap, ms));
-
-    CHECK_THAT (lowest, WithinAbs (59.8, 0.02));
-    CHECK (sung::leadMsOf (leap) == 40.0 + sung::preparationMs);
-    CHECK_THAT (sung::glidedPitchAt (leap, -sung::leadMsOf (leap)), WithinAbs (60.0, 1.0e-9));
-
-    // A leap down: a smaller overshoot below, a slightly shorter glide, no dip.
-    auto fall = leap;
-    fall.midi = 60.0;
-    fall.fromMidi = fall.beforeMidi = 64.0;
-    double deepest = 64.0;
-
-    for (double ms = 0.0; ms <= 300.0; ms += 1.0)
-        deepest = std::min (deepest, sung::glidedPitchAt (fall, ms));
-
-    CHECK (60.0 - deepest < (highest - 64.0) * 0.5);
-    CHECK (60.0 - deepest > 0.0);
-    CHECK (sung::glideMsOf (fall) == 36.0);
-    CHECK (sung::preparationAt (fall, -100.0) == 0.0);
-    CHECK (sung::leadMsOf (fall) == 36.0);
-
-    // A scoop: only into a long note higher than the one before and not
-    // lower than the one after.
-    sung::Shape high;
-    high.midi = 67.0;
-    high.beforeMidi = 64.0;
-    high.lengthMs = 800.0;
-    high.scoop = 100.0;
-    CHECK_THAT (sung::glidedPitchAt (high, -30.0), WithinAbs (65.8, 1.0e-9));   // 1.2 under, a little ahead
-    CHECK (sung::glidedPitchAt (high, 0.0) > 66.3);                             // up fast
-    CHECK (sung::glidedPitchAt (high, 40.0) < 67.0);
-    CHECK_THAT (sung::glidedPitchAt (high, 60.0), WithinAbs (67.0, 1.0e-9));
-
-    auto lower = high;
-    lower.beforeMidi = 69.0;
-    CHECK (sung::scoopAt (lower, 0.0) == 0.0);
-    auto beforeHigher = high;
-    beforeHigher.afterMidi = 69.0;
-    CHECK (sung::scoopAt (beforeHigher, 0.0) == 0.0);
-    auto brief = high;
-    brief.lengthMs = 200.0;
-    CHECK (sung::scoopAt (brief, 0.0) == 0.0);
-
-    // Followed on from below, a scooped note lags beneath its glide, and
-    // overshoots that much less.
-    auto scooped = leap;
-    scooped.scoop = 100.0;
-    CHECK (sung::glidedPitchAt (scooped, 40.0) < sung::glidedPitchAt (leap, 40.0));
-    CHECK (sung::overshootAt (scooped, 65.0) == 0.0);
-
-    // The vibrato is evened into a step up: on its rise as the next takes over.
-    sung::Shape held;
-    held.midi = 64.0;
-    held.vibrato = 100.0;
-    held.lengthMs = 1000.0;
-    held.afterMidi = 67.0;
-    held.handoverMs = 800.0;
-    const auto at = sung::vibratoAt (held, 790.0), after = sung::vibratoAt (held, 791.0);
-    CHECK (std::abs (at) < 0.03);
-    CHECK (after > at);
-
-    // ... and fades out as the next note's line takes over, up or down.
-    CHECK (sung::vibratoAt (held, 800.0) == 0.0);
-    held.afterMidi = 60.0;
-    CHECK (sung::vibratoAt (held, 800.0) == 0.0);
-    CHECK (sung::vibratoAt (held, 700.0) != 0.0);
-
     juce::ValueTree tree (ids::GENERATOR);
     Generator generator (tree);
     generator.setVoiceStyleValue (ids::voiceOvershoot, 150.0, nullptr);

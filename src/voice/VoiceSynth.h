@@ -13,6 +13,8 @@ namespace carve::voice
 // (an oto.ini entry) re-pitched and re-timed with the WORLD vocoder, which
 // moves the pitch and length without moving the formants -- the voice keeps
 // sounding like the singer an octave away from where it was recorded.
+// carve-core sings it (carve-core/src/singing/utau.rs); what is here reads the
+// recording and keeps its analyses.
 //
 // The output starts where the note's sound starts: preutterMs before the note
 // itself, the consonant sounding ahead of the beat as a singer's does.
@@ -43,12 +45,9 @@ struct NoteRender
     // defaults change nothing.
     double gender = 0.0, breath = 50.0, brightness = 0.0, modulation = 0.0;
 
-    // How far the recording is brought to one level, 0..100: the level of
-    // its loudest 50 ms moved that far (in dB) to normalizeTargetDb. Banks record some sounds far
-    // quieter than others, and UTAU's resamplers even them out a note at a
-    // time (their P flag, 86 by default); so does this.
+    // How far the recording is brought to one level, 0..100, as UTAU's
+    // resamplers do (their P flag, 86 by default).
     double normalize = 0.0;
-    static constexpr double normalizeTargetDb = -16.0, normalizeMaxBoostDb = 18.0, normalizeMaxCutDb = 12.0;
 
     // How the pitch moves: a vibrato that grows in once the note is held
     // (depth 0..100, rate in Hz), and how long the glide from the note before
