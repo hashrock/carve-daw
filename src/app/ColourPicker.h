@@ -4,6 +4,7 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include "Fonts.h"
 #include "Localisation.h"
 
 namespace carve::app
@@ -57,6 +58,34 @@ private:
     juce::Colour original;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ColourPicker)
+};
+
+// A plate of a colour, to press for another.
+class ColourSwatch final : public juce::Button
+{
+public:
+    ColourSwatch() : juce::Button ({}) {}
+
+    void show (juce::Colour newColour)
+    {
+        shown = newColour;
+        repaint();
+    }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        const auto plate = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (shown);
+        g.fillRoundedRectangle (plate, 4.0f);
+        g.setColour (juce::Colours::white.withAlpha (highlighted || down ? 0.6f : 0.3f));
+        g.drawRoundedRectangle (plate, 4.0f, 1.0f);
+        g.setColour (shown.getPerceivedBrightness() > 0.55f ? juce::Colours::black : juce::Colours::white);
+        g.setFont (uiFont (fonts::normal));
+        g.drawText (TRANS ("Choose a Colour..."), getLocalBounds(), juce::Justification::centred);
+    }
+
+private:
+    juce::Colour shown;
 };
 
 } // namespace carve::app

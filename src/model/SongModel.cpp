@@ -325,6 +325,7 @@ Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* 
     const auto sourceId = source.getId();
     auto copy = source.state.createCopy();
     copy.setProperty (ids::id, newId(), nullptr);
+    copy.removeProperty (ids::quickVideo, nullptr);   // the user's own from here on
 
     // The name: "Bass copy", and on from "Bass copy 2" if that is taken.
     {

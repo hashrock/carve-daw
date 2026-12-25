@@ -14,6 +14,7 @@
 #include "ClipPropertiesPanel.h"
 #include "MissingMediaWindow.h"
 #include "ExportWindow.h"
+#include "QuickVideoWindow.h"
 #include "TrackBouncer.h"
 #include "BounceProgressWindow.h"
 #include "MidiInputController.h"
@@ -207,6 +208,7 @@ private:
     WindowTabs windowTabs;   // a phone's, or an iPad's set to them; before every window it lists
     void openMixer();
     void openExport();
+    void openQuickVideo();
 
     // The song and every file it uses, in one zip (see model/SongBundle.h):
     // where the user says on the desktop, into Exports on the iPad.
@@ -496,6 +498,7 @@ private:
     visual::VisualScene visualScene;
     bool visualSceneIsStale = true;
     std::unique_ptr<ExportWindow> exportWindow;
+    std::unique_ptr<QuickVideoWindow> quickVideoWindow;
     // The imports under way, and the songs they were started for: a song
     // opened meanwhile does not get them.
     std::unique_ptr<MidiImportThread> midiImport;

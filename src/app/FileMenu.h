@@ -95,6 +95,7 @@ namespace filemenu
         add (exporting, Action::exportWav, TRANS ("Export..."), "<exportSong>");
         add (exporting, Action::exportBundle, TRANS ("Export Song with Media..."));
         menu.addSubMenu (TRANS ("Export"), exporting);
+        add (menu, Action::quickVideo, TRANS ("Quick Video..."));
 
         if (inMenuBar)
             return menu;
