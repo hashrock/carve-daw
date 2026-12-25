@@ -24,6 +24,7 @@ export class Playlist {
     this.peaks = [];
     this.selected = new Set(); // clips' ids
     this.row = null; // the chosen row's id
+    this.gap = null; // where a row being carried would go: before this one
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.scroller = scroller;
     this.surface.followPointer();
@@ -36,7 +37,7 @@ export class Playlist {
     scroller.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch" || e.buttons) return;
       const { zone, marker } = this.#hit(this.surface.point(e));
-      scroller.style.cursor = zone === "edge" ? "ew-resize" : zone === "clip" || marker?.start !== undefined ? "grab" : "default";
+      scroller.style.cursor = zone === "edge" || zone === "head" ? "ew-resize" : zone === "clip" || marker?.start !== undefined ? "grab" : "default";
     });
   }
 
@@ -103,6 +104,17 @@ export class Playlist {
     return out + ((beat - at) * 60) / bpm;
   }
 
+  #beatOf(seconds) {
+    let at = 0, bpm = this.song.bpm, left = seconds;
+    for (const [start, next] of this.song.tempoChanges) {
+      const long = ((start - at) * 60) / bpm;
+      if (long >= left) break;
+      left -= long;
+      [at, bpm] = [start, next];
+    }
+    return at + (left * bpm) / 60;
+  }
+
   // The first bar at a beat or after it.
   barAfter(beat) {
     const [start, length] = this.#barAt(beat);
@@ -143,8 +155,9 @@ export class Playlist {
     const clip = row.clips.findLast((c) => beat >= c.start && beat < c.start + c.length);
     if (!clip) return { zone: "empty", row, beat };
     const right = this.xOf(clip.start + clip.length);
-    const edge = clip.kind !== "visual" && right - x < EDGE && right - this.xOf(clip.start) > EDGE * 3;
-    return { zone: edge ? "edge" : "clip", row, clip, beat };
+    const left = this.xOf(clip.start), isWide = right - left > EDGE * 3;
+    const edge = clip.kind !== "visual" && right - x < EDGE && isWide;
+    return { zone: edge ? "edge" : clip.kind === "audio" && x - left < EDGE && isWide ? "head" : "clip", row, clip, beat };
   }
 
   #press(p, e) {
@@ -154,7 +167,7 @@ export class Playlist {
     if (hit.zone === "ruler") return this.#rule(p, e);
     if (hit.zone === "mute" || hit.zone === "solo")
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
-    if (hit.zone === "label") return { scrolls: e.touch, tap: () => this.host.choose(row.id) };
+    if (hit.zone === "label") return this.#carry(row, e);
     if (e.right) return this.#erase(p);
     if (!clip && row.family === "audio") return { scrolls: e.touch, tap: () => this.host.pickAudio(row, this.#barAt(hit.beat)[0]) };
     if (!clip) {
@@ -169,6 +182,7 @@ export class Playlist {
     if (!this.selected.has(clip.id)) this.#select(row, clip);
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
+    if (hit.zone === "head") return { ...finger, ...this.#trimHead(clip) };
     return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
   }
 
@@ -391,6 +405,53 @@ export class Playlist {
     };
   }
 
+  // Its start: the sound stays where it is in the song, and begins later or
+  // earlier in its file.
+  #trimHead(clip) {
+    const step = newId(), end = this.#seconds(clip.start) + clip.seconds;
+    return {
+      move: (at, { alt }) => {
+        const beat = Math.max(0, this.beatAt(at.x));
+        let start = alt ? beat : this.#nearestBar(beat), by = this.#seconds(start) - this.#seconds(clip.start);
+        // No further back than the file, or the song, begins.
+        if (by < -clip.offset) [start, by] = [this.#beatOf(this.#seconds(clip.start) - clip.offset), -clip.offset];
+        if (end - this.#seconds(start) < 0.1) return;
+        this.host.edit([{ op: "clips", change: [[clip.id, { start, offset: clip.offset + by, length: clip.seconds - by }]] }], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // A row by its name to another place, where the line shows. A finger carries
+  // the chosen one; on the others it scrolls.
+  #carry(row, e) {
+    const tap = () => this.host.choose(row.id);
+    if (e.right || (e.touch && this.row !== row.id)) return { scrolls: e.touch, tap };
+    const rows = this.song.rows, from = rows.findIndex((r) => r.id === row.id);
+    const drop = () => {
+      this.gap = null;
+      this.surface.draw();
+    };
+    return {
+      tap,
+      move: ({ y }) => {
+        // Past the top or the bottom of what shows, the rows follow.
+        const { scroller } = this, height = scroller.clientHeight;
+        if (y < RULER + 16) scroller.scrollTop -= Math.ceil((RULER + 16 - y) / 2);
+        else if (y > height - 16) scroller.scrollTop += Math.ceil((y - height + 16) / 2);
+        this.gap = Math.min(rows.length, Math.max(0, Math.round((y - RULER + scroller.scrollTop) / ROW)));
+        this.surface.draw();
+      },
+      up: () => {
+        const { gap } = this;
+        drop();
+        if (gap !== null && gap !== from && gap !== from + 1) this.host.edit([{ op: "moveGenerator", id: row.id, at: gap > from ? gap - 1 : gap }]);
+      },
+      cancel: drop,
+    };
+  }
+
   remove(ids = [...this.selected]) {
     if (ids.length) this.host.edit([{ op: "clips", remove: ids }]);
   }
@@ -470,6 +531,10 @@ export class Playlist {
       const y = RULER + i * ROW - top;
       if (y <= h && y + ROW >= RULER) this.#label(g, row, i, y, anySolo);
     });
+    if (this.gap !== null) {
+      g.fillStyle = C.loop;
+      g.fillRect(0, RULER + this.gap * ROW - top - 2, w, 3);
+    }
     g.fillStyle = C.ruler;
     g.fillRect(0, 0, w, RULER);
     g.save();

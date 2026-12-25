@@ -287,6 +287,11 @@ check(edit([{ op: "tempoAt", at: 12, bpm: 200 }, { op: "moveChange", signature: 
 check(edit([{ op: "moveChange", signature: false, from: 8, to: 5 }, { op: "moveChange", signature: true, from: 8, to: 4 }, { op: "tempoAt", at: 12 }]) && changes() === "[130,[[5,95]],[[4,3,4]]]", `changes moved: ${changes()}`);
 check(edit([{ op: "tempoAt", at: 5 }, { op: "signatureAt", at: 4 }, { op: "signatureAt", at: 0 }]) && changes() === "[130,[],[]]", "changes taken off");
 
+// A row carried to another place; it plays the same song.
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS><GENERATOR id="a" type="piano"/><GENERATOR id="b" type="piano"/><GENERATOR id="c" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
+const order = () => view().rows.map((r) => r.id).join("");
+check(edit([{ op: "moveGenerator", id: "a", at: 1 }]) && order() === "bac" && edit([{ op: "moveGenerator", id: "a", at: 9 }]) && order() === "bca" && edit([{ op: "moveGenerator", id: "c", at: 0 }]) && order() === "cba", `rows moved: ${order()}`);
+
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
 check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");

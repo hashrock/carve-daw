@@ -54,6 +54,8 @@ enum Op {
         #[serde(default)]
         at: Option<usize>,
     },
+    /// A row to another place among them (Song::moveGenerator).
+    MoveGenerator { id: String, at: usize },
     /// The tempo from a beat on, a change made there if there is none; without
     /// a `bpm`, the change there goes.
     TempoAt { at: f64, bpm: Option<f64> },
@@ -407,6 +409,13 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
     match op {
         Op::Song { set } => write(song, &set),
         Op::Generator { id, set } => write(find(list(song, "GENERATORS"), "GENERATOR", &id)?, &set),
+        Op::MoveGenerator { id, at } => {
+            let generators = &mut list(song, "GENERATORS").children;
+            let from = generators.iter().position(|g| g.name == "GENERATOR" && g.text("id") == id).ok_or_else(|| format!("no row {id}"))?;
+            let moved = generators.remove(from);
+            generators.insert(at.min(generators.len()), moved);
+            Ok(())
+        }
         Op::Clips { remove, change, add } => {
             let playlist = list(song, "PLAYLIST");
             let at = |playlist: &Tree, id: &str| playlist.children.iter().position(|c| c.text("id") == id).ok_or_else(|| format!("no clip {id}"));
