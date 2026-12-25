@@ -9,6 +9,7 @@
 #include "FaderTaper.h"
 #include "Fonts.h"
 #include "Palette.h"
+#include "TrackLabel.h"
 #include "VisualClipNames.h"
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
@@ -362,7 +363,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         // Trimmed on the right so a long name never runs under what is there.
         const auto rightEnd = compact ? RowMeters::width + 2
                             : isTouchUi ? RowMeters::width + touchTarget::minimum + 2 : 22;   // the knob's, or the disclosure's
-        g.drawText (generator.getName(), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, compact ? rowHeight() - 44 : rowHeight() - 20,
+        g.drawText (trackLabel (generator.getName()), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, compact ? rowHeight() - 44 : rowHeight() - 20,
                     juce::Justification::centredLeft);
 
         for (const auto& [kind, box] : rowSwitches (row))
@@ -556,7 +557,7 @@ void PlaylistComponent::paintRowDrag (juce::Graphics& g)
     g.drawRoundedRectangle (label, 4.0f, 1.0f);
     g.setColour (juce::Colours::white);
     g.setFont (uiFont (rowLabelTextHeight));
-    g.drawText (generator->getName(), label.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
+    g.drawText (trackLabel (generator->getName()), label.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
 }
 
 void PlaylistComponent::paintMarkerLane (juce::Graphics& g)

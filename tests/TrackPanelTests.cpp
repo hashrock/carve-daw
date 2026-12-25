@@ -14,6 +14,7 @@
 #include "app/LongPress.h"
 #include "app/PlaylistComponent.h"
 #include "app/PlaylistEmptyHint.h"
+#include "app/TrackLabel.h"
 #include "app/TrackPanel.h"
 #include "app/VolumeFaderPopup.h"
 
@@ -773,6 +774,17 @@ TEST_CASE ("A second finger takes back what the first did to the volume", "[row-
     again.to (knob.y - 30.0f);
     p.playlist.getVolumePopup()->onDismiss (true);
     CHECK (std::abs (track.getVolumeDb() + 15.0f) < 1.0e-3f);
+}
+
+TEST_CASE ("A modelled instrument's track is labelled short, and only as the app named it", "[track-panel]")
+{
+    CHECK (app::trackLabel ("Modelled Piano 3") == "MPiano 3");
+    CHECK (app::trackLabel ("Modelled Bass 12") == "MBass 12");
+    CHECK (app::trackLabel ("Modelled Voice (JP) 1") == "MVoc JP 1");
+    CHECK (app::trackLabel ("Modelled Voice (EN) 2") == "MVoc EN 2");
+
+    for (const auto* asTyped : { "Modelled Piano", "Modelled Piano solo", "Modelled Piano 3b", "Slate Synth 1", "" })
+        CHECK (app::trackLabel (asTyped) == asTyped);
 }
 
 namespace

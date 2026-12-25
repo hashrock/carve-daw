@@ -10,6 +10,7 @@
 #include "Fonts.h"
 #include "LevelMeterView.h"
 #include "TouchUi.h"
+#include "TrackLabel.h"
 #include "model/SongModel.h"
 
 // One track's channel strip, and what the mixer's other strips share with it:
@@ -391,7 +392,7 @@ public:
     {
         const juce::ScopedValueSetter<bool> svs (isRefreshing, true);
 
-        nameLabel.setText (generator.getName(), juce::dontSendNotification);
+        nameLabel.setText (trackLabel (generator.getName()), juce::dontSendNotification);
         volumeSlider.setValue (dbToFaderPosition (generator.getVolumeDb()),
                                juce::dontSendNotification);
         panSlider.setValue (generator.getPan(), juce::dontSendNotification);
