@@ -437,6 +437,10 @@ set(CARVE_CORE_SOURCES
     src/visual/SongOverlays.h
     src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
+    src/visual/Portrait.cpp
+    src/visual/PortraitGuess.cpp
+    src/visual/PortraitLayers.cpp
+    src/visual/PortraitPictures.cpp
     src/visual/ShortVideo.cpp
     src/visual/SongOverlays.cpp
     src/visual/Spectrum.cpp
@@ -565,6 +569,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/UtauKernel.h
     src/plugins/UtauKernel.cpp
     src/voice/Voicebank.h
+    src/base/JapaneseText.cpp
+    src/base/ZipReader.cpp
     src/voice/Voicebank.cpp
     src/voice/VoicebankArchive.h
     src/voice/SingerMatch.h
@@ -1637,9 +1643,15 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/Portrait.cpp
+        src/visual/PortraitGuess.cpp
+        src/visual/PortraitLayers.cpp
+        src/visual/PortraitPictures.cpp
         src/visual/ShortVideo.cpp
         src/visual/SongOverlays.cpp
         src/visual/Spectrum.cpp
+        src/base/JapaneseText.cpp
+        src/base/ZipReader.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp
@@ -1687,6 +1699,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/PortraitTests.cpp
         tests/VoicebankArchiveTests.cpp
         tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
@@ -1725,6 +1738,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/PatternSplitProperties.cpp
         tests/MidiSongImportTests.cpp)
     target_include_directories(carve-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    # The seeds of the fuzzers, as files to open (PortraitTests).
+    target_compile_definitions(carve-tests PRIVATE CARVE_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus")
     # The JUCE modules it needs, compiled in a library of their own for the
     # same reason as carve-engine: so their warnings can be switched off
     # without switching off ours.
@@ -2057,9 +2072,15 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/Portrait.cpp
+        src/visual/PortraitGuess.cpp
+        src/visual/PortraitLayers.cpp
+        src/visual/PortraitPictures.cpp
         src/visual/ShortVideo.cpp
         src/visual/SongOverlays.cpp
         src/visual/Spectrum.cpp
+        src/base/JapaneseText.cpp
+        src/base/ZipReader.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp

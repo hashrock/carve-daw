@@ -68,32 +68,22 @@ impl Psd {
         shown
     }
 
-    /// Shows one layer and the groups it is in, instead of what else could be
-    /// there: the other choices, and for a layer without a mark every layer
-    /// beside it that may be hidden -- the mouths of a file whose maker did
-    /// not mark them are still one mouth.
+    /// Shows one layer and the groups it is in, instead of the other choices
+    /// beside each. What else is in the way is for the caller to hide: with
+    /// no mark, a file does not say what goes with what.
     pub fn choose(&self, shown: &mut [bool], layer: usize) {
         if layer >= self.layers.len() || shown.len() != self.layers.len() {
             return;
         }
-        let marked = is_choice(&self.layers[layer]);
-        for other in self.beside(layer) {
-            let l = &self.layers[other];
-            if if marked { is_choice(l) } else { !is_forced(l) } {
-                shown[other] = false;
-            }
-        }
-        shown[layer] = true;
-
-        let mut at = self.layers[layer].parent;
-        while let Some(group) = at {
-            if is_choice(&self.layers[group]) {
-                for other in self.beside(group).filter(|&o| is_choice(&self.layers[o])) {
+        let mut at = Some(layer);
+        while let Some(i) = at {
+            if is_choice(&self.layers[i]) {
+                for other in self.beside(i).filter(|&o| is_choice(&self.layers[o])) {
                     shown[other] = false;
                 }
             }
-            shown[group] = true;
-            at = self.layers[group].parent;
+            shown[i] = true;
+            at = self.layers[i].parent;
         }
     }
 }

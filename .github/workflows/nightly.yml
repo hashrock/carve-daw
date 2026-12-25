@@ -47,6 +47,7 @@ jobs:
           - { target: zip, seconds: 180 }
           - { target: sfz, seconds: 180 }
           - { target: psd, seconds: 180 }
+          - { target: portrait, seconds: 180 }
     env:
       CARVE_LINUX_DEPS: &juce-deps >-
         ninja-build ccache libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev

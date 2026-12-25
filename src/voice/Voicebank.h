@@ -12,8 +12,7 @@ namespace carve::voice
 
 // The text files a UTAU voicebank is described by -- oto.ini, character.txt,
 // prefix.map -- are Shift_JIS from Windows UTAU, or UTF-8 from OpenUtau and
-// newer tools, with nothing in the file to say which. Valid UTF-8 is taken as
-// UTF-8 (a BOM is dropped); anything else is decoded as Shift_JIS (cp932).
+// newer tools: text::decode (base/JapaneseText.h) tells them apart.
 juce::String decodeVoicebankText (const juce::MemoryBlock&);
 juce::String readVoicebankText (const juce::File&);
 

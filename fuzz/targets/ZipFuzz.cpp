@@ -38,7 +38,7 @@ const juce::File& scratchFolder()
 
 // What one entry unpacks to, read no further than `limit`: a zip says how
 // big its entries are, and a small input can claim gigabytes.
-juce::int64 readEntry (const juce::File& zip, const archive::Entry& entry, juce::int64 limit)
+juce::int64 unpackEntry (const juce::File& zip, const archive::Entry& entry, juce::int64 limit)
 {
     const auto in = archive::openEntry (zip, entry);
 
@@ -101,7 +101,7 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
         (void) archive::isMacMetadata (entry.path);
 
         if (i < 64)
-            (void) readEntry (zipFile, entry, 1 << 20);
+            (void) unpackEntry (zipFile, entry, 1 << 20);
 
         claimed += entry.size;
     }

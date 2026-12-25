@@ -420,14 +420,14 @@ fn psdtool_marks() {
 }
 
 #[test]
-fn choosing_an_unmarked_layer_hides_the_ones_beside_it() {
+fn choosing_a_layer_brings_the_groups_it_is_in() {
     let mut layers = group("*x", b"pass", vec![drawn("a", ALL, RED), drawn("b", ALL, RED), drawn("!c", ALL, RED)]);
     layers.extend(group("*y", b"pass", vec![drawn("d", ALL, RED)]));
     let psd = file(layers).open();
     let mut shown = psd.shown_at_first();
     assert_eq!(shown, [true, true, true, false, true, true]);
     psd.choose(&mut shown, 0);
-    assert_eq!(shown, [true, false, true, true, true, false]);
+    assert_eq!(shown, [true, true, true, true, true, false]);
 }
 
 /// A profile of three primaries (XYZ under D50) and one curve.
@@ -537,23 +537,34 @@ fn damaged_files_do_no_harm() {
 fn writes_seeds() {
     let Some(folder) = std::env::var_os("CARVE_WRITE_PSD") else { return };
     let folder = std::path::Path::new(&folder);
-    let mouth = |name: &str, bottom| {
-        let mut l = drawn(name, [2, 1, bottom, 3], RED);
-        l.visible = name == "*閉じ";
+    // A whole character, as they are named: what the app's own tests open
+    // too (tests/PortraitTests.cpp).
+    let hidden = |name: &str, rect, colour| {
+        let mut l = drawn(name, rect, colour);
+        l.visible = false;
         l
     };
-    let mut layers = vec![drawn("!体", ALL, [250, 220, 200, 255])];
-    layers.extend(group("!口", b"pass", vec![mouth("*あ", 4), mouth("*い", 3), mouth("*閉じ", 3)]));
-    let mut old = drawn("", [0, 0, 1, 4], BLUE);
-    old.name = vec![0x96, 0xda];
-    old.unicode = false;
-    old.key = *b"mul ";
-    old.mask = Some(([0, 0, 1, 2], 200, 0, 0));
-    layers.push(old);
-    let mut shade = drawn("影", ALL, [9, 9, 90, 90]);
+    let mouth = |name: &str, left, right, bottom| hidden(name, [10, left, bottom, right], RED);
+    let mut layers = vec![drawn("!体", [2, 2, 16, 14], [250, 220, 200, 255])];
+    let mut shade = drawn("影", [2, 2, 16, 6], [90, 90, 160, 90]);
     shade.clipped = true;
+    shade.key = *b"mul ";
     layers.push(shade);
+    let mut shut = drawn("*閉じ", [10, 6, 11, 10], RED);
+    shut.mask = Some(([10, 6, 11, 10], 200, 0, 0));
+    layers.extend(group("!口", b"pass", vec![
+        mouth("*べー", 4, 12, 15), mouth("*お", 7, 9, 13), mouth("*え", 5, 10, 12), mouth("*う", 7, 9, 12),
+        mouth("*い", 5, 11, 12), mouth("*あ", 5, 11, 14), shut,
+    ]));
+    // 目 and 閉じ in Shift_JIS.
+    let mut eyes = group("", b"norm", vec![
+        hidden("", [6, 4, 7, 12], BLUE), hidden("*涙", [6, 4, 9, 5], BLUE), hidden("*UU", [6, 4, 7, 12], BLUE), drawn("*普通", [4, 4, 8, 12], BLUE),
+    ]);
+    (eyes[1].name, eyes[1].unicode) = (vec![b'*', 0x95, 0xc2, 0x82, 0xb6], false);
+    (eyes[5].name, eyes[5].unicode) = (vec![0x96, 0xda], false);
+    layers.extend(eyes);
     let mut f = file(layers);
+    f.size = (16, 16);
     f.icc = icc(P3, srgb_curve());
     for (name, large, packing) in [("mouths.psd", false, Packing::Rle), ("raw.psd", false, Packing::Raw), ("large.psb", true, Packing::Rle)] {
         f.large = large;

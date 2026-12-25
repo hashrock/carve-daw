@@ -391,6 +391,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 | `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン・韓国語 CVVC) と `utau::layoutNote` |
 | `sfz` | `kernels::sfz::parse` (`.sfz`。`\0\0` の後ろは `#include` されるファイル) | 全リージョンに短いサンプルを与えて、鍵盤の端から端まで・ペダル・ベンドで鳴らし、出力が有限か見る |
 | `psd` | `carve_psd_open` (`.psd`・`.psb`。レイヤーで描いた立ち絵、`carve-core/src/psd`) | レイヤーの名前と親子をたどり、最初の表示と選んだ表示で両端を描いて、色がアルファを超えないか見る。種は `CARVE_WRITE_PSD=<フォルダ> cargo test --release writes_seeds` で作る |
+| `portrait` | `visual::findPortraits`・`PortraitDrawing::open` (立ち絵の zip。中の PSD と、YMM4 のフォルダの `preset.ini`・`.ini`・PNG) | 見つけた立ち絵を開き、自動の割り当てと適当な割り当てで描いて縮め、動く範囲が絵の中に収まるか見る |
 | `zip` | `archive::readEntries` (ボイスバンクの zip、名前は Shift_JIS/UTF-8) | 名前から作るパスがフォルダの外に出ないこと、各エントリーを展開できるか、宣言サイズが小さければ `archive::install` まで通して読み込む |
 
 `voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。

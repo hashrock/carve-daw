@@ -102,6 +102,8 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/model/UstImport.cpp
     ${CMAKE_SOURCE_DIR}/src/model/UstxImport.cpp
     ${CMAKE_SOURCE_DIR}/src/model/UstSongImport.cpp
+    ${CMAKE_SOURCE_DIR}/src/base/JapaneseText.cpp
+    ${CMAKE_SOURCE_DIR}/src/base/ZipReader.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Voicebank.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/VoicebankArchive.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/SingerMatch.cpp
@@ -114,6 +116,10 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/visual/GifDecoder.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/Flipbook.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/FlipbookImport.cpp
+    ${CMAKE_SOURCE_DIR}/src/visual/Portrait.cpp
+    ${CMAKE_SOURCE_DIR}/src/visual/PortraitGuess.cpp
+    ${CMAKE_SOURCE_DIR}/src/visual/PortraitLayers.cpp
+    ${CMAKE_SOURCE_DIR}/src/visual/PortraitPictures.cpp
     ${CMAKE_SOURCE_DIR}/src/kernels/sfz/SfzFile.cpp
     ${CMAKE_SOURCE_DIR}/src/kernels/sfz/SfzKernel.cpp)
 target_include_directories(carve-fuzz-sources PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
@@ -138,7 +144,8 @@ set(CARVE_FUZZ_TARGETS
     voicebank   # targets/VoicebankFuzz.cpp  oto.ini, prefix.map, character.txt/.yaml
     zip         # targets/ZipFuzz.cpp        a voicebank's zip: its names, its entries, the install
     sfz         # targets/SfzFuzz.cpp        an SFZ instrument's text, then played
-    psd)        # targets/PsdFuzz.cpp        a character drawn in layers, put together
+    psd         # targets/PsdFuzz.cpp        a character drawn in layers, put together
+    portrait)   # targets/PortraitFuzz.cpp   a singer's portrait in its zip, found and drawn
 
 add_custom_target(carve-fuzzers)
 add_custom_target(carve-fuzz-replays)

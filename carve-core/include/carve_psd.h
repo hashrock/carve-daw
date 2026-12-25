@@ -51,7 +51,8 @@ bool carve_psd_layer (const CarvePsd*, int i, CarvePsdLayer* out);
 // Which layers are shown, one bool for each: as the file was saved, by the
 // marks PSDTool reads in the names (src/psd/show.rs).
 void carve_psd_shown_at_first (const CarvePsd*, bool* shown);
-// Shows a layer and the groups it is in instead of what else could be there.
+// Shows a layer and the groups it is in, instead of the other ones marked as
+// choices beside them (*name). Whatever else is in the way stays.
 void carve_psd_choose (const CarvePsd*, bool* shown, int layer);
 
 // The picture with these layers shown, from (left, top) of the canvas, inside
