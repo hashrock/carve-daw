@@ -118,7 +118,7 @@ namespace
         auto editor = std::make_unique<UtauEditor> (std::move (ref));
         editor->onLoadVoicebank = [&host] { host.chooseVoicebankForSelected(); };
         editor->onLoadVoicebankZip = [&host] { host.chooseVoicebankZipForSelected(); };
-        editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
+        editor->onGetSinger = [&host] { host.getVoiceForSelected(); };
         editor->getSingers = [&host] { return host.getRecentMedia (MediaKind::voicebank); };
         editor->onVoicebankDropped = [&host] (const juce::File& folder) { host.voicebankDroppedOnSelected (folder); };
         editor->onVoiceStyleChanged = [&host] (const juce::Identifier& id, double value) { host.setVoiceStyleValueForSelected (id, value); };

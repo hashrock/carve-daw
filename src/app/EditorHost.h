@@ -71,6 +71,7 @@ public:
     virtual void chooseVoicebankZipForSelected() = 0;
     virtual void voicebankDroppedOnSelected (const juce::File& folderOrZip) = 0;
     virtual void setVoiceStyleValueForSelected (const juce::Identifier&, double value) = 0;
+    virtual void getVoiceForSelected() = 0;
     virtual void openSoundLibrary() = 0;
 
     // The break slicer: its loop, and every edit of its cuts and tempo.

@@ -76,6 +76,10 @@ public:
     // the three parts that have none". Empty for a new singer.
     juce::String describeVoiceTargets() const;
 
+    // Why the library is open, for the top of it, while those singers have no
+    // voicebank at all. Empty once they have.
+    juce::String describeMissingVoice() const;
+
     // A Recent entry clicked: loads it into the selected generator, if that
     // is the kind it is for.
     void recentMediaChosen (MediaKind, const juce::File&) override;
@@ -255,6 +259,7 @@ public:
     // The singer's "Get More Singers...": onOpenSoundLibrary, as the Add
     // menu's Browse does.
     void openSoundLibrary() override;
+    void getVoiceForSelected() override;
 
     // The bar length the slicer turns its bars into a tempo with: the
     // song's, at its start.
