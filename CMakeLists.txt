@@ -438,6 +438,7 @@ set(CARVE_CORE_SOURCES
     src/visual/MediaCache.cpp
     src/visual/VisualRenderer.h
     src/visual/SongOverlays.h
+    src/visual/TextFonts.h
     src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
     src/visual/LogoEnding.cpp
@@ -448,6 +449,7 @@ set(CARVE_CORE_SOURCES
     src/visual/PortraitPictures.cpp
     src/visual/VideoChoices.cpp
     src/visual/SongOverlays.cpp
+    src/visual/TextFonts.cpp
     src/visual/Spectrum.cpp
     src/model/DemoSong.h
     src/model/DemoSong.cpp
@@ -1683,6 +1685,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/PortraitPictures.cpp
         src/visual/VideoChoices.cpp
         src/visual/SongOverlays.cpp
+        src/visual/TextFonts.cpp
         src/visual/Spectrum.cpp
         src/base/JapaneseText.cpp
         src/base/ZipReader.cpp
@@ -2147,6 +2150,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/PortraitPictures.cpp
         src/visual/VideoChoices.cpp
         src/visual/SongOverlays.cpp
+        src/visual/TextFonts.cpp
         src/visual/Spectrum.cpp
         src/base/JapaneseText.cpp
         src/base/ZipReader.cpp

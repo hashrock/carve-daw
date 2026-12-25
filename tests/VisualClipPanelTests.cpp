@@ -3,6 +3,7 @@
 // all of each: a knob's value once stayed behind, and was drawn over the
 // knob now in its place.
 
+#include <algorithm>
 #include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
@@ -233,6 +234,78 @@ TEST_CASE ("What is dragged is drawn to the middle, and never all the way out", 
         p.lift();
         CHECK (handle.getLocalBounds().toFloat().reduced (8.0f).intersects (handle.getThingArea()));
     }
+}
+
+TEST_CASE ("A font the device lacks is said to be missing, and its name kept", "[visual-clip-panel]")
+{
+    Placing p (model::Generator::visualTextType);
+    const auto says = [&p] (const juce::String& words)
+    {
+        for (auto* child : p.panel.getChildren())
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->isVisible() && button->getButtonText().contains (words))
+                return true;
+
+        return false;
+    };
+
+    p.show (model::VisualContent::text);
+    CHECK (says ("Default"));
+    const auto height = p.panel.getPreferredHeight (260);
+
+    p.look.setFont ("No Such Font 4711", nullptr);
+    p.show (model::VisualContent::text);
+    CHECK (says ("No Such Font 4711"));
+    CHECK (p.panel.getPreferredHeight (260) > height);   // for the line that says so
+    const auto& children = p.panel.getChildren();
+    CHECK (std::any_of (children.begin(), children.end(), [] (const juce::Component* child)
+    {
+        const auto* label = dynamic_cast<const juce::Label*> (child);
+        return label != nullptr && label->isVisible() && label->getText().startsWith ("Not on this device");
+    }));
+    CHECK (p.look.getFont() == "No Such Font 4711");
+}
+
+TEST_CASE ("The list of fonts reports what is picked, and nothing as it is filtered", "[visual-clip-panel]")
+{
+    const auto fonts = visual::getTextFonts();
+
+    if (fonts.size() < 2)
+        SKIP ("no fonts to choose from here");
+
+    app::FontList list (fonts[1], "Carve");
+    juce::StringArray picked;
+    list.onPick = [&picked] (const juce::String& name) { picked.add (name); };
+    juce::ListBox* rows = nullptr;
+    juce::TextEditor* filter = nullptr;
+
+    for (auto* child : list.getChildren())
+    {
+        if (auto* found = dynamic_cast<juce::ListBox*> (child))
+            rows = found;
+
+        if (auto* found = dynamic_cast<juce::TextEditor*> (child))
+            filter = found;
+    }
+
+    REQUIRE (rows != nullptr);
+    REQUIRE (filter != nullptr);
+    CHECK (rows->getSelectedRow() == 2);   // under the usual one
+
+    const auto type = [filter] (const juce::String& text)
+    {
+        filter->setText (text, false);
+        filter->onTextChange();
+    };
+    type (fonts[0]);
+    type ("no such font");
+    CHECK (rows->getListBoxModel()->getNumRows() == 0);
+    type ({});
+    CHECK (rows->getSelectedRow() == 2);
+    CHECK (picked.isEmpty());
+
+    rows->selectRow (1);
+    rows->selectRow (0);
+    CHECK (picked == juce::StringArray (fonts[0], juce::String()));
 }
 
 TEST_CASE ("Only what can go anywhere in the frame has a handle", "[visual-clip-panel]")

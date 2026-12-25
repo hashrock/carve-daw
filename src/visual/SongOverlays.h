@@ -9,10 +9,11 @@
 namespace carve::visual::overlay
 {
 
-// `words` as outlines, each made once: the glyphs are looked up on the message
-// thread as a scene is built, and an export's thread only fills paths.
+// `words` as outlines in a font (see TextFonts.h), each made once: the glyphs
+// are looked up on the message thread as a scene is built, and an export's
+// thread only fills paths.
 constexpr float wordHeight = 100.0f;   // the font height the paths are made at, baseline at 0
-std::shared_ptr<const juce::Path> pathForWords (const juce::String& words);
+std::shared_ptr<const juce::Path> pathForWords (const juce::String& words, const juce::String& font = {});
 
 void drawPianoRoll (juce::Graphics&, const VisualScene&, const model::VisualHit&, double beat);
 void drawSpectrum (juce::Graphics&, const VisualScene&, const model::VisualLook&, const SpectrumLevels&);

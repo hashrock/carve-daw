@@ -168,7 +168,9 @@
 // │  │                               visualBeats (how many the roll shows),
 // │  │                               visualStyle (bars | mirror | line),
 // │  │                               visualText, visualAlign (left | centre
-// │  │                               | right), visualLyrics (false: a roll
+// │  │                               | right), visualFont (a family's name
+// │  │                               alone, as the device has it; none for
+// │  │                               the usual one), visualLyrics (false: a roll
 // │  │                               without its words), visualColour (what a
 // │  │                               visual-colour row is, "ffrrggbb").
 // │  │                               A picture may have visualFit ("fill":
@@ -339,6 +341,7 @@ CARVE_DECLARE_ID (visualSource)
 CARVE_DECLARE_ID (visualBeats)
 CARVE_DECLARE_ID (visualStyle)
 CARVE_DECLARE_ID (visualText)
+CARVE_DECLARE_ID (visualFont)
 CARVE_DECLARE_ID (visualAlign)
 CARVE_DECLARE_ID (visualLyrics)
 CARVE_DECLARE_ID (visualColour)

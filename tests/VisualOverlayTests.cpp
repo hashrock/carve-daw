@@ -12,6 +12,8 @@
 #include "TestDictionary.h"
 #include "model/VisualNotes.h"
 #include "model/VisualSampler.h"
+#include "visual/SongOverlays.h"
+#include "visual/TextFonts.h"
 #include "visual/VisualRenderer.h"
 
 using namespace carve;
@@ -307,6 +309,66 @@ TEST_CASE ("A text is moved across from where its alignment has it, and is where
     CHECK (std::abs ((float) drawn.getRight() - seen.getRight()) < 4.0f);
     CHECK (std::abs ((float) drawn.getY() - seen.getY()) < 4.0f);
     CHECK (std::abs ((float) drawn.getBottom() - seen.getBottom()) < 4.0f);
+}
+
+TEST_CASE ("A text is drawn in the font it names, and in the usual one where that is missing", "[visual][overlay]")
+{
+    Fixture f;
+    auto look = f.overlay (Generator::visualTextType);
+    look.setText ("Carve", nullptr);
+    const auto bounds = [&] { return visual::getPlacedBounds (visual::VisualScene::build (f.song, nullptr), VisualContent::text, look); };
+    const auto usual = bounds();
+    REQUIRE (! usual.isEmpty());
+
+    // A song from before there was a choice says nothing of one.
+    CHECK_FALSE (look.state.hasProperty (ids::visualFont));
+
+    // Kept, for the device that has it.
+    look.setFont ("No Such Font 4711", nullptr);
+    CHECK_FALSE (visual::hasTextFont (look.getFont()));
+    CHECK (bounds() == usual);
+    CHECK (VisualLook (juce::ValueTree::fromXml (look.state.toXmlString())).getFont() == "No Such Font 4711");
+
+    look.setFont ({}, nullptr);
+    CHECK_FALSE (look.state.hasProperty (ids::visualFont));
+
+    const auto fonts = visual::getTextFonts();
+
+    // A machine that builds has a font or two, not any one by name.
+    const auto other = std::find_if (fonts.begin(), fonts.end(), [&] (const juce::String& name)
+    {
+        const auto path = visual::overlay::pathForWords ("Carve", name);
+        return ! path->isEmpty() && path->getBounds() != visual::overlay::pathForWords ("Carve")->getBounds();
+    });
+
+    if (other == fonts.end())
+        SKIP ("only the usual font here");
+
+    INFO (*other);
+    const auto before = f.frame (0.1, juce::Colours::black);
+    look.setFont (*other, nullptr);
+    CHECK (bounds() != usual);
+
+    // The frame an export draws, too.
+    const auto after = f.frame (0.1, juce::Colours::black);
+    CHECK (marked (after, juce::Colours::black) > 0);
+    int differing = 0;
+
+    for (int y = 0; y < after.getHeight(); y += 2)
+        for (int x = 0; x < after.getWidth(); x += 2)
+            differing += after.getPixelAt (x, y) != before.getPixelAt (x, y) ? 1 : 0;
+
+    CHECK (differing > 0);
+}
+
+TEST_CASE ("A text takes a family's bold, and leaves one without it as it is", "[visual][overlay]")
+{
+    CHECK (visual::chooseTextStyle ({ "Regular", "Italic", "Bold Italic", "Bold" }) == "Bold");
+    CHECK (visual::chooseTextStyle ({ "W0", "W3", "W6", "W9" }) == "W6");
+    CHECK (visual::chooseTextStyle ({ "Light", "Regular" }) == "Regular");
+    CHECK (visual::chooseTextStyle ({ "Light Oblique", "Condensed" }) == "Condensed");
+    CHECK (visual::chooseTextStyle ({ "Italic" }) == "Italic");
+    CHECK (visual::chooseTextStyle ({}).isEmpty());
 }
 
 TEST_CASE ("A colour clip is the whole frame behind the rest, whatever its effect does", "[visual][overlay]")

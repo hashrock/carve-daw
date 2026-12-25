@@ -9,11 +9,13 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "ColourPicker.h"
+#include "FontList.h"
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "PortraitChooser.h"
 #include "VisualPlaceHandle.h"
 #include "model/VisualSampler.h"
+#include "visual/TextFonts.h"
 #include "visual/VisualRenderer.h"
 
 namespace carve::app
@@ -87,10 +89,19 @@ public:
         swatch.onClick = [this] { showColourPicker(); };
         addChildComponent (swatch);
 
+        styleLabel (fontLabel, TRANS ("Font"), juce::Justification::centredLeft);
+        fontButton.onClick = [this] { showFontList(); };
+        fontNote.setFont (uiFont (fonts::small));
+        fontNote.setColour (juce::Label::textColourId, missingColour);
+        fontNote.setJustificationType (juce::Justification::topLeft);
+        fontNote.setMinimumHorizontalScale (1.0f);
+        addChildComponent (fontButton);
+        addChildComponent (fontNote);
+
         portraitButton.onClick = [this] { portraitPressed(); };
         facesButton.onClick = [this] { facesPressed(); };
         portraitNote.setFont (uiFont (fonts::small));
-        portraitNote.setColour (juce::Label::textColourId, juce::Colour (0xffe0a060));
+        portraitNote.setColour (juce::Label::textColourId, missingColour);
         portraitNote.setMinimumHorizontalScale (0.7f);
         addChildComponent (portraitButton);
         addChildComponent (facesButton);
@@ -316,6 +327,17 @@ public:
         {
             words.setBounds (area.removeFromTop (wordsHeight));
             area.removeFromTop (6);
+
+            auto row = area.removeFromTop (fontRowHeight);
+            fontLabel.setBounds (row.removeFromLeft (56));
+            fontButton.setBounds (row);
+            area.removeFromTop (6);
+
+            if (isFontMissing())
+            {
+                fontNote.setBounds (area.removeFromTop (fontNoteHeight));
+                area.removeFromTop (6);
+            }
         }
 
         for (auto* combo : combosAbove())
@@ -353,7 +375,8 @@ public:
     {
         const auto combos = 2 + (int) combosAbove().size() + (int) combosBelow().size();
         return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (hasPlace() ? 2 : 1)
-                 + (content == model::VisualContent::text ? wordsHeight + 6 : 0)
+                 + (content == model::VisualContent::text ? wordsHeight + 6 + fontRowHeight + 6 : 0)
+                 + (isFontMissing() ? fontNoteHeight + 6 : 0)
                  + (content == model::VisualContent::colour ? swatchHeight + 6 : 0)
                  + (content == model::VisualContent::portrait ? portraitNoteHeight + swatchHeight + 6 : 0);
     }
@@ -413,6 +436,47 @@ private:
                 safe->onEdit ([chosen] (model::VisualLook& target, juce::UndoManager* um) { target.setColour (chosen.getARGB(), um); }, std::exchange (first, false));
         };
         juce::CallOutBox::launchAsynchronously (std::move (picker), swatch.getScreenBounds(), nullptr);
+    }
+
+    bool isFontMissing() const
+    {
+        return look && content == model::VisualContent::text && look->getFont().isNotEmpty() && ! visual::hasTextFont (look->getFont());
+    }
+
+    void showFont()
+    {
+        const bool isText = content == model::VisualContent::text, missing = isFontMissing();
+        const auto name = look ? look->getFont() : juce::String();
+        fontLabel.setVisible (isText);
+        fontButton.setVisible (isText);
+        fontButton.setEnabled (look.has_value());
+        fontButton.setButtonText (name.isNotEmpty() ? name : TRANS ("Default"));
+        fontButton.setTitle (TRANS ("Font") + ": " + fontButton.getButtonText());
+
+        for (const auto id : { juce::TextButton::textColourOffId, juce::TextButton::textColourOnId })
+            if (missing)
+                fontButton.setColour (id, missingColour);
+            else
+                fontButton.removeColour (id);
+
+        fontNote.setVisible (missing);
+        fontNote.setText (missing ? TRANS ("Not on this device: shown in the default font") : juce::String(), juce::dontSendNotification);
+    }
+
+    void showFontList()
+    {
+        if (! look)
+            return;
+
+        auto fontList = std::make_unique<FontList> (look->getFont(), look->getText());
+
+        // One undo step for all that are tried.
+        fontList->onPick = [safe = juce::Component::SafePointer (this), state = look->state, first = true] (const juce::String& name) mutable
+        {
+            if (safe != nullptr && safe->onEdit && safe->look && safe->look->state == state)
+                safe->onEdit ([name] (model::VisualLook& target, juce::UndoManager* um) { target.setFont (name, um); }, std::exchange (first, false));
+        };
+        juce::CallOutBox::launchAsynchronously (std::move (fontList), fontButton.getScreenBounds(), nullptr);
     }
 
     // The character of the clip on show, and what there is to say of it.
@@ -492,6 +556,8 @@ private:
     }
 
     static constexpr int portraitNoteHeight = 18;
+    static constexpr int fontRowHeight = 26, fontNoteHeight = 34;   // the note: two lines
+    inline static const juce::Colour missingColour { 0xffe0a060 };
     static constexpr int wordsHeight = 66, swatchHeight = forTouch (30, 44);
     static constexpr int beatChoices[] { 0, 2, 4, 8, 16, 32 };   // 0: as suits the frame
 
@@ -589,6 +655,7 @@ private:
         swatch.setVisible (content == model::VisualContent::colour);
 
         words.setVisible (content == model::VisualContent::text);
+        showFont();
         resized();
     }
 
@@ -733,8 +800,8 @@ private:
     Knob amount, opacity, position, size, across, down, figure;
     VisualPlaceHandle placeHandle;
     juce::ValueTree moving;   // the clip its drag began on
-    juce::TextButton portraitButton, facesButton;
-    juce::Label portraitNote;
+    juce::TextButton portraitButton, facesButton, fontButton;
+    juce::Label portraitNote, fontLabel, fontNote;
     std::optional<model::Song> liveSong;
     juce::SharedResourcePointer<Portraits> portraits;
     PortraitChooser portraitChooser;
