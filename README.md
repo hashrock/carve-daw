@@ -109,3 +109,7 @@ Windows / Linux では ⌘ を Ctrl に読み替える (アプリ内の表記も
 Mac App Store 向けは別ビルドで、JUCE Starter を使う。売上の上限と `-DCARVE_APP_STORE=ON` は
 [LICENSING.md](LICENSING.md)。依存関係の文言は [NOTICE.md](NOTICE.md) と
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。経緯も NOTICE.md にある。
+
+JUCE のライセンスの都合で、プルリクエストは受け付けていない (理由は [LICENSING.md](LICENSING.md))。
+作っている動機は、一般的なオープンソースソフトウェアと同じ。不具合の報告や質問は
+[Issues](https://github.com/hashrock/carve-daw/issues) へ。

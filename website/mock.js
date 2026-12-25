@@ -80,9 +80,9 @@
   // ---------------------------------------------------------------- undo
 
   const undoStack = [], redoStack = [];
-  let pending = null;
+  let pending = null, shown = null;
   const snapshot = () => JSON.stringify(song);
-  const begin = () => { pending = snapshot(); };
+  const begin = () => { pending = snapshot(); shown = { editG: st.editG, selClip: st.selClip }; };
   function commit() {
     if (pending !== null && pending !== snapshot()) {
       undoStack.push(pending);
@@ -97,6 +97,15 @@
     if (!clipById(st.selClip)) st.selClip = null;
     renderHeader();
     draw();
+  }
+  // The browser took the gesture over to scroll the page: what the touch had
+  // begun to edit was not meant.
+  function takeBack() {
+    if (pending === null) return;
+    const before = pending;
+    pending = null;
+    Object.assign(st, shown);
+    restore(before);
   }
   function undo() { if (undoStack.length) { redoStack.push(snapshot()); restore(undoStack.pop()); } }
   function redo() { if (redoStack.length) { undoStack.push(snapshot()); restore(redoStack.pop()); } }
@@ -470,7 +479,7 @@
     draw();
   };
   plC.addEventListener("pointerup", endDrag);
-  plC.addEventListener("pointercancel", endDrag);
+  plC.addEventListener("pointercancel", () => { takeBack(); endDrag(); });
   plC.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // the pattern picker on a clip's chevron
@@ -815,14 +824,16 @@
     draw();
   };
   prC.addEventListener("pointerup", endPR);
-  prC.addEventListener("pointercancel", endPR);
+  prC.addEventListener("pointercancel", () => { takeBack(); endPR(); });
   prC.addEventListener("contextmenu", (e) => e.preventDefault());
   prC.addEventListener("wheel", (e) => {
     const G = prGeom();
     if (G.drums || document.activeElement !== root) return;
-    e.preventDefault();
     const step = Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 30));
-    st.top[st.editG] = clamp(st.top[st.editG] - step, G.rows - 1, 127);
+    const top = clamp(st.top[st.editG] - step, G.rows - 1, 127);
+    if (top === st.top[st.editG]) return; // at the end: the page scrolls on
+    e.preventDefault();
+    st.top[st.editG] = top;
     draw();
   }, { passive: false });
 
@@ -1216,6 +1227,20 @@
   playBtn.addEventListener("click", () => { focusMock(st.focus); if (!st.playing) play(); });
   stopBtn.addEventListener("click", () => { focusMock(st.focus); stop(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && st.playing) stop(); });
+
+  // ---------------------------------------------------------------- notes
+
+  // The handwritten notes over the mock (.hand in index.html) have done their
+  // work once the part they point at is used.
+  const notes = root.closest(".mock");
+  if (notes) {
+    root.addEventListener("pointerdown", (e) => {
+      notes.classList.add("used-try");
+      if (e.target === plC) notes.classList.add("used-pl");
+      if (e.target === prC) notes.classList.add("used-pr");
+    });
+    playBtn.addEventListener("click", () => notes.classList.add("used-try"));
+  }
 
   // ---------------------------------------------------------------- go
 

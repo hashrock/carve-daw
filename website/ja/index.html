@@ -6,10 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f5f3ee">
 <title>Carve DAW — iPad で UTAU 音源を歌わせて作曲できる無料 DAW</title>
-<meta name="description" content="Mac・Windows・Linux・iPad 向けのパターンベース DAW。UTAU 音源で歌わせて作曲できます。無料・オープンソース・AI 機能なし。">
+<meta name="description" content="これから始める人のためのフレンドリーな DAW。Mac・Windows・Linux・iPad で使えて、無料、広告なし、AI 機能なし。UTAU 音源で歌わせて作曲もできます。">
 <link rel="icon" href="../img/favicon.png">
 <meta property="og:title" content="Carve DAW — iPad で UTAU 音源を歌わせて作曲できる無料 DAW">
-<meta property="og:description" content="Mac・Windows・Linux・iPad 向けのパターンベース DAW。UTAU 音源で歌わせて作曲できます。無料・オープンソース・AI 機能なし。">
+<meta property="og:description" content="これから始める人のためのフレンドリーな DAW。Mac・Windows・Linux・iPad で使えて、無料、広告なし、AI 機能なし。UTAU 音源で歌わせて作曲もできます。">
 <meta property="og:image" content="https://hashrock.github.io/carve-daw/img/shot-playlist.png">
 <!-- seo:start -->
 <link rel="canonical" href="https://hashrock.github.io/carve-daw/ja/">
@@ -42,7 +42,7 @@
     "https://github.com/hashrock/carve-daw",
     "https://apps.apple.com/app/carve-daw/id6833316222"
   ],
-  "description": "Mac・Windows・Linux・iPad 向けのパターンベース DAW。UTAU 音源で歌わせて作曲できます。無料・オープンソース・AI 機能なし。",
+  "description": "これから始める人のためのフレンドリーな DAW。Mac・Windows・Linux・iPad で使えて、無料、広告なし、AI 機能なし。UTAU 音源で歌わせて作曲もできます。",
   "inLanguage": [
     "en",
     "ja"
@@ -194,10 +194,38 @@ nav a:hover,
   overflow-wrap: anywhere;
 }
 
+/* Break between the two halves of the headline, not inside a Japanese word. */
+.hero h1 span {
+  display: inline-block;
+}
+
 .hero .sub {
-  margin: 0 0 26px;
+  margin: 0 0 18px;
   font-size: clamp(0.9375rem, 1.4vw, 1.0625rem);
   color: var(--ink-2);
+}
+
+.platforms {
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  margin: 0 0 26px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--ink-2);
+}
+
+.platforms li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.platforms svg {
+  width: 26px;
+  height: 26px;
 }
 
 .actions {
@@ -224,14 +252,6 @@ nav a:hover,
 .hero-guide a:hover {
   color: var(--ink);
   text-decoration-color: currentColor;
-}
-
-.dl-note {
-  max-width: 40rem;
-  margin: 14px auto 0;
-  font-size: 0.8125rem;
-  line-height: 1.6;
-  color: var(--ink-2);
 }
 
 .dl-btn {
@@ -265,9 +285,9 @@ nav a:hover,
 .store-badge {
   display: inline-flex;
   line-height: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(26, 36, 54, 0.06), 0 10px 24px rgba(26, 36, 54, 0.08);
+  /* The badge draws its own rounded outline: clipping it here cut the corners
+     off, so the shadow follows the picture's shape instead. */
+  filter: drop-shadow(0 2px 4px rgba(26, 36, 54, 0.06)) drop-shadow(0 8px 12px rgba(26, 36, 54, 0.08));
   transition: transform 0.15s, opacity 0.15s;
 }
 
@@ -287,6 +307,133 @@ nav a:hover,
   max-width: 1060px;
   margin: 0 auto;
   padding: 0 var(--gutter);
+}
+
+/* Yomogi (SIL OFL, font/OFL.txt), cut down to kana, ASCII and the kanji the
+   notes use. A kanji new to them needs the subset made again:
+   scripts/subset-hand-font.sh */
+@font-face {
+  font-family: "Carve Hand";
+  src: url("../font/hand.woff2") format("woff2");
+  font-display: swap;
+}
+
+.mock {
+  position: relative;
+}
+
+.hand {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  pointer-events: none;
+  font-family: "Carve Hand", "Klee", cursive;
+  font-size: 19px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: #ffe3a3;
+  -webkit-text-stroke: 0.5px currentColor;
+  text-shadow: 0 0 5px #1b1b1f, 0 0 5px #1b1b1f;
+  transition: opacity 0.4s;
+}
+
+.hand svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The bubble's tail points at the play button. */
+.hand-try {
+  left: 14px;
+  top: -52px;
+  width: 170px;
+  height: 84px;
+  color: #7a3c06;
+  font-size: 23px;
+  text-shadow: none;
+  transform: rotate(-3deg);
+}
+
+.hand-try svg {
+  position: absolute;
+  inset: 0;
+  fill: #ffefc4;
+  stroke: #b85f10;
+}
+
+.hand-try span {
+  position: relative;
+  width: 100%;
+  padding-bottom: 20px;
+  text-align: center;
+}
+
+/* Tops are fixed because the mock's rows are (PL and PR in mock.js). */
+.hand-paint {
+  left: 72%;
+  top: 150px;
+  transform: rotate(-3deg);
+}
+
+.hand-paint svg {
+  width: 44px;
+}
+
+.hand-same {
+  left: calc(112px + 1.5%);
+  top: 234px;
+  font-size: 17px;
+}
+
+.hand-same svg {
+  width: 24px;
+}
+
+.hand-note {
+  left: 24%;
+  top: 366px;
+  transform: rotate(-1.5deg);
+}
+
+.hand-note svg {
+  width: 48px;
+  margin-top: 22px;
+}
+
+.hand-keys {
+  left: 62px;
+  top: 578px;
+}
+
+.hand-keys svg {
+  width: 48px;
+}
+
+.for-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .for-mouse {
+    display: none;
+  }
+
+  .for-touch {
+    display: inline;
+  }
+}
+
+.used-try .hand-try,
+.used-pl .hand-pl,
+.used-pr .hand-pr {
+  opacity: 0;
 }
 
 .hero-stage img {
@@ -312,6 +459,14 @@ nav a:hover,
   margin-bottom: 20px;
 }
 
+.feat-head p {
+  max-width: 46rem;
+}
+
+.feat .feat-head p + p {
+  margin-top: 8px;
+}
+
 .feat h2 {
   margin: 0 0 4px;
   font-size: clamp(1.375rem, 2.5vw, 1.875rem);
@@ -332,14 +487,6 @@ nav a:hover,
   align-items: stretch;
 }
 
-.shot-grid-synths {
-  grid-template-columns: 2.3fr 1.97fr;
-}
-
-.shot-grid-mix {
-  grid-template-columns: 1.33fr 1.12fr;
-}
-
 .shot-grid-foresight {
   grid-template-columns: 1fr 1.08fr;
 }
@@ -349,23 +496,6 @@ nav a:hover,
   font-size: 0.8125rem;
   font-weight: 650;
   color: #6a4fd0;
-}
-
-.engine-note {
-  max-width: 44rem;
-  margin-top: 28px;
-}
-
-.engine-note h3 {
-  margin: 0 0 4px;
-  font-size: 1rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.engine-note .try-note {
-  margin-top: 6px;
-  font-size: 0.8125rem;
 }
 
 .shot-stage {
@@ -435,11 +565,56 @@ nav a:hover,
   flex: 1;
 }
 
-/* Try it: the playable mock (mock.js) */
-.try-stage {
-  padding: clamp(14px, 3vw, 40px);
-  display: block;
+.docs-link {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: rgba(26, 36, 54, 0.3);
 }
+
+.docs-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.points {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+}
+
+.points-two {
+  grid-template-columns: repeat(2, 1fr);
+  margin-top: 28px;
+}
+
+.points h3 {
+  margin: 0 0 6px;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+}
+
+.points .singers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 8px;
+}
+
+.singers a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(26, 36, 54, 0.3);
+}
+
+.singers a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* The playable mock (mock.js), in the hero. */
 
 .dm-scroll {
   position: relative;
@@ -470,6 +645,14 @@ nav a:hover,
   display: block;
   width: 100%;
   touch-action: none;
+}
+
+/* On a phone the mock is as wide as the screen, so an upward or downward swipe
+   that starts on it has to scroll the page; mock.js takes back its edit. */
+@media (pointer: coarse) and (max-width: 560px), (pointer: coarse) and (max-height: 560px) {
+  .dm canvas {
+    touch-action: pan-y;
+  }
 }
 
 .dm-title {
@@ -691,6 +874,84 @@ nav a:hover,
   color: var(--ink-3);
 }
 
+/* FAQ */
+.faq {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) clamp(56px, 9vh, 96px);
+}
+
+.faq h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.375rem, 2.5vw, 1.875rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.faq details {
+  border-top: 1px solid var(--line);
+}
+
+.faq details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary::after {
+  content: "+";
+  flex: none;
+  width: 1em;
+  text-align: center;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.faq [open] summary::after {
+  content: "−";
+}
+
+.faq summary:focus-visible {
+  outline: 2px solid var(--ink-2);
+  outline-offset: 2px;
+}
+
+.faq details p {
+  max-width: 46rem;
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  color: var(--ink-2);
+}
+
+.faq details p:last-child {
+  margin-bottom: 20px;
+}
+
+.faq .faq-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.faq-links a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Specs */
 .specs {
   max-width: 1060px;
@@ -805,8 +1066,22 @@ footer a:hover {
 }
 
 @media (max-width: 820px) {
-  .shot-grid-synths,
-  .shot-grid-mix,
+  .points,
+  .points-two {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  /* No room over a narrow mock: only the bubble stays, above it. */
+  .hand-pl,
+  .hand-pr {
+    display: none;
+  }
+
+  .mock {
+    margin-top: 32px;
+  }
+
   .shot-grid-foresight {
     grid-template-columns: 1fr;
     gap: 28px;
@@ -886,10 +1161,16 @@ footer a:hover {
 
   <section class="hero" aria-labelledby="headline">
     <img class="hero-icon" src="../img/icon-256.png" width="76" height="76" alt="Carve DAW icon">
-    <h1 id="headline"><span data-i18n="headlineA">Mac・Windows・Linux・iPad 向けの</span> <span data-i18n="headlineB">パターンベース DAW。</span></h1>
-    <p class="sub" data-i18n="sub">無料・オープンソース・AI 機能なし。UTAU 音源で歌わせて作曲。</p>
+    <h1 id="headline"><span data-i18n="headlineA">これから始める人のための</span> <span data-i18n="headlineB">フレンドリーな DAW。</span></h1>
+    <p class="sub" data-i18n="sub">無料、広告なし、AI 機能なし。</p>
+    <ul class="platforms">
+      <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2 18.5h20"/></svg>Mac</li>
+      <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7.2v7.2H4zM12.8 4H20v7.2h-7.2zM4 12.8h7.2V20H4zM12.8 12.8H20V20h-7.2z" fill="currentColor" stroke="none"/></svg>Windows</li>
+      <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 7.5a3.5 4.5 0 0 1 7 0c0 3.5 3 5.5 3 9.5 0 2.500-2.500 4-6.500 4s-6.500-1.500-6.500-4c0-4 3-6 3-9.500z"/><path d="M9.300 12.500c-1.300 1.800-1.300 5.500 2.700 5.500s4-3.700 2.700-5.500"/><path d="M10.500 9.200h3L12 10.900z" fill="currentColor"/><path d="M10.600 6.800v.1M13.400 6.800v.1M7 21H4.800M17 21h2.200" stroke-width="1.800"/></svg>Linux</li>
+      <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.500" width="14" height="19" rx="2"/><path d="M10.500 18.800h3"/></svg>iPad</li>
+    </ul>
     <div class="actions">
-      <a class="dl-btn" href="https://github.com/hashrock/carve-daw/releases/latest">
+      <a class="dl-btn" href="../download.html">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>
         <span data-i18n="download">ダウンロード</span>
       </a>
@@ -897,126 +1178,150 @@ footer a:hover {
         <img src="../img/app-store.svg" width="132" height="44" alt="Download on the App Store">
       </a>
     </div>
-    <p class="dl-note" data-i18n="downloadNote">GitHub には署名・公証済みの macOS dmg、Windows の x64 zip、Linux の x86_64 アーカイブがあります。App Store は Mac と iPad です。</p>
     <p class="hero-guide"><a class="manual-link" href="../manual.html" data-i18n="heroGuide">はじめての方はクイックスタートへ →</a></p>
   </section>
 
-  <div class="hero-stage">
-    <img src="../img/hero.png" width="1440" height="900" fetchpriority="high" alt="Carve DAW workspace with playlist and piano roll.">
+  <div class="hero-stage" id="try">
+    <div class="mock">
+      <div class="dm-scroll">
+        <div id="daw-mock" class="dm" tabindex="0" role="application" aria-label="Interactive mock of the Carve DAW playlist and piano roll"></div>
+      </div>
+      <!-- Handwritten notes over the mock. They let every click through, and
+           mock.js takes each away once its part of the mock has been used. -->
+      <p class="hand hand-try"><svg viewBox="0 0 170 84" aria-hidden="true"><path d="M22 9C58 3 118 2 150 8c14 3 16 14 15 25-1 13-5 22-18 24-28 4-62 4-88 3L36 80l2-22C22 57 8 54 6 40 4 26 6 12 22 9z"/></svg><span data-i18n="nTry">触ってみて！</span></p>
+      <p class="hand hand-pl hand-paint"><svg viewBox="0 0 90 40" aria-hidden="true"><path d="M86 8C62 30 34 34 6 24"/><path d="M17 15 5 24l13 9"/></svg><span data-i18n="nPaint">ドラッグで並べる</span></p>
+      <p class="hand hand-pl hand-same"><svg viewBox="0 0 26 30" aria-hidden="true"><path d="M20 27C8 24 7 14 11 4"/><path d="M4 12 11 3l7 8"/></svg><span data-i18n="nSame">1つ直すと全部変わる</span></p>
+      <p class="hand hand-pr hand-note"><span class="for-mouse" data-i18n="nNote">クリックで置く、右クリックで消す</span><span class="for-touch" data-i18n="nNoteTouch">タップで置く、長押しで消す</span><svg viewBox="0 0 60 44" aria-hidden="true"><path d="M4 6C30 4 46 14 48 38"/><path d="M39 29l9 11 8-12"/></svg></p>
+      <p class="hand hand-pr hand-keys"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M56 24C40 32 22 26 6 10"/><path d="M8 22 5 9l13 1"/></svg><span data-i18n="nKeys">鍵盤も鳴ります</span></p>
+    </div>
+    <noscript><img src="../img/hero.png" width="1440" height="900" fetchpriority="high" alt="Carve DAW workspace with playlist and piano roll."></noscript>
+    <p class="try-note" data-i18n="tryNote">実際に触れるモックです。タッチ画面では、音符の長押しで削除できます。音はアプリの音源を簡易に置き換えたものです。</p>
   </div>
 </div>
 
 <main>
   <section class="features" aria-label="Screenshots">
+    <article class="feat">
+      <div class="feat-head">
+        <h2 data-i18n="fTryTitle">試行錯誤のための作曲 UI</h2>
+      </div>
+      <div class="points">
+        <div>
+          <h3 data-i18n="pSoundTitle">まず音が鳴る</h3>
+          <p data-i18n="pSoundDesc">DAW は楽器でもあります。音を鳴らすまでのステップを最小限にしました。</p>
+        </div>
+        <div>
+          <h3 data-i18n="pPlayTitle">盛って削って音で遊ぼう</h3>
+          <p data-i18n="pPlayDesc">左クリックで音符を置き、右クリックで音符を削除です。Minecraft に近いフィーリングで、良いフレーズを偶然発見するまで試行錯誤します。</p>
+        </div>
+        <div>
+          <h3 data-i18n="pPatternTitle">パターンを並べれば、曲になる</h3>
+          <p data-i18n="pPatternDesc">部品を作って並べるだけで曲が完成します。しかも、それを作ったのは 100% あなたです。</p>
+        </div>
+      </div>
+    </article>
+    <article class="feat">
+      <div class="feat-head">
+        <h2 data-i18n="fVocalTitle">UTAU エディタ標準搭載</h2>
+        <p data-i18n="fVocalDesc">歌声用のソフトを別に用意しなくて大丈夫。作っている曲の上で、そのまま歌ってもらえます。</p>
+      </div>
+      <div class="shot-stage flip-xy">
+        <img src="../img/tour-singer.webp" width="1000" height="600" loading="lazy" alt="Piano roll with kana lyrics on notes.">
+      </div>
+      <div class="points points-two">
+        <div>
+          <h3 data-i18n="vBankTitle">歌い手は、アプリの中で見つかる</h3>
+          <p data-i18n="vBankDesc">ボイスバンクをアプリの中からダウンロードできます。難しい設定はいりません。選んで入れれば、すぐに歌いだします。</p>
+          <p class="singers">
+            <span data-i18n="vSingersLead">たとえば</span>
+            <a href="https://amitaro.net/utau/" data-i18n="vSingersAmi">小春音アミ</a>
+            <a href="https://mechanicalgirl.jp/adachi-rei/" data-i18n="vSingersRei">足立レイ</a>
+            <a href="https://www.zipzapproductions.com/utau" data-i18n="vSingersZetto">Zetto</a>
+          </p>
+        </div>
+        <div>
+          <h3 data-i18n="vRollTitle">メロディも歌も、同じ画面で</h3>
+          <p data-i18n="vRollDesc">楽器と同じピアノロールに音符を置いて、歌詞を打ち込むだけ。歌のために別の画面を覚えなくても大丈夫です。</p>
+        </div>
+        <div>
+          <h3 data-i18n="vTuneTitle">こだわりたくなったら、とことん</h3>
+          <p data-i18n="vTuneDesc">ピッチの線を自分で描いたり、ビブラートやしゃくり、発声のタイミングを整えたり。細かな調声にも応えます。</p>
+        </div>
+        <div>
+          <h3 data-i18n="vUstTitle">UST の読み込みもバッチリ</h3>
+          <p data-i18n="vUstDesc">UTAU で作った UST を開いて、音符も歌詞もピッチも引き継いだまま、続きを作れます。</p>
+        </div>
+      </div>
+    </article>
     <article class="feat" id="foresight">
       <div class="feat-head">
         <p class="feat-kicker">Foresight</p>
-        <h2 data-i18n="fForesightTitle">聴く前に、見える。</h2>
-        <p data-i18n="fForesightDesc">つまみを回すと、この先の音がどう変わるかがその場で見えます。波形を見ながらアタックとリリースを決め、倍音を見ながら EQ を当てる。あとは再生して、耳で確かめるだけです。</p>
+        <h2 data-i18n="fForesightTitle">エフェクトの効き目が、目で見える。</h2>
+        <p data-i18n="fForesightDesc">エフェクトのつまみは、回しても変化がわずかで、耳だけで覚えるのはなかなか大変です。そこで Carve では、エフェクトを通した音がどうなるかを、先に絵で見られるようにしました。</p>
+        <p data-i18n="fForesightMore">機能を減らす代わりに、見えるようにする。EQ もコンプレッサーも本格的なものなので、ここで覚えたことは、この先もずっと役に立ちます。</p>
       </div>
       <div class="shot-grid shot-grid-foresight">
         <figure class="shot-card">
           <div class="shot-stage compact">
             <img src="../img/foresight-eq.webp" width="1294" height="1382" loading="lazy" alt="4-Band EQ with a band held over the harmonics of a bass line.">
           </div>
-          <figcaption class="shot-subcap"><strong>4-Band EQ</strong><span data-i18n="capForesightEq">倍音の上で帯をつかむ。端をドラッグすると Q。</span></figcaption>
+          <figcaption class="shot-subcap"><strong>4-Band EQ</strong><span data-i18n="capForesightEq">音の高さごとの強さを見ながら、気になるところをつかんで上げ下げ。</span></figcaption>
         </figure>
         <figure class="shot-card">
           <div class="shot-stage compact flip-x">
             <img src="../img/foresight-comp.webp" width="1104" height="1060" loading="lazy" alt="Compressor with its attack and release handles on the waveform.">
           </div>
-          <figcaption class="shot-subcap"><strong>Compressor</strong><span data-i18n="capForesightComp">波形の上で A と R、スレッショルドの線をドラッグ。</span></figcaption>
+          <figcaption class="shot-subcap"><strong>Compressor</strong><span data-i18n="capForesightComp">音の大きさのばらつきを、波形を見ながらそろえる。</span></figcaption>
         </figure>
       </div>
-      <div class="engine-note">
-        <h3>Titor Engine</h3>
-        <p data-i18n="engineDesc">Carve 1.0 は、音を鳴らす中身を Tracktion Engine から自作の Titor Engine に入れ替えました。この先の音をすばやく描くために作ったエンジンです。アプリには引き続き JUCE を使っています。</p>
-        <p class="try-note" data-i18n="engineNote">M2 Pro の Mac、3 トラックの曲で測ると、グラフをドラッグしてから絵が変わるまで平均約 13 ms です。</p>
-      </div>
-    </article>
-    <article class="feat" id="try">
-      <div class="feat-head">
-        <h2 data-i18n="fTryTitle">ブラウザで触ってみる</h2>
-        <p data-i18n="fTryDesc">プレイリストとピアノロールを、サンプル曲 Neon Streets で。クリップを描き、パターンを直すと、すべての配置が一緒に変わります。</p>
-      </div>
-      <div class="shot-stage try-stage flip-y">
-        <div class="dm-scroll">
-          <div id="daw-mock" class="dm" tabindex="0" role="application" aria-label="Interactive mock of the Carve DAW playlist and piano roll"></div>
-        </div>
-      </div>
-      <p class="try-note" data-i18n="tryNote">操作感を試すためのモックです。音はアプリの音源を簡易に置き換えたものです。</p>
     </article>
     <article class="feat">
       <div class="feat-head">
-        <h2 data-i18n="fVocalTitle">歌声合成</h2>
-        <p data-i18n="fVocalDesc">ノートに歌詞を入力。UTAU 音源（CVVC と英語 ARPAsing、ノートごとの歌い方、ピッチ曲線、UST の読み込み）と、物理モデルの歌声。</p>
+        <h2 data-i18n="fDocsTitle">鳴らしながら読める、音のしくみ</h2>
+        <p data-i18n="fDocsDesc">30 種類以上の楽器とエフェクトを、1 つずつ解説しています。アプリと同じパネルをブラウザで動かして、音がどう変わるかを確かめながら読めます。</p>
       </div>
-      <div class="shot-stage flip-xy">
-        <img src="../img/tour-singer.webp" width="1000" height="600" loading="lazy" alt="Piano roll with kana lyrics on notes.">
-      </div>
+      <!-- Absolute: docs/ is built at deploy time (pages.yml), not kept here. -->
+      <a class="docs-link" href="https://hashrock.github.io/carve-daw/docs/help/" data-i18n="fDocsLink">楽器とエフェクトの解説を読む →</a>
     </article>
+  </section>
 
-    <article class="feat">
-      <div class="feat-head">
-        <h2 data-i18n="fPlaylistTitle">プレイリスト</h2>
-        <p data-i18n="fPlaylistDesc">パターンを一度直せば、全配置に反映。</p>
-      </div>
-      <div class="shot-stage">
-        <img src="../img/tour-playlist.webp" width="1280" height="470" loading="lazy" alt="Carve DAW playlist with pattern clips and clip properties panel.">
-      </div>
-    </article>
-
-    <article class="feat">
-      <div class="feat-head">
-        <h2 data-i18n="fPianoTitle">ピアノロール</h2>
-        <p data-i18n="fPianoDesc">ノート編集、ベロシティ、クオンタイズ、スウィング。</p>
-      </div>
-      <div class="shot-stage flip-x">
-        <img src="../img/tour-pianoroll.webp" width="1000" height="600" loading="lazy" alt="Piano roll with notes and velocity lane.">
-      </div>
-    </article>
-
-    <article class="feat">
-      <div class="feat-head">
-        <h2 data-i18n="fInstTitle">内蔵音源</h2>
-        <p data-i18n="fInstDesc">シンセ（ウェーブテーブルを含む）、ドラム、64 パッドのドラムサンプラー、物理モデル楽器を標準搭載。</p>
-      </div>
-      <div class="shot-grid shot-grid-synths">
-        <figure class="shot-card">
-          <div class="shot-stage compact flip-y">
-            <img src="../img/tour-slate-arp.webp" width="954" height="414" loading="lazy" alt="Slate Synth with two oscillators, filter, amp envelope, and LFO.">
-          </div>
-          <figcaption class="shot-subcap"><strong>Slate Synth</strong><span data-i18n="capSlate">2 オシレーター、フィルター、アンプ、LFO。</span></figcaption>
-        </figure>
-        <figure class="shot-card">
-          <div class="shot-stage compact">
-            <img src="../img/tour-808.webp" width="686" height="349" loading="lazy" alt="Drum Synth with level, tune, and decay controls.">
-          </div>
-          <figcaption class="shot-subcap"><strong>Drum Synth</strong><span data-i18n="capDrums">アナログ方式のドラムシンセ。</span></figcaption>
-        </figure>
-      </div>
-    </article>
-
-    <article class="feat">
-      <div class="feat-head">
-        <h2 data-i18n="fMixTitle">ミキサーとエフェクト</h2>
-        <p data-i18n="fMixDesc">インサート、センド、サイドチェイン、EQ、Overtop 3 バンドコンプ。</p>
-      </div>
-      <div class="shot-grid shot-grid-mix">
-        <figure class="shot-card">
-          <div class="shot-stage compact flip-xy">
-            <img src="../img/tour-mixer.webp" width="740" height="558" loading="lazy" alt="Mixer with track strips, group bus, reverb return, and master strip.">
-          </div>
-          <figcaption class="shot-subcap"><strong>Mixer</strong><span data-i18n="capMixer">バス、センド、ステム書き出し。</span></figcaption>
-        </figure>
-        <figure class="shot-card">
-          <div class="shot-stage compact flip-x">
-            <img src="../img/tour-effects.webp" width="664" height="594" loading="lazy" alt="Overtop 3-band compressor and 4-band EQ.">
-          </div>
-          <figcaption class="shot-subcap"><strong>Effects</strong><span data-i18n="capEffects">4 バンド EQ と Overtop。</span></figcaption>
-        </figure>
-      </div>
-    </article>
+  <section class="faq" id="faq" aria-labelledby="faq-heading">
+    <h2 id="faq-heading" data-i18n="faqHeading">よくある質問</h2>
+    <details>
+      <summary data-i18n="qSkill">楽譜が読めなくても、楽器が弾けなくても使えますか？</summary>
+      <p data-i18n="aSkill">使えます。マウスで音符を置いて、鳴らしながら直していけます。</p>
+    </details>
+    <details>
+      <summary data-i18n="qNeed">ほかに必要なものはありますか？</summary>
+      <p data-i18n="aNeed">パソコンか iPad だけで始められます。楽器もドラムも入っています。ヘッドホンがあると、細かい音まで聴き取りやすくなります。</p>
+    </details>
+    <details>
+      <summary data-i18n="qFree">本当に無料ですか？</summary>
+      <p data-i18n="aFree">無料です。広告も、アカウント登録も、曲数などの制限もありません。</p>
+      <p data-i18n="aFreeWhy">Carve は、開発の腕を磨くことと、UI の研究のために作っています。永久に無料とまでは約束できませんが、維持にお金はあまりかかっていないので、有料にする予定はありません。</p>
+    </details>
+    <details>
+      <summary data-i18n="qAi">「AI 機能なし」はどういう意味ですか？</summary>
+      <p data-i18n="aAi">曲を自動で作る機能はない、という意味です。AI に反対しているわけではなく、Carve の開発には AI を使っています。</p>
+      <p data-i18n="aAiWhy">いまは AI に任せれば、質の高い曲ができます。でも、任せきりで作った曲は、どこか他人の曲のように感じられるかもしれません。そんな時代だからこそ、手を動かして音を選び、自分は何が好きなのかを知っていくことが、大事なのではないかと考えています。</p>
+    </details>
+    <details>
+      <summary data-i18n="qShare">作った曲を動画に使えますか？</summary>
+      <p data-i18n="aShare">WAV などの音声ファイルに書き出して、動画編集ソフトで使えます。曲に映像や画像を付けて、Carve から動画として書き出すこともできます。</p>
+    </details>
+    <details>
+      <summary data-i18n="qMove">パソコンと iPad で、同じ曲を開けますか？</summary>
+      <p data-i18n="aMove">曲のファイルを移せば開けます。自分で用意した音声ファイルを使っている曲は、そのファイルも一緒に移してください。自動の同期はありません。</p>
+    </details>
+    <details>
+      <summary data-i18n="qHelp">わからないときは、どこを見ればいいですか？</summary>
+      <p data-i18n="aHelp">使い方の基本はクイックスタート、楽器やエフェクトのしくみは解説、困ったときはサポートをご覧ください。</p>
+      <p class="faq-links">
+        <a class="manual-link" href="../manual.html" data-i18n="linkManual">クイックスタート</a>
+        <a href="https://hashrock.github.io/carve-daw/docs/help/" data-i18n="faqDocs">楽器とエフェクトの解説</a>
+        <a class="support-link" href="../support.html" data-i18n="linkSupport">サポート</a>
+      </p>
+    </details>
   </section>
 
   <section class="specs" id="specs" aria-labelledby="specs-heading">
@@ -1051,6 +1356,10 @@ footer a:hover {
         <dd data-i18n="vExport">WAV・Ogg Vorbis・ステム・MIDI・ゲーム用ループ（LOOPSTART / LOOPLENGTH）・16‑bit ディザー</dd>
       </div>
       <div class="specs-row">
+        <dt data-i18n="kEngine">音声エンジン</dt>
+        <dd data-i18n="vEngine">自作の Titor Engine。この先の音をすばやく描くために作りました（M2 Pro の Mac、3 トラックの曲で、操作から描画まで平均約 13 ms）。アプリは JUCE 製。</dd>
+      </div>
+      <div class="specs-row">
         <dt data-i18n="kLicense">ライセンス</dt>
         <dd data-i18n="vLicense">無料・AGPL-3.0-or-later（GitHub）・App Store 版</dd>
       </div>
@@ -1060,7 +1369,7 @@ footer a:hover {
   <section class="final" aria-label="Download">
     <h2>Carve DAW</h2>
     <div class="actions">
-      <a class="dl-btn" href="https://github.com/hashrock/carve-daw/releases/latest">
+      <a class="dl-btn" href="../download.html">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>
         <span data-i18n="download">ダウンロード</span>
       </a>
@@ -1068,7 +1377,6 @@ footer a:hover {
         <img src="../img/app-store.svg" width="132" height="44" alt="Download on the App Store">
       </a>
     </div>
-    <p class="dl-note" data-i18n="downloadNote">GitHub には署名・公証済みの macOS dmg、Windows の x64 zip、Linux の x86_64 アーカイブがあります。App Store は Mac と iPad です。</p>
     <p class="fine" data-i18n="bottomSub">無料・アカウント不要・Mac / Windows / Linux / iPad</p>
 
     <footer>

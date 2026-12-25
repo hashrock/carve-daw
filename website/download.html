@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f5ef">
+<title>ダウンロード — Carve DAW</title>
+<meta name="description" content="Carve DAW のダウンロード。Mac・Windows・Linux・iPad のどれかを選んでください。無料です。">
+<link rel="icon" href="img/favicon.png">
+<link rel="alternate" hreflang="ja" href="https://hashrock.github.io/carve-daw/download.html">
+<link rel="alternate" hreflang="en" href="https://hashrock.github.io/carve-daw/download-en.html">
+<link rel="stylesheet" href="download.css">
+<script type="module" src="https://repos.hashrock.info/switcher/v1.js"></script>
+<script type="module" src="download.js"></script>
+</head>
+<body>
+<hashrock-switcher floating theme="light"></hashrock-switcher>
+<header class="wrap">
+  <a class="brand" href="./ja/" aria-label="Carve DAW ホーム"><img src="img/logo.svg" width="22" height="22" alt="">Carve DAW</a>
+  <nav><a href="download-en.html" hreflang="en" lang="en">EN</a></nav>
+</header>
+<main class="wrap">
+<div class="intro">
+  <h1>ダウンロード</h1>
+  <p>お使いの機種を選んでください。無料で、アカウント登録もいりません。</p>
+</div>
+<div class="cards">
+  <section class="card" id="mac">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2 18.5h20"/></svg>Mac <span class="badge">お使いの環境</span></h2>
+    <p class="needs">macOS 12 以降</p>
+    <a class="store" href="https://apps.apple.com/app/carve-daw/id6833316222"><img src="img/app-store.svg" width="132" height="44" alt="App Store からダウンロード"></a>
+    <div class="after">
+      <p><b>VST3 や Audio Unit のプラグインを使いたい方へ</b><br>App Store 版ではプラグインを使えません。代わりに <a data-download="mac" href="https://github.com/hashrock/carve-daw/releases/latest">プラグイン対応版 (dmg)</a> をどうぞ。Apple シリコンの Mac 専用です。</p>
+    </div>
+  </section>
+  <section class="card" id="ipad">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.500" width="14" height="19" rx="2"/><path d="M10.500 18.800h3"/></svg>iPad <span class="badge">お使いの環境</span></h2>
+    <p class="needs">iPadOS 16 以降</p>
+    <a class="store" href="https://apps.apple.com/app/carve-daw/id6833316222"><img src="img/app-store.svg" width="132" height="44" alt="App Store からダウンロード"></a>
+  </section>
+  <section class="card" id="windows">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7.2v7.2H4zM12.8 4H20v7.2h-7.2zM4 12.8h7.2V20H4zM12.8 12.8H20V20h-7.2z" fill="currentColor" stroke="none"/></svg>Windows <span class="badge">お使いの環境</span></h2>
+    <p class="needs">64 ビット (x64) 版の Windows</p>
+    <a class="btn" data-download="windows" href="https://github.com/hashrock/carve-daw/releases/latest">Windows 版をダウンロード</a>
+    <div class="after">
+      <b>ダウンロードしたら</b>
+      <ol>
+        <li>ZIP ファイルを右クリックして「すべて展開」を選びます。</li>
+        <li>できたフォルダーの中の「Carve DAW」を開きます。</li>
+        <li>「Windows によって PC が保護されました」と出たら、「詳細情報」→「実行」を選びます。コード署名をしていないために出る表示です。</li>
+      </ol>
+    </div>
+  </section>
+  <section class="card" id="linux">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 7.5a3.5 4.5 0 0 1 7 0c0 3.5 3 5.5 3 9.5 0 2.500-2.500 4-6.500 4s-6.500-1.500-6.500-4c0-4 3-6 3-9.500z"/><path d="M9.300 12.500c-1.300 1.800-1.300 5.500 2.700 5.500s4-3.700 2.700-5.500"/><path d="M10.500 9.200h3L12 10.900z" fill="currentColor"/><path d="M10.600 6.800v.1M13.400 6.800v.1M7 21H4.800M17 21h2.200" stroke-width="1.800"/></svg>Linux <span class="badge">お使いの環境</span></h2>
+    <p class="needs">Ubuntu 24.04 / Linux Mint 22 以降 (x86_64)</p>
+    <a class="btn" data-download="linux" href="https://github.com/hashrock/carve-daw/releases/latest">Linux 版をダウンロード</a>
+    <div class="after">
+      <b>ダウンロードしたら</b>
+      <p>ダウンロードしたフォルダーで、次のコマンドを実行します。</p>
+      <pre>tar xzf carve-daw-*-linux-x86_64.tar.gz
+cd carve-daw-*-linux-x86_64/
+./"Carve DAW"</pre>
+    </div>
+  </section>
+</div>
+<div class="next">
+  <p>起動できたら、<a href="manual.html">クイックスタート</a>で 1 曲作ってみましょう。</p>
+  <p><a href="https://github.com/hashrock/carve-daw/releases/latest">更新内容を GitHub で見る</a><span data-version="バージョン"></span></p>
+</div>
+</main>
+<footer class="wrap"><a href="./ja/">Carve DAW</a><span><a href="manual.html">クイックスタート</a><a href="support.html">サポート</a><a href="privacy.html">プライバシー</a></span></footer>
+</body>
+</html>

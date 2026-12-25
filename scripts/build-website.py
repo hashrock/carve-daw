@@ -51,12 +51,17 @@ META_KEYS = {
     "title",
     "description",
     "toggleLabel",
+    "downloadHref",
     "manualHref",
     "supportHref",
     "privacyHref",
 }
 
-HREF_BY_CLASS = {"manual-link": "manualHref"}
+HREF_BY_CLASS = {
+    "manual-link": "manualHref",
+    "support-link": "supportHref",
+    "dl-btn": "downloadHref",
+}
 HREF_BY_ID = {"link-support": "supportHref", "link-privacy": "privacyHref"}
 
 SEO_RE = re.compile(r"<!-- seo:start -->.*?<!-- seo:end -->", re.DOTALL)
@@ -294,6 +299,7 @@ def prefix_assets(document):
     document = document.replace('href="img/', 'href="../img/')
     document = document.replace('src="img/', 'src="../img/')
     document = document.replace('url("img/', 'url("../img/')
+    document = document.replace('url("font/', 'url("../font/')
     document = document.replace('src="mock.js"', 'src="../mock.js"')
     return document
 
@@ -435,14 +441,14 @@ def assert_page(document, lang, strings, verification, page_path):
     shown = visible_text(document)
     if lang == "ja":
         body = shown.split("<body", 1)[-1]
-        for word in ("作曲", "UTAU", "iPad", "DAW", "無料"):
+        for word in ("UTAU", "iPad", "DAW", "無料"):
             if word not in body:
                 fail(f"ja page body does not contain {word} without JavaScript")
-        for leftover in ("Pattern-based DAW", "Free, open source, no AI."):
+        for leftover in ("A friendly DAW", "Free, no ads, no AI."):
             if leftover in body:
                 fail(f"ja page still contains English copy: {leftover}")
     else:
-        if "UTAU 音源で歌わせて作曲" in shown:
+        if "これから始める人のための" in shown:
             fail("English page contains the Japanese hero line")
 
     for url in local_urls(document):
