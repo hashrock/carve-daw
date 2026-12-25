@@ -80,6 +80,7 @@ namespace carve::app
 class PlaylistComponent : public juce::Component,
                           public juce::FileDragAndDropTarget,
                           public KeepsPressesBack,
+                          private FingerEditor,
                           private juce::ValueTree::Listener
 {
 public:
@@ -94,6 +95,11 @@ public:
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
     void pressWasLong() override  { twoFingerScroll.pressWasLong(); }
+
+    // The length handle on the touch bar, dragged by so many pixels in all.
+    void beginLengthGesture();
+    void dragLengthBy (float pixels);
+    void endLengthGesture();
 
     void invalidateWaveforms() { peakCache.clear(); repaint(); }
 
@@ -177,6 +183,13 @@ public:
     // Cmd+V with nothing on the clipboard this playlist can paste, so the
     // host can say so rather than the key appearing to do nothing.
     std::function<void()> onNothingToPaste;
+
+    // Something a finger did came to nothing, or what it is to do next: a
+    // line for the host to show for a moment.
+    std::function<void (const juce::String&)> onFingerNews;
+
+    // How the menu of a held finger comes up; a test answers it itself.
+    std::function<void (const juce::PopupMenu&, const juce::PopupMenu::Options&, std::function<void (int)>)> showFingerMenu = showMenuForThisPlatform;
 
     // Where the rows and the "+ Generator" band end: below it the viewport
     // shows nothing of this component, and the host's empty-state hint
@@ -305,6 +318,12 @@ public:
     void setTool (Tool newTool);
     Tool getTool() const  { return tool; }
 
+    // The touch build's switch in the tools' place: with it on, one finger
+    // dragged lays the pattern down along the way, as the paint tool does
+    // under a mouse; with it off it moves the view (FingerEdit.h).
+    void setDrawsAlongDrags (bool shouldDraw);
+    bool drawsAlongDrags() const override  { return drawsAlong; }
+
     // Modifier keys held down for every press, from the touch build's eraser
     // toggle (see TouchUi.h's withModifiers).
     void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
@@ -314,6 +333,10 @@ public:
     // tool is this?" asks this instead, and so does the help bar.
     Tool getEffectiveTool (const juce::ModifierKeys& mods) const
     {
+        // A finger's gesture says for itself which of the two it is.
+        if (fingerDoes != Does::nothing)
+            return fingerDoes == Does::band ? Tool::select : Tool::paint;
+
         return selection::isSelectToolOverride (mods) ? Tool::select : tool;
     }
 
@@ -473,6 +496,13 @@ private:
         juce::ValueTree clip;
         std::vector<juce::ValueTree> followers;
         double lastEnd = 0.0;
+
+        // A finger's, on the grip or the bar's handle: the clips that have no
+        // room to follow stay as long as they were, where the mouse's drag is
+        // refused for them. A Pattern laid end to end -- which is what
+        // painting makes -- could otherwise not be made longer by any of its
+        // clips, and a finger has no ⌘ to resize one alone with.
+        std::optional<double> cutsOthersAt {};   // the pattern's length at the press
     };
 
     // The ruler: the end of the loop range that stays put, plus whether the
@@ -707,6 +737,31 @@ private:
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
     bool startsDrawing (const juce::MouseEvent&) const;   // see TwoFingerScroll
+
+    std::optional<Place> fingerIsOn (const juce::MouseEvent&) const override;
+    void fingerCameDown() override  { closeVolumePopup(); }
+    void setFingerDoes (Does) override;
+    void fingerHeld (const juce::MouseEvent&) override;
+    void fingerHoldTakenBack() override;
+    void fingerMenu (const juce::MouseEvent&) override;
+    void beginRubberBand (const juce::MouseEvent&);
+    void showClipMenu (juce::Rectangle<int> screenArea);
+    void showGridMenu (int row, double beat, juce::Rectangle<int> screenArea);
+    void tellFinger (const juce::String& news) const  { if (onFingerNews) onFingerNews (news); }
+
+    // What the mouse calls under way are, when they are a finger's.
+    Does fingerDoes = Does::nothing;
+    bool drawsAlong = false;
+
+    // The clips a finger has just put down, while they are what is selected: a
+    // tap on empty grid puts down the next then, where with anything else
+    // selected it only lets go.
+    std::vector<juce::ValueTree> justPlaced;
+
+    // While a finger is held: what was selected before, and the empty bar it
+    // is on, outlined.
+    std::optional<std::vector<juce::ValueTree>> selectionBeforeHold;
+    juce::Rectangle<float> heldBar;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
     std::vector<juce::ValueTree> selectionAtPress;   // for it to put back
@@ -741,9 +796,6 @@ private:
     void updateClipBar();
     juce::Rectangle<float> selectionBounds() const;   // empty when nothing is selected
     void openSelectedClip();
-    void beginLengthGesture();
-    void dragLengthBy (float pixels);
-    void endLengthGesture();
 
     // The length handle's drag (touch build). Not one of `drag`'s: it is a
     // finger on the bar, not a press on the grid, and the grid's gestures
@@ -853,6 +905,14 @@ private:
     bool resizePattern (const model::Generator&, model::Pattern, double lengthBeats,
                         const std::vector<juce::ValueTree>& followers);
 
+    // The followers that would, at that length, are kept at the one they have
+    // at `oldLength`; the rest are returned.
+    std::vector<juce::ValueTree> cutFollowersWithoutRoom (const model::Generator&, const PatternLengthDrag&, double newLength);
+
+    // Once for each drag that sets a length by finger: why it goes no further.
+    void tellIfBlocked (const juce::ValueTree& clip, double wantedEnd);
+    bool toldBlocked = false;
+
     // The three writes that have to know which kind of placement they are
     // holding, so that nothing else does. copyPlacement puts the same clip
     // (same pattern or file slice, same length and offset) down at start.
@@ -896,6 +956,9 @@ private:
     // and the bar the playhead sits in otherwise -- so it follows the mouse
     // when there is one to follow and the transport when there isn't.
     double pasteTargetBeat() const;
+
+    // The row and bar a paste asked for by finger goes to: it hovers nowhere.
+    std::optional<std::pair<int, double>> pasteAt;
 
     // The generator a clipboard entry belongs to: by id, or -- for a paste into
     // a song that no longer holds that id -- by the name it was copied under.

@@ -108,6 +108,9 @@ juce::ValueTree PlaylistComponent::readClipboardPayload()
 
 double PlaylistComponent::pasteTargetBeat() const
 {
+    if (pasteAt)
+        return pasteAt->second;
+
     // The pointer when there is one over a row -- pasting where you are
     // looking is what every grid does -- and the playhead otherwise, which is
     // what a paste driven from the keyboard alone can only mean.
@@ -149,10 +152,12 @@ std::optional<model::Generator> PlaylistComponent::generatorForClipboardEntry (c
 // group copied from several rows: there is no one row to move it to.
 std::optional<model::Generator> PlaylistComponent::rowForPastedMedia (const juce::ValueTree& payload) const
 {
-    if (! mouseIsOver || hoverRow < 0 || hoverRow >= song.getNumGenerators() || payload.getNumChildren() == 0)
+    const int row = pasteAt ? pasteAt->first : mouseIsOver ? hoverRow : -1;
+
+    if (row < 0 || row >= song.getNumGenerators() || payload.getNumChildren() == 0)
         return std::nullopt;
 
-    const auto aimed = song.getGenerator (hoverRow);
+    const auto aimed = song.getGenerator (row);
     const auto first = payload.getChild (0);
     const auto fromId = first[model::ids::generatorId].toString();
 

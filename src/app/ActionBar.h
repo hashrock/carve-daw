@@ -317,6 +317,9 @@ public:
                                       : juce::ModifierKeys();
     }
 
+    // Switched off by something else taking its place; nobody is told.
+    void release()  { erase.setToggleState (false, juce::dontSendNotification); }
+
     void addTo (juce::Component& parent)
     {
         parent.addChildComponent (erase);

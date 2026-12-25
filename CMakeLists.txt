@@ -1356,6 +1356,9 @@ target_sources(carve PRIVATE
     src/app/TouchMetrics.h
     src/app/TouchUi.h
     src/app/FirstFingerWait.h
+    src/app/FingerEdit.h
+    src/app/HoldRing.h
+    src/app/OneFinger.h
     src/app/GestureTimer.h
     src/app/SandboxAccess.h
     src/app/SoundLibrary.h
@@ -1727,6 +1730,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/FlipbookTests.cpp
         tests/FlipbookImportTests.cpp
         tests/FingerTapTests.cpp
+        tests/FingerEditTests.cpp
         tests/LocalisationTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp

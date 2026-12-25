@@ -227,7 +227,7 @@ countries: jp
 "the smallest song: bass, chords and a melody" = "いちばん小さな曲：ベース・コード・メロディー"
 
 // PlaylistEmptyHint.h
-"Drag along a Generator's row to place its Pattern on the Playlist" = "Generator の行をドラッグすると、Pattern を Playlist に並べられます"
+"Tap a Generator's row to place its Pattern on the Playlist" = "Generator の行をタップすると、Pattern を Playlist に置けます"
 "Drag along a Generator's row to place its Pattern on the Playlist (Paint, B)" = "Generator の行をドラッグすると、Pattern を Playlist に並べられます (ペイント、B)"
 "Start a song" = "曲を作りはじめる"
 "Add" = "追加"
@@ -1481,6 +1481,30 @@ R"ja(
 "What a key on a MIDI keyboard (or a preview in the piano roll) sings: kana or romaji, a mora per key press, round and round" = "MIDI キーボードの鍵盤（や Piano Roll での試聴）で歌う言葉：かなかローマ字で、1 回押すごとに 1 拍ずつ、くり返し"
 "Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルクリックし、かなかローマ字で入力します (Tab で次へ)。歌詞のないノートは「<lyric>」と歌います。"
 "Lyrics: double tap a note in the Piano Roll and type kana or romaji. A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルタップし、かなかローマ字で入力します。歌詞のないノートは「<lyric>」と歌います。"
+
+// One finger on the Playlist and the Piano Roll
+"add or select" = "追加 / 選択"
+"drag selected" = "選んだものをドラッグ"
+"move" = "移動"
+"keep drawing" = "続けて描く"
+"move the view" = "画面を動かす"
+"open its menu" = "メニュー"
+"long press and drag" = "長押ししてドラッグ"
+"select a range" = "範囲を選ぶ"
+"two-finger tap" = "2 本指でタップ"
+"undo" = "取り消し"
+"type a lyric" = "歌詞を入力"
+"No room to make it longer: another clip is in the way" = "これ以上伸ばせません：となりに別の Clip があります"
+"No room for the Pattern here: the next clip is too close" = "ここには Pattern を置けません：次の Clip が近すぎます"
+"Open in Piano Roll" = "Piano Roll で開く"
+"Choose Pattern..." = "Pattern を選ぶ..."
+"Select a Range from Here" = "ここから範囲を選ぶ"
+"Select All" = "すべて選ぶ"
+"Drag across what to select" = "選びたい所をなぞってください"
+"Type a Lyric" = "歌詞を入力"
+"Nothing to paste: copy notes first" = "貼り付けるものがありません：先にノートをコピーしてください"
+"Keep drawing: drag to lay the Pattern along the way" = "描き続ける：なぞった所に Pattern を並べる"
+"Keep drawing: drag to put a note in every cell on the way" = "描き続ける：なぞったマスにノートを置く"
 )ja"
 };
 

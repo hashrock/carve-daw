@@ -428,6 +428,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     playlist.onLoadBacking = [this] (const juce::String& generatorId) { chooseBacking (generatorId); };
     playlist.onGetVoice = [this] (const juce::String& generatorId) { getVoiceFor (generatorId); };
 
+    playlist.onFingerNews = [this] (const juce::String& news) { showTransientMessage (news); };
     playlist.onNothingToPaste = [this]
     {
         showTransientMessage (TRANS ("Nothing to paste: copy clips first (Cmd+C)"));
