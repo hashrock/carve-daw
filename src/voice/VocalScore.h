@@ -2,15 +2,14 @@
 
 #include <array>
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <vector>
 
 #include "VocalModel.h"
 
-// Lyrics and notes -> what the modelled voice's body does, and when. The
-// lyrics are read here, into moras; carve-core plans how they are sung
-// (instruments/vocal_model/part.rs and score.rs). For the message thread.
+// Lyrics and notes -> what the modelled voice's body does, and when: carve-core's
+// reading and planning (instruments/vocal_model's lyric.rs, part.rs and
+// score.rs), for the app. For the message thread.
 namespace carve::voice::vocal
 {
 

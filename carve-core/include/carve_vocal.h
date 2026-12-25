@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "carve_singing.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -111,15 +113,18 @@ int carve_vocal_plan_release (double te, double dur, double gap_after, CarveVoca
                               CarveVocalEvent* out);
 double carve_vocal_pressure_for (int midi, uint8_t vowel, double center, double dyn);
 
-// A whole part planned ahead (part.rs): its notes in singing order, each with
-// the moras it is sung as (two share the note, none is silence). Not on the
+// The moras a lyric is sung as (lyric.rs), as many as `out` has room for: how
+// many there are.
+int carve_vocal_read_lyric (CarveText lyric, bool english, CarveMora* out, int capacity);
+
+// A whole part planned ahead (part.rs): its notes in singing order. An empty
+// lyric sings あ (or aa); one that reads as nothing is silent. Not on the
 // audio thread.
 typedef struct CarveVocalPartNote
 {
     double start, length;   // seconds
     int32_t midi, velocity; // velocity 100: as planned
-    const CarveMora* moras;
-    int mora_count;
+    CarveText lyric;
 } CarveVocalPartNote;
 
 // VocalScore.h's PhoneSpan, the same layout: kind 0 consonant, 1 vowel, 2 held.
@@ -135,12 +140,15 @@ typedef struct CarveVocalPart CarveVocalPart;
 // written), `speed` CarveVocalSungNote's for every note; `describe` for the
 // sounds too. NULL, and why in `err`, if it could not be planned.
 CarveVocalPart* carve_vocal_plan_part (const CarveVocalPartNote* notes, int count, double center, double strength,
-                                       double speed, bool describe, char* err, size_t err_len);
+                                       double speed, bool english, bool describe, char* err, size_t err_len);
 // A note's events at absolute times on the part's clock, or its sounds: how
 // many, `out` set to the first. They last until the part is freed.
 int carve_vocal_part_events (const CarveVocalPart*, int note, const CarveVocalEvent** out);
 int carve_vocal_part_sounds (const CarveVocalPart*, int note, const CarveVocalSound** out);
 void carve_vocal_part_free (CarveVocalPart*);
+
+// What a sound is, to show ("sh", "ow"): `out` needs 8 bytes.
+void carve_vocal_phone_name (const CarveVocalSound* sound, bool english, char* out, size_t out_len);
 
 #ifdef __cplusplus
 }

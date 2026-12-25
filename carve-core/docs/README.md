@@ -25,7 +25,8 @@ cargo test
 **以下の記録に出てくる C++ との突き合わせは、もう無い。** 移し終えて音が落ち着いたので、2026-12-25 に C++ の参照カーネルと、
 `carve-render` の `--check-rust-ports`、`--check-native-effects`、`--check-native-instruments`、`reference/` を消した。C++ だけが確かめていたことは
 `cargo test` に移した (`tests/models.rs` ほか)。いまの音の守りは `cargo test`、`--check-core-export` の参照値、変更の前と後の WAV の比較。
-歌い手の計画は、2026-12-25 に曲のノートのぶんも Rust に移した (`vocal_model/part.rs`、`score.rs`)。C++ の `VocalScore.cpp` は歌詞を読んでモーラにするだけ。
+歌い手の計画は、2026-12-25 に曲のノートのぶんも Rust に移した (`vocal_model/part.rs`、`score.rs`)。歌詞の読み (`vocal_model/lyric.rs`、
+英語の辞書と音節は UTAU の歌い手と共用の `singing/english.rs`) も同じ日に移し、C++ の `VocalScore.cpp` と `EnglishLyric.cpp` はそれを呼ぶだけ。
 
 ### Web で試す
 

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <memory>
 
 #include "carve_vocal.h"
 
@@ -154,22 +153,15 @@ std::vector<vocal::Event> planKeyUp (double te)
 
 std::vector<vocal::Event> planScore (const std::vector<ScoreNote>& notes, double start, double center)
 {
-    std::vector<CarveVocalPartNote> in;
+    std::vector<vocal::PartNote> part;
 
     for (const auto& n : notes)
-        in.push_back ({ n.t + start, n.dur, n.midi, 100, reinterpret_cast<const CarveMora*> (n.moras.data()), (int) n.moras.size() });
+        part.push_back ({ n.t + start, n.dur, n.midi, 100, n.lyric });
 
-    const std::unique_ptr<CarveVocalPart, decltype (&carve_vocal_part_free)> part (
-        carve_vocal_plan_part (in.data(), (int) in.size(), center, 1.0, 1.0, false, nullptr, 0), carve_vocal_part_free);
     std::vector<vocal::Event> out;
 
-    for (int i = 0; i < (int) in.size(); ++i)
-    {
-        const CarveVocalEvent* first = nullptr;
-        const auto count = carve_vocal_part_events (part.get(), i, &first);
-        const auto events = toEvents (first, count);
+    for (const auto& events : vocal::planPart (part, center, 1.0))
         out.insert (out.end(), events.begin(), events.end());
-    }
 
     for (auto& e : out)
         e.t = std::max (0.0, e.t);

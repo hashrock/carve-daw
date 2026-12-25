@@ -11,7 +11,9 @@
 use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::ffi_util::guard;
+use crate::ffi_singing::CarveText;
+use crate::ffi_util::{fill, guard, write_str};
+use crate::instruments::vocal_model::lyric;
 use crate::instruments::vocal_model::part::{self, PartNote, PlannedPart};
 use crate::instruments::vocal_model::score::{self, EventList, Mora, PhoneSpan, PlanState, SungNote};
 use crate::instruments::vocal_model::{Event, Key, Options, Voice};
@@ -275,8 +277,7 @@ pub struct CarveVocalPartNote {
     pub length: f64,
     pub midi: i32,
     pub velocity: i32,
-    pub moras: *const Mora,
-    pub mora_count: c_int,
+    pub lyric: CarveText,
 }
 
 pub struct CarveVocalPart(PlannedPart);
@@ -290,23 +291,22 @@ pub extern "C" fn carve_vocal_plan_part(
     center: f64,
     strength: f64,
     speed: f64,
+    english: bool,
     describe: bool,
     err: *mut c_char,
     err_len: usize,
 ) -> *mut CarveVocalPart {
     guard(
         || {
-            // SAFETY: the caller passes `count` notes, each with its moras.
-            let notes = unsafe { slice(notes, count) }
+            // SAFETY: the caller passes `count` notes, each with its lyric.
+            let notes = unsafe { slice(notes, count) };
+            let lyrics: Vec<_> = notes.iter().map(|n| unsafe { n.lyric.read() }).collect();
+            let lyrics: Vec<_> = lyrics.iter().map(AsRef::as_ref).collect();
+            let notes: Vec<_> = notes
                 .iter()
-                .map(|n| PartNote {
-                    start: n.start,
-                    length: n.length,
-                    midi: n.midi,
-                    velocity: n.velocity,
-                    moras: unsafe { slice(n.moras, n.mora_count) }.to_vec(),
-                })
-                .collect::<Vec<_>>();
+                .zip(lyric::read_part(&lyrics, english))
+                .map(|(n, moras)| PartNote { start: n.start, length: n.length, midi: n.midi, velocity: n.velocity, moras })
+                .collect();
             Ok(Box::into_raw(Box::new(CarveVocalPart(part::plan_part(&notes, center, strength, speed, describe)))))
         },
         err,
@@ -354,4 +354,20 @@ fn lend<T>(lists: Option<&Vec<Vec<T>>>, note: c_int, out: *mut *const T) -> c_in
     let (Some(list), Some(out)) = (list, unsafe { out.as_mut() }) else { return 0 };
     *out = list.as_ptr();
     list.len() as c_int
+}
+
+/// The moras a lyric is sung as, as many as `out` has room for: how many there
+/// are.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_read_lyric(lyric: CarveText, english: bool, out: *mut Mora, capacity: c_int) -> c_int {
+    // SAFETY: the caller passes text, and room for `capacity`.
+    catch_unwind(AssertUnwindSafe(|| unsafe { fill(&lyric::read_lyric(&lyric.read(), english), out, capacity) })).unwrap_or(0)
+}
+
+/// A sound's name (lyric.rs's phone_name) into `out`.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_phone_name(sound: *const PhoneSpan, english: bool, out: *mut c_char, out_len: usize) {
+    // SAFETY: the caller passes a sound.
+    let name = unsafe { sound.as_ref() }.map(|s| lyric::phone_name(s, english)).unwrap_or_default();
+    write_str(&name, out, out_len);
 }

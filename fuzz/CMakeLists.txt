@@ -121,6 +121,7 @@ target_link_libraries(carve-fuzz-sources
     PUBLIC
         carve-fuzz-juce
         carve-instrument-data
+        carve-core-rust-lib   # reads English lyrics; plays the SFZ target's instrument
     PRIVATE
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
@@ -163,12 +164,6 @@ foreach(_carve_fuzz IN LISTS CARVE_FUZZ_TARGETS)
         add_dependencies(carve-fuzzers carve-fuzz-${_carve_fuzz})
     endif()
 endforeach()
-
-# The SFZ target plays what it read, with carve-core's player.
-target_link_libraries(carve-fuzz-sfz-replay PRIVATE carve-core-rust-lib)
-if(CARVE_HAVE_LIBFUZZER)
-    target_link_libraries(carve-fuzz-sfz PRIVATE carve-core-rust-lib)
-endif()
 
 unset(_carve_first)
 unset(_carve_rest)

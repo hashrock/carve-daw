@@ -1,10 +1,15 @@
 //! What every C interface here shares: errors into the caller's buffer,
 //! strings from it, and panics kept from unwinding into C.
 
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub(crate) fn write_error(msg: &str, err: *mut c_char, err_len: usize) {
+    write_str(msg, err, err_len);
+}
+
+/// `msg` into the caller's buffer, cut to fit, a 0 at its end.
+pub(crate) fn write_str(msg: &str, err: *mut c_char, err_len: usize) {
     if err.is_null() || err_len == 0 {
         return;
     }
@@ -39,3 +44,26 @@ pub(crate) fn guard<T>(f: impl FnOnce() -> Result<T, String>, err: *mut c_char, 
     }
 }
 
+
+/// Text by where it is and how long: what is not UTF-8 in it reads as U+FFFD.
+///
+/// # Safety
+/// `text` points at `len` bytes, or is null.
+pub(crate) unsafe fn text<'a>(text: *const c_char, len: usize) -> std::borrow::Cow<'a, str> {
+    if text.is_null() {
+        return "".into();
+    }
+    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len) })
+}
+
+/// As much of `items` as `out` has room for: how many there are.
+///
+/// # Safety
+/// `out` points at room for `capacity` values, or is null.
+pub(crate) unsafe fn fill<T: Copy>(items: &[T], out: *mut T, capacity: c_int) -> c_int {
+    let room = usize::try_from(capacity).unwrap_or(0).min(items.len());
+    if !out.is_null() {
+        unsafe { std::ptr::copy_nonoverlapping(items.as_ptr(), out, room) };
+    }
+    items.len() as c_int
+}

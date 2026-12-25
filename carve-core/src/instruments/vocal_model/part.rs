@@ -8,7 +8,8 @@ use super::score::{
 };
 use super::synth::Event;
 
-/// A note of a part as the app has it, and the moras it is sung as.
+/// A note of a part as the app has it, and the moras it is sung as
+/// (lyric.rs's read_part).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartNote {
     /// Seconds, on the part's clock.

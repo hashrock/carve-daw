@@ -6,6 +6,7 @@
 //! playground plays phrases the app planned ahead (www/generators.json).
 
 pub mod kernel;
+pub mod lyric;
 pub mod part;
 pub mod score;
 pub mod synth;

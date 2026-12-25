@@ -82,8 +82,6 @@ TEST_CASE ("English: extenders carry a word on or hold its vowel", "[english]")
     CHECK (english::isExtender ("+*"));
     CHECK (! english::isExtender ("++"));
     CHECK (! english::isExtender ("a+"));
-    CHECK (english::holdsVowel ("+~"));
-    CHECK (! english::holdsVowel ("+"));
 }
 
 TEST_CASE ("English: a word shared out over its notes, a syllable each", "[english]")

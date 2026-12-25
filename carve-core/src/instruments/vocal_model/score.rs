@@ -39,12 +39,70 @@ impl Default for Mora {
     }
 }
 
-/// VocalScore.h's Cons, by value.
+/// Consonants, by value (VocalScore.h's Cons). English adds v, th, dh, zh, ng,
+/// l (air past the tongue's sides), rr (the English r: glides from the
+/// r-coloured vowel), fl (the flap of little's t), and ek, eg (English k and
+/// g, with a burst of their own).
 pub mod cons {
     pub const NONE: u8 = 0;
+    pub const K: u8 = 1;
+    pub const G: u8 = 2;
     pub const T: u8 = 3;
     pub const D: u8 = 4;
+    pub const P: u8 = 5;
+    pub const B: u8 = 6;
+    pub const S: u8 = 7;
+    pub const Z: u8 = 8;
+    pub const SH: u8 = 9;
+    pub const HY: u8 = 10;
+    pub const F: u8 = 11;
+    pub const H: u8 = 12;
+    pub const CH: u8 = 13;
+    pub const TS: u8 = 14;
+    pub const J: u8 = 15;
+    pub const M: u8 = 16;
+    pub const N: u8 = 17;
+    pub const NY: u8 = 18;
+    pub const R: u8 = 19;
+    pub const Y: u8 = 20;
+    pub const W: u8 = 21;
+    pub const V: u8 = 22;
+    pub const TH: u8 = 23;
+    pub const DH: u8 = 24;
+    pub const ZH: u8 = 25;
+    pub const NG: u8 = 26;
+    pub const L: u8 = 27;
+    pub const RR: u8 = 28;
     pub const FL: u8 = 29;
+    pub const EK: u8 = 30;
+    pub const EG: u8 = 31;
+
+    /// As a singer writes them: romaji to w, then ARPAbet.
+    #[rustfmt::skip]
+    pub const NAMES: [&str; 32] = [
+        "", "k", "g", "t", "d", "p", "b", "s", "z", "sh", "hy", "f", "h", "ch", "ts", "j", "m", "n", "ny", "r", "y", "w",
+        "v", "th", "dh", "zh", "ng", "l", "r", "dx", "k", "g",
+    ];
+}
+
+/// The English vowels, as Mora's v and v2 have them (control characters, so
+/// none collides with a Japanese vowel or N, Q, -), in ARPAbet.
+pub mod vowel {
+    pub const IY: u8 = 1;
+    pub const IH: u8 = 2;
+    pub const EY: u8 = 3;
+    pub const EH: u8 = 4;
+    pub const AE: u8 = 5;
+    pub const AA: u8 = 6;
+    pub const AO: u8 = 7;
+    pub const OW: u8 = 8;
+    pub const UH: u8 = 9;
+    pub const UW: u8 = 10;
+    pub const AH: u8 = 11;
+    pub const AX: u8 = 12;
+    pub const ER: u8 = 13;
+
+    pub const NAMES: [&str; 13] = ["iy", "ih", "ey", "eh", "ae", "aa", "ao", "ow", "uh", "uw", "ah", "ax", "er"];
 }
 
 /// How a phrase's end goes.

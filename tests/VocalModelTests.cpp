@@ -76,10 +76,9 @@ namespace
             }
 
             const auto beats = std::stod (parts[2]);
-            const auto moras = parseLyrics (parts[0]);
             const double len = beats * beatSec;
 
-            notes.push_back ({ beat * beatSec, len, noteNumber (parts[1]), moras });
+            notes.push_back ({ beat * beatSec, len, noteNumber (parts[1]), parts[0] });
             beat += beats;
         }
 

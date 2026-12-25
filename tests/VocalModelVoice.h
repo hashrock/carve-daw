@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "voice/VocalModel.h"
@@ -53,7 +54,7 @@ struct ScoreNote
 {
     double t = 0, dur = 0;
     int midi = 60;
-    std::vector<voice::vocal::Mora> moras;
+    std::string lyric;
 };
 
 std::vector<voice::vocal::Event> planScore (const std::vector<ScoreNote>&, double start, double center);

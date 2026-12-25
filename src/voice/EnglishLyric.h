@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,19 +12,8 @@
 // by either, and a word is shared out over the "+" notes after it the same
 // way whichever of them sings it.
 //
-// What each does with the sounds differs, and stays theirs: the UTAU singer
-// looks up a recording for each step from one sound into the next, the
-// modelled one moves its tongue and lips (VocalScore's consonants and vowel
-// shapes).
-//
-// So, deliberately, does which syllable a consonant between two vowels joins.
-// ARPAsing puts them all at the head of the next syllable, because its
-// recordings join one sound to the next; the modelled singer does that for
-// one, but of two or more it ends the syllable before with the first (so
-// twinkle's ng sounds on the first note). Both are ways to sing it; sharing
-// one rule would lose either.
-//
-// No JUCE: the modelled singer's planning is plain C++.
+// The reading is carve-core's (carve-core/src/singing/english.rs), which says
+// where the two singers differ; this is it, for the app.
 namespace carve::voice::english
 {
 
@@ -35,10 +24,6 @@ namespace carve::voice::english
 // (ARPAbet written out still reads). The first one handed in stays.
 void setDictionary (const char* text, std::size_t size);
 bool hasDictionary();
-
-// A word's line in that dictionary, as it has it ("hh ah0 l ow1" for
-// "hello"): lower case, punctuation-free words only.
-std::optional<std::string> lookUp (const std::string& word);
 
 // One ARPAbet sound: its symbol in lower case without the stress digit, and
 // the stress (0 weak, 1 primary, 2 secondary; -1 where none was written --
@@ -72,10 +57,9 @@ std::vector<Word> pronounce (const std::string& lyric);
 bool isVowel (const std::string& symbol);
 bool isSymbol (const std::string& symbol);
 
-// What a note's lyric is to the word before it: "+" carries on its next
-// syllable; "+~" or "+*" holds its vowel on instead.
+// A note's lyric that is not a word but what becomes of the one before it: "+"
+// carries on its next syllable; "+~" or "+*" holds its vowel on instead.
 bool isExtender (const std::string& lyric);
-bool holdsVowel (const std::string& lyric);
 
 // A word shared out over its notes: the note that starts it and the
 // extenders straight after it. Each note that takes syllables -- the first,
