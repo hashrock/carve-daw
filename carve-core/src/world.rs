@@ -5,7 +5,7 @@
 //! envelope and the aperiodicity as floats.
 
 use world_rs::cheaptrick::{CheapTrickOption, cheaptrick, get_fft_size_for_cheaptrick, initialize_cheaptrick_option};
-use world_rs::d4c::{d4c, initialize_d4c_option};
+use world_rs::d4c::{D4COption, d4c, initialize_d4c_option};
 use world_rs::harvest::{HarvestOption, HarvestResult, harvest};
 use world_rs::synthesis::synthesis;
 
@@ -54,6 +54,80 @@ fn flat(rows: Vec<Vec<f64>>) -> Vec<f32> {
     out
 }
 
+/// WORLD calls a frame all noise, whatever its pitch, when less than 85% of
+/// its power under 7.9 kHz is under 4 kHz. That is a fricative, whose pitch
+/// was a guess; it is also a bright "i", which was then whispered (all of
+/// Adachi Rei's). OpenUtau leaves the test out and trusts the pitch. Here such
+/// a frame is a voice's if the sound under about 1 kHz comes again a period
+/// later: a vowel's does (0.9 and up), a fricative's or a whisper's does not
+/// (nearly all under 0.8).
+fn voiced_after_all(x: &[f64], fs: f64, positions: &[f64], f0: &[f64], aperiodicity: &[Vec<f64>]) -> Vec<bool> {
+    const ALIKE: f64 = 0.85;
+    /// Noise is like itself for a frame or two by chance.
+    const SHORTEST_RUN: usize = 4;
+
+    // A voiced frame's starts at -60 dB, at 0 Hz.
+    let doubted: Vec<bool> =
+        f0.iter().zip(aperiodicity).map(|(hz, row)| *hz > 0.0 && row.first().is_some_and(|v| *v > 0.5)).collect();
+    let mut voiced = vec![false; f0.len()];
+    if !doubted.contains(&true) {
+        return voiced;
+    }
+
+    let low = lowpassed(x, fs, 1000.0);
+    for i in 0..f0.len() {
+        voiced[i] = doubted[i] && likeness_a_period_on(&low, positions[i] * fs, fs / f0[i]) > ALIKE;
+    }
+
+    // Runs, counting the frames never in doubt: a vowel's edge is a voice's.
+    let sung: Vec<bool> = (0..f0.len()).map(|i| voiced[i] || (f0[i] > 0.0 && !doubted[i])).collect();
+    let mut from = 0;
+    for run in sung.chunk_by(|a, b| a == b) {
+        if run.len() < SHORTEST_RUN {
+            voiced[from..from + run.len()].fill(false);
+        }
+        from += run.len();
+    }
+    voiced
+}
+
+/// One pole, twice each way, so nothing moves in time.
+fn lowpassed(x: &[f64], fs: f64, hz: f64) -> Vec<f64> {
+    let k = 1.0 - (-std::f64::consts::TAU * hz / fs).exp();
+    let mut y = x.to_vec();
+    let pole = |v: &mut f64, z: &mut f64| {
+        *z += k * (*v - *z);
+        *v = *z;
+    };
+    for _ in 0..2 {
+        let mut z = 0.0;
+        y.iter_mut().for_each(|v| pole(v, &mut z));
+        let mut z = 0.0;
+        y.iter_mut().rev().for_each(|v| pole(v, &mut z));
+    }
+    y
+}
+
+/// How like itself the sound about `centre` is a period later, 1 for the same
+/// but for its level. The pitch may be a few percent off.
+fn likeness_a_period_on(x: &[f64], centre: f64, period: f64) -> f64 {
+    let length = (period * 1.5) as usize;
+    ((period * 0.97) as usize..=(period * 1.03) as usize + 1)
+        .map(|lag| {
+            let from = (centre as usize).saturating_sub((length + lag) / 2);
+            let here = x.get(from..).unwrap_or_default();
+            let later = x.get(from + lag..).unwrap_or_default();
+            let (mut both, mut a2, mut b2) = (0.0, 0.0, 0.0);
+            for (a, b) in here.iter().zip(later).take(length) {
+                both += a * b;
+                a2 += a * a;
+                b2 += b * b;
+            }
+            if a2 > 0.0 && b2 > 0.0 { both / (a2 * b2).sqrt() } else { 0.0 }
+        })
+        .fold(0.0, f64::max)
+}
+
 pub fn analyse(x: &[f64], fs: f64, reading: Reading) -> Result<Analysis, String> {
     let HarvestResult { f0, temporal_positions } = harvested(x, fs, reading)?;
 
@@ -62,8 +136,23 @@ pub fn analyse(x: &[f64], fs: f64, reading: Reading) -> Result<Analysis, String>
 
     let spectrum = cheaptrick(x, fs, &temporal_positions, &f0, &option).map_err(|e| format!("envelope: {e}"))?;
     let spectrum = flat(spectrum);
-    let aperiodicity = d4c(x, fs, &temporal_positions, &f0, option.fft_size, &initialize_d4c_option())
-        .map_err(|e| format!("aperiodicity: {e}"))?;
+
+    let measured = |f0: &[f64], d4c_option: &D4COption| {
+        d4c(x, fs, &temporal_positions, f0, option.fft_size, d4c_option).map_err(|e| format!("aperiodicity: {e}"))
+    };
+    let usual = initialize_d4c_option();
+    let mut aperiodicity = measured(&f0, &usual)?;
+
+    // The frames taken for a fricative that are a voice's after all: measured
+    // again by themselves, so every other frame is what it was.
+    let voiced = voiced_after_all(x, fs, &temporal_positions, &f0, &aperiodicity);
+    if voiced.contains(&true) {
+        let only: Vec<f64> = f0.iter().zip(&voiced).map(|(hz, voiced)| if *voiced { *hz } else { 0.0 }).collect();
+        let again = measured(&only, &D4COption { threshold: 0.0, ..usual })?;
+        for ((row, again), _) in aperiodicity.iter_mut().zip(again).zip(&voiced).filter(|(_, voiced)| **voiced) {
+            *row = again;
+        }
+    }
 
     Ok(Analysis { fft_size: option.fft_size as usize, f0, spectrum, aperiodicity: flat(aperiodicity) })
 }
@@ -121,6 +210,64 @@ mod tests {
 
     fn level(y: &[f64]) -> f64 {
         (y.iter().map(|v| v * v).sum::<f64>() / y.len() as f64).sqrt()
+    }
+
+    /// An "i": strong at its pitch, and stronger above 4 kHz than below.
+    fn bright(hz: f64) -> Vec<f64> {
+        let level = |f: f64| (-(f / 500.0).powi(2)).exp() + 0.4 * (-((f - 5500.0) / 1200.0).powi(2)).exp();
+        (0..(0.4 * FS) as usize)
+            .map(|n| {
+                (1..=36)
+                    .map(|h| hz * f64::from(h))
+                    .map(|f| level(f) * (std::f64::consts::TAU * f * n as f64 / FS).sin())
+                    .sum::<f64>()
+                    * 0.1
+            })
+            .collect()
+    }
+
+    fn noise(samples: usize) -> Vec<f64> {
+        let mut state = 1u32;
+        (0..samples)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (f64::from(state >> 16) / 32768.0 - 1.0) * 0.2
+            })
+            .collect()
+    }
+
+    /// The share of the voiced frames that are all noise at 1 kHz.
+    fn share_of_noise(analysis: &Analysis) -> f64 {
+        let at = analysis.fft_size / 44;
+        let voiced = analysis.f0.iter().zip(analysis.aperiodicity.chunks(analysis.bins())).filter(|(hz, _)| **hz > 0.0);
+        let (all, noise) = voiced.fold((0u32, 0u32), |(all, noise), (_, row)| (all + 1, noise + u32::from(row[at] > 0.99)));
+        f64::from(noise) / f64::from(all.max(1))
+    }
+
+    /// WORLD calls a frame all noise when most of its sound is above 4 kHz,
+    /// which is a fricative, and is also a bright "i": Adachi Rei's was
+    /// whispered at any pitch.
+    #[test]
+    fn a_bright_vowel_is_voiced() {
+        let analysis = analyse(&bright(260.0), FS, READING).unwrap();
+        assert!(share_of_noise(&analysis) < 0.05, "{}", share_of_noise(&analysis));
+    }
+
+    /// A hiss stays one, whatever pitch it was given, and a frame that was
+    /// never in doubt is left alone.
+    #[test]
+    fn a_fricative_is_still_noise() {
+        let x = noise((0.4 * FS) as usize);
+        // Nothing under 4 kHz but a little.
+        let low = lowpassed(&x, FS, 4000.0);
+        let hiss: Vec<f64> = x.iter().zip(&low).map(|(x, low)| x - 0.95 * low).collect();
+        let positions: Vec<f64> = (0..80).map(|i| f64::from(i) * 0.005).collect();
+        for hz in [120.0, 260.0, 500.0] {
+            let voiced = voiced_after_all(&hiss, FS, &positions, &[hz; 80], &vec![vec![1.0]; 80]);
+            assert!(!voiced.contains(&true), "{hz} Hz");
+        }
+        let sure = vec![vec![0.001]; 80];
+        assert!(!voiced_after_all(&bright(260.0), FS, &positions, &[260.0; 80], &sure).contains(&true));
     }
 
     #[test]
