@@ -389,6 +389,7 @@ private:
                 add (Action::toggleDetails, TRANS ("Details"), {}, main != nullptr && main->areDetailsShown());
                 add (Action::openMixer, TRANS ("Mixer"));
                 add (Action::openPatternEditor, TRANS ("Piano Roll"));
+                add (Action::openVideo, TRANS ("Video Preview..."));
                 m.addSeparator();
                 add (Action::soundLibrary, TRANS ("Sound Library..."));
 

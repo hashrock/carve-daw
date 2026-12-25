@@ -101,6 +101,10 @@ namespace filemenu
 
         menu.addSeparator();
 
+        // The toolbar has a button for it only where there is room, which a
+        // phone has not. In the menu bar it is with the other windows, in View.
+        add (menu, Action::openVideo, TRANS ("Video Preview..."));
+
         juce::PopupMenu tools;
         add (tools, Action::analyzer, TRANS ("Analyzer..."));
         add (tools, Action::mixCheck, TRANS ("Mix Check..."));

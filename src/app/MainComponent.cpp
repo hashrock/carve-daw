@@ -1063,6 +1063,7 @@ void MainComponent::perform (Action action)
         case Action::toggleDetails:     toggleProperties(); break;
         case Action::openMixer:         openMixer(); break;
         case Action::openPatternEditor: openPatternEditor(); break;
+        case Action::openVideo:         openVideo(); break;
         case Action::toggleTypingKeyboard: toggleTypingKeyboard(); break;
         case Action::resetSound:        resetSound(); break;
         case Action::openGuide:         openGuide(); break;

@@ -243,6 +243,7 @@ countries: jp
 "MASTERING" = "MASTERING"
 "Mastering mode is on: you are hearing the mastering chain. Click to turn it off (<mastering>)" = "Mastering モードがオンです。マスタリングチェーンを通した音を聴いています。クリックでオフ (<mastering>)"
 "Connect a MIDI keyboard, or play the computer keyboard (<typingKeyboard>), to record" = "MIDI キーボードをつなぐか、<typingKeyboard> で PC キーボードを使うと録音できます"
+"Video Preview..." = "ビデオのプレビュー..."
 "Analyzer..." = "アナライザー..."
 
 // MissingMediaWindow.cpp

@@ -77,7 +77,7 @@ TEST_CASE ("The File menu is in one order in both its places", "[filemenu]")
                                      "Save", "Save As...", "-",
                                      "Import", "  UST and Backing...", "  MIDI as Song...",
                                      "Export", "  Export...", "  Export Song with Media..." };
-    const juce::StringArray onlyLogo { "-", "Tools", "  Analyzer...", "  Mix Check...", "Reset Sound", "Sound Library...", "Settings..." };
+    const juce::StringArray onlyLogo { "-", "Video Preview...", "Tools", "  Analyzer...", "  Mix Check...", "Reset Sound", "Sound Library...", "Settings..." };
     const juce::StringArray help { "-", "Help", "  Quick Start Guide", "  Check for Updates...", "  -", "  About Carve DAW", "  Third-Party Notices..." };
 
     const auto lines = [] (filemenu::Where where, bool needsHelp)

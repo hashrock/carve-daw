@@ -38,7 +38,7 @@ public:
         closeFrontWindow,   // or the song, when the main window is in front (CloseShortcut.h)
         undo, redo,
         toggleBrowser, toggleDetails, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
-        toggleTypingKeyboard, resetSound, openGuide, checkForUpdates, about, notices, analyzer, mixCheck
+        toggleTypingKeyboard, resetSound, openGuide, checkForUpdates, about, notices, analyzer, mixCheck, openVideo
     };
 
     virtual void perform (Action) = 0;
