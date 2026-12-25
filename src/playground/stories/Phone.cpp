@@ -31,6 +31,7 @@ namespace
         bool length = false;     // scrolled to the pattern's end, the length panel open on its handle
         bool video = false;      // a video track, and the one selected
         bool modelled = false;   // tracks named as the app names the modelled instruments
+        double selectAtZoom = 0.0;   // the first clip selected, at this much of the zoom it opens at
         int width = 362, height = 779;   // an iPhone's 390 x 844 inside the window's margins
     };
 
@@ -147,6 +148,15 @@ namespace
             if (options.length)
                 showEnd();
 
+            if (const auto zoom = std::exchange (options.selectAtZoom, 0.0); zoom > 0.0)
+            {
+                playlist.mouseMagnify ({ juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                         &playlist, &playlist, {}, {}, {}, 0, false }, (float) zoom);
+                playlist.setTool (PlaylistComponent::Tool::select);
+                // Low on the clip, clear of what a selected one has at its corner.
+                carve::playground::clickAt (playlist, { 90, 185 });
+            }
+
             bar.getTransportStrip().setBounds (places.transport);
 
             if (options.empty && options.view == PhoneView::playlist)
@@ -208,6 +218,9 @@ CARVE_STORY ("Song", "Phone")
     story.add ("Details", phone ({ .sheet = true }));
     story.add ("Details of a video track", phone ({ .sheet = true, .video = true }));
     story.add ("Empty song", phone ({ .empty = true }));
+    story.add ("Clip selected", phone ({ .selectAtZoom = 1.0 }));
+    story.add ("Clip selected, one bar wide", phone ({ .selectAtZoom = 0.25 }));
+    story.add ("Clip selected, narrowest", phone ({ .selectAtZoom = 0.15 }));
     story.add ("Pattern mode", phone ({ .pattern = true }));
     story.add ("Modelled instruments", phone ({ .empty = true, .modelled = true }));
     story.add ("Small phone, Playlist", phone ({ .width = 320, .height = 600 }));

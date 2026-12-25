@@ -87,6 +87,10 @@ public:
     // for one than the history does (MainComponent::undoOrRedo).
     std::function<void()> onUndo, onRedo;
 
+    // How wide the chevron at a pattern clip's corner is, or 0 for no chevron:
+    // on a phone a finger's button, up to half of a clip that is narrow.
+    static float menuButtonWidthFor (float clipWidth, bool onPhone);
+
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
     void pressWasLong() override  { twoFingerScroll.pressWasLong(); }

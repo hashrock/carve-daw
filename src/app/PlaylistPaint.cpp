@@ -949,11 +949,12 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
                 juce::Path chevron;
                 const auto c = menuRect.getCentre();
-                chevron.startNewSubPath (c.x - 3.5f, c.y - 1.5f);
-                chevron.lineTo (c.x, c.y + 2.0f);
-                chevron.lineTo (c.x + 3.5f, c.y - 1.5f);
+                const auto size = compact ? 1.5f : 1.0f;
+                chevron.startNewSubPath (c.x - 3.5f * size, c.y - 1.5f * size);
+                chevron.lineTo (c.x, c.y + 2.0f * size);
+                chevron.lineTo (c.x + 3.5f * size, c.y - 1.5f * size);
                 g.setColour (juce::Colours::black.withAlpha (0.8f));
-                g.strokePath (chevron, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved,
+                g.strokePath (chevron, juce::PathStrokeType (1.4f * size, juce::PathStrokeType::curved,
                                                              juce::PathStrokeType::rounded));
             }
 
