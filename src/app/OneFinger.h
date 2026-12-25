@@ -315,11 +315,14 @@ private:
             return;
         }
 
-        if (! edit.isStill() || place.on == FingerEditor::On::grip || onlyStops)
+        if (! edit.isStill() || onlyStops)
             return;
 
         if (held < HoldRing::holdMs)
         {
+            if (place.on == FingerEditor::On::grip)
+                return;   // nothing comes of it to announce
+
             ring.update (pressed->eventComponent, pressed->position, held);
             return;
         }

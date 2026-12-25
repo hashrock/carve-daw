@@ -628,6 +628,15 @@ TEST_CASE ("What is selected is grabbed from further off than it is drawn, but t
         CHECK (r.pattern.getNote (0).getLength() == 0.2);
     }
 
+    SECTION ("a finger that rests on the grip and lifts changes nothing")
+    {
+        const auto before = r.pattern.state.createCopy();
+        r.fingers.down (0, { right + 20.0f, y });
+        waitFor (longEnough);
+        r.fingers.up (0, { right + 20.0f, y });
+        CHECK (r.pattern.state.isEquivalentTo (before));
+    }
+
     SECTION ("the note itself all over, and a little round it")
     {
         drag ({ right - 1.0f, y }, { beat, 0.0f });

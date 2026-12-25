@@ -54,6 +54,13 @@ TEST_CASE ("Held first, a drag picks up what was not selected, or a range", "[fi
     edit.press (On::grip, false, true);
     CHECK (edit.heldStill() == Does::nothing);
     CHECK (edit.movedOff() == Does::stretch);
+
+    // Nor does it tap what lies under the grip, let go of after that long.
+    edit.press (On::grip, false, true);
+    CHECK (edit.lift() == Does::tap);
+    edit.press (On::grip, false, true);
+    edit.heldStill();
+    CHECK (edit.lift() == Does::nothing);
 }
 
 TEST_CASE ("A finger that lifts where it was taps, or opens the menu it was held for", "[finger-edit]")
@@ -151,7 +158,7 @@ TEST_CASE ("Whatever order things come in, nothing is edited that was not picked
                 else if (event < 7)
                 {
                     const auto does = edit.heldStill();
-                    held = held || does == Does::hold;
+                    held = held || does == Does::hold || (on == On::grip && begun == 0 && ! cancelled);
                     RC_ASSERT (! cancelled || does == Does::nothing);
                 }
                 else

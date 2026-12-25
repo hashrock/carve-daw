@@ -248,9 +248,9 @@ struct Replay
     // Where in the window a place is now.
     juce::Point<float> pointOf (const juce::String& place)
     {
-        const auto inBar = [this] (int bar, int row)
+        const auto inBar = [this] (int bar, int row, float along = 0.4f)
         {
-            const juce::Point<float> p ((float) app::PlaylistComponent::labelWidth + ((float) bar + 0.4f) * barPixels, firstRow + ((float) row + 0.5f) * rowHeight);
+            const juce::Point<float> p ((float) app::PlaylistComponent::labelWidth + ((float) bar + along) * barPixels, firstRow + ((float) row + 0.5f) * rowHeight);
             return window.getLocalPoint (&playlist, p);
         };
 
@@ -272,7 +272,10 @@ struct Replay
                 if (clip.getGeneratorId() == song.getGenerator (paintRow).getId())
                     bar = std::max (bar, juce::roundToInt (clip.getStart() / 4.0) + 1);
 
-            return inBar (bar, paintRow);
+            // Clear of the grip beside a clip just put down, too, which the
+            // spec has no place for.
+            static_assert (0.7f * 56.0f > app::fingerreach::gripWidth);
+            return inBar (bar, paintRow, 0.7f);
         }
 
         if (place == "clip")
