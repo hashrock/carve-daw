@@ -403,6 +403,8 @@ countries: jp
 // ExportComponent.h
 "Add a 1 second tail" = "最後に 1 秒の余韻を足す"
 "Through the mastering chain" = "マスタリングチェーンを通す"
+"End with the Carve logo (+4 s)" = "終わりに Carve のロゴ（+4 秒）"
+"After the song is over, in silence: nothing in the song moves for it" = "曲が終わったあとに、無音で入ります。曲の音や長さは変わりません"
 "Dither (TPDF) at 16 bit" = "16 bit でディザーをかける (TPDF)"
 
 // SoundLibraryWindow.cpp

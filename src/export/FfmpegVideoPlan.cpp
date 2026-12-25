@@ -96,6 +96,9 @@ juce::StringArray buildArguments (const Plan& plan, const Job& job)
 
     args.addArray (plan.videoArguments);
 
+    if (job.silentSamples > 0)
+        args.addArray ({ "-af", "apad=pad_len=" + juce::String ((juce::int64) job.silentSamples) });
+
     const auto bitrate = job.audioChannels > 1 ? plan.audioBitrateStereo : plan.audioBitrateStereo / 2;
     args.addArray ({ "-c:a", plan.audioEncoder, "-b:a", juce::String (bitrate) + "k" });
 
