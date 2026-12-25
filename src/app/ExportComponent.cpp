@@ -195,8 +195,6 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     summaryLabel.setJustificationType (juce::Justification::topLeft);
     styleLabel (statusLabel, dimTextColour, fonts::small);
 
-    progressBar.setVisible (false);
-
     exportButton.onClick = [this] { chooseDestinationAndRender(); };
     closeButton.onClick = [this]
     {
@@ -214,11 +212,17 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     for (auto* c : std::initializer_list<juce::Component*> {
              &headingLabel, &contentLabel, &formatLabel, &rangeLabel, &sampleRateLabel, &bitDepthLabel,
              &contentBox, &formatBox, &rangeBox, &sampleRateBox, &bitDepthBox, &tailButton,
-             &masteringButton, &summaryLabel, &statusLabel, &progressBar, &exportButton, &closeButton,
-             &loudnessLabel, &loudnessBox, &ditherButton })
+             &masteringButton, &summaryLabel, &loudnessLabel, &loudnessBox, &ditherButton })
+        form.addAndMakeVisible (c);
+
+    form.addChildComponent (masteringNoteLabel);
+    formScroll.setViewedComponent (&form, false);
+    formScroll.setScrollBarsShown (true, false);
+
+    for (auto* c : std::initializer_list<juce::Component*> { &formScroll, &statusLabel, &exportButton, &closeButton })
         addAndMakeVisible (c);
 
-    addChildComponent (masteringNoteLabel);
+    addChildComponent (progressBar);
 
     styleLabel (videoNoteLabel, dimTextColour, fonts::small);
     videoNoteLabel.setJustificationType (juce::Justification::topLeft);
@@ -227,17 +231,17 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
         if (onAddPictures)
             onAddPictures (addPicturesButton.getScreenBounds());
     };
-    addChildComponent (videoNoteLabel);
-    addChildComponent (addPicturesButton);
-    addChildComponent (quickVideoButton);
+    form.addChildComponent (videoNoteLabel);
+    form.addChildComponent (addPicturesButton);
+    form.addChildComponent (quickVideoButton);
     quickVideoButton.onClick = [this]
     {
         if (onQuickVideo)
             onQuickVideo();
     };
 
-    addChildComponent (qualityBox);
-    addChildComponent (frameBox);
+    form.addChildComponent (qualityBox);
+    form.addChildComponent (frameBox);
     addChildComponent (shareButton);
     addChildComponent (creditButton);
     song.state.addListener (this);
@@ -1192,6 +1196,7 @@ void ExportComponent::setStatus (const juce::String& text, juce::Colour colour)
 {
     statusLabel.setColour (juce::Label::textColourId, colour);
     statusLabel.setText (text, juce::dontSendNotification);
+    resized();   // it may need more lines
 }
 
 void ExportComponent::paint (juce::Graphics& g)
@@ -1199,9 +1204,22 @@ void ExportComponent::paint (juce::Graphics& g)
     g.fillAll (backgroundColour);
 }
 
-void ExportComponent::resized()
+int ExportComponent::heightFor (const juce::Label& label, int width, int usual) const
 {
-    auto area = getLocalBounds().reduced (14, 12);
+    if (getWidth() >= preferredWidth || label.getText().isEmpty())
+        return usual;
+
+    juce::AttributedString words (label.getText());
+    words.setFont (label.getFont());
+    juce::TextLayout layout;
+    layout.createLayout (words, (float) label.getBorderSize().subtractedFrom (juce::Rectangle<int> (width, 100)).getWidth());
+    return juce::jmax (usual, juce::roundToInt (std::ceil (layout.getHeight())) + 4);
+}
+
+int ExportComponent::layOutForm (int width)
+{
+    constexpr int plenty = 10000;
+    auto area = juce::Rectangle<int> (width, plenty).reduced (14, 0).withTrimmedTop (12);
 
     headingLabel.setBounds (area.removeFromTop (20));
     area.removeFromTop (8);
@@ -1221,9 +1239,13 @@ void ExportComponent::resized()
 
     if (videoNoteLabel.isVisible())
     {
-        auto note = area.removeFromTop (videoNoteHeight).withTrimmedLeft (labelColumnWidth);
-        videoNoteLabel.setBounds (note.removeFromTop (34));
-        auto buttons = note.removeFromTop (24);
+        const auto words = heightFor (videoNoteLabel, area.getWidth() - labelColumnWidth, 34);
+        auto note = area.removeFromTop (videoNoteHeight - 34 + words);
+        videoNoteLabel.setBounds (note.removeFromTop (words).withTrimmedLeft (labelColumnWidth));
+
+        // Two buttons in the control column of a narrow phone have no room for
+        // their words: under the labels too, there.
+        auto buttons = note.removeFromTop (24).withTrimmedLeft (getWidth() < 360 ? 0 : labelColumnWidth);
 
         if (quickVideoButton.isVisible())
         {
@@ -1249,27 +1271,62 @@ void ExportComponent::resized()
     tailButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
     area.removeFromTop (4);
     masteringButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
-    masteringNoteLabel.setBounds (area.removeFromTop (masteringNoteHeight));
+    masteringNoteLabel.setBounds (area.removeFromTop (masteringNoteLabel.isVisible()
+                                                          ? heightFor (masteringNoteLabel, area.getWidth(), masteringNoteHeight)
+                                                          : masteringNoteHeight));
     area.removeFromTop (4);
-    summaryLabel.setBounds (area.removeFromTop (32));   // two lines for a game loop
+    summaryLabel.setBounds (area.removeFromTop (heightFor (summaryLabel, area.getWidth(), 32)));   // two lines for a game loop
     area.removeFromTop (4);
+    return area.getY();
+}
 
-    auto buttons = area.removeFromBottom (26);
+void ExportComponent::resized()
+{
+    auto footer = getLocalBounds().reduced (14, 0).withTrimmedBottom (12);
+
+    auto buttons = footer.removeFromBottom (26);
     exportButton.setBounds (buttons.removeFromRight (96));
     buttons.removeFromRight (8);
     closeButton.setBounds (buttons.removeFromRight (76));
     shareButton.setBounds (buttons.removeFromLeft (88));
-    area.removeFromBottom (8);
+    footer.removeFromBottom (8);
 
-    // Where the bar was, once it is done.
-    creditButton.setBounds (area.withHeight (24).removeFromRight (juce::jmin (area.getWidth(), 150)));
+    // Beside the words, or under them where that would leave them a few
+    // letters to a line.
+    constexpr int creditWidth = 150;
+    const bool creditIsUnder = creditButton.isVisible() && getWidth() < preferredWidth;
 
-    if (creditButton.isVisible())
-        area.removeFromRight (creditButton.getWidth() + 8);
+    if (creditIsUnder)
+    {
+        creditButton.setBounds (footer.removeFromBottom (24).removeFromRight (creditWidth));
+        footer.removeFromBottom (6);
+    }
 
-    progressBar.setBounds (area.removeFromTop (16));
-    area.removeFromTop (6);
-    statusLabel.setBounds (area);
+    const auto wordsWidth = footer.getWidth() - (creditButton.isVisible() && ! creditIsUnder ? creditWidth + 8 : 0);
+    constexpr int barAndGap = 16 + 6;
+    const auto wordsHeight = heightFor (statusLabel, wordsWidth, progressBar.isVisible() ? 22 : barAndGap + 22);
+    auto words = footer.removeFromBottom (wordsHeight);
+
+    if (creditButton.isVisible() && ! creditIsUnder)
+        creditButton.setBounds (words.removeFromRight (creditWidth).withHeight (24));
+
+    statusLabel.setBounds (words.withWidth (wordsWidth));
+
+    if (progressBar.isVisible())
+        progressBar.setBounds (footer.removeFromBottom (barAndGap).withHeight (16));
+
+    const auto scrolled = getLocalBounds().withBottom (juce::jmax (0, footer.getBottom()));
+    formScroll.setBounds (scrolled);
+    auto width = scrolled.getWidth();
+    auto height = layOutForm (width);
+
+    if (height > scrolled.getHeight())
+    {
+        width -= formScroll.getScrollBarThickness();
+        height = layOutForm (width);
+    }
+
+    form.setSize (width, height);
 }
 
 } // namespace carve::app

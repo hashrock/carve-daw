@@ -1860,6 +1860,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/PortraitLibraryTests.cpp
         tests/PortraitClipTests.cpp
         tests/QuickVideoTests.cpp
+        # The export dialog in less room than it asks for, and the opening tempo.
+        tests/ExportDialogTests.cpp
+        tests/OpeningTempoTests.cpp
         src/app/MissingMediaWindow.cpp
         src/app/ExportComponent.cpp
         src/app/PortraitSettings.cpp

@@ -337,9 +337,21 @@ TEST_CASE ("The export dialog writes a quick video, with its character and whom 
     dialog.setOnAddPictures ([] (juce::Rectangle<int>) {});
     dialog.setOnQuickVideo ([&asked] { ++asked; });
 
-    const auto findButton = [&dialog] (const juce::String& words) -> juce::TextButton*
+    // The choices are in a viewport, the buttons under it.
+    const auto parts = [&dialog]
     {
+        auto all = dialog.getChildren();
+
         for (auto* child : dialog.getChildren())
+            if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
+                all.addArray (viewport->getViewedComponent()->getChildren());
+
+        return all;
+    };
+
+    const auto findButton = [&parts] (const juce::String& words) -> juce::TextButton*
+    {
+        for (auto* child : parts())
             if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText() == words && button->isVisible())
                 return button;
 
@@ -379,14 +391,22 @@ TEST_CASE ("The export dialog writes a quick video, with its character and whom 
     CHECK (! dialog.isRendering());
     CHECK (file.getFile().getSize() > 10000);
     CHECK (findButton (TRANS ("Copy the Credit")) != nullptr);
-    checkNothingOverlaps (dialog);
+
+    for (const auto size : { juce::Point<int> (320, 400), juce::Point<int> (400, dialog.getWantedHeight()) })
+    {
+        INFO (size.x << " wide");
+        dialog.setSize (size.x, size.y);
+        checkNothingOverlaps (dialog);
+        CHECK (findButton (TRANS ("Copy the Credit"))->getHeight() == 24);
+        CHECK (findButton (TRANS ("Close"))->getHeight() == 26);
+    }
 
     // One that is not here is not in it, which is said.
     VisualLook (t.clip (Generator::visualPortraitType).state).setPortrait (somebody, nullptr);
     dialog.setMasteringMode (false);
     bool said = false;
 
-    for (auto* child : dialog.getChildren())
+    for (auto* child : parts())
         if (auto* label = dynamic_cast<juce::Label*> (child); label != nullptr && label->isVisible() && label->getText().contains ("Somebody"))
             said = true;
 
