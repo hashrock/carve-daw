@@ -14,7 +14,10 @@ use crate::convert::instrument_state;
 use crate::files::key_of;
 use crate::load;
 use crate::tables::{EffectType, GeneratorType};
+use crate::singer::Bank;
+use crate::tempo::{Tempo, song_bpm};
 use crate::tree::Tree;
+use crate::ust::{self, Ust};
 
 /// Steps kept to go back.
 const MAX_UNDO: usize = 200;
@@ -39,8 +42,35 @@ enum Op {
     Song { set: Props },
     /// A row's: its name, mute, solo, volume.
     Generator { id: String, set: Props },
-    /// A new row, at the end.
-    AddGenerator { id: String, name: String, kind: String },
+    /// A new row, `at` a place among them or at the end.
+    AddGenerator {
+        id: String,
+        name: String,
+        kind: String,
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// The song's tempo and its changes, (beat, BPM), the first at beat 0, in
+    /// place of those it has and of its signatures (midiio::
+    /// takeTempoAndSignature). Audio stays where it is in seconds.
+    Tempos { tempos: Vec<(f64, f64)> },
+    /// A new pattern from a .ust, its notes under `tempos`, where they were
+    /// in seconds. `bank`: the text of the voicebank that sings it.
+    Ust {
+        generator: String,
+        id: String,
+        name: String,
+        #[serde(flatten)]
+        from: UstText,
+    },
+    /// What only a voicebank can say of a .ust, for the pattern made from it
+    /// before there was one.
+    UstTiming {
+        generator: String,
+        id: String,
+        #[serde(flatten)]
+        from: UstText,
+    },
     /// With it go its placements, and what listens to it does no longer.
     RemoveGenerator { id: String },
     /// The files a row plays, by where they are among its own before this
@@ -107,6 +137,21 @@ enum Op {
         effect: Option<String>,
         set: Props,
     },
+}
+
+#[derive(Deserialize)]
+struct UstText {
+    text: String,
+    tempos: Vec<(f64, f64)>,
+    #[serde(default)]
+    bank: Option<String>,
+}
+
+impl UstText {
+    fn read(&self) -> Result<(Ust, Option<Bank>), String> {
+        let ust = ust::parse(&self.text).ok_or("not a UTAU sequence")?;
+        Ok((ust.with_tempos(&self.tempos), self.bank.as_deref().map(Bank::read).transpose()?))
+    }
 }
 
 /// Whose strip and whose chain of effects.
@@ -336,7 +381,56 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
                 .collect();
             Ok(())
         }
-        Op::AddGenerator { id, name, kind } => {
+        Op::Tempos { tempos } => {
+            let before = Tempo::of(song);
+            let (first, changes) = tempos.split_first().ok_or("no tempo")?;
+            song.set("tempo", first.1);
+            song.children.retain(|c| c.name != "TEMPOS" && c.name != "TIMESIGS");
+            if !changes.is_empty() {
+                list(song, "TEMPOS").children = changes
+                    .iter()
+                    .map(|(start, bpm)| {
+                        let mut change = Tree::new("TEMPO");
+                        change.set("start", start);
+                        change.set("bpm", bpm);
+                        change
+                    })
+                    .collect();
+            }
+            let after = Tempo::of(song);
+            for clip in list(song, "PLAYLIST").children.iter_mut().filter(|c| c.name == "AUDIOCLIP") {
+                let start = clip.number("start", 0.0);
+                if start > 0.0 {
+                    clip.set("start", after.to_beats(before.to_seconds(start)));
+                }
+            }
+            Ok(())
+        }
+        Op::Ust { generator, id, name, from } => {
+            let (ust, bank) = from.read()?;
+            let bpm = song_bpm(song);
+            let bar = Tempo::of(song).bars(1.0, 1).first().map_or(4.0, |b| b.1);
+            let patterns = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS");
+            if id.is_empty() || find(patterns, "PATTERN", &id).is_ok() {
+                return Err("a pattern needs an id of its own".into());
+            }
+            let mut pattern = Tree::new("PATTERN");
+            pattern.set("id", id);
+            pattern.set("name", name);
+            pattern.set("lengthBeats", bar);
+            let timing = bank.as_ref().map(|b| |lyric: &str, before: &str, pitch: i32| b.oto_timing(lyric, before, pitch));
+            ust.write(&mut pattern, bpm, bar, timing.as_ref().map(|t| t as ust::OtoTiming));
+            patterns.children.push(pattern);
+            Ok(())
+        }
+        Op::UstTiming { generator, id, from } => {
+            let (ust, bank) = from.read()?;
+            let bank = bank.ok_or("no voicebank")?;
+            let pattern = find(list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS"), "PATTERN", &id)?;
+            ust.time(pattern, &|lyric, before, pitch| bank.oto_timing(lyric, before, pitch));
+            Ok(())
+        }
+        Op::AddGenerator { id, name, kind, at } => {
             let known = GeneratorType::of(&kind).ok_or_else(|| format!("no generator {kind}"))?;
             let generators = list(song, "GENERATORS");
             if id.is_empty() || find(generators, "GENERATOR", &id).is_ok() {
@@ -350,7 +444,8 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             if known.family() != "audio" {
                 generator.children.push(Tree::new("PATTERNS"));
             }
-            generators.children.push(generator);
+            let at = at.unwrap_or(usize::MAX).min(generators.children.len());
+            generators.children.insert(at, generator);
             Ok(())
         }
         Op::RemoveGenerator { id } => {

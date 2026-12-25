@@ -68,6 +68,12 @@ impl Bank {
         self.core.kind() == Kind::Arpasing
     }
 
+    /// The oto.ini's preutterance and overlap for a lyric (ust::otoTimingOf).
+    pub fn oto_timing(&self, lyric: &str, previous: &str, pitch: i32) -> Option<(f64, f64)> {
+        let times = self.core.entries()[self.core.resolve(lyric, previous, pitch)?].times;
+        Some((times.preutter_ms, times.overlap_ms))
+    }
+
     fn sings_phones(&self) -> bool {
         self.core.kind() != Kind::Japanese
     }

@@ -12,6 +12,7 @@ import { Playlist } from "./playlist.js";
 import { Media, isFont, isSound, nameOf, wanted } from "./media.js";
 import { fileProps, playsFiles, useFile } from "./sounds.js";
 import { forgetFiles, keep, keepBank, keepFile, keepRecording, kept, keptBanks, keptFiles, keptRecording } from "./store.js";
+import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { banksIn, plain, readBank } from "./voicebank.js";
 import { words } from "./words.js";
 import { unzip, zip } from "./zip.js";
@@ -63,7 +64,9 @@ const roll = new PianoRoll($("roll"), host);
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 
-function say(message) {
+// `note`: nothing went wrong.
+function say(message, note = false) {
+  $("message").classList.toggle("note", note);
   $("message").textContent = message ?? "";
   $("message").hidden = !message;
 }
@@ -84,6 +87,7 @@ async function open(name, bytes, { unsaved = false, files = [], held = [], banks
   fileName = name;
   neverSaved = unsaved;
   media.clear();
+  imported.clear();
   if (!held.length && !banks.length) await forgetFiles().catch((e) => console.warn("files kept", e));
   await Promise.all(held.map(([key, blob]) => media.add(key, blob).catch((e) => console.warn(key, e))));
   for (const [key, bank] of banks)
@@ -122,6 +126,7 @@ function refresh(isNew = false) {
     r.partly = [...r.sounds, ...r.clips].some((s) => media.has(s.key));
   }
   playlist.setSong(song, isNew);
+  $("position").textContent = positionText(state.beat);
   showProblems();
   showRow();
   // A bus undone out of the song leaves its row's.
@@ -239,7 +244,7 @@ async function save() {
     try {
       const files = await Promise.all(keys.filter((k) => media.has(k)).map(async (k) => [`${folder}/${places[k]}`, new Uint8Array(await media.get(k).blob.arrayBuffer())]));
       download(zip([[`${folder}/${folder}.carve`, engine.packed(encode(JSON.stringify(places)))], ...files]), "application/zip", `${folder}.zip`);
-      say(banks.length ? words.bankNotPacked : null);
+      say(banks.length ? words.bankNotPacked : null, true);
     } catch (e) {
       return say(words.cannotRead(fileName, e.message));
     }
@@ -312,6 +317,7 @@ async function give(files) {
     } catch (e) {
       say(words.cannotRead(nameOf(key), e.message));
     }
+  timeUsts();
   const results = await Promise.allSettled(found.map(([key, blob]) => hold(key, blob)));
   heardAnew();
   const failed = results.findIndex((r) => r.status === "rejected");
@@ -341,12 +347,66 @@ async function useBank(r, files, fallback = "UTAU") {
   const own = r?.sounds[0]?.key, key = own && plain(nameOf(own)) === plain(name) ? own : `Media/${name}`;
   holdBank(key, bank);
   say(null);
-  if (key === own) return heardAnew();
+  if (key === own) {
+    timeUsts();
+    return heardAnew();
+  }
   const id = r?.id ?? newId(), ops = [];
   if (!r) ops.push(...newTrack(id, bank.name || name, "utau"));
   ops.push({ op: "sounds", generator: id, remove: (r?.sounds ?? []).map((_, i) => i), add: [{ id: newId(), ...fileProps(key), name }] });
   edit(ops);
+  timeUsts();
   choose(id);
+}
+
+// ---------------------------------------------------------------- UTAU sequences
+
+const imported = new Map(); // row → what its .ust said, until a voicebank says the rest
+
+// The .ust among `files`, and the backing there is with them. `anew`: as a
+// song of their own, unless this one waits for them.
+async function openUsts(files, anew) {
+  engine ??= new Engine(await wasm);
+  const { parts, unreadable } = await readUsts(engine, files);
+  if (!parts.length) return say(words.cannotOpen(unreadable[0], words.noNotes));
+  if (!song || (anew && !takesParts(song))) {
+    if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
+    if (!(await open(`${parts[0].name}.carve`, encode(`<SONG name="" tempo="120"><GENERATORS/><PLAYLIST/></SONG>`)))) return;
+  }
+  const bankFor = (name) => {
+    const here = [...media.held].find(([key, { bank }]) => bank && plain(nameOf(key)) === plain(name));
+    return here ? { key: here[0], text: decode(here[1].bank.text) } : { key: `Media/${name}`, text: null };
+  };
+  const sound = backingAmong(files);
+  let backing = null, failed = unreadable[0] && words.cannotOpen(unreadable[0], words.noNotes);
+  if (sound && !song.rows.some((r) => r.type === "audio" && r.clips.length))
+    try {
+      const key = await bring(sound.blob, nameOf(sound.path));
+      backing = { props: fileProps(key), seconds: media.get(key).seconds };
+    } catch (e) {
+      failed = words.cannotRead(nameOf(sound.path), e.message);
+    }
+  const { ops, made } = ustOps(song, parts, bankFor, backing, words.backing);
+  edit(ops);
+  for (const m of made) if (!m.timed) imported.set(m.row, m);
+  choose(made[0].row);
+  showPanel(made[0].timed ? "edit" : "generator");
+  const left = parts.reduce((sum, p) => Object.fromEntries(Object.entries(p.leftOut).map(([k, n]) => [k, n + (sum[k] ?? 0)])), {});
+  if (failed) say(failed);
+  else say(words.ustLeftOut(Object.entries(left).filter(([, n]) => n).map(([k]) => k)), true);
+}
+
+// What the .ust say of the consonants' timing is against the voicebank's own.
+function timeUsts() {
+  const ops = [];
+  for (const [id, { pattern, text, tempos }] of imported) {
+    const r = song.rows.find((other) => other.id === id), bank = r && media.get(r.sounds[0]?.key)?.bank;
+    if (!r) imported.delete(id);
+    if (!bank) continue;
+    imported.delete(id);
+    if (r.patterns[pattern]) ops.push({ op: "ustTiming", generator: id, id: pattern, text, tempos, bank: decode(bank.text) });
+  }
+  if (ops.length) edit(ops);
 }
 
 // ------------------------------------------------------ what UTAU singers sing
@@ -477,6 +537,7 @@ async function takeDrop(e) {
   }
   const songFile = files.find((f) => /\.(carve|zip)$/i.test(f.path));
   if (songFile) return openFile(songFile.blob, files.filter((f) => f !== songFile));
+  if (files.some((f) => isUst(f.path)) && !banksIn(files).length) return openUsts(files, false);
   if (!song || !files.length || (await give(files))) return;
   if (banksIn(files).length) return useBank(where?.row?.voice ? where.row : null, files);
   const blobs = files.map((f) => f.blob), r = where?.row;
@@ -746,12 +807,18 @@ show({ beat: 0, playing: false, peaks: [] });
 
 async function openFile(file, files = []) {
   if (!file) return;
+  if (isUst(file.name)) return openUsts([{ path: file.name, blob: file }, ...files], true);
   let bytes;
   try {
     if (/\.zip$/i.test(file.name)) {
       const packed = await unzip(file);
       const songs = packed.filter((f) => /\.carve$/i.test(f.path) && !f.path.startsWith("__MACOSX/"));
       if (!songs.length && song && banksIn(packed).length) return useBank(song.rows.find((r) => r.id === row && r.voice) ?? null, await zipped(file), file.name.replace(/\.zip$/i, ""));
+      if (!songs.length && packed.some((f) => isUst(f.path))) {
+        // The backing is unpacked whole; the rest of a zip can be anything.
+        const some = packed.filter((f) => !f.path.startsWith("__MACOSX/") && (isUst(f.path) || isSound(f.path)));
+        return openUsts(await Promise.all(some.map(async (f) => ({ path: f.path, blob: new Blob([await f.bytes()]) }))), true);
+      }
       if (!songs.length) throw new Error(words.noSongInZip);
       bytes = await songs[0].bytes();
       const rest = packed.filter((f) => isSound(f.path) || isFont(f.path));
@@ -765,9 +832,11 @@ async function openFile(file, files = []) {
   if (await open(file.name, bytes, { files })) keepSong();
 }
 $("file").addEventListener("change", (e) => {
-  const file = e.target.files[0];
+  const files = [...e.target.files];
   e.target.value = ""; // the same file can be opened again
-  openFile(file);
+  const main = files.find((f) => /\.(carve|zip|ust)$/i.test(f.name));
+  if (!main) return files.length && say(words.cannotOpen(files[0].name, words.noSong));
+  openFile(main, files.filter((f) => f !== main).map((f) => ({ path: f.name, blob: f })));
 });
 for (const id of ["give", "give-folder"])
   $(id).addEventListener("change", async (e) => {

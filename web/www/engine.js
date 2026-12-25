@@ -86,6 +86,11 @@ export class Engine {
     const at = this.#with(text, (p, n) => this.w.wa_bank_problem(p, n));
     return at ? new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())) : null;
   }
+  // What a .ust says (ust.js), or null when it is none.
+  readUst(text) {
+    const at = this.#with(text, (p, n) => this.w.wa_ust(p, n));
+    return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
+  }
   // The notes the UTAU singers are short of, as JSON's bytes: [serial, bank,
   // recording, request] each. Made by another instance (below), given here.
   asks() { return this.#given(this.w.wa_asks(this.app)); }

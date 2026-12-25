@@ -172,6 +172,14 @@ fn voice(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     );
     let words: String = ["hello", "+", "bright", "morning", "+", "[hh ay1]"].iter().enumerate().map(|(i, w)| format!(r#"<NOTE start="{i}" length="1" pitch="{}" velocity="90" lyric="{w}"/>"#, 60 + i * 2)).collect();
     let english = format!(r#"<GENERATOR id="english" name="english" type="vocal-model-en"><PATTERNS><PATTERN id="penglish" lengthBeats="8">{words}</PATTERN></PATTERNS></GENERATOR>"#);
+    // A cover, for examples/ust.rs: what of a .ust only a voicebank can say.
+    let ust = "[#SETTING]\nTempo=150\nVoiceDir=%VOICE%ボイス\n\
+        [#0000]\nLength=480\nLyric=R\n\
+        [#0001]\nLength=480\nLyric=か\nNoteNum=60\nPreUtterance=90\nVoiceOverlap=10\nStartPoint=12\nPBS=-60;-20\nPBW=80,60\nPBY=3,0\nPBM=,r\n\
+        [#0002]\nLength=960\nLyric=さ\nNoteNum=64\nVelocity=140\nVoiceOverlap=35\nPBS=-40\nPBW=90\nVBR=60,170,40,20,20,0,10\nTempo=132\n\
+        [#0003]\nLength=480\nLyric=い\nNoteNum=62\nIntensity=70\nEnvelope=5,200,90,40,100,60,20,%,30\n\
+        [#0004]\nLength=720\nLyric=か\nNoteNum=59\nEnvelope=0,5,300,0,100,50,0,%,80\nFlags=g5\n[#TRACKEND]\n";
+    std::fs::write(folder.join("voice.ust"), ust)?;
     let song = format!(
         r#"<SONG name="Voice" tempo="121"><TEMPOS><TEMPO start="10" bpm="97"/></TEMPOS><GENERATORS>{}{}{english}</GENERATORS><PLAYLIST><CLIP id="4" generatorId="english" patternId="penglish" start="2"/><CLIP id="1" generatorId="plain" patternId="pplain" start="0" length="17"/><CLIP id="2" generatorId="styled" patternId="pstyled" start="4" offset="1.5" transpose="-4"/><CLIP id="3" generatorId="styled" patternId="pstyled" start="12"/></PLAYLIST></SONG>"#,
         row("plain", ""),

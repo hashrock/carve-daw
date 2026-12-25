@@ -4,7 +4,8 @@
 // (www/player.js, www/worklet.js) sounds, moves, stops, seeks, loops, ends and
 // goes on through an edit; a file that is no song is refused and leaves the
 // open one as it was; a song plays the files it is given, and only those; a
-// UTAU voicebank is found in a folder, and its notes are sung beside the song.
+// UTAU voicebank is found in a folder, and its notes are sung beside the song;
+// a .ust begins a cover.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -240,6 +241,28 @@ check(peak(run(0.6)) > 0.01, "a note sung is silent");
 send({ ...sungOpen, type: "update" });
 check(asked.length === 0, "a note sung is asked for again");
 send({ type: "stop" });
+
+// A cover: a .ust and its backing, begun as the page does, and timed once the
+// voicebank it names is here.
+const { backingAmong, readUsts, singerName, takesParts, ustOps } = await import("./www/ust.js");
+const ustText = "[#SETTING]\nTempo=90\nVoiceDir=C:\\UTAU\\voice\\声\n[#0000]\nLength=480\nLyric=あ\nNoteNum=60\nPreUtterance=70\n[#0001]\nLength=480\nLyric=あ\nNoteNum=62\nPBS=-40\nPBW=240\nFlags=g1\n";
+const { parts, unreadable } = await readUsts(reader, [{ path: "short.ust", blob: new Blob([ustText.split("[#0001]")[0]]) }, { path: "x/cover.ust", blob: new Blob([ustText]) }, { path: "no.ust", blob: new Blob(["?"]) }]);
+check(parts.map((p) => p.name).join() === "cover,short" && unreadable.join() === "no.ust" && singerName(parts[0].singer) === "声" && parts[0].leftOut.flags === 1, `USTs read: ${JSON.stringify(parts)}`);
+const sized = (path, n) => ({ path, blob: new Blob([new Uint8Array(n)]) });
+check(backingAmong([sized("song vocal.wav", 9), sized("song.mp3", 8), sized("song off vocal.mp3", 2), sized("readme.txt", 1)]).path === "song off vocal.mp3", "another backing");
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
+check(takesParts(view()), "an empty song takes no UST");
+const { ops, made } = ustOps(view(), parts, (name) => ({ key: `Media/${name}`, text: null }), { props: { relPath: "Media/t.wav" }, seconds: 2 }, "Backing");
+check(edit(ops), decode(reader.error()));
+const cover = view(), sungRow = cover.rows[0];
+check(cover.bpm === 90 && cover.rows.map((r) => r.name).join() === "cover,short,Backing" && cover.rows.every((r) => r.clips.length === 1) && [...wanted(cover).keys()].join() === "Media/声,Media/t.wav", `a cover: ${JSON.stringify(cover.rows.map((r) => [r.name, r.clips.length]))}`);
+const written = decode(reader.file());
+check(written.includes('kind="pitch"') && !written.includes("singPre"), "a UST's pitch and timing");
+check(edit([{ op: "ustTiming", generator: made[0].row, id: made[0].pattern, text: made[0].text, tempos: made[0].tempos, bank: decode(bank.text) }]) && decode(reader.file()).includes('singPre="30"'), `a UST is not timed: ${decode(reader.error())}`);
+check(!takesParts(view()), "a song with singers in it gives its tempo up");
+// Into a song with more in it, in seconds: a beat at 90 is two at 180.
+reader.openDocument(encode('<SONG tempo="180"><GENERATORS><GENERATOR id="a" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
+check(edit(ustOps(view(), parts.slice(0, 1), () => null, null, "Backing").ops) && view().bpm === 180 && Math.abs(view().rows[1].patterns[view().rows[1].patternOrder[0]].notes[1][0] - 2) < 1e-6, "a UST added to a song is not where it was in seconds");
 
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));

@@ -25,6 +25,7 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #singing { color: var(--dim); margin-left: auto; white-space: nowrap; }
 #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #message { margin: 0; padding: 8px 12px; background: #4a2420; }
+#message.note { background: #2c2c34; }
 #problems { padding: 6px 12px; background: #35302a; border-bottom: 1px solid var(--line); }
 #problems summary { cursor: pointer; }
 #problems ul { margin: 6px 0 2px; padding-left: 20px; color: var(--dim); max-height: 30vh; overflow: auto; }

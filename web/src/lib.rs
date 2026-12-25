@@ -17,6 +17,7 @@ pub mod load;
 pub mod tables;
 pub mod tempo;
 pub mod tree;
+pub mod ust;
 pub mod view;
 
 use std::cell::RefCell;
@@ -396,6 +397,13 @@ pub extern "C" fn wa_dictionary(data: *const u8, len: usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_file_bank(a: *mut App, key: *const u8, key_len: usize, bank: *const u8, len: usize) -> i32 {
     done(app(a).files().give_bank(text(key, key_len), text(bank, len)))
+}
+/// What a .ust is, as JSON: { singer, notes, tempos, leftOut }; null for text
+/// that is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_ust(data: *const u8, len: usize) -> *const u8 {
+    let Some(ust) = ust::parse(text(data, len)) else { return std::ptr::null() };
+    give(serde_json::json!({ "singer": ust.singer, "notes": ust.count(), "tempos": ust.tempos, "leftOut": ust.left_out }).to_string())
 }
 /// What that says the bank is: "english", "" for one that sings here, or null
 /// for none at all.
