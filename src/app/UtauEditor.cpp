@@ -63,8 +63,8 @@ UtauEditor::UtauEditor (plugins::PluginRef ref)
 
     // Last: setSize lays the children out, and the knobs only exist once
     // addKnob has made them. Sized first, they kept no bounds at all.
-    const auto natural = 2 * (margin * 2 + juce::jmax (voice.getPreferredWidth(), expression.getPreferredWidth()));
-    setSize (natural, getMinHeightFor (natural));
+    const auto across = 2 * (margin * 2 + juce::jmax (voice.getPreferredWidth(), expression.getPreferredWidth()));
+    setSize (across, getMinHeightFor (across));
 
     poll();
     startPolling (4);
