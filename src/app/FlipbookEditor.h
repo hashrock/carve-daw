@@ -119,6 +119,11 @@ private:
 //   bottom   play, the frames, and what is done to them: the onion skin,
 //            duplicate, delete, and Place in Song
 //
+// On a phone there is no width for a side: the canvas goes right across, and
+// everything a thumb is for is under it -- the frames, play and what adds a
+// frame, the colours, the tools. The brush's size and tones, and the layers,
+// come up over the tools when their button is pressed (Sheet).
+//
 // A frame or a layer dragged along its list moves there; a swatch
 // double-clicked (or held) opens a picker to change the colour, everywhere it
 // is drawn. The paper, off unless put down, has its own colour; while it is
@@ -225,6 +230,9 @@ public:
     // else a dozen a second.
     double getFrameSeconds() const;
 
+    // Where the drawing is seen, for a test of the layouts.
+    juce::Rectangle<int> getCanvasBounds() const  { return canvasBounds; }
+
     // The clip that shows this may have changed: the bar says whose the speed
     // is now, and playback takes it up.
     void updateSpeed();
@@ -260,17 +268,39 @@ public:
 
 private:
     // `frames` scrolls the strip; `frame` moves one frame along it.
+    // `colours` scrolls the one row of them a small phone has.
     // `select` draws a selection; `moveSelection` and `scaleSelection` drag
     // a floating one, or its handles.
-    enum class DragKind { none, stroke, colour, layer, frames, frame, pan, pinch, select, moveSelection, scaleSelection };
+    enum class DragKind { none, stroke, colour, colours, layer, frames, frame, pan, pinch, select, moveSelection, scaleSelection };
 
     // The panel is the rail and the column.
     static constexpr int railWidth = 48, columnWidth = 184, barHeight = 76;
     static constexpr int panelWidth = railWidth + columnWidth;
-    static constexpr int brushRowHeight = 24, brushRowGap = 6;
-    static constexpr int sizeRowHeight = isTouchUi ? 40 : 28;
+    static constexpr int brushRowGap = 6;
+    int brushRowHeight() const  { return compact ? 36 : 24; }
+    int sizeRowHeight() const   { return compact ? touchTarget::minimum : isTouchUi ? 40 : 28; }
     static constexpr int swatchSize = 28, swatchGap = 6;
-    static constexpr int layerHeaderHeight = isTouchUi ? 30 : 28;
+    int layerHeaderHeight() const  { return compact ? touchTarget::minimum : isTouchUi ? 30 : 28; }
+    int eyeWidth() const           { return compact ? touchTarget::minimum : 28; }
+
+    // The phone's layout: by the width there is, as the editors' own are, so
+    // the playground and the tests see it on a Mac. A window on the desktop
+    // is never this narrow.
+    static constexpr int compactBelow = 600;
+    bool compact = false;
+
+    // A layer's row where a small screen has many of them to show.
+    static constexpr int smallestCompactRow = 28;
+    void layOutCompact();
+
+    // What is up over the tools, in the phone's layout.
+    enum class Sheet { none, brush, layers };
+    Sheet sheet = Sheet::none;
+    void toggleSheet (Sheet);
+
+    // The tools' row has the brush's size as a button: its dot and number.
+    juce::Rectangle<int> sizeButtonBounds;
+    void paintBrushSize (juce::Graphics&, juce::Rectangle<int> cell);
 
     // As tall as there is room for, so eight layers and the paper fit in
     // whatever height the window has: forty pixels while they fit.
@@ -321,6 +351,12 @@ private:
     void paintPalette (juce::Graphics& g);
 
     void clickPalette (const juce::MouseEvent& e);
+    void chooseColour (int swatch);
+
+    // A small phone's colours, in one row wider than it is.
+    bool paletteScrolls() const;
+    void setPaletteScroll (int);
+    int paletteScroll = 0, paletteScrollAtPress = 0;
 
     std::optional<int> swatchAt (juce::Point<int> pos) const;
 
@@ -332,7 +368,7 @@ private:
     // Layers: a header ("Layers 2 / 8", and buttons to duplicate, delete and
     // add), the layers top first, the paper.
 
-    juce::Rectangle<int> layerHeaderBounds() const  { return layersBounds.withHeight (layerHeaderHeight); }
+    juce::Rectangle<int> layerHeaderBounds() const  { return layersBounds.withHeight (layerHeaderHeight()); }
 
     juce::Rectangle<int> paperRowBounds() const;
 
@@ -523,7 +559,7 @@ private:
         IconButton doneButton { TRANS ("Done"), Icon::check }, cancelButton { TRANS ("Cancel"), Icon::close };
 
         // Laid out for what is shown; its width is what that needs.
-        void layOut (int height);
+        void layOut (int height, bool withWords);
         void paint (juce::Graphics&) override;
     };
 
@@ -578,6 +614,8 @@ private:
 
     // Pasted over the current frame, as a picture pasted over a selection.
     void pasteFrame();
+
+    void addFrame (int index);
 
     void duplicateFrame (int frame);
 
@@ -650,6 +688,9 @@ private:
     // A frame held by a finger and not moved yet: let go, it opens the menu.
     bool frameLiftedByHold = false;
 
+    // The current frame pressed again by a finger: let go, it opens the menu.
+    bool currentFrameTapped = false;
+
     // Whether the frame under a mouse has been dragged at all, which is
     // when it is shown picked up: not for a click.
     bool frameDragged = false;
@@ -707,6 +748,9 @@ private:
     std::function<bool (const juce::File&)> isPlacedInSong;
     bool canPlaceInSong() const  { return onPlaceInSong != nullptr && ! (isPlacedInSong && isPlacedInSong (file)); }
     IconButton duplicateFrameButton { "", Icon::duplicate }, deleteFrameButton { "", Icon::trash };
+
+    // The phone's layout alone.
+    IconButton addFrameButton { "", Icon::plus }, layersButton { "", Icon::layers };
 
     // Where the rail's line between the tools and undo goes.
     int railDividerY = 0;

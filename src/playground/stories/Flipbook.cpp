@@ -297,8 +297,7 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
-    // What a phone and an upright iPad mini give it, which it has no layout
-    // for yet.
+    // What a phone and an upright iPad mini give it.
     for (const auto& [name, width, height] : { std::tuple { "Phone", 390, 700 }, std::tuple { "Small phone", 320, 500 },
                                               std::tuple { "Upright iPad mini", 744, 1040 } })
         story.add (name, [w = width, h = height]
@@ -308,6 +307,41 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
             editor->setPlaceInSong ([] (const juce::File&) { return juce::String(); });
             return editor;
         });
+
+    // The phone's two sheets: the brush's, and the layers'.
+    for (const int width : { 390, 320 })
+    {
+        const auto height = width == 390 ? 700 : 500;
+        const auto name = juce::String (width == 390 ? "Phone" : "Small phone");
+
+        story.add (name + ", brush", [width, height]
+        {
+            auto editor = editorFor (bouncingBall (6));
+            editor->setSize (width, height);
+            const juce::Point<float> size ((float) width * 5.5f / 7.0f, (float) height - 26.0f);
+            const auto now = juce::Time::getCurrentTime();
+            editor->mouseDown ({ juce::Desktop::getInstance().getMainMouseSource(), size, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                 editor.get(), editor.get(), now, size, now, 1, false });
+            return editor;
+        });
+
+        for (const int layers : { 2, 8 })
+            story.add (name + ", " + juce::String (layers) + " layers", [width, height, layers]
+            {
+                auto book = bouncingBall (6);
+                while (book.getNumLayers() < layers)
+                    book.insertLayer (book.getNumLayers());
+
+                auto editor = editorFor (std::move (book));
+                editor->setSize (width, height);
+
+                for (auto* child : editor->getChildren())
+                    if (auto* button = dynamic_cast<IconButton*> (child); button != nullptr && button->getIcon() == Icon::layers)
+                        button->onClick();
+
+                return editor;
+            });
+    }
 
     // From a GIF: 21 colours, the fewest with the small swatches, some, and
     // all there can be.

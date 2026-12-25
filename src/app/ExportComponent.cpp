@@ -4,6 +4,11 @@
 
 #include "AudioDevices.h"
 #include "AppFiles.h"
+#include "AppSettings.h"
+#include "PhotosAndSharing.h"
+#include "PictureFile.h"
+#include "SandboxAccess.h"
+#include "WindowHost.h"
 #include "Fonts.h"
 #include "sync/CoreRender.h"
 #include "sync/SongPlugins.h"
@@ -108,7 +113,10 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     // to watch (see refreshOptions). Where there could be one -- Linux, with
     // ffmpeg installed -- the item is there, greyed, saying what to do.
     if (const auto video = getVideoFormat())
+    {
         formatBox.addItem (video->name, (int) Format::mp4);
+        formatBox.addItem (TRANS ("Short video (MP4)"), (int) Format::shortVideo);
+    }
     else if (const auto reason = getVideoUnavailableReason(); reason.isNotEmpty())
         formatBox.addItem (TRANS ("Video") + " (" + reason + ")", (int) Format::mp4);
 
@@ -120,6 +128,17 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     rangeBox.addItem (TRANS ("Loop range"), (int) Range::loopRange);
     rangeBox.addItem (TRANS ("Game loop (intro + loop)"), (int) Range::gameLoop);
     rangeBox.setSelectedId ((int) Range::wholeSong, juce::dontSendNotification);
+    shortSourceBox.onChange = [this]
+    {
+        const auto index = shortSourceBox.getSelectedId() - 2;   // 1 is all of them
+        shortSourceId = juce::isPositiveAndBelow (index, shortParts.size()) ? shortParts[(size_t) index].generatorId : juce::String();
+        refreshShortVideo();
+    };
+    shortPictureButton.onClick = [this] { showShortPictureMenu(); };
+    shareButton.onClick = [this] { shareFile (shareButton, lastVideo); };
+    styleLabel (shortPictureLabel, dimTextColour, fonts::small);
+    shortPictureLabel.setText (TRANS ("Picture"), juce::dontSendNotification);
+
     rangeBox.onChange = [this]
     {
         // A whole-song mixdown wants the reverb to ring out; a loop export is
@@ -227,6 +246,10 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
 
     addChildComponent (qualityBox);
     addChildComponent (frameBox);
+    addChildComponent (shortSourceBox);
+    addChildComponent (shortPictureLabel);
+    addChildComponent (shortPictureButton);
+    addChildComponent (shareButton);
     song.state.addListener (this);
 
     setSize (preferredWidth, preferredHeight);
@@ -262,6 +285,7 @@ void ExportComponent::setSong (model::Song newSong)
 {
     song.state.removeListener (this);
     song = std::move (newSong);
+    shortSourceId.reset();
     song.state.addListener (this);
     refreshOptions();
 }
@@ -290,6 +314,11 @@ void ExportComponent::picturesChanged (const juce::ValueTree& child)
 void ExportComponent::refreshOptions()
 {
     const bool rendering = isRendering();
+
+    // A phone that locks itself stops the app, and the encoder with it.
+    if (std::exchange (keepingScreenOn, rendering) != rendering)
+        juce::Desktop::setScreenSaverEnabled (! rendering);
+
     const bool hasLoop = song.hasLoopRange();
 
     // Falling back rather than leaving a range selected that no longer exists.
@@ -308,15 +337,29 @@ void ExportComponent::refreshOptions()
     // higher than 48 kHz.
     formatBox.setItemEnabled ((int) Format::mp4, songHasVideo() && canEncodeVideo());
 
-    if (isMp4Export() && ! (songHasVideo() && canEncodeVideo()))
+    if (isMp4Export() && ! isShortVideo() && ! (songHasVideo() && canEncodeVideo()))
         formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
 
-    const bool needsPicture = canEncodeVideo() && ! songHasVideo() && onAddPictures != nullptr;
+    const bool isShort = isShortVideo();
+    const bool needsPicture = canEncodeVideo() && ! songHasVideo() && onAddPictures != nullptr && ! isShort;
     videoNoteLabel.setVisible (needsPicture);
     addPicturesButton.setVisible (needsPicture);
     addPicturesButton.setEnabled (! rendering);
-    setSize (preferredWidth, preferredHeight + (needsPicture ? videoNoteHeight : 0));
-    resized();
+
+    // What a short video has no choice of makes room for what it has.
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &contentLabel, &contentBox, &sampleRateLabel, &sampleRateBox, &ditherButton })
+        c->setVisible (! isShort);
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &shortSourceBox, &shortPictureLabel, &shortPictureButton })
+    {
+        c->setVisible (isShort);
+        c->setEnabled (! rendering);
+    }
+
+    shareButton.setVisible (hasPhotosAndSharing && lastVideo.existsAsFile() && ! rendering);
+
+    if (windowHost() == nullptr || getParentComponent() == nullptr)
+        setSize (preferredWidth, getWantedHeight());
 
     const bool mp4 = isMp4Export();
     contentBox.setItemEnabled ((int) Content::stems, ! mp4);
@@ -342,9 +385,9 @@ void ExportComponent::refreshOptions()
     const bool ogg = isOggExport() || codec.has_value();
     bitDepthBox.setVisible (! ogg && ! mp4);
     qualityBox.setVisible (ogg);
-    frameBox.setVisible (mp4);
+    frameBox.setVisible (mp4 && ! isShort);
     frameBox.setSelectedId (1 + (int) song.getVideoShape(), juce::dontSendNotification);
-    bitDepthLabel.setText (ogg ? TRANS ("Quality") : (mp4 ? TRANS ("Frame") : TRANS ("Bit depth")), juce::dontSendNotification);
+    bitDepthLabel.setText (ogg ? TRANS ("Quality") : (isShort ? TRANS ("Piano Roll") : mp4 ? TRANS ("Frame") : TRANS ("Bit depth")), juce::dontSendNotification);
 
     // A game loop ends exactly at the end of its loop: a tail would put the
     // loop's last note's release past the point the game jumps back from.
@@ -380,6 +423,152 @@ void ExportComponent::refreshOptions()
     progressBar.setVisible (rendering);
 
     updateRangeSummary();
+
+    if (isShort && ! rendering)
+        refreshShortVideo();
+
+    resized();
+    repaint();
+}
+
+int ExportComponent::getWantedHeight() const
+{
+    // Three rows fewer, one more, and the preview.
+    if (isShortVideo())
+        return preferredHeight - 30 - 30 - 26 + 30 + shortPreviewHeight;
+
+    return preferredHeight + (videoNoteLabel.isVisible() ? videoNoteHeight : 0);
+}
+
+void ExportComponent::chooseShortVideo()
+{
+    formatBox.setSelectedId ((int) Format::shortVideo, juce::sendNotificationSync);
+}
+
+juce::File ExportComponent::getShortPictureFile()
+{
+    return AppSettings::getFolder().getChildFile ("Short Video Picture.jpg");
+}
+
+void ExportComponent::refreshShortVideo()
+{
+    if (! std::exchange (shortPictureLoaded, true))
+        shortPicture = loadPictureUpright (getShortPictureFile(), visual::MediaCache::maxHeight * 2);
+
+    shortParts = visual::getShortVideoParts (song);
+
+    // One chosen that is gone since, or has no notes left: the default again.
+    if (shortSourceId && shortSourceId->isNotEmpty()
+         && std::none_of (shortParts.begin(), shortParts.end(), [this] (const auto& part) { return part.generatorId == *shortSourceId; }))
+        shortSourceId.reset();
+
+    const auto source = shortSourceId.value_or (visual::getDefaultShortVideoSource (shortParts));
+    shortSourceBox.clear (juce::dontSendNotification);
+    shortSourceBox.addItem (TRANS ("Every track"), 1);
+    shortSourceBox.setSelectedId (1, juce::dontSendNotification);
+
+    for (size_t i = 0; i < shortParts.size(); ++i)
+    {
+        const auto generator = song.findGenerator (shortParts[i].generatorId);
+        shortSourceBox.addItem (generator && generator->getName().isNotEmpty() ? generator->getName() : TRANS ("Track") + " " + juce::String (i + 1),
+                                (int) i + 2);
+
+        if (shortParts[i].generatorId == source)
+            shortSourceBox.setSelectedId ((int) i + 2, juce::dontSendNotification);
+    }
+
+    shortPictureButton.setButtonText (shortPicture.isValid() ? TRANS ("Change the Picture...") : TRANS ("Choose a Picture..."));
+
+    const auto scene = buildShortScene();
+    shortPreview = juce::Image (juce::Image::RGB, scene.size.width / 2, scene.size.height / 2, true);
+    juce::Graphics g (shortPreview);
+    visual::renderFrame (g, shortPreview.getBounds().toFloat(), scene,
+                         visual::getShortVideoPreviewTime (scene, getTimeRange().getStart()), visual::getSharedMediaCache());
+    repaint();
+}
+
+visual::VisualScene ExportComponent::buildShortScene() const
+{
+    return visual::buildShortVideo (song, { shortSourceId.value_or (visual::getDefaultShortVideoSource (shortParts)), shortPicture });
+}
+
+void ExportComponent::showShortPictureMenu()
+{
+    enum { fromPhotos = 1, fromFile, none };
+
+    juce::PopupMenu menu;
+
+    if (hasPhotosAndSharing)
+        menu.addItem (fromPhotos, TRANS ("Choose from Photos..."));
+
+    menu.addItem (fromFile, TRANS ("Choose a File..."));
+    menu.addItem (none, TRANS ("No Picture"), shortPicture.isValid());
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (shortPictureButton),
+                        [safe = juce::Component::SafePointer (this)] (int chosen)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (chosen == fromPhotos)
+            choosePhoto (*safe, [safe] (juce::File photo)
+            {
+                if (safe != nullptr && photo != juce::File())
+                    safe->takeShortPicture (photo);
+
+                photo.deleteFile();
+            });
+        else if (chosen == fromFile)
+            safe->chooseShortPictureFile();
+        else if (chosen == none)
+            safe->putShortPicture ({});
+    });
+}
+
+void ExportComponent::chooseShortPictureFile()
+{
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Choose a Picture"), juce::File(), getPictureWildcard());
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
+    {
+        const auto file = sandbox::claimChosen (chooser.getURLResult());
+
+        if (safe != nullptr && file != juce::File())
+            safe->takeShortPicture (file);
+    });
+}
+
+void ExportComponent::takeShortPicture (const juce::File& file)
+{
+    // Twice the frame, for a wide picture cut to an upright one.
+    if (auto picture = loadPictureUpright (file, visual::MediaCache::maxHeight * 2); picture.isValid())
+        putShortPicture (std::move (picture));
+    else
+        setStatus (TRANS ("Could not read") + " " + appfiles::describe (file), errorColour);
+}
+
+void ExportComponent::putShortPicture (juce::Image picture)
+{
+    shortPicture = std::move (picture);
+    shortPictureLoaded = true;
+
+    // For the next time. That it could not be kept is no reason to stop.
+    const auto kept = getShortPictureFile();
+    kept.deleteFile();
+
+    if (shortPicture.isValid())
+    {
+        kept.getParentDirectory().createDirectory();
+
+        if (juce::FileOutputStream out (kept); out.openedOk())
+        {
+            juce::JPEGImageFormat jpeg;
+            jpeg.setQuality (0.9f);
+            jpeg.writeImageToStream (shortPicture, out);
+        }
+    }
+
+    refreshShortVideo();
 }
 
 bool ExportComponent::isStemExport() const
@@ -461,7 +650,12 @@ bool ExportComponent::isOggExport() const
 
 bool ExportComponent::isMp4Export() const
 {
-    return formatBox.getSelectedId() == (int) Format::mp4;
+    return formatBox.getSelectedId() == (int) Format::mp4 || isShortVideo();
+}
+
+bool ExportComponent::isShortVideo() const
+{
+    return formatBox.getSelectedId() == (int) Format::shortVideo;
 }
 
 std::optional<AudioCodec> ExportComponent::getSelectedCodec() const
@@ -621,7 +815,7 @@ void ExportComponent::updateRangeSummary()
                     + "  (" + juce::String (seconds, 1) + " s, "
                     + (isMp4Export() ? [this]
                        {
-                           const auto size = visual::getVideoSize (song.getVideoShape());
+                           const auto size = visual::getVideoSize (isShortVideo() ? model::Song::VideoShape::portrait : song.getVideoShape());
                            return juce::String (size.width) + "x" + juce::String (size.height)
                                 + ", " + juce::String (visual::videoFps) + " fps";
                        }()
@@ -1056,7 +1250,7 @@ void ExportComponent::startVideo()
     VideoEncodeJob job;
     job.audioFile = videoAudio;
     job.destination = videoDestination;
-    job.scene = visual::VisualScene::build (song, nullptr);
+    job.scene = isShortVideo() ? buildShortScene() : visual::VisualScene::build (song, nullptr);
     job.size = job.scene.size;
     job.startSeconds = range.getStart();
     job.lengthSeconds = range.getLength();
@@ -1074,6 +1268,7 @@ void ExportComponent::videoFinished()
     const auto error = videoThread->error;
     const auto file = videoDestination;
 
+    lastVideo = error.isEmpty() ? file : juce::File();
     stopVideo (error.isNotEmpty());
 
     if (error.isNotEmpty())
@@ -1128,6 +1323,14 @@ void ExportComponent::setStatus (const juce::String& text, juce::Colour colour)
 void ExportComponent::paint (juce::Graphics& g)
 {
     g.fillAll (backgroundColour);
+
+    if (isShortVideo() && ! shortPreviewBounds.isEmpty())
+    {
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (shortPreview, shortPreviewBounds.toFloat());
+        g.setColour (juce::Colour (0xff4a4a52));
+        g.drawRect (shortPreviewBounds.expanded (1));
+    }
 }
 
 void ExportComponent::resized()
@@ -1146,7 +1349,11 @@ void ExportComponent::resized()
         area.removeFromTop (6);
     };
 
-    layoutRow (contentLabel, contentBox);
+    const bool isShort = isShortVideo();
+
+    if (! isShort)
+        layoutRow (contentLabel, contentBox);
+
     layoutRow (formatLabel, formatBox);
 
     if (videoNoteLabel.isVisible())
@@ -1157,14 +1364,38 @@ void ExportComponent::resized()
     }
 
     layoutRow (rangeLabel, rangeBox);
-    layoutRow (sampleRateLabel, sampleRateBox);
+
+    if (! isShort)
+        layoutRow (sampleRateLabel, sampleRateBox);
+
     layoutRow (bitDepthLabel, bitDepthBox);
+    shortSourceBox.setBounds (bitDepthBox.getBounds());
+    shortPreviewBounds = {};
+
+    if (isShort)
+    {
+        layoutRow (shortPictureLabel, shortPictureButton);
+
+        // What the window has over the rows; on the smallest phone that may
+        // be too little to show anything in.
+        const auto spare = juce::jmin (shortPreviewHeight, getHeight() - (getWantedHeight() - shortPreviewHeight)) - 8;
+
+        if (spare >= 80)
+        {
+            shortPreviewBounds = area.removeFromTop (spare).withSizeKeepingCentre (spare * 9 / 16, spare);
+            area.removeFromTop (8);
+        }
+    }
+
     qualityBox.setBounds (bitDepthBox.getBounds());
     frameBox.setBounds (bitDepthBox.getBounds());
     layoutRow (loudnessLabel, loudnessBox);
 
-    ditherButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
-    area.removeFromTop (4);
+    if (! isShort)
+    {
+        ditherButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
+        area.removeFromTop (4);
+    }
 
     tailButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
     area.removeFromTop (4);
@@ -1178,6 +1409,7 @@ void ExportComponent::resized()
     exportButton.setBounds (buttons.removeFromRight (96));
     buttons.removeFromRight (8);
     closeButton.setBounds (buttons.removeFromRight (76));
+    shareButton.setBounds (buttons.removeFromLeft (88));
     area.removeFromBottom (8);
 
     progressBar.setBounds (area.removeFromTop (16));

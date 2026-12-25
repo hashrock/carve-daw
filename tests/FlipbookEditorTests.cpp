@@ -4,6 +4,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ManualGestureClock.h"
+#include "MessagePump.h"
+#include "WindowlessPeer.h"
 #include "app/FlipbookEditor.h"
 
 using carve::app::FlipbookEditor;
@@ -358,4 +360,160 @@ TEST_CASE ("Holding the onion skin's button opens its menu and is no click", "[f
     CHECK (menus == 2);
     button.mouseUp (event (juce::ModifierKeys::leftButtonModifier));
     CHECK (! button.getToggleState());
+}
+
+TEST_CASE ("On a phone the drawing goes right across, and every button is in sight and a finger's", "[flipbook]")
+{
+    for (const auto size : { juce::Point<int> (390, 700), juce::Point<int> (375, 620), juce::Point<int> (320, 500) })
+        for (const bool layers : { false, true })
+        {
+            Opened o;
+            o.editor->setPlaceInSong ([] (const juce::File&) { return juce::String(); });
+            o.editor->setSize (size.x, size.y);
+
+            if (layers)
+                buttonWith (*o.editor, Icon::layers).onClick();
+
+            INFO (size.x << " wide" << (layers ? ", layers up" : ""));
+            CHECK (o.editor->getCanvasBounds().getWidth() == size.x);
+
+            juce::Array<juce::Component*> shown;
+
+            for (auto* child : o.editor->getChildren())
+                if (child->isVisible())
+                    shown.add (child);
+
+            for (auto* child : shown)
+            {
+                CHECK (o.editor->getLocalBounds().contains (child->getBounds()));
+                CHECK (child->getWidth() >= 40);
+                CHECK (child->getHeight() >= 36);
+                CHECK (! child->getBounds().intersects (o.editor->getCanvasBounds()));
+
+                for (auto* other : shown)
+                    CHECK ((other == child || ! other->getBounds().intersects (child->getBounds())));
+            }
+        }
+}
+
+TEST_CASE ("On a phone a frame is added after the one being drawn", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.insertFrame (2);
+    Opened o (book);
+    o.editor->setSize (390, 700);
+    buttonWith (*o.editor, Icon::layers).onClick();
+    buttonWith (*o.editor, Icon::layers).onClick();   // up and away again
+
+    // The first is the one being drawn: a pen's dot marks it, and stays first.
+    std::vector<IconButton*> adding;
+
+    for (auto* child : o.editor->getChildren())
+        if (auto* button = dynamic_cast<IconButton*> (child); button != nullptr && button->isVisible() && button->getIcon() == Icon::plus)
+            adding.push_back (button);
+
+    REQUIRE (adding.size() == 1);
+    adding.front()->onClick();
+    CHECK (o.editor->saveNow());
+    CHECK (Flipbook::load (o.temp.getFile())->getNumFrames() == 4);
+    CHECK (o.editor->getOnionFrame (FlipbookEditor::OnionSide::before) == 0);   // now on the second
+}
+
+TEST_CASE ("The desktop's Flipbook editor keeps its side panel", "[flipbook]")
+{
+    Opened o;
+    o.editor->setSize (720, 560);
+    CHECK (! buttonWith (*o.editor, Icon::layers).isVisible());
+    CHECK (buttonWith (*o.editor, Icon::settings).isVisible());
+}
+
+namespace
+{
+// The editor in a phone's window, pressed through its peer. JUCE has no touch
+// on a Mac; the phone's layout takes a mouse as a finger.
+struct OnPhone
+{
+    explicit OnPhone (juce::Point<int> size)
+    {
+        for (int i = 1; i < 6; ++i)
+            book.insertFrame (i);
+
+        opened.emplace (book);
+        window.setBounds (0, 0, size.x, size.y);
+        look.window = &window;
+        juce::LookAndFeel::setDefaultLookAndFeel (&look);   // a menu asks this one
+        window.addAndMakeVisible (*opened->editor);
+        opened->editor->setBounds (window.getLocalBounds());
+        window.setVisible (true);
+        window.addToDesktop (0);
+    }
+
+    ~OnPhone()
+    {
+        juce::PopupMenu::dismissAllActiveMenus();
+        carve::test::deliverMessages();
+        window.removeChildComponent (opened->editor.get());
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    }
+
+    void touch (juce::Point<float> at, bool down)
+    {
+        window.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, at,
+                                            down ? juce::ModifierKeys::leftButtonModifier : 0, 0.5f, 0.0f,
+                                            juce::Time::currentTimeMillis());
+    }
+
+    void tap (juce::Point<float> at)  { touch (at, true); touch (at, false); }
+
+    void drag (juce::Point<float> from, juce::Point<float> by)
+    {
+        touch (from, true);
+        for (int i = 1; i <= 10; ++i)
+            touch (from + by * ((float) i / 10.0f), true);
+        touch (from + by, false);
+    }
+
+    int currentFrame() const
+    {
+        // The one after the frame before it.
+        FlipbookEditor::Onion loops { .shown = true, .before = true, .after = true, .loops = true };
+        opened->editor->setOnion (loops);
+        const auto after = opened->editor->getOnionFrame (FlipbookEditor::OnionSide::after);
+        return (after.value_or (0) + 5) % 6;
+    }
+
+    // Asked where a menu goes as one opens. JUCE takes it down again as soon
+    // as the finger is up, the tests never being the app in front.
+    struct Look : juce::LookAndFeel_V4
+    {
+        juce::Component* getParentComponentForMenuOptions (const juce::PopupMenu::Options&) override  { menuOpened = true; return window; }
+        juce::Component* window = nullptr;
+        bool menuOpened = false;
+    };
+
+    Look look;
+    Flipbook book;
+    std::optional<Opened> opened;
+    carve::test::WindowlessComponent window;
+};
+}
+
+TEST_CASE ("On a phone a tap goes to a frame, and another tap opens its menu", "[flipbook]")
+{
+    OnPhone phone ({ 390, 700 });
+    const auto strip = (float) buttonWith (*phone.opened->editor, Icon::play).getY() - 30.0f;
+
+    // The second frame: a thumbnail and its gap are 102 across.
+    phone.tap ({ 160.0f, strip });
+    CHECK (phone.currentFrame() == 1);
+    CHECK (! phone.look.menuOpened);
+
+    // Dragged from, it scrolls the strip and is no tap.
+    phone.drag ({ 160.0f, strip }, { 40.0f, 0.0f });
+    CHECK (! phone.look.menuOpened);
+
+    phone.tap ({ 160.0f, strip });
+    CHECK (phone.currentFrame() == 1);
+    CHECK (phone.look.menuOpened);
 }

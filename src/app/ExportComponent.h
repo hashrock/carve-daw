@@ -15,6 +15,7 @@
 #include "RenderThread.h"
 #include "export/AudioEncoder.h"
 #include "export/VideoEncoder.h"
+#include "visual/ShortVideo.h"
 #include "sync/RenderFile.h"
 
 namespace carve::app
@@ -71,6 +72,13 @@ public:
     // status line's place until that has something else to say.
     void setLeftOut (const juce::StringArray&);
 
+    // The size it wants now: a short video's preview needs more than the rest.
+    // Under tabs (WindowHost) it is given its size, and lays out in that.
+    int getWantedHeight() const;
+
+    // The choice of a short video, as the format box makes it.
+    void chooseShortVideo();
+
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
     // Renders the current options as one mixdown to this file, replacing
@@ -113,7 +121,10 @@ private:
     // with the video tracks' pictures (see VideoEncoder.h).
     // AAC, MP3: rendered to a float WAV and handed to the system's encoder
     // (see AudioEncoder.h), offered where there is one.
-    enum class Format { wav = 1, ogg = 2, mp4 = 3, aac = 4, mp3 = 5 };
+    //
+    // shortVideo: an MP4 too, but of the song alone -- its notes over one
+    // picture -- for a song with nothing on a Video track.
+    enum class Format { wav = 1, ogg = 2, mp4 = 3, aac = 4, mp3 = 5, shortVideo = 6 };
 
     // gameLoop: from the start of the song to the end of the loop range, cut
     // there, with the loop's start written into the file for a game to
@@ -147,7 +158,8 @@ private:
 
     bool isStemExport() const;
     bool isOggExport() const;
-    bool isMp4Export() const;
+    bool isMp4Export() const;     // either of the two
+    bool isShortVideo() const;
 
     // AAC or MP3, when that is the format.
     std::optional<AudioCodec> getSelectedCodec() const;
@@ -157,6 +169,33 @@ private:
     void fillQualityBox();
     int qualityBoxFormat = 0;
     bool songHasVideo() const;
+
+    // The short video's own two choices, and a frame of what they make. Kept
+    // here and not in the song: they are of this export, not of the music.
+    // The picture is the app's to remember, in a copy of its own -- the file
+    // it came from may be a photo that was only ever lent.
+    juce::ComboBox shortSourceBox;
+    juce::Label shortPictureLabel;
+    juce::TextButton shortPictureButton;
+    juce::Image shortPicture, shortPreview;
+    juce::Rectangle<int> shortPreviewBounds;
+    std::vector<model::VisualPart> shortParts;
+    std::optional<juce::String> shortSourceId;   // none until chosen: the default's
+    bool shortPictureLoaded = false;
+    static constexpr int shortPreviewHeight = 240;
+
+    static juce::File getShortPictureFile();
+    void refreshShortVideo();
+    void showShortPictureMenu();
+    void chooseShortPictureFile();
+    void takeShortPicture (const juce::File&);
+    void putShortPicture (juce::Image);
+    visual::VisualScene buildShortScene() const;
+
+    // The last video written, to hand on (PhotosAndSharing.h).
+    juce::TextButton shareButton { TRANS ("Share...") };
+    juce::File lastVideo;
+    bool keepingScreenOn = false;
     bool isGameLoopExport() const;
 
     // The chosen format, and its extension with the dot.

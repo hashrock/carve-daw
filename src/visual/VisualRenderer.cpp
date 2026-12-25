@@ -401,6 +401,9 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     g.reduceClipRegion (area.getSmallestIntegerContainer());
     g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
 
+    if (scene.backdrop.isValid())
+        g.drawImage (scene.backdrop, area);
+
     for (const auto& layer : scene.layers)
         if (layer.drawn)
             for (const auto& hit : model::getShownVisualHits (layer.hits, beat))

@@ -436,6 +436,7 @@ set(CARVE_CORE_SOURCES
     src/visual/SongOverlays.h
     src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
+    src/visual/ShortVideo.cpp
     src/visual/SongOverlays.cpp
     src/visual/Spectrum.cpp
     src/model/DemoSong.h
@@ -1127,6 +1128,8 @@ set(CARVE_PLIST_TO_MERGE "<plist><dict>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>")
+# Why it would add to the photo library: Save Video, on the share sheet after a
+# video's export, stops an app that does not say.
 # One scene, whose delegate JUCE (8.0.9 on) names when the app asks for its
 # configuration: iPadOS 27 stops an app at launch whose Info.plist declares no
 # scene manifest.
@@ -1135,7 +1138,8 @@ if(CARVE_IOS)
 <key>UIApplicationSceneManifest</key><dict>
 <key>UIApplicationSupportsMultipleScenes</key><false/>
 <key>UISceneConfigurations</key><dict/>
-</dict>")
+</dict>
+<key>NSPhotoLibraryAddUsageDescription</key><string>Saves the videos you export to your photo library.</string>")
 endif()
 if(APPLE AND NOT CARVE_IOS)
     string(APPEND CARVE_PLIST_TO_MERGE "
@@ -1386,14 +1390,15 @@ target_sources(carve PRIVATE
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
 # readable the same way (see claimChosen).
 if(APPLE)
-    target_sources(carve PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/WindowSeen.mm
+    target_sources(carve PRIVATE src/app/PictureFileApple.mm src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/WindowSeen.mm
         src/app/ReducedMotion.mm)
+    target_link_libraries(carve PRIVATE "-framework ImageIO")
     # Restarting for a new language (see src/app/Relaunch.h): AppKit, the Mac only.
     if(NOT CARVE_IOS)
         target_sources(carve PRIVATE src/app/Relaunch.mm)
     endif()
 else()
-    target_sources(carve PRIVATE src/app/SandboxAccess.cpp src/app/ReducedMotion.cpp)
+    target_sources(carve PRIVATE src/app/PictureFile.cpp src/app/SandboxAccess.cpp src/app/ReducedMotion.cpp)
 endif()
 
 # Video export (see src/export/VideoEncoder.h and docs/video-export-xplat.md)
@@ -1442,7 +1447,8 @@ carve_add_video_encoder(carve)
 # The long press's tap (Haptics.h) and the menus' window level (MenuLevel.h):
 # UIKit, so the iPad only.
 if(CARVE_IOS)
-    target_sources(carve PRIVATE src/app/Haptics.mm src/app/MenuLevel.mm)
+    target_sources(carve PRIVATE src/app/Haptics.mm src/app/MenuLevel.mm src/app/PhotosAndSharing.mm)
+    target_link_libraries(carve PRIVATE "-framework PhotosUI" "-framework UniformTypeIdentifiers")
 endif()
 carve_configure_target(carve)
 carve_precompile_engine(carve)
@@ -1629,6 +1635,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/ShortVideo.cpp
         src/visual/SongOverlays.cpp
         src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
@@ -1816,6 +1823,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
         tests/TouchMenuTests.cpp
+        tests/ShortVideoTests.cpp
+        src/app/ExportComponent.cpp
+        src/app/RenderJob.cpp
         # Every instrument's Inst tab and effect's window at a phone's width.
         tests/NarrowEditorTests.cpp
         src/app/GeneratorWindow.cpp
@@ -1873,8 +1883,13 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/AppSettings.cpp
         src/app/TypingKeyboard.cpp)
     if(APPLE)
-        target_sources(carve-sync-tests PRIVATE src/app/SoundLibraryApple.mm src/app/WindowSeen.mm)
+        target_sources(carve-sync-tests PRIVATE src/app/SoundLibraryApple.mm src/app/WindowSeen.mm src/app/PictureFileApple.mm)
+        target_link_libraries(carve-sync-tests PRIVATE "-framework ImageIO")
+    else()
+        target_sources(carve-sync-tests PRIVATE src/app/PictureFile.cpp)
     endif()
+    # The export dialog, for its short video: encoded for real by the test.
+    carve_add_video_encoder(carve-sync-tests)
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
     # writes them), read from the checkout rather than copied next to the
@@ -2038,6 +2053,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/ShortVideo.cpp
         src/visual/SongOverlays.cpp
         src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
