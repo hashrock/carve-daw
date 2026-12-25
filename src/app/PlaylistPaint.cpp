@@ -363,7 +363,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         // Trimmed on the right so a long name never runs under what is there.
         const auto rightEnd = compact ? RowMeters::width + 2
                             : isTouchUi ? RowMeters::width + touchTarget::minimum + 2 : 22;   // the knob's, or the disclosure's
-        g.drawText (trackLabel (generator.getName()), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, compact ? rowHeight() - 44 : rowHeight() - 20,
+        g.drawText (trackLabel (generator.getName()), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, rowHeight() - (compact ? 44 : forTouch (23, 33)),
                     juce::Justification::centredLeft);
 
         for (const auto& [kind, box] : rowSwitches (row))
@@ -377,7 +377,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
             g.setColour (on ? lit : juce::Colour (0xff3a3a42));
             g.fillRoundedRectangle (box, 2.5f);
             g.setColour (on ? juce::Colour (0xff18181c) : juce::Colour (0xff9a9aa4));
-            g.setFont (uiFont (compact && kind != RowSwitch::match ? 14.0f : 10.0f).withStyle ("Bold"));
+            g.setFont (uiFont (kind == RowSwitch::match ? 10.0f : compact ? 14.0f : (float) forTouch (11, 13)).withStyle ("Bold"));
             g.drawText (kind == RowSwitch::mute ? "M" : kind == RowSwitch::solo ? "S" : "Match",
                         box, juce::Justification::centred);
         }
@@ -387,9 +387,9 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         if (recording && isSelectedRow && generator.playsPatterns())
         {
             g.setColour (juce::Colour (0xffe5484d));
-            // On a phone the switches fill the lower half: up in the name's corner.
-            g.fillEllipse (compact ? juce::Rectangle<float> (labelBandRight() - (float) RowMeters::width - 11.0f, y + 3.0f, 8.0f, 8.0f)
-                                   : juce::Rectangle<float> (left + 58.0f, y + (float) rowHeight() - 14.5f, 8.0f, 8.0f));
+            // A finger's switches leave it no room beside them: up in the corner.
+            g.fillEllipse (isForFinger() ? juce::Rectangle<float> (labelBandRight() - (float) RowMeters::width - 11.0f, y + 3.0f, 8.0f, 8.0f)
+                                   : juce::Rectangle<float> (left + 61.0f, y + (float) rowHeight() - 16.0f, 8.0f, 8.0f));
         }
 
         // Disclosure for the row's automation lane: a chevron pointing right

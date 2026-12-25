@@ -56,8 +56,8 @@ std::vector<std::pair<PlaylistComponent::RowSwitch, juce::Rectangle<float>>> Pla
     if (row < 0 || row >= song.getNumGenerators())
         return {};
 
-    const auto top = rowY (row) + (float) rowHeight() - 17.0f;
-    juce::Rectangle<float> box (labelBandLeft() + 8.0f, top, 18.0f, 13.0f);
+    constexpr auto width = (float) forTouch (22, 30), height = (float) forTouch (16, 26);
+    juce::Rectangle<float> box (labelBandLeft() + 8.0f, rowY (row) + (float) rowHeight() - 4.0f - height, width, height);
 
     // A finger's: with the 2px rowSwitchAt adds around each, the pair fills the
     // column up to the meter and the lower half of the row.
@@ -67,7 +67,7 @@ std::vector<std::pair<PlaylistComponent::RowSwitch, juce::Rectangle<float>>> Pla
     const auto step = box.getWidth() + 4.0f;
 
     if (song.getGenerator (row).isReference())
-        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (step, 0.0f).withWidth (compact ? box.getWidth() : 38.0f) } };
+        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (step, 0.0f).withWidth (isForFinger() ? box.getWidth() : 36.0f) } };
 
     return { { RowSwitch::mute, box }, { RowSwitch::solo, box.translated (step, 0.0f) } };
 }
@@ -112,8 +112,8 @@ juce::Rectangle<float> PlaylistComponent::volumeKnobBounds (int row) const
         return juce::Rectangle<float> (26.0f, 26.0f).withCentre (volumeKnobTouchTarget (row).getCentre());
 
     // Between the switches (a reference's Match, and the recording light, end
-    // at 68) and the disclosure.
-    return { labelBandLeft() + 74.0f, rowY (row) + (float) rowHeight() - 19.0f, 17.0f, 17.0f };
+    // at 70) and the disclosure.
+    return { labelBandLeft() + 74.0f, rowY (row) + (float) rowHeight() - 20.5f, 17.0f, 17.0f };
 }
 
 int PlaylistComponent::volumeKnobAt (juce::Point<float> p) const
@@ -287,7 +287,7 @@ juce::Rectangle<float> PlaylistComponent::disclosureTarget (int row) const
 
     // For a finger, all there is between the switches and the volume knob.
     if (isTouchUi)
-        return { labelBandLeft() + 70.0f, rowY (row) + 20.0f, volumeKnobTouchTarget (row).getX() - labelBandLeft() - 70.0f, (float) rowHeight() - 20.0f };
+        return { labelBandLeft() + 74.0f, rowY (row) + 20.0f, volumeKnobTouchTarget (row).getX() - labelBandLeft() - 74.0f, (float) rowHeight() - 20.0f };
 
     return disclosureBounds (row);
 }
@@ -296,7 +296,7 @@ juce::Rectangle<float> PlaylistComponent::disclosureBounds (int row) const
 {
     // The volume knob has the right end there, and the name the top.
     if (isTouchUi)
-        return { labelBandLeft() + 76.0f, rowY (row) + (float) rowHeight() - 17.5f, 14.0f, 14.0f };
+        return { labelBandLeft() + 81.0f, rowY (row) + (float) rowHeight() - 24.0f, 14.0f, 14.0f };
 
     // The right end of the row's label cell, where the pattern chevron sits on
     // a clip: the same corner meaning "there is more here" in both places.
