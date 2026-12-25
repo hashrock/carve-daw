@@ -126,7 +126,10 @@ namespace
             add (row (Generator::audioType, Family::audio));
             add (row (Generator::referenceType, Family::audio)).heardInMix = false;
 
-            add (row (Generator::visualSamplerType, Family::visual));
+            add (row (Generator::visualSamplerType, Family::visual)).visualContent = VisualContent::pictures;
+            add (row (Generator::visualPianoRollType, Family::visual)).visualContent = VisualContent::pianoRoll;
+            add (row (Generator::visualSpectrumType, Family::visual)).visualContent = VisualContent::spectrum;
+            add (row (Generator::visualTextType, Family::visual)).visualContent = VisualContent::text;
 
             return t;
         }();

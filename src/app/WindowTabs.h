@@ -10,25 +10,30 @@
 namespace carve::app
 {
 
-// A touch screen's windows: the mixer, export, settings and the rest, which on
-// the desktop float over the main window. A floating one there covers what is
-// under it and is moved about with a finger, so each takes one place in the main
-// window's layout instead (setWindowArea), and this row of tabs lists what is
+// The windows of a phone, which has no room for one to float in, and of an iPad
+// that is set to it (WindowTabsSettings): the mixer, export, settings and the
+// rest. Each takes one place in the main window's layout (setWindowArea)
+// instead of floating over it, and this row of tabs lists what is
 // open: the song first, then every window with a cross to close it by. One is up
 // at a time; the others are hidden, not closed, and come back as they were left.
 //
 // The windows themselves know nothing of it. They all pass through
 // useSystemTitleBar, which hands them over (WindowHost).
 class WindowTabs final : public juce::Component,
-                              public WindowHost,
-                              private juce::ComponentListener,
-                              private juce::AsyncUpdater
+                         public WindowHost,
+                         private juce::ComponentListener,
+                         private juce::AsyncUpdater
 {
 public:
     WindowTabs();
     ~WindowTabs() override;
 
     static constexpr int preferredHeight = 44;
+
+    // On, takes over the windows already open; off, gives them all back their
+    // title bars and floating places. While it is off it lists nothing.
+    void setActive (bool);
+    bool isActive() const  { return active; }
 
     // Where the windows go, in screen coordinates.
     void setWindowArea (juce::Rectangle<int>);
@@ -52,8 +57,10 @@ public:
 private:
     struct Entry
     {
-        juce::DocumentWindow* window;   // taken out in componentBeingDeleted
-        bool opened = false;            // has been on screen: some are made before they are shown
+        juce::DocumentWindow* window;    // taken out in componentBeingDeleted
+        juce::Rectangle<int> floating;   // where it was when it was taken over
+        juce::ComponentBoundsConstrainer* limits = nullptr;   // the window's own, off while it is here
+        bool opened = false;             // has been on screen: some are made before they are shown
     };
 
     struct Tab;
@@ -66,12 +73,14 @@ private:
 
     Entry* entryFor (const juce::Component&);
     void updateSelection();
+    void putInPlace (juce::DocumentWindow&);
     juce::Rectangle<int> placeFor (const juce::DocumentWindow*) const;
 
     std::vector<Entry> entries;
     juce::DocumentWindow* current = nullptr;   // null for the song
     juce::Rectangle<int> windowArea;
     juce::DocumentWindow* covering = nullptr;  // the one that has the whole screen, if any
+    bool active = false;
     bool arranging = false;   // what the windows report then is our own doing
 
     juce::Component row;

@@ -1,12 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <vector>
 
 #include <juce_graphics/juce_graphics.h>
 
+#include "model/VisualNotes.h"
 #include "model/VisualSampler.h"
 #include "MediaCache.h"
+#include "Spectrum.h"
 
 namespace carve::sync
 {
@@ -33,7 +37,7 @@ struct VideoSize
 
 VideoSize getVideoSize (model::Song::VideoShape);
 
-// What a frame is drawn from: the song's visual samplers, each a layer, read
+// What a frame is drawn from: the song's visual rows, each a layer, read
 // out of a private copy of the song so it can be drawn on any thread while
 // the song itself is edited. Built on the message thread whenever the song
 // changes (cheap: no pictures are touched), then handed to whoever draws.
@@ -44,9 +48,11 @@ struct VisualScene
         juce::String generatorId;
         std::vector<model::VisualHit> hits;
 
-        // Drawn: false for a muted visual sampler, or for one not soloed
-        // while another is.
+        // Drawn: false for a muted visual row, or for one not soloed while
+        // another is.
         bool drawn = true;
+
+        model::VisualContent content = model::VisualContent::pictures;
     };
 
     // Back to front: the playlist's bottom row is furthest back and its top
@@ -60,11 +66,26 @@ struct VisualScene
 
     // The frame the pictures are laid out in: the song's shape.
     VideoSize size;
+    model::Song::VideoShape getShape() const;
+
+    // The song's notes, when a layer is a piano roll, and the outlines of
+    // every word a layer writes (see SongOverlays.h).
+    std::vector<model::VisualPart> parts;
+    std::map<juce::String, std::shared_ptr<const juce::Path>> words;
+
+    // Null for an id the song has no part of.
+    const model::VisualPart* findPart (const juce::String& generatorId) const;
+
+    // Adds what a layer's clips draw from the song: its parts, its words.
+    void addSongContent (const model::Song&);
+
+    // Whether the frame at `seconds` shows a spectrum, and so wants one.
+    bool showsSpectrumAt (double seconds) const;
 
     // Nothing to draw.
     bool isEmpty() const;
 
-    // A null audition is Song mode. Every visual sampler is a layer, in the
+    // A null audition is Song mode. Every visual row is a layer, in the
     // order above; the muted ones, and every one but the soloed ones when any
     // is soloed, are not drawn.
     static VisualScene build (const model::Song&, const sync::Audition*);
@@ -86,8 +107,10 @@ Motion motionAt (const model::VisualLook&, model::EffectRound, uint32_t seed);
 
 // Draws the frame at `seconds` on the edit's timeline into `area` (which
 // should be the scene's shape; it is letterboxed otherwise). The background
-// is black.
-void renderFrame (juce::Graphics&, juce::Rectangle<float> area, const VisualScene&, double seconds, MediaCache&);
+// is black. `spectrum` is the sound there, for the layers that draw it; without
+// it they draw silence.
+void renderFrame (juce::Graphics&, juce::Rectangle<float> area, const VisualScene&, double seconds, MediaCache&,
+                  const SpectrumLevels* spectrum = nullptr);
 
 // A picture, still, for its thumbnail: the first frame.
 juce::Image getThumbnail (MediaCache&, const juce::File&);

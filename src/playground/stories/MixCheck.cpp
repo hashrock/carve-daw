@@ -121,7 +121,8 @@ namespace
     }
 
     std::unique_ptr<juce::Component> view (const char* report, const juce::StringArray& skipped,
-                                           const juce::String& status, bool error = false)
+                                           const juce::String& status, bool error = false,
+                                           int width = 680, int height = 880)
     {
         auto v = std::make_unique<MixCheckView>();
         if (report != nullptr)
@@ -132,9 +133,11 @@ namespace
             v->show (parsed, skipped);
         }
         v->setStatus (status, error);
-        v->setSize (680, 880);
+        v->setSize (width, height);
         return v;
     }
+
+    constexpr int phoneWidth = 375, phoneHeight = 620;   // a tab's, on the narrowest iPhone there is a build for
 }
 
 CARVE_STORY ("Windows", "MixCheck")
@@ -152,6 +155,12 @@ CARVE_STORY ("Windows", "MixCheck")
         if (auto* mix = dynamic_cast<MixCheckView*> (v.get()))
             mix->focusTimeline (0, 32.0, 36.0);
         return v;
+    });
+    story.add ("Phone", []
+    {
+        return view (reportWithProblems, { "Singer: external plugin (not carried yet)" },
+                     TRANS ("Analysed in <seconds> s (prepared in <prepare> s)").replace ("<seconds>", "0.42").replace ("<prepare>", "0.08"),
+                     false, phoneWidth, phoneHeight);
     });
     story.add ("Clean", [] { return view (cleanReport, {}, TRANS ("Analysing...")); });
     story.add ("Error", []

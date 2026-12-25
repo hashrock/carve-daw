@@ -79,7 +79,7 @@ Rust に移したジェネレーター (Wavetable、Drum Synth、Kick Designer�
   - 直し方: sin と cos を両方取る 4 か所 (Wavetable のパン、Gabber Kick と解析の係数、portable FFT の回転因子) で、`libm::sin_cos_f32`/`f64` を通して sincos を明示的に呼ぶ。最適化レベルによらず、release と同じ関数が呼ばれる。
   - 確かめたこと: release の出力が変わらないこと (Wavetable 67 ケース、Drums と Gabber Kick の比較表、サンプル曲の解析 JSON)。debug の出力が release と同じになったこと。C++ との比較が FMA なしの全ケースで一致したままであること。
 - **OS をまたいだビット一致**: Rust も C++ も、sin/exp/pow は OS の libm を呼んでいる。Wavetable の FFT も、macOS は vDSP、それ以外は fallback を使う。どの OS でも同じビットを出すには、純 Rust の libm と、FFT を 1 本に揃えることが要る。
-  - 音に出ている例: サンプル曲の Back Room のドラム (Acoustic Drums の decoder.rs が `exp`・`pow`・`cos` と、部分音の長さの `ceil` を使う) は、Mac と Linux・Windows で 0.1 秒ごとの音量が最大 1.92 dB 違う (Linux と Windows は同じ)。`--check-core-export` と `--check-core-playback` の参照は Mac で作ったので、Apple 以外では Back Room の 4 シナリオだけ `tests/references/core-references-other-os.json` の参照と比べる (2026-12-21)。
+  - 今あるサンプル曲では、違いは 0.1 秒ごとの音量で 0.1 dB に届かない (`--check-core-export` と `--check-core-playback` が、どの OS も同じ参照と比べる)。以前 Back Room のドラムが最大 1.92 dB 違い、libm のせいとしていたのは、同じ拍の音の順番を `std::sort` に任せていたためだった (2026-12-25 に `src/sync/CoreSong.cpp` で直した)。
 - **作っていないもの**: リアルタイム再生 (オーディオデバイス、トランスポート、ロックフリーなパラメータ変更)、`.carve` の読み込み、Wavetable の取り込みテーブル、テンポ同期の LFO、UI、VST3。
   - エフェクト、オートメーション (音量とパン)、オーディオクリップ、バス (グループとリターン、センド)、マスターのサイドチェインは、あとから入れた。
   - バスは tracktion のグラフと同じ順で処理する。合流点 (グループ、リターン、マスター) ごとに、入ってくる経路のレイテンシを一番遅いものに揃える。足す順は、遅延のない入力を元の順に、そのあとに遅延を入れた入力を元の順に並べたもの (tracktion の SummingNode が遅延ノードを入れた入力をリストの末尾へ回すため)。トラックの描画順もこの変換後のグラフをたどった順にする (4OSC の位相が描画順に左右されるので音に出る)。※ 2026-12-10 に carve-daw のパッチで乱数を 4OSC ごとに持たせたので、位相は描画順に左右されなくなった。順序は今もそのまま残している。

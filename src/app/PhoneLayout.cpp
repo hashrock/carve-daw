@@ -15,16 +15,8 @@ PhoneLayout PhoneLayout::layOut (const Request& request)
 
     result.tabs = area.removeFromTop (request.tabsHeight);
     result.transport = area.removeFromBottom (transportHeight);
-    result.window = area.withTrimmedTop (request.modeRowHeight);
-
-    if (request.windowUp)
-        result.modeRow = area.removeFromTop (request.modeRowHeight);
-
+    result.window = area;
     result.topBar = area.removeFromTop (request.topBarHeight);
-
-    if (! request.windowUp)
-        result.modeRow = area.removeFromTop (request.modeRowHeight);
-
     result.view = area;
 
     const auto height = juce::jlimit (0, sheetHeight, area.getHeight() - leastViewLeft);

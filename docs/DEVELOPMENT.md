@@ -198,7 +198,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --sing-utau <音源フォルダ> <out.wav> "<歌詞>"`（同じファイル）。上と同じことを UTAU 音源で行う。歌詞の切り方は音源で決まる (日本語、ARPAsing の英語、ハングルの韓国語 CVVC)。ノートごとに使う録音と、その開始・アンカー・終わりを表にする。韓国語 (`src/voice/Korean.*`) を触ったら回す。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
 - `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。Carve の楽器と内蔵エフェクトを 1 種類ずつ、carve-core が書き出しや Mix Check の解析で作るのと同じ形 (`makeCorePlugin`、Shared は自分のもの) で作り、同じ入力で 3 通りに鳴らしてサンプル単位で比べる: 新しいインスタンス、それを prepare し直したもの、2 つ目の新しいインスタンス。解析は同じ曲を何度も書き出すので、カーネルに残る状態 (鳴り残ったボイス、ノイズの乱数の位置) やインスタンス同士で共有する状態があると、同じ曲を測るたびに結果が変わる。終了コードは違った種類の数。歌い手 2 種と Ducker は sync が渡す Shared からしか鳴らないので、外部プラグインと一緒に「確かめていない」と出す。tracktion の殻でやっていた 4 通り目 (initialise したまま `reset()` だけ) は、殻がなくなったのでやめた (carve-core は prepare のたびにカーネルを作り直す)。
-- `carve-render --check-core-export [song.carve]`（`tests/CoreExportCheck.cpp`）。書き出しウインドウとバウンスと同じ経路 (`app::RenderJob`) で、曲全体・途中からの範囲・ジェネレーターごとのステムを書き出す。曲を渡さなければサンプル曲と検査用の曲 (ミュートしたトラックのリミッター、SoundFont) を回し、tracktion が最後に書き出した音と比べる (`tests/references/core-references.json`。0.1 秒ごとの音量が 0.1 dB 以内で、長さが同じ)。この参照は tracktion がまだ書き出せたビルド (4ed7386) で `CARVE_WRITE_CORE_REFERENCES=1` を付けて作ったもので、もう作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直す (以後は tracktion とではなく、変わっていないことの検査になる)。同じファイルに `--check-core-playback` の再生の参照 (`playback / <曲>`) もあるので、サンプル曲の音を変えたら両方の検査をこの変数付きで回す。参照は Mac で作ったもので、Linux と Windows では少し違って鳴るシナリオ (Back Room のドラム。Acoustic Drums が OS の libm の `exp`・`pow`・`cos` を使い、最下位ビットの違いが減衰に出る) は `tests/references/core-references-other-os.json` に別の参照を持ち、Apple 以外ではそちらと比べる。この変数で書き直すと、Apple 以外ではそのファイルのシナリオはそちらに書かれる。そうしたシナリオの音を変えたら、Mac と Linux の両方で書き直す。終了コードは失敗した検査の数。
+- `carve-render --check-core-export [song.carve]`（`tests/CoreExportCheck.cpp`）。書き出しウインドウとバウンスと同じ経路 (`app::RenderJob`) で、曲全体・途中からの範囲・ジェネレーターごとのステムを書き出す。曲を渡さなければサンプル曲と検査用の曲 (ミュートしたトラックのリミッター、SoundFont) を回し、tracktion が最後に書き出した音と比べる (`tests/references/core-references.json`。0.1 秒ごとの音量が 0.1 dB 以内で、長さが同じ)。この参照は tracktion がまだ書き出せたビルド (4ed7386) で `CARVE_WRITE_CORE_REFERENCES=1` を付けて作ったもので、もう作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直す (以後は tracktion とではなく、変わっていないことの検査になる)。同じファイルに `--check-core-playback` の再生の参照 (`playback / <曲>`) もあるので、サンプル曲の音を変えたら両方の検査をこの変数付きで回す。参照は Mac で作ったもので、Linux と Windows も同じ参照と 0.1 dB 以内で比べる。OS で音が違ったら、別の参照を作らずに原因を探す (以前の Back Room と Upstream の違いは、同じ拍の音の順番を `std::sort` に任せていたためだった)。終了コードは失敗した検査の数。
 - `carve-render --check-core-playback [song.carve]`（`tests/CorePlaybackCheck.cpp`）。carve-core の再生を検査用のオーディオデバイスでブロック単位に回し、tracktion が最後に鳴らした音 (同じ参照ファイル) と、その曲の書き出し (レイテンシ分ずらしてサンプル単位、プラグインが先に走って LFO がずれる曲は 0.1 秒ごとの音量で 0.5 dB 以内) と比べる。再生中に同じ曲を渡し直しても、解析を走らせても 1 サンプルも変わらないこと、書き出しのための一時停止、フェーダー、ループ、停止中の無音、鍵盤もここで確かめる。終了コードは失敗した検査の数。
 - `carve-render --check-dry-replay <song.carve>`（`tests/DryReplayCheck.cpp`）。曲を全部書き出して解析し、そのときに各トラックのエフェクトの手前の音 (楽器とオーディオクリップの音) をとっておく。次に、とっておいた音を楽器の代わりに流して、もう一度解析する。続けてエフェクトのつまみを 1 つ回し、両方のやり方で解析し直す。外部プラグインのように 2 回の書き出しで同じにならない信号を除き、どちらのやり方でもサンプル単位で同じになることを確かめる。最後に、つまみのあるトラックだけを書き出し直し、ほかのトラックはとっておいたフェーダー後の音をそのまま使って、これも同じになることを確かめる (つまみはトラックのエフェクトから先に選ぶ)。かかった時間と、とっておく音のメモリ量も出す。終了コードは失敗した検査の数。
 - `carve-lab <song.carve>`（`src/app/lab/`、`cmake --build build --target carve-lab --parallel 8`）。ミックスのつまみで何が変わるかを、聞かずに目で確かめるための試作アプリ。本体には入らない。曲を一度全部書き出してエフェクトの手前の音をとっておき、つまみを回すたびにそこから書き出し直す (数十 ms)。書き出し直すのはつまみを回したトラックと、そのトラックをサイドチェーンで聞くトラックだけで、ほかは前回のフェーダー後の音を写す。低域の時系列 (LOW を付けた 2〜3 トラックを重ね、どの瞬間にどれが帯域を取っているか、3 dB 以内で取り合っているかと、帯域ごとの割合)、トラックのダイナミクス (エフェクトの前と後、その差)、切り替えで出すピアノロール (音高に揃えたスペクトルとノートごとの音量の帯) を、つまみを回す前 (ドラッグの始まりか Pin で固定) と重ねて描く。サイドバーからトラックにエフェクトを足せる。`--snapshot out.png [--track N] [--low A,B] [--roll] [--add <type>] [--knob K,P] [--view 開始秒,終了秒]` でウインドウを出さずに画像を書いて終わる。
@@ -288,7 +288,7 @@ CI の Linux / Windows のビルドでしか落ちなかったものは、`--che
   ツリー全体で指摘ゼロの状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする
 - `scripts/check-no-pch.py`: origin/main から変えたソース (変えたヘッダは隣の `.cpp` で) を、
   ビルドと同じコマンドから PCH だけ抜いて `-fsyntax-only` でコンパイルする。Mac の PCH が隠す
-  `#include` 漏れを、CI の `no-pch.yml` や Linux / Windows のビルドより先に見つける。
+  `#include` 漏れを、CI の Linux / Windows のビルドより先に見つける。
   `build/compile_commands.json` とビルドが生成するヘッダ (`CarveInstrumentData.h` など) を読むので、
   `build` を一度ビルドしておく。1 ファイル 1〜3 秒、8 並列。`--all` で全部 (40 秒ほど)
 - `scripts/check-shadow.py`: 同じソースを libclang (Homebrew の llvm、Linux なら `python3-clang`)
@@ -348,11 +348,27 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
-| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-slate-level` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
-| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
-| `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れの、全ソースでの確認。変えたソースは手元の `check-no-pch.py` が先に見る) | 温まっていれば数分、冷えていると 30 分前後 |
+| `test.yml` / `carve-tests` (Ubuntu) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルなどの検査、`carve-tests`、`carve-playground` と `carve-wavetable-host` のビルド | 数分。ccache が冷えていると 10 分前後 |
+| `test.yml` / `fuzz-replay` (Ubuntu) | 同上 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
+| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 2〜5 分 |
+| `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-rust-ports`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
+| `carve-core.yml` | `carve-core/` を変える PR と main への push、手動 | `cargo test`。Linux と Windows。手動のときだけ macOS も | 3 分前後 |
+| `macos.yml` | `v*` タグ、手動 (PR では dmg の部分だけ) | `carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-slate-level`。通ったら署名・公証して dmg を作る | |
 
-`carve-tests` ジョブのビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
+push ごとの CI には macOS を使わない (2026-12-25)。GitHub の macOS ランナーが割り当てられず、15 分待って
+落ちる回が多かった (12/22〜24 の `test.yml` 49 回のうち 20 回がこれだけで失敗)。main に入れる前に手元の
+Mac でビルドと `--check` を通すので、CI は Mac で見えないものを見る役にした。
+
+その代わり、**`carve-sync-tests` と音の検査は、dmg を作るまで CI では回らない**。該当するものを変えたら
+手元で回す (AGENTS.md の表、または `./run.sh --check-full`)。CI で確かめたいときは `macos.yml` を手動で
+動かす (dmg の公証まで進む)。Linux に移せていないのは、`carve-sync-tests` が X の無い所でもある所でも
+途中で落ち、`--check-core-playback` のネイティブ楽器の比較 1 件と `--check-slate-level` の
+Acid Squelch 2 件が Linux では合わないため。
+
+ccache のキー (`ccache-action` の `key`) は前方一致で復元される。あるジョブのキーを、別のジョブのキーの
+先頭と同じにしない (`macOS` と `macOS-no-pch` で取り違え、ほぼ全部を作り直していた)。
+
+`carve-tests` ジョブと `macos.yml` の検査のビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
 同期のたびに `sync::findSyncProblems` も assert される)。手元の `--check-full` は Release なので、
 assert に引っかかるものは CI で初めて出ることがある。そのときは
 `cmake -B build-ci -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1`
@@ -440,7 +456,8 @@ $BIN --list-device-types          # このビルドのオーディオデバイ�
 `--check-video` はエンジンを使わず、赤 (上) / 青 (下) の画面に白い棒が流れる
 2 秒の映像と左右で違うトーンを、アプリの書き出しと同じエンコーダで書く
 (`tests/VideoExportCheck.cpp`)。拡張子はエンコーダの形式に置き換わる (WebM に
-落ちたなら `.webm`)。エンコーダがない環境では理由を出して終了コード 2。
+落ちたなら `.webm`)。縦長のもの (`-portrait`) と、曲から描いたもの (ピアノロール・スペクトラム・
+文字。`-overlays`) も並べて書く。エンコーダがない環境では理由を出して終了コード 2。
 書いたファイルは `scripts/check-video-file.sh <file> [映像コーデック] [音声コーデック]`
 で ffprobe / ffmpeg に通し、コーデック・長さ・サイズ・左上が赤で左下が青
 (= 上下逆や BGR/RGB の取り違えがない) を確かめる。Windows / Linux の CI でも回る。
@@ -551,7 +568,7 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 `kernels` はさらに CMake でも閉じている: `carve-kernels` のインクルードパスには JUCE の一部のモジュールと
 `src/kernels` しかなく、GUI や上の層のヘッダを読もうとするとコンパイルが通らない。
 `scripts/check-layers.py` がこれを検査し、CI (`test.yml`) で走る。いま認めている例外はスクリプトの
-`EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` を読む件、
+`EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` と `model/VisualNotes.h` を読む件、
 `RenderMain.cpp` が `tests/` の検査を読む件)。下の層が上の型を 1 つだけ必要とするときは、その型を
 下の層へ移して上の層では `using` で同じ名前を残す (`plugins/EffectId.h`、`voice/VoiceStyle.h`)。
 
@@ -576,22 +593,25 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 
 ### iPhone と iPad のウィンドウ (`WindowTabs`)
 
-タッチの画面ではウィンドウを浮かせない。いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを
-並べる。タブで行き来して「×」で閉じる。ひとつも開いていなければ列ごと消える。
+iPhone ではウィンドウを浮かせず、いつもタブに入れる。iPad は既定では浮かせ (閉じるボタンのある
+タイトルバーを自分で描く)、設定の「ウィンドウをタブで開く」(`windowsInTabs`) を入れるとタブになる。
+切り替えはすぐ効き、開いているウィンドウもタブに入る・浮く (`WindowTabs::setActive`)。
 
-- 出す場所は、iPhone では Pattern / Song の行 (次の節) とトランスポートの間いっぱい (`PhoneLayout::window`)、
+タブのときは、いちばん上にタブの列を出し、左端の「Song」と開いているウィンドウを並べる。タブで行き来して
+「×」で閉じる。ひとつも開いていなければ列ごと消える。
+
+- 出す場所は、iPhone ではタブの列とトランスポートの間いっぱい (`PhoneLayout::window`)、
   iPad では Playlist のところ (`SongPanes::window`)。iPad では上のバー、トランスポート、Browser、Details、
   画面の鍵盤がそのまま使える
-- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。大きさを自分で変えても、タブの場所に戻される
+- ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。タブのときは、大きさを自分で変えてもタブの場所に戻される
 - 開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
 
-### Pattern / Song の行 (タッチの画面)
+### Pattern / Song のスイッチの場所
 
-タッチの画面では、Pattern / Song のスイッチはトランスポートの中ではなく、その下の 1 行に置く
-(`TransportBar::getModeRow`)。何を再生するかはアプリ全体の設定なので、どのタブを開いていても出る。
-トランスポートが Playlist のツールバーに入る幅 (`SongPanes::stripInToolbar`) では、行は Playlist の中の
-ツールバーとルーラーの間に来るので、`PlaylistComponent::setGapUnderToolbar` で場所を空ける。
-Mac ではスイッチはトランスポートの左端のまま。
+Mac ではトランスポートの左端。タッチの画面では Playlist のツールバーの左端
+(`PlaylistComponent::setToolbarLead`)。切り替わるのは Playlist の場所に出るもの (タイムラインとパターンラック) で、
+タッチの画面のトランスポートは、Playlist を隠すウィンドウや Piano Roll の間も出ているため。
+再生の範囲はアプリ全体の設定のままで、スイッチが隠れても変わらない。
 
 ### iPhone の画面 (`PhoneLayout`)
 
@@ -599,6 +619,7 @@ iPhone 用の別のアプリやターゲットは作らず、メインウィン�
 iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別できない。いまの幅を見て決める
 (`PhoneLayout::appliesTo`: タッチ版で 600 未満)。Mac のウィンドウは狭くしても変わらない。
 
+- 縦向きだけ (`CMakeLists.txt` の `IPHONE_SCREEN_ORIENTATIONS`)。横にすると幅が 600 を超えて iPad の並べ方になり、高さが足りない
 - 画面は Playlist。Clip を開くと同じ場所が Piano Roll になり、左上のボタンで戻る (`PhoneView`)。
   タブにはしない: Piano Roll はいつも何かの Clip のもので、何も選んでいないときに出すものがない。
   Piano Roll は Generator ウィンドウと同じもの (`GeneratorPianoRoll`) をメインウィンドウの中に置く
@@ -608,7 +629,6 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
 - メニューは画面の下に全幅で出す (`menuOptions`)。新しく `showMenuAsync` を呼ぶときは
   `showMenuForThisPlatform` を使うか、オプションを `menuOptions` に通す
 - 詳細 (`DetailsPane`) は下から出るシートになる。再生の帯は隠さない
-- Pattern / Song の行は上のバーの下。ウィンドウを出している間は、上のバーがその下に隠れるので、タブの列のすぐ下に来る
 - モードを保存したことのない曲は、いつも Song モードで開く (メインの画面が Playlist なので)。保存してある曲はそのモードで開く
 - `PianoRollContent::setCompact` で音素の帯、Sing バー、Quantise を隠す。Velocity のレーンはボタンで開く。
   ピッチの線を描くツールは歌う Generator ならいつも出す (UTAU から来る人に要る)
@@ -649,7 +669,8 @@ MIDI 録音はするが、オーディオは録音しない。`src/app/AudioDevi
    一度出したら変えない。
 2. `src/model/GeneratorTypes.cpp`: 型の表 (`GeneratorTypeInfo`) に行を足す。family (instrument /
    audio / visual)、パッド、タイピングキーボードの基準音、プラグインの状態を持つか、
-   歌詞を歌うか、どのコントローラー曲線を読むか、音符の再生モード / 奏法を読むか。
+   歌詞を歌うか、どのコントローラー曲線を読むか、音符の再生モード / 奏法を読むか、
+   visual なら何を描くか (`VisualContent`。描くのは `src/visual/SongOverlays.cpp`)。
    書かなかった項目は「できない」側になる。
 3. `src/app/GeneratorController.cpp` の `generatorChoices`: 追加メニューの項目
    (ID は他と重ねない)。`NEEDS_TRANS` の文字列は `src/app/Translations_ja.h` に訳を足し、

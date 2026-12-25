@@ -1801,13 +1801,12 @@ impl Player {
             }
         }
 
-        // Where the block starts in the song, for the strips' automation. A
-        // loop's wrap inside the block does not move it: the curves read on
-        // from here.
-        let block_start = self.position as i64;
         if self.playing {
             // The block in spans: a loop's end splits it, as often as the
             // loop fits (a loop shorter than a block wraps more than once).
+            // Each is rendered whole, up to the master, before the jump, so
+            // the notes, the audio clips and every curve read the same place
+            // in the song.
             let mut offset = 0;
             while offset < n {
                 let mut span = n - offset;
@@ -1867,6 +1866,7 @@ impl Player {
                         push_event(t, TimedEvent { offset, event });
                     }
                 }
+                a.render_span(left, right, stems_l, stems_r, Stretch { at: offset, len: span, start: self.position as i64 }, true);
                 offset += span;
                 self.position = span_end;
                 if let Some(start) = wrap {
@@ -1881,22 +1881,10 @@ impl Player {
                     self.mark_count += 1;
                 }
             }
+        } else {
+            a.render_span(left, right, stems_l, stems_r, Stretch { at: 0, len: n, start: self.position as i64 }, false);
         }
 
-        // Only the instruments and the mix from here: what tracktion's graph
-        // nodes do per block.
-        let mut scratch_l = [0.0f32; SCRATCH];
-        let mut scratch_r = [0.0f32; SCRATCH];
-        for &i in &a.order {
-            // Out of the list while this track writes it (taking an empty
-            // Vec's place neither allocates nor frees).
-            let mut post = std::mem::take(&mut a.post[i]);
-            let time = BlockTime { start: block_start, len: n, rate: a.sample_rate };
-            render_track(&mut a.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0[..n], &mut post.1[..n]), &a.post, time, self.playing);
-            a.post[i] = post;
-        }
-        let stem_count = stems_l.len().min(stems_r.len()).checked_div(n).unwrap_or(0);
-        a.mix(left, right, &mut stems_l[..stem_count * n], &mut stems_r[..stem_count * n], block_start);
         for i in (0..a.tracks.len()).filter(|&i| a.tracks[i].audible) {
             a.peaks.note(i, &a.post[i].0[..n], &a.post[i].1[..n]);
         }
@@ -1966,26 +1954,35 @@ impl Player {
 /// offline render's block, so exports split work where they always have.
 pub const SCRATCH: usize = 512;
 
-// One track's block, up to its fader, into `out`. Its audio clips sound only
-// while the song plays: stopped, the playhead stands still, and a clip under
-// it would repeat the same block.
-fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], time: BlockTime, playing: bool) {
-    let (out_l, out_r) = out;
-    let n = out_l.len();
+/// A part of a block that is one stretch of the song: `len` samples from
+/// `at` in the block, the first of them sample `start` of the song.
+#[derive(Clone, Copy)]
+struct Stretch {
+    at: usize,
+    len: usize,
+    start: i64,
+}
+
+// One track's span, up to its fader, into `out` (the whole block's). Its
+// audio clips sound only while the song plays: stopped, the playhead stands
+// still, and a clip under it would repeat the same block.
+fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], span: Stretch, rate: f64, playing: bool) {
+    let Stretch { at: span_at, len: n, start } = span;
+    let (out_l, out_r) = (&mut out.0[span_at..span_at + n], &mut out.1[span_at..span_at + n]);
     out_l.fill(0.0);
     out_r.fill(0.0);
     let mut from = 0;
-    let mut ev = 0;
+    // The ones before were played with the span they are in.
+    let mut ev = t.block_events.partition_point(|e| e.offset < span_at);
     while from < n {
         let len = SCRATCH.min(n - from);
         let first = ev;
-        while ev < t.block_events.len() && t.block_events[ev].offset < from + len {
-            t.block_events[ev].offset -= from;
+        while ev < t.block_events.len() && t.block_events[ev].offset < span_at + from + len {
             ev += 1;
         }
         // Renders start at sample 0, so this is where the block is in a
         // kept signal.
-        let at = (time.start + from as i64).max(0) as usize;
+        let at = (start + from as i64).max(0) as usize;
         if let Dry::Frozen(all, i) = &t.dry {
             all[*i].read(at, &mut out_l[from..from + len], &mut out_r[from..from + len]);
             if let Some((cl, cr)) = &mut t.wet {
@@ -1999,11 +1996,16 @@ fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRA
         if let Dry::Replay(all, i) = &t.dry {
             all[*i].read(at, &mut sl[..len], &mut sr[..len]);
         } else {
-            instrument.locate(time.start + from as i64);
-            instrument.render(&t.block_events[first..ev], &mut sl[..len], &mut sr[..len]);
+            instrument.locate(start + from as i64);
+            // The instrument counts from the start of what it renders, the
+            // list from the block's.
+            let events = &mut t.block_events[first..ev];
+            events.iter_mut().for_each(|e| e.offset -= span_at + from);
+            instrument.render(events, &mut sl[..len], &mut sr[..len]);
+            events.iter_mut().for_each(|e| e.offset += span_at + from);
             if playing {
                 for clip in &mut t.audio {
-                    clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
+                    clip.add_into(start + from as i64, &mut sl[..len], &mut sr[..len]);
                 }
             }
             if let Dry::Capture((cl, cr)) = &mut t.dry {
@@ -2011,11 +2013,11 @@ fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRA
                 copy_into(&sr[..len], cr, at);
             }
         }
-        run_effects(&mut t.effects, &mut t.sides, post, &mut sl[..len], &mut sr[..len], from, time.start + from as i64);
+        run_effects(&mut t.effects, &mut t.sides, post, &mut sl[..len], &mut sr[..len], span_at + from, start + from as i64);
         // The fader, before the delay that lines the track up with the
         // others, as tracktion's chain has it: automation moves it in time.
         // Read as late as the effects make the track.
-        let strip_time = BlockTime { start: time.start - t.latency as i64, ..time };
+        let strip_time = BlockTime { start: start - t.latency as i64, len: n, rate };
         t.strip.apply(&mut sl[..len], &mut sr[..len], strip_time, from);
         if let Some((cl, cr)) = &mut t.wet {
             copy_into(&sl[..len], cl, at);
@@ -2062,21 +2064,40 @@ fn run_effects(effects: &mut [Box<dyn Effect>], sides: &mut [Option<Side>], post
 }
 
 impl Arrangement {
+    /// Renders one span of the block into its part of `left`/`right` (and of
+    /// the stems): the instruments and the mix, what tracktion's graph nodes
+    /// do per block. Never allocates.
+    fn render_span(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32], span: Stretch, playing: bool) {
+        let mut scratch_l = [0.0f32; SCRATCH];
+        let mut scratch_r = [0.0f32; SCRATCH];
+        for &i in &self.order {
+            // Out of the list while this track writes it (taking an empty
+            // Vec's place neither allocates nor frees).
+            let mut post = std::mem::take(&mut self.post[i]);
+            render_track(&mut self.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0, &mut post.1), &self.post, span, self.sample_rate, playing);
+            self.post[i] = post;
+        }
+        self.mix(left, right, stems_l, stems_r, span);
+    }
+
     /// The rendered tracks into the busses and the master, each summing
     /// point adding its inputs in tracktion's order. A track's stem (when
     /// there is room for it) is what it adds, after its delay.
-    fn mix(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32], block_start: i64) {
-        let n = left.len();
+    fn mix(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32], span: Stretch) {
+        let block = left.len();
+        let Stretch { at, len: n, start } = span;
+        let here = at..at + n;
+        let (left, right) = (&mut left[here.clone()], &mut right[here.clone()]);
         let Arrangement { tracks, busses, master_inputs, post, temp, master_effects, master_sides, master, sample_rate, .. } = self;
         let (tl, tr) = (&mut temp.0[..n], &mut temp.1[..n]);
         // A track's way out: its signal after its delay, into `tl`/`tr`.
         // False when it is not heard.
         let mut track_out = |i: usize, t: &mut TrackState, tl: &mut [f32], tr: &mut [f32]| {
-            tl.copy_from_slice(&post[i].0[..n]);
-            tr.copy_from_slice(&post[i].1[..n]);
+            tl.copy_from_slice(&post[i].0[here.clone()]);
+            tr.copy_from_slice(&post[i].1[here.clone()]);
             t.delay.process(tl, tr);
-            if stems_l.len() >= (i + 1) * n {
-                let (sl, sr) = (&mut stems_l[i * n..(i + 1) * n], &mut stems_r[i * n..(i + 1) * n]);
+            if stems_l.len().min(stems_r.len()) >= (i + 1) * block {
+                let (sl, sr) = (&mut stems_l[i * block + at..][..n], &mut stems_r[i * block + at..][..n]);
                 if t.audible {
                     sl.copy_from_slice(tl);
                     sr.copy_from_slice(tr);
@@ -2089,7 +2110,7 @@ impl Arrangement {
         };
         for b in busses.iter_mut() {
             let BusState { members, sends, input, .. } = b;
-            let (il, ir) = (&mut input.0[..n], &mut input.1[..n]);
+            let (il, ir) = (&mut input.0[here.clone()], &mut input.1[here.clone()]);
             il.fill(0.0);
             ir.fill(0.0);
             for &i in members.iter() {
@@ -2103,8 +2124,8 @@ impl Arrangement {
                 if send.gain == 0.0 {
                     continue;
                 }
-                tl.copy_from_slice(&post[i].0[..n]);
-                tr.copy_from_slice(&post[i].1[..n]);
+                tl.copy_from_slice(&post[i].0[here.clone()]);
+                tr.copy_from_slice(&post[i].1[here.clone()]);
                 if send.gain != 1.0 {
                     for x in tl.iter_mut().chain(tr.iter_mut()) {
                         *x *= send.gain;
@@ -2113,11 +2134,11 @@ impl Arrangement {
                 send.delay.process(tl, tr);
                 add_into(tl, tr, il, ir);
             }
-            let time = BlockTime { start: block_start - b.latency as i64, len: n, rate: *sample_rate };
+            let time = BlockTime { start: start - b.latency as i64, len: n, rate: *sample_rate };
             let mut from = 0;
             while from < n {
                 let len = SCRATCH.min(n - from);
-                run_effects(&mut b.effects, &mut b.sides, post, &mut il[from..from + len], &mut ir[from..from + len], from, block_start + from as i64);
+                run_effects(&mut b.effects, &mut b.sides, post, &mut il[from..from + len], &mut ir[from..from + len], at + from, start + from as i64);
                 b.strip.apply(&mut il[from..from + len], &mut ir[from..from + len], time, from);
                 from += len;
             }
@@ -2133,12 +2154,12 @@ impl Arrangement {
                 MixInput::Bus(b) => {
                     let b = &busses[b];
                     if b.audible {
-                        add_into(&b.input.0[..n], &b.input.1[..n], left, right);
+                        add_into(&b.input.0[here.clone()], &b.input.1[here.clone()], left, right);
                     }
                 }
             }
         }
-        run_effects(master_effects, master_sides, post, left, right, 0, block_start);
+        run_effects(master_effects, master_sides, post, left, right, at, start);
         if *master != 1.0 {
             for s in left.iter_mut().chain(right.iter_mut()) {
                 *s *= *master;

@@ -10,6 +10,7 @@
 //! patches/tracktion-wave-clip-sinc-only-when-resampling.patch); any other
 //! goes through libsamplerate's best sinc converter (`resample`).
 
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -42,58 +43,92 @@ impl AudioFile {
     /// become floats as JUCE's readers make them (left-justified into 32
     /// bits, times 1 / 0x7fffffff in single precision).
     pub fn read_wav(path: &Path) -> Result<AudioFile, String> {
-        let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let bad = |what: &str| format!("{}: {what}", path.display());
-        if data.len() < 12 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
-            return Err(bad("not a WAV file"));
-        }
-        let u16_at = |p: usize| u16::from_le_bytes([data[p], data[p + 1]]);
-        let u32_at = |p: usize| u32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]]);
-        let mut pos = 12;
-        let mut format = None;
-        while pos + 8 <= data.len() {
-            let id = &data[pos..pos + 4];
-            let size = u32_at(pos + 4) as usize;
-            let body = pos + 8;
-            let end = (body + size).min(data.len());
-            if id == b"fmt " && size >= 16 {
-                let mut tag = u16_at(body);
-                if tag == 0xFFFE && size >= 26 {
-                    tag = u16_at(body + 24);
-                }
-                format = Some((tag, u16_at(body + 2) as usize, f64::from(u32_at(body + 4)), u16_at(body + 14)));
-            } else if id == b"data" {
-                let (tag, count, rate, bits) = format.ok_or_else(|| bad("data before its format"))?;
-                if count == 0 || !matches!((tag, bits), (3, 32) | (1, 16) | (1, 24) | (1, 32)) {
-                    return Err(bad(&format!("{count} channels of {bits}-bit format {tag} are not read")));
-                }
-                let bytes = &data[body..end];
-                let width = usize::from(bits / 8);
-                let frames = bytes.len() / (width * count);
-                let mut channels = vec![Vec::with_capacity(frames); count];
-                let scale = 1.0f32 / 0x7fff_ffff as f32;
-                for f in 0..frames {
-                    for (c, out) in channels.iter_mut().enumerate() {
-                        let s = &bytes[(f * count + c) * width..][..width];
-                        out.push(match (tag, bits) {
-                            (3, _) => f32::from_le_bytes([s[0], s[1], s[2], s[3]]),
-                            (_, 16) => (i32::from(i16::from_le_bytes([s[0], s[1]])) << 16) as f32 * scale,
-                            (_, 24) => i32::from_le_bytes([0, s[0], s[1], s[2]]) as f32 * scale,
-                            _ => i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f32 * scale,
-                        });
-                    }
-                }
-                return Ok(AudioFile { rate, channels });
+        let bad = |what: String| format!("{}: {what}", path.display());
+        let mut file = std::fs::File::open(path).map_err(|e| bad(e.to_string()))?;
+        let WavData { tag, count, rate, bits, at, len } = WavData::find(&mut file).map_err(bad)?;
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(at)).and_then(|_| file.take(len).read_to_end(&mut bytes)).map_err(|e| bad(e.to_string()))?;
+
+        let width = usize::from(bits / 8);
+        let frames = bytes.len() / (width * count);
+        let mut channels = vec![Vec::with_capacity(frames); count];
+        let scale = 1.0f32 / 0x7fff_ffff as f32;
+        for f in 0..frames {
+            for (c, out) in channels.iter_mut().enumerate() {
+                let s = &bytes[(f * count + c) * width..][..width];
+                out.push(match (tag, bits) {
+                    (3, _) => f32::from_le_bytes([s[0], s[1], s[2], s[3]]),
+                    (_, 16) => (i32::from(i16::from_le_bytes([s[0], s[1]])) << 16) as f32 * scale,
+                    (_, 24) => i32::from_le_bytes([0, s[0], s[1], s[2]]) as f32 * scale,
+                    _ => i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f32 * scale,
+                });
             }
-            pos = body + size + (size & 1);
         }
-        Err(bad("no audio"))
+        Ok(AudioFile { rate, channels })
+    }
+
+    /// Whether `read_wav` reads this file, from its headers alone.
+    pub fn is_readable_wav(path: &Path) -> bool {
+        std::fs::File::open(path).is_ok_and(|mut f| WavData::find(&mut f).is_ok())
     }
 
     // A mono file plays on both sides, as tracktion's reader duplicates it.
     fn sample(&self, channel: usize, at: i64) -> f32 {
         let c = &self.channels[channel.min(self.channels.len() - 1)];
         usize::try_from(at).ok().and_then(|i| c.get(i)).copied().unwrap_or(0.0)
+    }
+}
+
+/// Where a WAV file's samples are, and what they are.
+struct WavData {
+    /// 1: integers, 3: floats.
+    tag: u16,
+    count: usize,
+    rate: f64,
+    bits: u16,
+    /// Bytes into the file, and how many (no more than the file has).
+    at: u64,
+    len: u64,
+}
+
+impl WavData {
+    /// Err for what `AudioFile::read_wav` does not read.
+    fn find(file: &mut (impl Read + Seek)) -> Result<WavData, String> {
+        let io = |e: std::io::Error| e.to_string();
+        let total = file.seek(SeekFrom::End(0)).map_err(io)?;
+        let mut head = [0u8; 12];
+        file.rewind().map_err(io)?;
+        if total < 12 || file.read_exact(&mut head).is_err() || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+            return Err("not a WAV file".into());
+        }
+        let mut pos = 12u64;
+        let mut format = None;
+        while pos + 8 <= total {
+            let mut chunk = [0u8; 8];
+            file.seek(SeekFrom::Start(pos)).and_then(|_| file.read_exact(&mut chunk)).map_err(io)?;
+            let size = u64::from(u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]));
+            let body = pos + 8;
+            if &chunk[..4] == b"fmt " && size >= 16 {
+                // As much of it as is read below: up to the tag an
+                // extensible format keeps at 24.
+                let mut f = [0u8; 26];
+                file.read_exact(&mut f[..size.min(26) as usize]).map_err(|_| "a WAV file cut short")?;
+                let u16_at = |p: usize| u16::from_le_bytes([f[p], f[p + 1]]);
+                let mut tag = u16_at(0);
+                if tag == 0xFFFE && size >= 26 {
+                    tag = u16_at(24);
+                }
+                format = Some((tag, usize::from(u16_at(2)), f64::from(u32::from_le_bytes([f[4], f[5], f[6], f[7]])), u16_at(14)));
+            } else if &chunk[..4] == b"data" {
+                let (tag, count, rate, bits) = format.ok_or("data before its format")?;
+                if count == 0 || !matches!((tag, bits), (3, 32) | (1, 16) | (1, 24) | (1, 32)) {
+                    return Err(format!("{count} channels of {bits}-bit format {tag} are not read"));
+                }
+                return Ok(WavData { tag, count, rate, bits, at: body, len: size.min(total - body) });
+            }
+            pos = body + size + (size & 1);
+        }
+        Err("no audio".into())
     }
 }
 

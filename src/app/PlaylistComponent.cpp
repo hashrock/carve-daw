@@ -493,7 +493,15 @@ void PlaylistComponent::layOutToolStrip()
     const auto y = origin.y + toolStrip::verticalPadding;
     const auto h = toolStrip::buttonHeight;
     const auto margin = compact ? PhoneLayout::margin : 6;
-    paintToolButton.setBounds (origin.x + toolbarInset + margin, y, iconToolWidth, h);
+    auto toolsLeft = origin.x + toolbarInset + margin;
+
+    if (toolbarLead != nullptr)
+    {
+        toolbarLead->setTopLeftPosition (toolsLeft, y);
+        toolsLeft = toolbarLead->getRight() + PhoneLayout::gap;
+    }
+
+    paintToolButton.setBounds (toolsLeft, y, iconToolWidth, h);
     selectToolButton.setBounds (paintToolButton.getRight(), y, iconToolWidth, h);
 
     // The rack has no tools to pick, so zoom takes their place.
@@ -505,7 +513,7 @@ void PlaylistComponent::layOutToolStrip()
         toolsRight = latchedKeys.erase.getRight();
     }
 
-    zoomOutButton.setBounds (rackMode ? origin.x + toolbarInset + 6 : toolsRight + 12, y, toolStrip::zoomWidth, h);
+    zoomOutButton.setBounds (rackMode ? toolsLeft : toolsRight + 12, y, toolStrip::zoomWidth, h);
     zoomInButton.setBounds (zoomOutButton.getRight(), y, toolStrip::zoomWidth, h);
 
     // "+ Generator" sits under the last row rather than in the toolbar: the row
@@ -756,7 +764,7 @@ std::pair<double, double> PlaylistComponent::flipbookRange (const model::Generat
 
 std::optional<double> PlaylistComponent::paintLengthForRow (const model::Generator& generator) const
 {
-    if (generator.isVisualSampler())
+    if (generator.isVisual())
         return barLengthAt (hoverStartBeats);
 
     if (auto pattern = patternForRow (generator); pattern && pattern->getLengthBeats() > 0.0)
@@ -767,7 +775,7 @@ std::optional<double> PlaylistComponent::paintLengthForRow (const model::Generat
 
 double PlaylistComponent::snapForRow (const model::Generator& generator, double beat) const
 {
-    return generator.isVisualSampler() ? snapFine (beat) : snapToBar (beat);
+    return generator.isVisual() ? snapFine (beat) : snapToBar (beat);
 }
 
 double PlaylistComponent::nextBarAfter (double beat) const
@@ -956,7 +964,7 @@ bool PlaylistComponent::isSilenced (const model::Generator& generator) const
     if (generator.isReference())
         return false;
 
-    const bool pictures = generator.isVisualSampler();
+    const bool pictures = generator.isVisual();
 
     // A group's mute and solo stand for its members' (see CoreSong.cpp); pictures
     // have no group and only answer to each other's solo (see VisualRenderer).
@@ -979,7 +987,7 @@ bool PlaylistComponent::isSilenced (const model::Generator& generator) const
         return false;
 
     for (const auto& other : song.getGenerators())
-        if (! other.isReference() && other.isVisualSampler() == pictures && soloed (other))
+        if (! other.isReference() && other.isVisual() == pictures && soloed (other))
             return true;
 
     return false;

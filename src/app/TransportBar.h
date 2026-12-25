@@ -188,17 +188,17 @@ private:
 
 //==============================================================================
 // The bar along the top of the window and the transport strip, which are one
-// object because they share the transport's state, but separate components:
+// object because they share the transport's state, but two components:
 //
 //   the bar      the logo menu, the document's name with Save, undo / redo,
 //                the Browser and Mixer buttons, and the master level
 //   the strip    Pattern / Song, the transport buttons, the bar counter, the
 //                tempo and the loop -- what plays, and where. The owner puts
 //                it at the head of the playlist's toolbar, over the view that
-//                Pattern / Song switches and the transport plays.
-//   the mode row  a touch screen's alone: Pattern / Song on a line of its own
-//                under the transport, over whichever tab is up, since what
-//                plays is the whole app's setting and not one tab's.
+//                Pattern / Song switches and the transport plays. On a touch
+//                screen Pattern / Song is not in it but in that toolbar: the
+//                strip stays up over an open window, where the view the
+//                switch turns over is not (getPlayModeSwitch).
 //
 // Groups are drawn as recessed panels with a gap between them, which is
 // what makes a row of this many controls readable at a glance.
@@ -329,10 +329,9 @@ public:
     // An iPad held upright is that narrow.
     int getTransportStripHeight (int width) const;
 
-    // The row with Pattern / Song, for the owner to place (see the class
-    // comment). Nothing on the desktop, where the switch is in the strip.
-    static constexpr int modeRowHeight = forTouch (0, touchTarget::button + 8);
-    juce::Component& getModeRow()  { return modeRow; }
+    // Pattern / Song, for the owner to put in the playlist's toolbar on a
+    // touch screen, sized for it; on the desktop it is in the strip already.
+    PlayModeSwitch& getPlayModeSwitch()  { return playMode; }
 
     void setSong (model::Song newSong);
 
@@ -422,16 +421,6 @@ private:
         std::vector<std::pair<juce::Rectangle<int>, juce::String>> captions;
     };
 
-    struct ModeRow : juce::Component
-    {
-        explicit ModeRow (TransportBar& b) : bar (b) {}
-        void paint (juce::Graphics&) override;
-        void resized() override  { bar.layOutModeRow(); }
-
-        TransportBar& bar;
-    };
-
-    void layOutModeRow();
     void layOutStrip();
     void layOutForPhone();
     void layOutStripForPhone();
@@ -444,7 +433,6 @@ private:
     bool videoAvailable = false, mastering = false;
 
     Strip strip { *this };
-    ModeRow modeRow { *this };
     bool unsaved = false;
     juce::Rectangle<int> documentPanel;
 

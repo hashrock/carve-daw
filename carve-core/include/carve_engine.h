@@ -296,10 +296,11 @@ void carve_engine_audio_free (CarveEngineAudio*);
 // create and prepare run in it) and carve_analysis_free destroys its
 // instruments, both on the UI thread; carve_analysis_run, once, renders and
 // measures on any thread and returns the report as JSON, to free with
-// carve_string_free (or NULL with err filled). `host` as for carve_engine_new.
+// carve_string_free (or NULL with err filled). `cancel` as for
+// carve_preview_run. `host` as for carve_engine_new.
 typedef struct CarveAnalysis CarveAnalysis;
 CarveAnalysis* carve_analysis_new (const char* song_json, const CarveInstrumentHost* host, char* err, size_t err_len);
-char* carve_analysis_run (CarveAnalysis*, char* err, size_t err_len);
+char* carve_analysis_run (CarveAnalysis*, const int32_t* cancel, char* err, size_t err_len);
 void carve_analysis_free (CarveAnalysis*);
 void carve_string_free (char*);
 
@@ -330,6 +331,11 @@ int carve_analysis_replay_dry (CarveAnalysis*, const CarveDry*, char* err, size_
 int carve_analysis_replay_changed (CarveAnalysis*, const CarveDry*, const uint8_t* changed, size_t count,
                                    char* err, size_t err_len);
 void carve_dry_free (CarveDry*);
+
+// 1 when an audio clip can play this file (UTF-8) as it is: a WAV of a kind
+// carve-core reads, judged by its headers. A song with a clip of any other
+// file is refused. Any thread but the audio one.
+int carve_wav_readable (const char* path);
 
 // After carve_analysis_run, the signals it measured, valid until the
 // analysis is freed: stem `index` (in the report's track order), or the

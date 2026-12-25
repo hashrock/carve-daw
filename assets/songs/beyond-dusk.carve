@@ -1,0 +1,422 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SONG name="Beyond Dusk" tempo="97.0" panLaw="equalPower" transportMode="song"
+      loopStart="0.0" loopEnd="80.0">
+  <GENERATORS>
+    <GENERATOR id="5c6ca9610ba14674bcbda1ef792d9d15" name="Modelled Piano 1"
+               type="piano" volumeDb="-9.362167358398438">
+      <PATTERNS>
+        <PATTERN id="60cf5249eedb4be5b8f095d254b46001" name="Mo1" lengthBeats="8.0">
+          <NOTE start="0.0" length="2.0" pitch="53" velocity="95"/>
+          <NOTE start="0.5" length="1.5" pitch="64" velocity="95"/>
+          <NOTE start="0.75" length="1.25" pitch="65" velocity="95"/>
+          <NOTE start="1.25" length="0.75" pitch="69" velocity="95"/>
+          <NOTE start="2.0" length="2.0" pitch="52" velocity="83"/>
+          <NOTE start="4.0" length="2.0" pitch="57" velocity="83"/>
+          <NOTE start="6.0" length="2.0" pitch="58" velocity="83"/>
+          <NOTE start="2.5" length="1.5" pitch="71" velocity="100"/>
+          <NOTE start="2.75" length="1.25" pitch="68" velocity="100"/>
+          <NOTE start="3.25" length="0.75" pitch="65" velocity="100"/>
+          <NOTE start="3.5" length="0.5" pitch="62" velocity="100"/>
+          <NOTE start="4.5" length="1.25" pitch="64" velocity="100"/>
+          <NOTE start="4.75" length="1.25" pitch="65" velocity="100"/>
+          <NOTE start="5.25" length="1.25" pitch="69" velocity="100"/>
+          <NOTE start="5.5" length="0.5" pitch="72" velocity="100"/>
+          <NOTE start="5.75" length="0.5" pitch="76" velocity="100"/>
+          <NOTE start="6.5" length="0.5" pitch="65" velocity="100"/>
+          <NOTE start="6.75" length="0.5" pitch="70" velocity="100"/>
+          <NOTE start="7.0" length="0.5" pitch="74" velocity="100"/>
+          <NOTE start="7.25" length="0.5" pitch="72" velocity="100"/>
+          <NOTE start="7.5" length="0.5" pitch="77" velocity="100"/>
+          <NOTE start="7.75" length="0.25" pitch="76" velocity="100"/>
+        </PATTERN>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carvePiano"/>
+      </INSTRUMENT>
+      <EFFECTS>
+        <EFFECT id="0b74300f5b9b4be09002d7316cbdbdf5" type="carveDelay">
+          <PLUGIN type="carveDelay" modDepth="100.0" modRate="0.3190086483955383"
+                  sync="5.0" feedback="86.06874847412109" pingPong="53.70468521118164"
+                  mix="31.76093673706055"/>
+        </EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="c1a5fe7104054643bd0d333b4a514235" name="Wavetable Synth 3"
+               type="wavetable" volumeDb="-18.0514087677002" pan="-0.6954062581062317">
+      <PATTERNS>
+        <PATTERN id="0524574ffb5b4c6aafba0196f1c1ec17" name="Wa1" lengthBeats="4.0">
+          <NOTE start="1.0" length="1.0" pitch="69" velocity="100"/>
+          <NOTE start="1.0" length="1.0" pitch="72" velocity="100"/>
+        </PATTERN>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carveWavetable" m1Src="3" env2A="0.1167770028114319" m1Dst="1"
+                m1Amt="1.0" aTable="61" aPos="0.0" lfo1Rate="16.02948570251465"
+                lfo1Sync="6" lfo1Shape="1" ampA="0.7253256440162659" m2Src="4"
+                m2Dst="3" m2Amt="0.5185937881469727" lfo2Retrig="0" ampR="0.0"
+                ampD="7.703115463256836" ampS="1.0"/>
+      </INSTRUMENT>
+    </GENERATOR>
+    <GENERATOR id="5330c42ef9774273b360b274131f3f86" name="Kick Designer 4"
+               type="gabber-kick">
+      <PATTERNS>
+        <PATTERN id="3bf29118d8d64ee0b0bf0102f91c29c6" name="Ki1" lengthBeats="8.0">
+          <NOTE start="0.0" length="1.0" pitch="44" velocity="100"/>
+          <NOTE start="4.0" length="1.0" pitch="48" velocity="100"/>
+          <NOTE start="2.5" length="1.0" pitch="32" velocity="100"/>
+          <NOTE start="6.5" length="1.0" pitch="37" velocity="100"/>
+          <NOTE start="7.0" length="1.0" pitch="39" velocity="100"/>
+          <NOTE start="7.5" length="0.5" pitch="41" velocity="100"/>
+        </PATTERN>
+        <PATTERN id="89b21af49b6a4f19bd5a4fe20050503e" name="Ki2" lengthBeats="16.0">
+          <NOTE start="0.0" length="1.0" pitch="44" velocity="100"/>
+          <NOTE start="4.0" length="1.0" pitch="48" velocity="100"/>
+          <NOTE start="2.5" length="1.0" pitch="32" velocity="100"/>
+          <NOTE start="6.5" length="1.0" pitch="37" velocity="100"/>
+          <NOTE start="7.0" length="1.0" pitch="39" velocity="100"/>
+          <NOTE start="7.5" length="0.5" pitch="41" velocity="100"/>
+          <NOTE start="8.0" length="0.25" pitch="44" velocity="100"/>
+          <NOTE start="12.0" length="1.0" pitch="48" velocity="100"/>
+          <NOTE start="10.5" length="0.5" pitch="32" velocity="100"/>
+          <NOTE start="14.5" length="1.0" pitch="37" velocity="100"/>
+          <NOTE start="15.0" length="1.0" pitch="39" velocity="100"/>
+          <NOTE start="15.5" length="0.5" pitch="41" velocity="100"/>
+          <NOTE start="7.75" length="0.25" pitch="43" velocity="100"/>
+          <NOTE start="9.5" length="0.25" pitch="44" velocity="100"/>
+          <NOTE start="10.75" length="0.25" pitch="44" velocity="100"/>
+          <NOTE start="11.0" length="0.25" pitch="32" velocity="100"/>
+          <NOTE start="11.75" length="0.25" pitch="47" velocity="100"/>
+          <NOTE start="8.25" length="0.25" pitch="32" velocity="100"/>
+          <NOTE start="15.25" length="0.25" pitch="48" velocity="100"/>
+        </PATTERN>
+        <PATTERN id="2b0167a9a8b846df8eb639940d43157c" name="Ki3" lengthBeats="4.0">
+          <NOTE start="0.0" length="0.25" pitch="44" velocity="100"/>
+        </PATTERN>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carveGabberKick" base="55.0" sweep="180.0" pitchDecay="0.012"
+                attack="0.0" duration="0.2783483027920212" click="0.22" noise="0.12"
+                gain="0.0" normalize="1" stages="[{&quot;enabled&quot;: true, &quot;startFreq&quot;: 650.0, &quot;endFreq&quot;: 1400.0, &quot;startGain&quot;: 12.0, &quot;endGain&quot;: -6.0, &quot;q&quot;: 1.0, &quot;drive&quot;: 12.0, &quot;mix&quot;: 0.85, &quot;output&quot;: -3.0, &quot;shape&quot;: &quot;Soft Clip&quot;, &quot;points&quot;: [[-1.0, -0.98661429815143], [-0.75, -0.954045260179949], [-0.5, -0.848283639957513], [-0.25, -0.554599722349382], [0.0, 0.0], [0.25, 0.554599722349382], [0.5, 0.848283639957513], [0.75, 0.954045260179949], [1.0, 0.98661429815143]]}, {&quot;enabled&quot;: true, &quot;startFreq&quot;: 180.0, &quot;endFreq&quot;: 320.0, &quot;startGain&quot;: 7.0, &quot;endGain&quot;: 3.0, &quot;q&quot;: 1.0, &quot;drive&quot;: 7.0, &quot;mix&quot;: 0.75, &quot;output&quot;: -3.0, &quot;shape&quot;: &quot;Hard Clip&quot;, &quot;points&quot;: [[-1.0, -1.0], [-0.75, -1.0], [-0.5, -1.0], [-0.25, -1.0], [0.0, 0.0], [0.25, 1.0], [0.5, 1.0], [0.75, 1.0], [1.0, 1.0]]}]"/>
+      </INSTRUMENT>
+      <EFFECTS>
+        <EFFECT id="757506e1c60047f9a528cf88c17ed59a" type="reverb">
+          <PLUGIN type="carveReverb" roomSize="0.0950625091791153" wet="0.1373802125453949"/>
+        </EFFECT>
+        <EFFECT id="5bd90e004304470d88b8c6476be2304b" type="carveLimiter">
+          <PLUGIN type="carveLimiter" ceilingDb="-3.870000600814819" releaseMs="10.0"/>
+        </EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="3f2e932cab1441faa5325ad9de959dda" name="Drum Synth 5" type="drum-synth"
+               solo="0">
+      <PATTERNS>
+        <PATTERN id="533ee8f24002457ab2dca0fccee78b2b" name="Dr1" lengthBeats="8.0">
+          <NOTE start="0.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="0.3333333333333333" length="0.3333333333333333" pitch="42"
+                velocity="100"/>
+          <NOTE start="0.6666666666666666" length="0.3333333333333333" pitch="42"
+                velocity="100"/>
+          <NOTE start="1.0" length="0.3333333333333333" pitch="42" velocity="100"/>
+          <NOTE start="1.333333333333333" length="0.3333333333333333" pitch="42"
+                velocity="100"/>
+          <NOTE start="1.666666666666667" length="0.3333333333333333" pitch="42"
+                velocity="100"/>
+          <NOTE start="2.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="2.5" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="3.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="3.5" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="5.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="5.5" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="6.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="6.5" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="7.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="7.5" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="4.0" length="0.125" pitch="42" velocity="100"/>
+          <NOTE start="4.125" length="0.125" pitch="42" velocity="100"/>
+          <NOTE start="4.25" length="0.125" pitch="42" velocity="100"/>
+          <NOTE start="4.375" length="0.125" pitch="42" velocity="100"/>
+          <NOTE start="4.5" length="0.125" pitch="42" velocity="100"/>
+          <NOTE start="4.75" length="0.125" pitch="42" velocity="100"/>
+          <NOTE start="2.0" length="0.125" pitch="39" velocity="100"/>
+          <NOTE start="6.0" length="0.125" pitch="39" velocity="100"/>
+          <NOTE start="0.75" length="0.125" pitch="38" velocity="32"/>
+          <NOTE start="0.875" length="0.125" pitch="38" velocity="32"/>
+          <NOTE start="1.5" length="0.125" pitch="38" velocity="100"/>
+          <NOTE start="3.75" length="0.125" pitch="38" velocity="32"/>
+          <NOTE start="3.875" length="0.125" pitch="38" velocity="32"/>
+          <NOTE start="4.5" length="0.125" pitch="38" velocity="100"/>
+          <NOTE start="5.25" length="0.125" pitch="38" velocity="34"/>
+          <NOTE start="5.75" length="0.125" pitch="38" velocity="34"/>
+          <NOTE start="6.5" length="0.125" pitch="38" velocity="107"/>
+        </PATTERN>
+        <PATTERN id="dfee869666de4a84acadbf059eb798c3" name="Dr2" lengthBeats="8.0">
+          <NOTE start="6.5" length="0.5" pitch="38" velocity="100"/>
+          <NOTE start="7.0" length="0.5" pitch="38" velocity="100"/>
+          <NOTE start="7.5" length="0.5" pitch="38" velocity="100"/>
+          <NOTE start="0.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="1.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="2.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="3.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="4.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="5.0" length="0.25" pitch="42" velocity="100"/>
+          <NOTE start="6.0" length="0.25" pitch="42" velocity="100"/>
+        </PATTERN>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carveDrumSynth" clapDecay="0.02812977321445942"/>
+      </INSTRUMENT>
+      <EFFECTS>
+        <EFFECT id="67e3f0da048e4585afd9d2de93c51aa7" type="carveSaturation">
+          <PLUGIN type="carveSaturation" outputDb="-9.5" driveDb="8.792000770568848"
+                  tone="-0.007781267166137695"/>
+        </EFFECT>
+        <EFFECT id="dfb70f06d6d8490992fd3418d1c586d5" type="carveLimiter">
+          <PLUGIN type="carveLimiter" ceilingDb="-3.393187522888184" releaseMs="10.0"/>
+        </EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="832db216971a43bc9021659143ac2c10" name="Modelled Voice (JP) 6"
+               type="vocal-model" volumeDb="-5.111805438995361">
+      <PATTERNS>
+        <PATTERN id="e1fb67c2d0154b97ac71680dd4182cc8" name="Mo1" lengthBeats="16.0">
+          <NOTE start="0.0" length="1.0" pitch="64" velocity="100" lyric="&#12422;"/>
+          <NOTE start="1.0" length="0.5" pitch="60" velocity="100" lyric="&#12368;"/>
+          <NOTE start="1.5" length="0.5" pitch="64" velocity="100" lyric="&#12428;"/>
+          <NOTE start="2.0" length="0.5" pitch="62" velocity="100" lyric="&#12398;"/>
+          <NOTE start="3.0" length="0.5" pitch="62" velocity="100" lyric="&#12416;"/>
+          <NOTE start="3.5" length="0.5" pitch="64" velocity="100" lyric="&#12371;"/>
+          <NOTE start="4.0" length="1.0" pitch="65" velocity="100" lyric="&#12358;"/>
+          <NOTE start="5.0" length="1.0" pitch="64" velocity="100" lyric="&#12395;"/>
+          <NOTE start="6.0" length="0.5" pitch="57" velocity="100" lyric="&#12431;"/>
+          <NOTE start="8.0" length="0.5" pitch="60" velocity="100" lyric="&#12412;"/>
+          <NOTE start="9.0" length="0.5" pitch="57" velocity="100" lyric="&#12383;"/>
+          <NOTE start="9.5" length="0.5" pitch="60" velocity="100" lyric="&#12385;"/>
+          <NOTE start="10.0" length="0.5" pitch="59" velocity="100" lyric="&#12398;"/>
+          <NOTE start="11.0" length="0.5" pitch="59" velocity="100" lyric="&#12400;"/>
+          <NOTE start="11.5" length="0.5" pitch="60" velocity="100" lyric="&#12375;&#12423;"/>
+          <NOTE start="12.0" length="0.5" pitch="62" velocity="100" lyric="&#12364;"/>
+          <NOTE start="13.0" length="1.0" pitch="60" velocity="100" lyric="&#12354;"/>
+          <NOTE start="14.0" length="0.5" pitch="64" velocity="100" lyric="&#12427;"/>
+          <NOTE start="8.5" length="0.5" pitch="60" velocity="100" lyric="&#12367;"/>
+        </PATTERN>
+        <PATTERN id="65b594c223094c8284b5ed8212c7000a" name="Mo2" lengthBeats="16.0">
+          <NOTE start="0.0" length="1.0" pitch="64" velocity="100" lyric="&#12393;"/>
+          <NOTE start="1.0" length="0.5" pitch="60" velocity="100" lyric="&#12375;"/>
+          <NOTE start="1.5" length="0.5" pitch="64" velocity="100" lyric="&#12390;"/>
+          <NOTE start="2.0" length="0.5" pitch="62" velocity="100" lyric="&#12418;"/>
+          <NOTE start="3.0" length="0.5" pitch="62" velocity="100" lyric="&#12363;"/>
+          <NOTE start="3.5" length="0.5" pitch="64" velocity="100" lyric="&#12360;"/>
+          <NOTE start="4.0" length="1.0" pitch="65" velocity="100" lyric="&#12426;"/>
+          <NOTE start="5.0" length="1.0" pitch="64" velocity="100" lyric="&#12383;"/>
+          <NOTE start="6.0" length="0.5" pitch="57" velocity="100" lyric="&#12356;"/>
+          <NOTE start="8.0" length="1.0" pitch="60" velocity="100" lyric="&#12363;"/>
+          <NOTE start="9.0" length="0.5" pitch="57" velocity="100" lyric="&#12425;"/>
+          <NOTE start="9.5" length="0.5" pitch="60" velocity="100" lyric="&#12384;"/>
+          <NOTE start="10.0" length="0.5" pitch="59" velocity="100" lyric="&#12434;"/>
+          <NOTE start="11.0" length="0.5" pitch="59" velocity="100" lyric="&#12363;"/>
+          <NOTE start="11.5" length="0.5" pitch="60" velocity="100" lyric="&#12360;"/>
+          <NOTE start="12.0" length="0.5" pitch="62" velocity="100" lyric="&#12373;"/>
+          <NOTE start="13.0" length="1.0" pitch="60" velocity="100" lyric="&#12394;"/>
+          <NOTE start="14.0" length="0.5" pitch="64" velocity="100" lyric="&#12365;&#12419;"/>
+          <NOTE start="14.5" length="0.5" pitch="67" velocity="100"/>
+          <NOTE start="15.0" length="0.5" pitch="65" velocity="100"/>
+          <NOTE start="15.5" length="0.5" pitch="64" velocity="100"/>
+        </PATTERN>
+        <PATTERN id="c2df999baf2e4bd1be6781cf68fe3b3f" name="Mo3" lengthBeats="16.0">
+          <NOTE start="0.0" length="1.5" pitch="69" velocity="100" lyric="&#12362;&#12356;"/>
+          <NOTE start="1.5" length="0.5" pitch="71" velocity="100" lyric="&#12375;"/>
+          <NOTE start="4.0" length="1.5" pitch="71" velocity="100" lyric="&#12435;"/>
+          <NOTE start="5.5" length="1.5" pitch="72" velocity="100" lyric="&#12434;"/>
+          <NOTE start="8.0" length="1.5" pitch="72" velocity="100" lyric="&#12409;"/>
+          <NOTE start="9.5" length="1.0" pitch="74" velocity="100" lyric="&#12424;"/>
+          <NOTE start="12.0" length="1.5" pitch="76" velocity="100" lyric="&#12358;"/>
+          <NOTE start="13.5" length="1.5" pitch="77" velocity="100" lyric="&#12424;"/>
+          <NOTE start="2.5" length="0.5" pitch="64" velocity="100" lyric="&#12422;"/>
+          <NOTE start="3.0" length="0.5" pitch="68" velocity="100" lyric="&#12358;"/>
+          <NOTE start="3.5" length="0.5" pitch="69" velocity="100" lyric="&#12399;"/>
+          <NOTE start="7.5" length="0.5" pitch="69" velocity="100" lyric="&#12383;"/>
+          <NOTE start="10.5" length="0.5" pitch="71" velocity="100" lyric="&#12373;"/>
+          <NOTE start="11.0" length="0.5" pitch="68" velocity="100" lyric="&#12417;"/>
+          <NOTE start="11.5" length="0.5" pitch="64" velocity="100" lyric="&#12385;&#12419;"/>
+        </PATTERN>
+        <PATTERN id="22ef17942cc643d18ac57a010c909e24" name="Mo4" lengthBeats="16.0">
+          <NOTE start="0.0" length="1.5" pitch="69" velocity="100" lyric="&#12393;"/>
+          <NOTE start="1.5" length="0.5" pitch="71" velocity="100" lyric="&#12363;"/>
+          <NOTE start="4.0" length="1.5" pitch="71" velocity="100" lyric="&#12363;"/>
+          <NOTE start="5.5" length="1.5" pitch="72" velocity="100" lyric="&#12394;"/>
+          <NOTE start="8.0" length="1.5" pitch="72" velocity="100" lyric="&#12425;"/>
+          <NOTE start="9.5" length="1.0" pitch="74" velocity="100" lyric="&#12375;"/>
+          <NOTE start="12.0" length="1.5" pitch="76" velocity="100" lyric="&#12375;"/>
+          <NOTE start="13.5" length="1.5" pitch="77" velocity="100" lyric="&#12390;"/>
+          <NOTE start="2.5" length="0.5" pitch="64" velocity="100" lyric="&#12373;"/>
+          <NOTE start="3.0" length="0.5" pitch="68" velocity="100" lyric="&#12373;"/>
+          <NOTE start="3.5" length="0.5" pitch="69" velocity="100" lyric="&#12420;"/>
+          <NOTE start="7.5" length="0.5" pitch="69" velocity="100" lyric="&#12367;"/>
+          <NOTE start="10.5" length="0.5" pitch="71" velocity="100" lyric="&#12434;"/>
+          <NOTE start="11.0" length="0.5" pitch="68" velocity="100" lyric="&#12422;"/>
+          <NOTE start="11.5" length="0.5" pitch="64" velocity="100" lyric="&#12427;"/>
+        </PATTERN>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carveVocalModel" vibrato="0.8879687786102295" strength="2.0"
+                speed="0.7872916460037231" vibratoRate="6.788281440734863" tractLength="10.5"
+                breath="1.850812554359436" fold="0.6979062557220459" resonance="1.693062663078308"
+                pharynx="0.5547007918357849" twang="0.1794999986886978" throat="0.5"
+                clarity="0.7996078133583069"/>
+      </INSTRUMENT>
+      <EFFECTS>
+        <EFFECT id="0e0829b6c9084e249ab12192d430200e" type="compressor">
+          <PLUGIN type="carveCompressor" threshold="0.1215208768844604" ratio="0.3379211127758026"/>
+        </EFFECT>
+        <EFFECT id="d5f564d49a2e4cfabce077d40dff76ab" type="reverb">
+          <PLUGIN type="carveReverb" roomSize="0.2821406424045563" wet="0.121786467730999"/>
+        </EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="8a69c964eb3044d89b708db07ec135e2" name="Wavetable Synth 7"
+               type="wavetable" pan="0.777718722820282" volumeDb="-7.320404052734375">
+      <PATTERNS>
+        <PATTERN id="40a3a3b9a58c488b8ac06c0714ae5f5d" name="Wa1" lengthBeats="8.0">
+          <NOTE start="0.0" length="2.0" pitch="53" velocity="95"/>
+          <NOTE start="0.5" length="1.5" pitch="64" velocity="95"/>
+          <NOTE start="0.75" length="1.25" pitch="65" velocity="95"/>
+          <NOTE start="1.25" length="0.75" pitch="69" velocity="95"/>
+          <NOTE start="2.0" length="2.0" pitch="52" velocity="83"/>
+          <NOTE start="4.0" length="2.0" pitch="57" velocity="83"/>
+          <NOTE start="6.0" length="2.0" pitch="58" velocity="83"/>
+          <NOTE start="2.5" length="1.5" pitch="71" velocity="100"/>
+          <NOTE start="2.75" length="1.25" pitch="68" velocity="100"/>
+          <NOTE start="3.25" length="0.75" pitch="65" velocity="100"/>
+          <NOTE start="3.5" length="0.5" pitch="62" velocity="100"/>
+          <NOTE start="4.5" length="1.25" pitch="64" velocity="100"/>
+          <NOTE start="4.75" length="1.25" pitch="65" velocity="100"/>
+          <NOTE start="5.25" length="1.25" pitch="69" velocity="100"/>
+          <NOTE start="5.5" length="0.5" pitch="72" velocity="100"/>
+          <NOTE start="5.75" length="0.5" pitch="76" velocity="100"/>
+          <NOTE start="6.5" length="0.5" pitch="65" velocity="100"/>
+          <NOTE start="6.75" length="0.5" pitch="70" velocity="100"/>
+          <NOTE start="7.0" length="0.5" pitch="74" velocity="100"/>
+          <NOTE start="7.25" length="0.5" pitch="72" velocity="100"/>
+          <NOTE start="7.5" length="0.5" pitch="77" velocity="100"/>
+          <NOTE start="7.75" length="0.25" pitch="76" velocity="100"/>
+        </PATTERN>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carveWavetable" m1Src="1" env2A="0.0" env2R="0.0" m1Amt="1.0"
+                m1Dst="1" aPos="0.100765623152256" aTable="33" ampA="0.04667945206165314"
+                ampS="0.0" ampR="0.0" ampD="0.1618365347385406"/>
+      </INSTRUMENT>
+    </GENERATOR>
+    <GENERATOR id="e47168588714456595e5d860da03adaf" name="Modelled Voice (JP) 7"
+               type="vocal-model" volumeDb="-12.99554252624512" pan="0.1556250005960464">
+      <PATTERNS>
+        <PATTERN id="32f01060068f4dffb5e0d111cfd6f52b" name="Mo1" lengthBeats="16.0">
+          <NOTE start="0.0" length="1.5" pitch="64" velocity="100" lyric="&#12362;&#12356;"/>
+          <NOTE start="1.5" length="0.5" pitch="68" velocity="100" lyric="&#12375;"/>
+          <NOTE start="4.0" length="1.5" pitch="68" velocity="100" lyric="&#12435;"/>
+          <NOTE start="5.5" length="1.5" pitch="69" velocity="100" lyric="&#12434;"/>
+          <NOTE start="8.0" length="1.5" pitch="69" velocity="100" lyric="&#12409;"/>
+          <NOTE start="9.5" length="1.0" pitch="71" velocity="100" lyric="&#12424;"/>
+          <NOTE start="12.0" length="1.5" pitch="72" velocity="100" lyric="&#12358;"/>
+          <NOTE start="13.5" length="1.5" pitch="74" velocity="100" lyric="&#12424;"/>
+        </PATTERN>
+        <PATTERN id="05cd954e06794dd4b9a3ad3a3a67356c" name="Mo2" lengthBeats="8.0">
+          <NOTE start="2.0" length="0.5" pitch="62" velocity="100" lyric="&#12393;"/>
+          <NOTE start="2.5" length="0.5" pitch="64" velocity="100" lyric="&#12371;"/>
+          <NOTE start="3.0" length="0.5" pitch="62" velocity="100" lyric="&#12391;"/>
+          <NOTE start="3.5" length="0.5" pitch="64" velocity="100" lyric="&#12418;"/>
+          <NOTE start="4.0" length="1.0" pitch="62" velocity="100" lyric="&#12394;"/>
+          <NOTE start="5.0" length="0.5" pitch="60" velocity="100" lyric="&#12356;"/>
+        </PATTERN>
+        <PATTERN id="a9a0046e098c4b67b9e3f9ae32eec51a" name="Mo3" lengthBeats="8.0"/>
+      </PATTERNS>
+      <INSTRUMENT>
+        <PLUGIN type="carveVocalModel"/>
+      </INSTRUMENT>
+      <EFFECTS>
+        <EFFECT id="36aca260c8884d79b268e57b59e19570" type="chorus">
+          <PLUGIN type="carveChorus" depthMs="10.0" width="0.7171249985694885"/>
+        </EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+  </GENERATORS>
+  <PLAYLIST>
+    <CLIP id="f9d36e7d016943d4af4e4848c55bb02f" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="3bf29118d8d64ee0b0bf0102f91c29c6" start="16.0"/>
+    <CLIP id="f36db2db431d4826a28efe6905eacec4" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="3bf29118d8d64ee0b0bf0102f91c29c6" start="24.0"/>
+    <CLIP id="c2608f6aaf7440d996e6f50c6f83cdb3" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="16.0"/>
+    <CLIP id="f07f1c0ded8a40b9bbc9cf0d90959bbd" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="24.0"/>
+    <CLIP id="9556dce5d1ed400480414570c9b7654a" generatorId="832db216971a43bc9021659143ac2c10"
+          patternId="e1fb67c2d0154b97ac71680dd4182cc8" start="16.0"/>
+    <CLIP id="413b3626953748c59c51a3d72bf38dca" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="48.0"/>
+    <CLIP id="15466a783ee649b5a5abd9964ba56b9e" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="56.0"/>
+    <CLIP id="ae6d658e02c8460883d941c9e9c0515c" generatorId="5c6ca9610ba14674bcbda1ef792d9d15"
+          patternId="60cf5249eedb4be5b8f095d254b46001" start="48.0"/>
+    <CLIP id="77cb23530a16403a9407b9e8ca3274f4" generatorId="5c6ca9610ba14674bcbda1ef792d9d15"
+          patternId="60cf5249eedb4be5b8f095d254b46001" start="56.0"/>
+    <CLIP id="bdb663cdf5f2424cb02060ff914d9eea" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="3bf29118d8d64ee0b0bf0102f91c29c6" start="32.0"/>
+    <CLIP id="937228e653274f1e884ea0e8c9c099f7" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="3bf29118d8d64ee0b0bf0102f91c29c6" start="40.0"/>
+    <CLIP id="42f35c736edb47bca132cf2a0992af99" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="32.0"/>
+    <CLIP id="b1dbfd36de7c4156937408938095f1d5" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="40.0"/>
+    <CLIP id="a216e25ed1664194b0d5548b6176cd01" generatorId="832db216971a43bc9021659143ac2c10"
+          patternId="65b594c223094c8284b5ed8212c7000a" start="32.0"/>
+    <CLIP id="10c9c10ac51743bd88ac3cdb23084603" generatorId="8a69c964eb3044d89b708db07ec135e2"
+          patternId="40a3a3b9a58c488b8ac06c0714ae5f5d" start="16.0"/>
+    <CLIP id="ce3ee5d44733429eaa468263aa07d46c" generatorId="8a69c964eb3044d89b708db07ec135e2"
+          patternId="40a3a3b9a58c488b8ac06c0714ae5f5d" start="24.0"/>
+    <CLIP id="110e8d2b0c6644de99100bcdc43c46ea" generatorId="832db216971a43bc9021659143ac2c10"
+          patternId="c2df999baf2e4bd1be6781cf68fe3b3f" start="48.0"/>
+    <CLIP id="16ccdf37b97f46b78a419ed7e236b2f4" generatorId="8a69c964eb3044d89b708db07ec135e2"
+          patternId="40a3a3b9a58c488b8ac06c0714ae5f5d" start="32.0"/>
+    <CLIP id="70eac3b9ab384194ae51cb0700d16092" generatorId="8a69c964eb3044d89b708db07ec135e2"
+          patternId="40a3a3b9a58c488b8ac06c0714ae5f5d" start="40.0"/>
+    <CLIP id="200c543e42234cc0a365143a1521fc46" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="64.0"/>
+    <CLIP id="bf96586e4d94423c8493a54d4babc865" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="533ee8f24002457ab2dca0fccee78b2b" start="72.0"/>
+    <CLIP id="157eea3b7dd8464c9f4718ade9c9f796" generatorId="832db216971a43bc9021659143ac2c10"
+          patternId="22ef17942cc643d18ac57a010c909e24" start="64.0"/>
+    <CLIP id="e74eb3d43dcd471cac4e6f27822f2a63" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="89b21af49b6a4f19bd5a4fe20050503e" start="48.0"/>
+    <CLIP id="6d115d8e05994b80a508a10cb60cee06" generatorId="5c6ca9610ba14674bcbda1ef792d9d15"
+          patternId="60cf5249eedb4be5b8f095d254b46001" start="64.0"/>
+    <CLIP id="66227e1c828b47bba221ea4fd5f30a0c" generatorId="5c6ca9610ba14674bcbda1ef792d9d15"
+          patternId="60cf5249eedb4be5b8f095d254b46001" start="72.0"/>
+    <CLIP id="4c4d5358ccda472ca5b95edf2beecadc" generatorId="e47168588714456595e5d860da03adaf"
+          patternId="32f01060068f4dffb5e0d111cfd6f52b" start="48.0"/>
+    <CLIP id="741c95db285d47eaaee31edeee3e1d7e" generatorId="e47168588714456595e5d860da03adaf"
+          patternId="05cd954e06794dd4b9a3ad3a3a67356c" start="28.0"/>
+    <CLIP id="92efd84510074ffeb542ebc69aa1277f" generatorId="c1a5fe7104054643bd0d333b4a514235"
+          patternId="0524574ffb5b4c6aafba0196f1c1ec17" start="0.0"/>
+    <CLIP id="55e30503cdfd4b97b3aed020fcfef6e2" generatorId="c1a5fe7104054643bd0d333b4a514235"
+          patternId="0524574ffb5b4c6aafba0196f1c1ec17" start="4.0"/>
+    <CLIP id="5154923394824fb1a24eba7ed6766c14" generatorId="c1a5fe7104054643bd0d333b4a514235"
+          patternId="0524574ffb5b4c6aafba0196f1c1ec17" start="8.0"/>
+    <CLIP id="dc8b1b4c856548ae9fabc5d694ad8158" generatorId="c1a5fe7104054643bd0d333b4a514235"
+          patternId="0524574ffb5b4c6aafba0196f1c1ec17" start="12.0"/>
+    <CLIP id="3a78d813e4d449a3ac319e3c65ace260" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="3bf29118d8d64ee0b0bf0102f91c29c6" start="0.0"/>
+    <CLIP id="ad8377c86fdf4a21b8bb83ecc420ef82" generatorId="5330c42ef9774273b360b274131f3f86"
+          patternId="3bf29118d8d64ee0b0bf0102f91c29c6" start="8.0"/>
+    <CLIP id="0f0b27d5d4594c95908ce975295cd1de" generatorId="3f2e932cab1441faa5325ad9de959dda"
+          patternId="dfee869666de4a84acadbf059eb798c3" start="8.0"/>
+  </PLAYLIST>
+  <MASTER>
+    <EFFECTS>
+      <EFFECT id="a6854e3847714c64aa64a66cd04c6657" type="carveMultibandLimiter">
+        <PLUGIN type="carveMultibandLimiter" lowGainDb="6.277499198913574" midGainDb="5.485499382019043"
+                highGainDb="1.920374393463135"/>
+      </EFFECT>
+    </EFFECTS>
+  </MASTER>
+</SONG>

@@ -1,24 +1,31 @@
 name: Build Linux
 
-# The Linux build, as a downloadable tar.gz. Like the Windows workflow: run by
-# hand from the Actions tab, on a pushed version tag, and on a PR that changes
-# the packaging -- a full build is too slow to add to every PR, and test.yml
-# already checks the code itself on each one.
+# The Linux build, as a downloadable tar.gz: by hand from the Actions tab, on a
+# pushed version tag, and on every push or PR that changes what it compiles or
+# how it is packaged.
+#
+# On every push because it finds what a Mac build hides. There the JUCE modules
+# are precompiled and included ahead of every source (CARVE_USE_PCH,
+# CMakeLists.txt, src/JucePch.h), so a forgotten #include still builds; here
+# there is no PCH. GCC's -Wshadow and JUCE functions that only Apple's systems
+# have fail here too.
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    # GitHub does not apply the paths to a tag: every version tag builds.
     tags: ['v*']
-  pull_request:
-    paths:
+    paths: &paths
       - .github/workflows/build-linux.yml
       - scripts/package-linux.sh
-      # The video encoder, which only the Linux build runs.
-      - src/export/VideoEncoder.h
-      - src/export/VideoEncoderCommon.*
-      - src/export/VideoEncoderFfmpeg.cpp
-      - src/export/FfmpegVideoPlan.*
       - scripts/check-video-file.sh
-      - tests/VideoExportCheck.*
+      - src/**
+      - tests/**
+      - carve-core/include/**
+      - CMakeLists.txt
+      - patches/**
+  pull_request:
+    paths: *paths
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

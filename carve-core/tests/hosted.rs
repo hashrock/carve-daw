@@ -368,8 +368,8 @@ fn playing_on_after_a_stop_releases_what_it_strikes() {
 
 /// Playback tells a hosted instrument where each block is in the song:
 /// straight on, then after a seek, then across a loop's jump (a block that
-/// wraps is located at its start; the next at the loop's start plus what
-/// played past the jump).
+/// wraps is rendered in two, the second located at the loop's start; the
+/// next block at what played past the jump).
 fn located_as_playback_jumps() {
     use carve_core::player::{self, Arrangement};
 
@@ -390,7 +390,7 @@ fn located_as_playback_jumps() {
     block(&mut player);
     block(&mut player);
     block(&mut player);
-    assert_eq!(*LOCATED.lock().unwrap(), [0, 512, 10_000, 1000, 1512, 1424]);
+    assert_eq!(*LOCATED.lock().unwrap(), [0, 512, 10_000, 1000, 1512, 1000, 1424, 1000]);
     drop(player);
     controller.collect_garbage();
 }

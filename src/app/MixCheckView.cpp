@@ -8,6 +8,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include "Fonts.h"
+#include "PhoneLayout.h"
 
 namespace carve::app
 {
@@ -452,6 +453,21 @@ void MixCheckView::paintTonal (juce::Graphics& g, juce::Rectangle<int> area) con
 std::vector<juce::Rectangle<int>> MixCheckView::bandTabs() const
 {
     std::vector<juce::Rectangle<int>> out;
+    // On a phone the title and all three do not fit on the line: the tabs,
+    // which say what the curves are, have it to themselves.
+    if (PhoneLayout::appliesTo (getWidth()))
+    {
+        auto row = timelineArea().reduced (12, 0).removeFromTop (28);
+        const auto count = (int) std::size (lowBands);
+        const auto w = (row.getWidth() - 4 * (count - 1)) / count;
+        for (int b = 0; b < count; ++b)
+        {
+            out.push_back (row.removeFromLeft (w));
+            row.removeFromLeft (4);
+        }
+        return out;
+    }
+
     auto title = timelineArea().reduced (12, 4).removeFromTop (20);
     title.removeFromLeft (150);
     const auto font = uiFont (12.0f);
@@ -519,7 +535,8 @@ void MixCheckView::paintTimeline (juce::Graphics& g, juce::Rectangle<int> area) 
     auto title = area.removeFromTop (20);
     g.setFont (uiFont (13.0f, juce::Font::bold));
     g.setColour (juce::Colours::white.withAlpha (0.55f));
-    g.drawText (TRANS ("Low end over time").toUpperCase(), title, juce::Justification::bottomLeft);
+    if (! PhoneLayout::appliesTo (getWidth()))
+        g.drawText (TRANS ("Low end over time").toUpperCase(), title, juce::Justification::bottomLeft);
 
     const auto tabs = bandTabs();
     g.setFont (uiFont (12.0f));
@@ -529,7 +546,7 @@ void MixCheckView::paintTimeline (juce::Graphics& g, juce::Rectangle<int> area) 
         g.setColour (juce::Colours::white.withAlpha (on ? 0.16f : 0.05f));
         g.fillRoundedRectangle (tabs[b].toFloat().reduced (0.0f, 1.0f), 4.0f);
         g.setColour (juce::Colours::white.withAlpha (on ? 0.95f : 0.55f));
-        g.drawText (bandName (lowBands[b]), tabs[b], juce::Justification::centred, false);
+        g.drawFittedText (bandName (lowBands[b]), tabs[b], juce::Justification::centred, 1);
     }
     g.setFont (uiFont (11.0f));
     g.setColour (juce::Colours::white.withAlpha (0.4f));

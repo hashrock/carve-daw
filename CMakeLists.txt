@@ -440,8 +440,10 @@ set(CARVE_CORE_SOURCES
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/VisualSampler.h
+    src/model/VisualNotes.h
     src/model/GeneratorTypes.cpp
     src/model/VisualSampler.cpp
+    src/model/VisualNotes.cpp
     src/visual/Flipbook.h
     src/visual/Flipbook.cpp
     src/visual/FlipbookImport.h
@@ -451,7 +453,11 @@ set(CARVE_CORE_SOURCES
     src/visual/MediaCache.h
     src/visual/MediaCache.cpp
     src/visual/VisualRenderer.h
+    src/visual/SongOverlays.h
+    src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
+    src/visual/SongOverlays.cpp
+    src/visual/Spectrum.cpp
     src/model/DemoSong.h
     src/model/DemoSong.cpp
     src/model/SampleSongs.h
@@ -631,6 +637,15 @@ juce_add_binary_data(carve-instrument-data
         # Dictionary, as the web-voice prototype's tools/build-en-dict.mjs
         # writes it (see THIRD_PARTY_NOTICES.txt).
         assets/voice/en-dict.txt)
+
+# The sample songs made in the app rather than built in code, compiled in
+# (src/model/SampleSongs.cpp).
+juce_add_binary_data(carve-sample-songs
+    HEADER_NAME CarveSampleSongs.h
+    NAMESPACE CarveSampleSongs
+    SOURCES
+        assets/songs/upstream.carve
+        assets/songs/beyond-dusk.carve)
 
 # JUCE, compiled once. JUCE modules hand their .cpp files to whatever links
 # them, so the app, carve-render and carve-sync-tests would each compile them
@@ -1046,6 +1061,7 @@ target_link_libraries(carve-core
         carve-kernels
         carve-instrument-data
     PRIVATE
+        carve-sample-songs
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 carve_link_iconv(carve-core)
@@ -1226,6 +1242,9 @@ juce_add_gui_app(carve
     # in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
     TARGETED_DEVICE_FAMILY "2"
+    # An iPhone is held upright: its layout (PhoneLayout.h) goes by a narrow
+    # screen, and on its side there is no height for either layout.
+    IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
                              UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     REQUIRES_FULL_SCREEN TRUE
@@ -1294,6 +1313,7 @@ target_sources(carve PRIVATE
     src/app/PhoneScreen.h
     src/app/WindowHost.h
     src/app/WindowTabs.h
+    src/app/WindowTabsSettings.h
     src/app/GeneratorSplit.h
     src/app/GeneratorSplitLayout.h
     src/app/KnobFlow.h
@@ -1588,10 +1608,7 @@ target_compile_definitions(carve-render PRIVATE
     CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2"
     # Where the references for the carve-core checks' scenarios are kept
     # (rendered by the engine the app played through before carve-core).
-    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json"
-    # The scenarios that sound a little different off Apple, read there in
-    # place of the shared ones (tests/CoreReferences.cpp, offApple).
-    CARVE_CORE_REFERENCES_OTHER_OS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references-other-os.json")
+    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
@@ -1674,11 +1691,14 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
+        src/model/VisualNotes.cpp
         src/visual/Flipbook.cpp
         src/visual/FlipbookImport.cpp
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/SongOverlays.cpp
+        src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp
@@ -1732,6 +1752,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/KoreanTests.cpp
         tests/VisualSamplerTests.cpp
         tests/VisualLayerTests.cpp
+        tests/VisualOverlayTests.cpp
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
@@ -1848,6 +1869,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # the playlist's row names (TrackPanelTests.cpp).
         # Where a loop turns round, over the real transport bar.
         tests/LoopTempoTests.cpp
+        tests/LoadFailureTests.cpp
         tests/TransportTraceReplay.cpp
         src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
@@ -1860,6 +1882,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        tests/PatternLengthTests.cpp
         src/app/PhoneLayout.cpp
         src/app/SampleBrowser.cpp
         src/app/SoundLibrary.cpp
@@ -2012,6 +2035,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/AppSettings.cpp
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
+        src/app/AnalyzerWindow.cpp
+        src/plugins/MasterAnalyzerKernel.cpp   # what it reads
+        src/plugins/ReferencePlayer.cpp
         src/app/LayoutPage.cpp
         src/app/EffectPreviewGraphs.cpp   # Foresight's pictures
         src/app/EqualiserGraph.cpp
@@ -2045,6 +2071,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split
         src/model/VisualSampler.cpp
+        src/model/VisualNotes.cpp
         src/model/SampleSongs.cpp
         src/model/DemoSong.cpp
         src/visual/Flipbook.cpp
@@ -2052,6 +2079,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/SongOverlays.cpp
+        src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp
@@ -2100,6 +2129,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_link_libraries(carve-playground PRIVATE
         carve-playground-juce
         carve-kernels
+        carve-sample-songs
         juce::juce_recommended_warning_flags)
     carve_link_iconv(carve-playground)
     carve_strict_warnings(carve-playground)
@@ -2129,9 +2159,11 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_precompile_headers(carve-wavetable-host PRIVATE
         <juce_gui_basics/juce_gui_basics.h>
         <juce_audio_utils/juce_audio_utils.h>)
+    # The kernels first: GNU ld takes from a static library only what is
+    # already wanted, and here only the kernels want JUCE's FFT.
     target_link_libraries(carve-wavetable-host PRIVATE
-        carve-playground-juce
         carve-kernels
+        carve-playground-juce
         juce::juce_recommended_warning_flags)
     carve_strict_warnings(carve-wavetable-host)
 endif()

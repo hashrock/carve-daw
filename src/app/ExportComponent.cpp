@@ -20,6 +20,7 @@ namespace
     const juce::Colour dimTextColour { 0xff9a9aa4 };
     const juce::Colour okColour { 0xff4fc27a };
     const juce::Colour errorColour { 0xffe0704f };
+    const juce::Colour warningColour { 0xffe0b050 };
 
     // Offered when the format allows them. Anything above this is a niche
     // choice that only makes the menu longer.
@@ -181,7 +182,7 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
                                        "whether or not mastering mode is on"));
     masteringButton.onClick = [this] { refreshOptions(); };
 
-    styleLabel (masteringNoteLabel, juce::Colour (0xffe0b050), fonts::small);
+    styleLabel (masteringNoteLabel, warningColour, fonts::small);
     masteringNoteLabel.setJustificationType (juce::Justification::topLeft);
 
     styleLabel (summaryLabel, dimTextColour, fonts::small);
@@ -1108,6 +1109,14 @@ void ExportComponent::setToldRendering (bool rendering)
 
     if (onRenderingChanged != nullptr)
         onRenderingChanged (rendering, masteringButton.getToggleState());
+}
+
+void ExportComponent::setLeftOut (const juce::StringArray& tracks)
+{
+    const auto notice = tracks.isEmpty() ? juce::String()
+                                         : TRANS ("Will not be in the file: <tracks>").replace ("<tracks>", tracks.joinIntoString ("; "));
+    if (statusLabel.getText() == std::exchange (leftOutNotice, notice))
+        setStatus (notice, warningColour);
 }
 
 void ExportComponent::setStatus (const juce::String& text, juce::Colour colour)

@@ -35,6 +35,14 @@ public:
             device->process (audio);
     }
 
+    // The device comes back at another rate, as one does when the system's
+    // sound settings change.
+    void setRate (double rate)
+    {
+        if (auto* device = dynamic_cast<Device*> (devices.getCurrentAudioDevice()))
+            device->setRate (rate);
+    }
+
 private:
     struct Device final : juce::AudioIODevice
     {
@@ -94,7 +102,15 @@ private:
                                                         audio.getNumSamples(), {});
         }
 
-        const double rate;
+        void setRate (double newRate)
+        {
+            auto* was = callback;
+            stop();
+            rate = newRate;
+            start (was);
+        }
+
+        double rate;
         const int block;
         bool isOpenNow = false;
         juce::CriticalSection lock;

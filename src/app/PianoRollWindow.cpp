@@ -1,3 +1,4 @@
+#include "PatternLengthPanel.h"
 #include "PianoRollWindow.h"
 #include "KeyNames.h"
 #include "Shortcuts.h"
@@ -95,7 +96,7 @@ void QuantisePanel::resized()
 }
 
 LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readingToUse, int numNotesToFill,
-             const juce::String& whichNotes)
+             const juce::String& whichNotes, int hostWidth)
     : reading (readingToUse), numNotes (numNotesToFill)
 {
     header.setText (TRANS ("Lyrics for <notes>").replace ("<notes>", whichNotes), juce::dontSendNotification);
@@ -145,7 +146,10 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
     for (auto* c : std::initializer_list<juce::Component*> { &header, &editor, &hint, &count, &applyButton, &cancelButton })
         addAndMakeVisible (c);
 
-    setSize (460, 260);
+    // A phone is narrower than the panel would like to be; the call-out adds
+    // its border either side.
+    constexpr int callOutBorder = 20;
+    setSize (juce::jlimit (240, 460, hostWidth - 2 * callOutBorder), forTouch (260, 280));
 }
 
 LyricsPanel::~LyricsPanel()
@@ -174,6 +178,26 @@ void LyricsPanel::visibilityChanged()
 void LyricsPanel::resized()
 {
     auto area = getLocalBounds().reduced (10);
+
+    if (isTouchUi)
+    {
+        // The keyboard on the screen comes up over the panel's lower half, so
+        // the buttons are at the top and what can be done without at the foot.
+        constexpr int buttonWidth = 84;
+        auto top = area.removeFromTop (touchTarget::button);
+        applyButton.setBounds (top.removeFromRight (buttonWidth));
+        top.removeFromRight (6);
+        cancelButton.setBounds (top.removeFromRight (buttonWidth));
+        top.removeFromRight (6);
+        header.setBounds (top);
+        area.removeFromTop (6);
+
+        hint.setBounds (area.removeFromBottom (54));   // three lines, where it is narrow
+        count.setBounds (area.removeFromBottom (24));
+        editor.setBounds (area);
+        return;
+    }
+
     header.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
 
@@ -814,6 +838,8 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
             pattern->setLengthBeats (beats, &undoManager);
     };
 
+    ruler.onLengthTapped = [this] (juce::Rectangle<int> handle) { showLengthPanel (getLocalArea (&ruler, handle)); };
+
     gridHeader.setFont (uiFont (fonts::small));
     gridHeader.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
     gridHeader.setText (TRANS ("Grid"), juce::dontSendNotification);
@@ -1218,6 +1244,7 @@ void PianoRollContent::setCompact (bool shouldBeCompact)
     gridHeader.setVisible (! compact);
     quantiseButton.setVisible (! compact);
     updatePhonemeStrips();
+    updateLengthUnit();
     resized();
 }
 
@@ -1702,7 +1729,7 @@ void PianoRollContent::showLyricsPanel()
                                              : TRANS ("all <notes>")).replace ("<notes>", notesText (numTargets));
 
     auto panel = std::make_unique<LyricsPanel> (pianoRoll.getLyricText (targets), pianoRoll.getLyricReading(),
-                                                numTargets, whichNotes);
+                                                numTargets, whichNotes, getWidth());
     const juce::Component::SafePointer<PianoRollContent> safe (this);
 
     panel->onPreview = [safe, targets] (const std::vector<juce::String>& lyrics)
@@ -1816,7 +1843,36 @@ void PianoRollContent::updateLengthUnit()
     if (varies)
         label << TRANS (", bars vary");
 
+    // A phone has room for the bars alone.
+    if (compact && wholeBars)
+        label = (barCount == 1 ? TRANS ("<n> bar") : TRANS ("<n> bars")).replace ("<n>", juce::String (barCount));
+
     ruler.setLengthLabel (label);
+
+    if (isTouchUi)
+        pianoRoll.setEndRoom ((int) std::ceil (ruler.getLengthHandleWidth()) + 8);
+}
+
+void PianoRollContent::showLengthPanel (std::optional<juce::Rectangle<int>> pointAt)
+{
+    if (! pattern)
+        return;
+
+    const juce::Component::SafePointer<PianoRollContent> safe (this);
+
+    auto panel = std::make_unique<PatternLengthPanel> (
+        [safe] { return safe != nullptr && safe->pattern ? safe->pattern->getLengthBeats() / safe->getBeatsPerBar() : 0.0; },
+        [safe] (double bars)
+        {
+            if (safe == nullptr || ! safe->pattern)
+                return;
+
+            // As the handle does it: notes past a shorter end stay in the pattern.
+            safe->undoManager.beginNewTransaction();
+            safe->pattern->setLengthBeats (bars * safe->getBeatsPerBar(), &safe->undoManager);
+        });
+
+    juce::CallOutBox::launchAsynchronously (std::move (panel), pointAt.value_or (getLocalBounds().withHeight (toolbarHeight())), this);
 }
 
 void PianoRollContent::updateToolStrip()

@@ -174,6 +174,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onExport = [this] { openExport(); };
     addChildComponent (windowTabs);
+    AppSettings::get().addChangeListener (this);   // Settings > Windows
     windowTabs.onWindowsChanged = [this]
     {
         windowTabs.setVisible (windowTabs.hasWindows());
@@ -213,7 +214,15 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onAboutToPlay = [this]
     {
         if (devices.getDeviceManager().getCurrentAudioDevice() != nullptr)
+        {
+            // Not the song on screen: what was in the way may be gone by now.
+            if (corePlayback != nullptr && corePlayback->getLoadError().isNotEmpty())
+            {
+                retryCorePlayback();
+                return corePlayback->hasSong();
+            }
             return true;
+        }
 
         showTransientMessage (TRANS ("No audio output device, so nothing can be heard"), TRANS ("Settings..."),
                               [this] { openSettings(); });
@@ -312,7 +321,12 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     playlist.onNewFlipbook = [this] (const juce::String& generatorId, double startBeat, double lengthBeats)
     {
         if (auto generator = song.findGenerator (generatorId))
-            generatorController->newFlipbook (*generator, startBeat, lengthBeats);
+        {
+            if (generator->showsPictures())
+                generatorController->newFlipbook (*generator, startBeat, lengthBeats);
+            else
+                generatorController->newOverlayClip (*generator, startBeat, lengthBeats);
+        }
     };
 
     clipProperties.onEditFlipbook = [this] (const juce::File& file)
@@ -365,7 +379,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     addAndMakeVisible (transportBar->getTransportStrip());
 
     if (isTouchUi)
-        addAndMakeVisible (transportBar->getModeRow());
+        playlist.setToolbarLead (transportBar->getPlayModeSwitch());
 
     addChildComponent (detailsPane);
     detailsPane.onPutAway = [this] { setPropertiesShown (false); };
@@ -437,6 +451,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
 MainComponent::~MainComponent()
 {
+    AppSettings::get().removeChangeListener (this);
     song.state.removeListener (this);
     transportBar->getTransport().stop();
     // Before the song whose plugins it plays, and before the bar stops
@@ -456,6 +471,8 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // stuck in the old one would sound on in the new.
     if (corePlayback != nullptr)
         corePlayback->startOver();
+    shownLoadError.clear();   // said of the old song; the new one's is news
+    shownLeftOut.clear();
 
     // The transport outlives the song: without this the
     // new song opens wherever the last one was stopped, often past its end.
@@ -583,6 +600,7 @@ bool MainComponent::startCorePlayback()
         return false;
     }
 
+    corePlayback->onLoaded = [this] { corePlaybackLoaded(); };
     coreTransport = std::make_unique<CoreTransport> (*corePlayback);
     transportBar->getTransport().use (coreTransport.get());
     // Keys sound through carve-core, and a recording follows its playhead.
@@ -614,8 +632,7 @@ void MainComponent::reloadCorePlayback()
     // How the user listens -- Pattern mode, mastering: carve-core reads the
     // song and what LiveSync keeps beside it. (An export, the one time the
     // mastering differs, suspends the playback.)
-    if (! corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, coreMonitors }))
-        juce::Logger::writeToLog ("carve-core playback: " + error);
+    corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, coreMonitors });
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
     if (perf::enabled())
@@ -626,6 +643,30 @@ void MainComponent::reloadCorePlayback()
         perf::record ("core.reload.prepare", times.prepare);
         perf::record ("core.reload.replace", times.replace);
     }
+}
+
+void MainComponent::corePlaybackLoaded()
+{
+    const auto& leftOut = corePlayback->getSkipped();
+    if (exportWindow != nullptr)
+        exportWindow->setLeftOut (leftOut);
+    if (leftOut != std::exchange (shownLeftOut, leftOut) && ! leftOut.isEmpty())
+        showTransientMessage (TRANS ("Not heard: <tracks>").replace ("<tracks>", leftOut.joinIntoString ("; ")));
+
+    const auto error = corePlayback->getLoadError();
+    if (error == std::exchange (shownLoadError, error) || error.isEmpty())
+        return;
+
+    juce::Logger::writeToLog ("carve-core playback: " + error);
+    const auto text = corePlayback->hasSong() ? TRANS ("The latest changes are not heard: <error>")
+                                              : TRANS ("The song cannot be played: <error>");
+    showTransientMessage (text.replace ("<error>", error), TRANS ("Retry"), [this] { retryCorePlayback(); });
+}
+
+void MainComponent::retryCorePlayback()
+{
+    shownLoadError.clear();
+    reloadCorePlayback();
 }
 
 void MainComponent::checkForMissingMedia()
@@ -906,7 +947,7 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
 {
     // A video track has no instrument and no patterns: everything about it
     // is on the playlist and in the clip panel, so there is no window to open.
-    if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
+    if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisual())
         return;
 
     if (generatorWindow == nullptr)
@@ -1239,11 +1280,27 @@ void MainComponent::timerCallback()
         phoneRoll->setPlayheadBeat (patternBeatOfPlayhead (songBeat), follow);
 }
 
+bool MainComponent::windowsGoInTabs() const
+{
+    return phone || (isTouchUi && AppSettings::get().getBoolValue (windowsInTabsSettingKey, false));
+}
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (windowTabs.isActive() != windowsGoInTabs())
+        resized();
+}
+
 void MainComponent::resized()
 {
+    // The main window changes size when the iPad is turned; the others are
+    // brought along.
+    keepWindowsOnScreen();
+
     songDropOverlay.setBounds (getLocalBounds());
 
     setPhoneLayout (PhoneLayout::appliesTo (getWidth()));
+    windowTabs.setActive (windowsGoInTabs());
 
     if (phone)
     {
@@ -1262,8 +1319,7 @@ void MainComponent::resized()
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
     const auto panes = SongPanes::layOut ({ .area = area, .browser = browserSlide, .details = detailsSlide, .stripWidth = stripWidth,
-                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()),
-                                            .modeRowHeight = TransportBar::modeRowHeight });
+                                            .stripHeight = transportBar->getTransportStripHeight (area.getWidth()) });
     area = panes.playlist;
 
     browser.setBounds (panes.browser);
@@ -1274,11 +1330,8 @@ void MainComponent::resized()
     // background runs over them.
     strip.setBounds (panes.stripInToolbar && windowTabs.isWindowUp() ? panes.strip.withWidth (panes.playlist.getWidth()) : panes.strip);
     playlist.setToolbarInset (panes.stripInToolbar ? stripWidth : 0);
-    playlist.setGapUnderToolbar (panes.stripInToolbar ? TransportBar::modeRowHeight : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
-    transportBar->getModeRow().setBounds (panes.modeRow);
-    transportBar->getModeRow().toFront (false);
 
     detailsAreDrawer = panes.detailsAreDrawer;
 
@@ -1354,17 +1407,13 @@ void MainComponent::layOutForPhone()
     const auto places = PhoneLayout::layOut ({ .area = getLocalBounds(),
                                                .topBarHeight = transportBar->getHeightForWidth (getWidth()),
                                                .tabsHeight = windowTabs.hasWindows() ? WindowTabs::preferredHeight : 0,
-                                               .modeRowHeight = TransportBar::modeRowHeight,
-                                               .windowUp = windowTabs.isWindowUp(),
                                                .details = detailsSlide });
     auto& strip = transportBar->getTransportStrip();
 
     windowTabs.setBounds (places.tabs);
     windowTabs.setWindowArea (localAreaToGlobal (places.window));
     transportBar->setBounds (places.topBar);
-    transportBar->getModeRow().setBounds (places.modeRow);
     playlist.setToolbarInset (0);
-    playlist.setGapUnderToolbar (0);
     playlistViewport.setBounds (places.view);
     playlist.hostViewportResized();
     phoneRoll->setBounds (places.view);

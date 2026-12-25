@@ -41,7 +41,7 @@ std::vector<juce::String> namesShownAt (const std::vector<VisualHit>& hits, doub
 TEST_CASE ("A video track is a generator with no sound, pads or patterns", "[visual]")
 {
     Fixture f;
-    CHECK (f.visual.isVisualSampler());
+    CHECK (f.visual.showsPictures());
     CHECK (! f.visual.hasPads());
     CHECK (! f.visual.playsPatterns());
     CHECK (! f.visual.makesSound());

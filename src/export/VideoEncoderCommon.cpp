@@ -39,9 +39,41 @@ const juce::Image& FrameRenderer::render (int frameIndex)
     if (job.paint != nullptr)
         job.paint (g, area, seconds);
     else
-        visual::renderFrame (g, area, job.scene, seconds, visual::getSharedMediaCache());
+    {
+        const auto spectrum = job.scene.showsSpectrumAt (seconds) ? spectrumOf (seconds) : visual::SpectrumLevels {};
+        visual::renderFrame (g, area, job.scene, seconds, visual::getSharedMediaCache(), &spectrum);
+    }
 
     return canvas;
+}
+
+visual::SpectrumLevels FrameRenderer::spectrumOf (double seconds)
+{
+    if (! soundLookedFor)
+    {
+        soundLookedFor = true;
+        formats.registerBasicFormats();
+        sound.reset (formats.createReaderFor (job.audioFile));
+    }
+
+    if (sound == nullptr)
+        return {};
+
+    // The last window centred on the frame, so a hit shows as it is heard.
+    // Outside the file reads as silence.
+    constexpr auto count = visual::spectrumSamplesNeeded;
+    const auto end = (juce::int64) ((seconds - job.startSeconds) * sound->sampleRate) + visual::spectrumWindow / 2;
+    juce::AudioBuffer<float> samples (2, count);
+    samples.clear();
+    sound->read (&samples, 0, count, end - count, true, true);
+
+    if (sound->numChannels > 1)
+    {
+        samples.applyGain (0.5f);
+        samples.addFrom (0, 0, samples, 1, 0, count);
+    }
+
+    return visual::spectrumAt (samples.getReadPointer (0), count, sound->sampleRate);
 }
 
 MixdownReader::MixdownReader (const juce::File& file)

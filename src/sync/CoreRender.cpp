@@ -1383,18 +1383,33 @@ bool CoreExport::renderNext()
 }
 
 //==============================================================================
-std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, double sampleRate, juce::String& error,
-                                                     bool mastering)
+CoreAnalysis::Request CoreAnalysis::request (const model::Song& song, double sampleRate, bool mastering)
 {
+    Request r;
+    r.song = song;
+    r.sampleRate = sampleRate;
+    r.coreSong = std::make_shared<const CoreSong> (toCoreSong (song, sampleRate, { {}, mastering }, r.skipped));
+    return r;
+}
+
+// The song's singers have just prepared their notes (toCoreSong), and a
+// render started before they are synthesised has holes where they go.
+bool CoreAnalysis::singersReady (const Request& r, int timeoutMs)
+{
+    return r.song == std::nullopt || waitForVoiceRenders (*r.song, timeoutMs);
+}
+
+std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const Request& r, juce::String& error)
+{
+    if (r.song == std::nullopt || r.coreSong == nullptr)
+        return nullptr;
+
     std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
-    pointHostAt (analysis->host->host, song, sampleRate, false);
-    const auto coreSong = toCoreSong (song, sampleRate, { {}, mastering }, analysis->skipped);
-    // The song's singers have just prepared their notes (toCoreSong), and a
-    // render started before they are synthesised has holes where they go.
-    waitForVoiceRenders (song, 300000);
+    pointHostAt (analysis->host->host, *r.song, r.sampleRate, false);
+    analysis->skipped = r.skipped;
 
     char err[512] {};
-    const auto handed = handOver (coreSong, error);
+    const auto handed = handOver (*r.coreSong, error);
     if (handed == nullptr)
         return nullptr;
     analysis->handle = carve_analysis_new_song (handed.get(), &analysis->host->table, err, sizeof (err));
@@ -1406,6 +1421,14 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, do
     return analysis;
 }
 
+std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, double sampleRate, juce::String& error,
+                                                     bool mastering)
+{
+    const auto r = request (song, sampleRate, mastering);
+    singersReady (r, 300000);
+    return prepare (r, error);
+}
+
 CoreAnalysis::CoreAnalysis() : host (std::make_unique<CoreHost>()) {}
 
 CoreAnalysis::~CoreAnalysis()
@@ -1413,10 +1436,13 @@ CoreAnalysis::~CoreAnalysis()
     carve_analysis_free (handle);
 }
 
-std::optional<juce::String> CoreAnalysis::run (juce::String& error)
+std::optional<juce::String> CoreAnalysis::run (juce::String& error, const std::atomic<std::int32_t>* cancel)
 {
+    static_assert (sizeof (std::atomic<std::int32_t>) == sizeof (std::int32_t)
+                   && std::atomic<std::int32_t>::is_always_lock_free);
     char err[512] {};
-    auto* json = carve_analysis_run (handle, err, sizeof (err));
+    auto* json = carve_analysis_run (handle, cancel != nullptr ? reinterpret_cast<const std::int32_t*> (cancel) : nullptr,
+                                     err, sizeof (err));
     if (json == nullptr)
     {
         error = err;
@@ -1732,8 +1758,43 @@ void CorePlayback::close()
 
 bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, const Listening& listenTo)
 {
-    song = songToPlay;
-    listening = listenTo;
+    wantedSong = songToPlay;
+    wantedListening = listenTo;
+    const bool taken = handSongOver (error);
+    loadError = taken ? juce::String() : error.isNotEmpty() ? error : juce::String ("carve-core refused the song");
+
+    // What plays on is an earlier version of this song, never the document
+    // that was open before it.
+    if (! taken && otherDocument)
+        unload();
+    otherDocument = false;
+
+    if (onLoaded)
+        onLoaded();
+    return taken;
+}
+
+void CorePlayback::unload()
+{
+    const auto at = getPositionBeat();
+    stop();
+    loadedTempo.reset();
+    sentLoop.reset();
+    skipped.clear();
+    if (engine == nullptr)
+        return;
+
+    CoreSong nothing;
+    nothing.sampleRate = rate;
+    juce::String error;
+    if (const auto handed = handOver (nothing, error))
+        carve_engine_load_song (engine, handed.get(), nullptr, 0);
+    setPositionBeat (at);   // where the next song starts
+}
+
+bool CorePlayback::handSongOver (juce::String& error)
+{
+    const auto& songToPlay = *wantedSong;
     if (engine == nullptr)
     {
         error = "carve-core is not running";
@@ -1748,7 +1809,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
         return now - std::exchange (started, now);
     };
     LoadTimes times;
-    const auto coreSong = toCoreSong (songToPlay, rate, listening, left, &clipCache);
+    const auto coreSong = toCoreSong (songToPlay, rate, wantedListening, left, &clipCache);
     host->host.hostedToReset.clear();   // of a load that failed
     pointHostAt (host->host, songToPlay, rate, true);
     times.convert = lap();
@@ -1791,6 +1852,12 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
 
 void CorePlayback::startOver()
 {
+    letGoOfInstances();
+    otherDocument = true;
+}
+
+void CorePlayback::letGoOfInstances()
+{
     timerCallback();   // guide notes let go into the song they were played in
     // Kernels kept for a song loaded again are matched by model id: a copy
     // of this document has the same ids, and would play on with this one's
@@ -1803,7 +1870,7 @@ void CorePlayback::startOver()
 
 void CorePlayback::resetSound()
 {
-    startOver();
+    letGoOfInstances();
     host->host.resetHosted = true;
 }
 
@@ -1943,20 +2010,23 @@ void CorePlayback::handleAsyncUpdate()
     const auto at = getPositionBeat();
     const bool wasPlaying = playing;
     close();
-    juce::String error;
-    if (! open (newRate, error))
-    {
-        DBG ("carve-core playback: " << error);
-        return;
-    }
     // A new engine: it has no song and no loop until this gives it both.
     loadedTempo.reset();
     sentLoop.reset();
     movedTo = at;
-    if (song)
-        load (*song, error, listening);
-    if (wasPlaying)
+    juce::String error;
+    const bool opened = open (newRate, error);
+    renderedBeforeMove = carve_engine_position (engine);
+    // Loaded even with no engine: that fails, and says so (onLoaded).
+    const bool loaded = wantedSong && load (model::Song (*wantedSong), error, Listening (wantedListening));
+    if (! opened)
+        juce::Logger::writeToLog ("carve-core playback: " + error);
+
+    // With nothing to play, the transport would run on in silence.
+    if (wasPlaying && loaded)
         play();
+    else if (wasPlaying)
+        stop();
 }
 
 void CorePlayback::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,

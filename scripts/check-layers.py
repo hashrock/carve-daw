@@ -63,6 +63,7 @@ EXCEPTIONS = {
     ("src/visual/VisualRenderer.h", "src/model/VisualSampler.h"):
         "the renderer builds its scene from model::Song (VisualScene::build); "
         "splitting the scene from the model is a design change of its own",
+    ("src/visual/VisualRenderer.h", "src/model/VisualNotes.h"): "the same: the notes a piano roll layer draws",
     **{("src/RenderMain.cpp", f"tests/{name}"): "V5: the renderer's --check-* modes live in tests/"
        for name in ["SignalPathChecks.h", "DuckerCheck.h", "ReinitialiseCheck.h", "DryReplayCheck.h", "WavetableAnalysis.h",
                     "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h", "UtauMemoryBench.h",

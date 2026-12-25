@@ -442,6 +442,26 @@ namespace
         return firstOf (bank, aliases, midi);
     }
 
+    // A TABI bank starts a phrase on the consonant alone ("- n", then "na"),
+    // where others have the whole syllable ("- na"). Only for a start that
+    // is not from silence already, so a bank of the others sings as it did.
+    juce::String leadInOf (const Voicebank& bank, const Syllable& s, const juce::String& start, int midi)
+    {
+        if (start.startsWithChar ('-'))
+            return {};
+
+        const juce::String consonant (onsetNames[(size_t) s.onset]), glide (vowels[(size_t) s.vowel].glide);
+        Names aliases;
+
+        if (glide.isNotEmpty() && start.startsWith (consonant + glide))
+            aliases.add ("- " + consonant + glide);
+
+        if (consonant.isNotEmpty())
+            aliases.add ("- " + consonant);
+
+        return firstOf (bank, aliases, midi);
+    }
+
     // How the ms before a syllable's start are shared out, when there is
     // room. The way into the next consonant is given as long as that one's
     // own recording needs to keep all of its lead-in: UTAU lets a lead-in
@@ -516,6 +536,11 @@ std::vector<arpasing::NotePhones> phonesFor (const Voicebank& bank, const std::v
             // Nothing recorded for it: a hole the length of its notes.
             if (start.isEmpty())
                 continue;
+
+            // Ahead of the note, as an English word's first consonants are.
+            if (i == 0)
+                if (const auto leadIn = leadInOf (bank, s, start, midi); leadIn.isNotEmpty())
+                    placed.push_back ({ phoneOf (leadIn), sung.note, sung.startMs - leadFor (bank, start, midi) });
 
             placed.push_back ({ phoneOf (start), sung.note, sung.startMs });
 

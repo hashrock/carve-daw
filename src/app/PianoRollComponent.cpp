@@ -201,9 +201,15 @@ juce::Viewport* PianoRollComponent::getViewport() const
     return findParentComponentOfClass<juce::Viewport>();
 }
 
+void PianoRollComponent::setEndRoom (int pixels)
+{
+    if (std::exchange (endRoom, pixels) != pixels)
+        updateSize();
+}
+
 void PianoRollComponent::updateSize()
 {
-    auto width = getKeyboardWidth() + juce::roundToInt (getLengthBeats() * pixelsPerBeat);
+    auto width = getKeyboardWidth() + juce::roundToInt (getLengthBeats() * pixelsPerBeat) + endRoom;
 
     // Zoomed far enough out a short pattern is narrower than the viewport;
     // stay at least as wide as it so the roll's own background, and not the

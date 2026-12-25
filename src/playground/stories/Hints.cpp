@@ -97,6 +97,18 @@ CARVE_STORY ("Song", "TransientMessage")
 {
     story.add ("Text", [] { return std::make_unique<MessageHarness> (TRANS ("No reference track: add one with + Generator > Reference track"), "", 1000); });
     story.add ("With button", [] { return std::make_unique<MessageHarness> (TRANS ("No audio output device, so nothing can be heard"), TRANS ("Settings..."), 1000); });
+    const auto refused = []
+    {
+        return TRANS ("The latest changes are not heard: <error>")
+            .replace ("<error>", "track 'Vocals': /Users/someone/Music/Carve/Samples/take 3.wav: No such file or directory (os error 2)");
+    };
+    const auto leftOut = []
+    {
+        return TRANS ("Not heard: <tracks>").replace ("<tracks>", "Vocals: " + TRANS ("an audio clip whose file cannot be read"));
+    };
+    story.add ("Load refused", [refused] { return std::make_unique<MessageHarness> (refused(), TRANS ("Retry"), 1000); });
+    story.add ("Load refused, narrow", [refused] { return std::make_unique<MessageHarness> (refused(), TRANS ("Retry"), 480); });
+    story.add ("Left out", [leftOut] { return std::make_unique<MessageHarness> (leftOut(), "", 1000); });
     story.add ("Long, narrow", [] { return std::make_unique<MessageHarness> (TRANS ("Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first"), "", 480); });
 }
 

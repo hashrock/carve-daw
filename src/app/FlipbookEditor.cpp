@@ -1719,6 +1719,23 @@ void FlipbookEditor::toggleFullScreen()
         return;
     }
 
+    if (isTouchUi)
+    {
+        // Made as large as the screen, and back.
+        if (boundsBeforeFullScreen.isEmpty())
+        {
+            boundsBeforeFullScreen = window->getBounds();
+            window->setBounds (usableScreenArea());
+        }
+        else
+        {
+            window->setBounds (boundsBeforeFullScreen);
+            boundsBeforeFullScreen = {};
+        }
+
+        return;
+    }
+
     window->setFullScreen (! window->isFullScreen());
 }
 
