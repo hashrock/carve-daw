@@ -22,6 +22,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 select { max-width: 130px; }
 .play { width: 48px; background: var(--accent); border-color: var(--accent); color: #17171b; }
 output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim); min-width: 112px; }
+#singing { color: var(--dim); margin-left: auto; white-space: nowrap; }
 #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #message { margin: 0; padding: 8px 12px; background: #4a2420; }
 #problems { padding: 6px 12px; background: #35302a; border-bottom: 1px solid var(--line); }
@@ -68,6 +69,9 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .sound input[type="number"] { width: 52px; height: 26px; background: #101013; color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
 .sound label span { display: inline-block; min-width: 28px; }
 .sound .slider { width: 90px; }
+.voice { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 14px; max-width: 700px; }
+.voice label { display: flex; flex-direction: column; gap: 3px; color: var(--dim); }
+.voice .slider { width: auto; }
 .sounds .choose { align-self: flex-start; }
 .wave { width: 100%; height: 90px; border-radius: 4px; touch-action: none; cursor: pointer; }
 /* What /play/layout.js and controls.js draw. */

@@ -3,7 +3,8 @@
 // song, and exported; the song played by the page's own player and worklet
 // (www/player.js, www/worklet.js) sounds, moves, stops, seeks, loops, ends and
 // goes on through an edit; a file that is no song is refused and leaves the
-// open one as it was; a song plays the files it is given, and only those.
+// open one as it was; a song plays the files it is given, and only those; a
+// UTAU voicebank is found in a folder, and its notes are sung beside the song.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,7 +83,8 @@ const worklet = new Processor();
 const toWorklet = { postMessage: () => player.heard() };
 worklet.port.onmessage({ data: { port: toWorklet } });
 const errors = [];
-const player = new Player(module, RATE, (m) => toWorklet.onmessage({ data: m }), (m) => errors.push(decode(m.message)));
+let asked = null; // what the UTAU singers are short of
+const player = new Player(module, RATE, (m) => toWorklet.onmessage({ data: m }), (m) => (m.type === "asks" ? (asked = JSON.parse(decode(m.asks))) : errors.push(decode(m.message))));
 player.fill();
 const send = (m) => player.receive(m);
 function run(seconds) {
@@ -199,6 +201,51 @@ const [songBack, toneBack] = await unzip(packed);
 check(songBack.path === "曲/曲.carve" && !decode(await songBack.bytes()).includes("somebody"), "a packed song says where its files were");
 check(Buffer.compare(await toneBack.bytes(), toneFile) === 0, "a packed file is another");
 check(reader.openDocument(await songBack.bytes()) && media.match(view(), []).size === 0 && [...wanted(view()).keys()].join() === "Media/t.wav", "a packed song does not name its file");
+
+// A voicebank, somewhere in a folder, its text half in Shift_JIS.
+const { banksIn, bankNamed, readBank } = await import("./www/voicebank.js");
+const { sing } = await import("./www/sing.js");
+const kana = Uint8Array.of(0x82, 0xa0); // あ
+const aOto = Buffer.concat([kana, encode(".wav="), kana, encode(",100,60,-1200,40,20\r\n")]);
+const vowel = Float32Array.from({ length: RATE * 3 }, (_, i) => [1, 2, 3, 4, 5].reduce((sum, h) => sum + (0.1 / h) * Math.sin(((i >> 1) * h * 220 * 2 * Math.PI) / RATE), 0));
+const bankFiles = [["Banks/声/high/oto.ini", aOto], ["Banks/声/high/あ.wav".normalize("NFD"), new Uint8Array(wav(vowel, RATE))], ["Banks/声/character.txt", encode("name=こえ")], ["Banks/readme.txt", encode("")]].map(([path, bytes]) => ({ path, blob: new Blob([bytes]) }));
+check(banksIn(bankFiles).join() === "Banks/声" && bankNamed(bankFiles, "声") === "Banks/声" && bankNamed(bankFiles, "other") === null, `voicebanks: ${banksIn(bankFiles)}`);
+check(banksIn(bankFiles.filter((f) => !f.path.includes("character"))).join() === "Banks", "a bank without a character.txt");
+const bank = await readBank(bankFiles, "Banks/声");
+check(bank.name === "こえ" && JSON.parse(decode(bank.text)).otos[0][1].startsWith("あ.wav=あ"), `a voicebank's text: ${decode(bank.text)}`);
+const sungSong = fileSong([[row1("a", "utau", '<SOUNDS><SOUND file="/of somebody/声"/></SOUNDS>').replace("<NOTE", '<NOTE lyric="あ"'), clipOf("a")]]);
+check(reader.openDocument(sungSong) && view().rows[0].problems.join() === "files", "a singer does not ask for its voicebank");
+media.clear();
+for (const [key, found] of await media.matchBanks(view(), bankFiles)) media.addBank(key, found);
+check(media.has("/of somebody/声"), "the voicebank is not found by its name");
+const sungOpen = { type: "open", song: sungSong, rows: [encode("a")], loop: null, end: 4 };
+send({ type: "forget" });
+send(sungOpen);
+check(asked.length === 0, "a singer without a voicebank asks for notes");
+send({ type: "file", ...media.message("/of somebody/声") });
+send({ ...sungOpen, type: "update" });
+// The recording as a held key plays it, and the note.
+check(asked.length === 2 && asked.every((a) => a[2] === "high/あ.wav"), `asked for: ${JSON.stringify(asked)}`);
+send({ type: "play" });
+check(peak(run(0.3)) === 0, "a note sounds before it is sung");
+const singer = new Engine(module);
+check((await sing(singer, { name: "x", blob: null, request: encode(asked[0][3]) })).missing, "a recording that is not there is not missed");
+for (const [serial, , path, request] of asked) {
+  const made = await sing(singer, { name: "x", blob: bank.files.get(path), request: encode(request) });
+  check(made.audio && peak(made.audio) > 0.01, `not sung: ${made.error && decode(made.error)}`);
+  send({ type: "sung", serial, sung: made });
+}
+send({ type: "seek", beat: 0 });
+check(peak(run(0.6)) > 0.01, "a note sung is silent");
+send({ ...sungOpen, type: "update" });
+check(asked.length === 0, "a note sung is asked for again");
+send({ type: "stop" });
+
+// English, once the dictionary is there.
+const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
+check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");
+reader.giveDictionary(readFileSync(join(here, "../assets/voice/en-dict.txt")));
+check(reader.openDocument(english) && view().rows[0].problems.length === 0, `English is not sung with its dictionary: ${view().rows[0].problems}`);
 
 console.log(failed ? `${failed} failed` : `OK: ${files.length} songs`);
 process.exit(failed ? 1 : 0);

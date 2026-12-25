@@ -75,14 +75,14 @@ fn what_cannot_be_played_says_why_and_the_song_still_opens() {
         (r#"<GENERATOR id="a" type="sampler"><SOUNDS><SOUND file="/a.wav"/></SOUNDS></GENERATOR>"#, "files"),
         (r#"<GENERATOR id="a" type="soundfont"><SOUNDS><SOUND relPath="a.sf2"/></SOUNDS></GENERATOR>"#, "files"),
         (r#"<GENERATOR id="a" type="sfz"/>"#, "sfz"),
-        (r#"<GENERATOR id="a" type="utau"/>"#, "voicebank"),
+        (r#"<GENERATOR id="a" type="utau"><SOUNDS><SOUND file="/a bank"/></SOUNDS></GENERATOR>"#, "files"),
         (r#"<GENERATOR id="a" type="vocal-model-en"/>"#, "english"),
         (r#"<GENERATOR id="a" type="piano"><MODIFIERS><MODIFIER id="m"><ASSIGN target="pan"/></MODIFIER></MODIFIERS></GENERATOR>"#, "modifiers"),
     ] {
         assert_eq!(problems(generator), [why], "{generator}");
     }
     // Nothing to play is not a problem.
-    for kind in ["piano", "sampler", "drum-sampler", "soundfont", "break", "audio"] {
+    for kind in ["piano", "sampler", "drum-sampler", "soundfont", "break", "utau", "audio"] {
         assert!(problems(&format!(r#"<GENERATOR id="a" type="{kind}"/>"#)).is_empty(), "{kind}");
     }
 }

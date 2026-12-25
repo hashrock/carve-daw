@@ -2,6 +2,8 @@
 // check.mjs. Text goes in and out as UTF-8 bytes: a worklet has no
 // TextEncoder.
 
+const encode = (text) => new TextEncoder().encode(text);
+
 export class Engine {
   constructor(module) {
     this.w = new WebAssembly.Instance(module, {}).exports;
@@ -63,9 +65,11 @@ export class Engine {
     this.app = this.w.wa_new(rate);
   }
   // The files songs name (web/src/files.rs), heard from the next open or
-  // update. `file`: { channels, rate }, or { font } with an SF2's bytes.
+  // update. `file`: { channels, rate }, or { font } with an SF2's bytes,
   forgetFiles() { this.w.wa_files_forget(this.app); }
-  giveFile(key, { channels, rate, font }) {
+  // or { bank } with a voicebank's text (voicebank.js).
+  giveFile(key, { channels, rate, font, bank }) {
+    if (bank) return this.#with(key, (p, n) => this.#with(bank, (q, m) => this.w.wa_file_bank(this.app, p, n, q, m))) === 1;
     if (font) return this.#with(key, (p, n) => this.#with(font, (q, m) => this.w.wa_file_font(this.app, p, n, q, m))) === 1;
     const { length } = channels[0], bytes = this.w.wa_alloc(channels.length * length * 4);
     channels.forEach((samples, c) =>
@@ -74,6 +78,30 @@ export class Engine {
     this.w.wa_dealloc(bytes, channels.length * length * 4);
     return true;
   }
+  // The English dictionary, which every singer of this instance then reads by.
+  giveDictionary(text) { this.#with(text, (p, n) => this.w.wa_dictionary(p, n)); }
+  // Whether a voicebank's text is one: "english" for one that needs the
+  // dictionary, "" for another, null for none (see error()).
+  bankProblem(text) {
+    const at = this.#with(text, (p, n) => this.w.wa_bank_problem(p, n));
+    return at ? new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())) : null;
+  }
+  // The notes the UTAU singers are short of, as JSON's bytes: [serial, bank,
+  // recording, request] each. Made by another instance (below), given here.
+  asks() { return this.#given(this.w.wa_asks(this.app)); }
+  giveSung(serial, { audio, rate, hz }) {
+    const bytes = new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength);
+    this.#with(bytes, (p, n) => this.w.wa_sung(this.app, serial, p, n, rate, hz));
+  }
+
+  // An instance that sings (sing.js).
+  hasRecording(name) { return this.#with(encode(name), (p, n) => this.w.wa_sing_has(p, n)) === 1; }
+  giveRecording(name, file) { return this.#with(encode(name), (p, n) => this.#with(file, (q, m) => this.w.wa_sing_give(p, n, q, m))) === 1; }
+  sing(name, request) {
+    if (!this.#with(encode(name), (p, n) => this.#with(request, (q, m) => this.w.wa_sing(p, n, q, m)))) return null;
+    return { audio: new Float32Array(this.w.memory.buffer, this.w.wa_audio(), this.w.wa_audio_len()).slice(), rate: this.w.wa_audio_rate(), hz: this.w.wa_audio_hz() };
+  }
+
   open(song) { return this.#with(song, (p, n) => this.w.wa_open(this.app, p, n)) === 1; }
   update(song) { return this.#with(song, (p, n) => this.w.wa_update(this.app, p, n)) === 1; }
   key(id, note, velocity) { return this.#with(id, (p, n) => this.w.wa_key(this.app, p, n, note, velocity)) === 1; }

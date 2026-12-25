@@ -3,7 +3,8 @@
 //!   files_song <folder>
 //!
 //! writes files.carve there: a sampler, a drum kit, an SF2 player, break
-//! slicers and audio clips. The sounds are made here: none is in the repository.
+//! slicers and audio clips; and voice.carve, sung by a UTAU voicebank. The
+//! sounds are made here: none is in the repository.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -103,5 +104,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r#"<SONG name="Files" tempo="117"><TEMPOS><TEMPO start="6" bpm="140"/></TEMPOS><TIMESIGS><TIMESIG start="0" numerator="3" denominator="4"/></TIMESIGS><GENERATORS>{rows}</GENERATORS><PLAYLIST>{clips}</PLAYLIST></SONG>"#
     );
     std::fs::write(folder.join("files.carve"), song)?;
+    voice(folder)
+}
+
+/// A second of hiss, then of a vowel: (its formants), 16-bit mono.
+fn syllable(path: &Path, hiss: f64, pitch: f64, formants: [f64; 2]) -> std::io::Result<()> {
+    const RATE: u32 = 44100;
+    let mut noise = 1u32;
+    let mut data = Vec::new();
+    for i in 0..RATE * 3 / 2 {
+        let t = f64::from(i) / f64::from(RATE);
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let harmonic = |h: u32| {
+            let f = pitch * f64::from(h);
+            let near = |formant: f64| (-((f - formant) / 180.0).powi(2)).exp();
+            (0.05 + near(formants[0]) + 0.6 * near(formants[1])) * (std::f64::consts::TAU * f * t).sin()
+        };
+        let sung = if t < 0.1 + hiss { 0.0 } else { (1..16).map(harmonic).sum::<f64>() * 0.12 };
+        let hissed = if t > 0.1 && t < 0.1 + hiss { f64::from(noise >> 16) / 65536.0 * 0.2 - 0.1 } else { 0.0 };
+        data.extend((((sung + hissed) * 32767.0) as i16).to_le_bytes());
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    out.extend(RATE.to_le_bytes());
+    out.extend((RATE * 2).to_le_bytes());
+    out.extend(b"\x02\0\x10\0data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    std::fs::write(path, out)
+}
+
+/// A CVVC bank recorded at two pitches, and one of single sounds for Korean.
+fn voice(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let bank = folder.join("ボイス");
+    for (register, pitch) in [("low", 196.0), ("high", 330.0)] {
+        let inner = bank.join(register);
+        std::fs::create_dir_all(&inner)?;
+        let mut oto = String::new();
+        for (kana, hiss, formants) in [("あ", 0.0, [800.0, 1200.0]), ("か", 0.05, [800.0, 1200.0]), ("い", 0.0, [300.0, 2300.0]), ("さ", 0.12, [800.0, 1200.0])] {
+            syllable(&inner.join(format!("{kana}.wav")), hiss, pitch, formants)?;
+            writeln!(oto, "{kana}.wav={kana}_{register},100,{},-1200,{},{}", 60.0 + hiss * 1000.0, 20.0 + hiss * 1000.0, 15.0 + hiss * 200.0)?;
+        }
+        for (vowel, consonant, file) in [("a", "k", "か"), ("a", "s", "さ"), ("i", "k", "か")] {
+            writeln!(oto, "{file}.wav={vowel} {consonant}_{register},60,80,-160,60,30")?;
+        }
+        std::fs::write(inner.join("oto.ini"), oto)?;
+    }
+    let map: String = (24..108).map(|n: i32| {
+        let name = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][n as usize % 12];
+        format!("{name}{}\t\t{}\n", n / 12 - 1, if n < 62 { "_low" } else { "_high" })
+    }).collect();
+    std::fs::write(bank.join("prefix.map"), map)?;
+
+    let lyrics = ["か", "あ", "さ", "い", "", "か", "ない", "さ"];
+    let notes: String = lyrics.iter().enumerate().map(|(i, lyric)| {
+        // Touching, but for a breath after the fourth; two with settings of
+        // their own, and a chord on the last.
+        let length = if i == 3 { 0.6 } else { 1.0 };
+        let own = ["", r#"singVib="60" singPorta="50""#, r#"singCons="70" singPre="20" singOvl="-10""#][i % 3];
+        format!(r#"<NOTE start="{i}" length="{length}" pitch="{}" velocity="{}" lyric="{lyric}" {own}/>"#, [57, 60, 64, 62, 59, 67, 60, 65][i], 70 + i * 6)
+    }).collect();
+    let drawn = r#"<CTRL kind="pitch" beat="1.5" value="0"/><CTRL kind="pitch" beat="2" value="1.4"/><CTRL kind="pitch" beat="2.6" value="0"/><CTRL kind="dyn" beat="0" value="0"/><CTRL kind="dyn" beat="5" value="-8"/>"#;
+    let row = |id: &str, style: &str| format!(
+        r#"<GENERATOR id="{id}" name="{id}" type="utau" {style}><SOUNDS><SOUND id="1" file="{}"/></SOUNDS><PATTERNS><PATTERN id="p{id}" lengthBeats="8">{notes}<NOTE start="7" length="1" pitch="60" velocity="80" lyric="い"/>{drawn}</PATTERN></PATTERNS></GENERATOR>"#,
+        bank.display()
+    );
+    let words: String = ["hello", "+", "bright", "morning", "+", "[hh ay1]"].iter().enumerate().map(|(i, w)| format!(r#"<NOTE start="{i}" length="1" pitch="{}" velocity="90" lyric="{w}"/>"#, 60 + i * 2)).collect();
+    let english = format!(r#"<GENERATOR id="english" name="english" type="vocal-model-en"><PATTERNS><PATTERN id="penglish" lengthBeats="8">{words}</PATTERN></PATTERNS></GENERATOR>"#);
+    let song = format!(
+        r#"<SONG name="Voice" tempo="121"><TEMPOS><TEMPO start="10" bpm="97"/></TEMPOS><GENERATORS>{}{}{english}</GENERATORS><PLAYLIST><CLIP id="4" generatorId="english" patternId="penglish" start="2"/><CLIP id="1" generatorId="plain" patternId="pplain" start="0" length="17"/><CLIP id="2" generatorId="styled" patternId="pstyled" start="4" offset="1.5" transpose="-4"/><CLIP id="3" generatorId="styled" patternId="pstyled" start="12"/></PLAYLIST></SONG>"#,
+        row("plain", ""),
+        row("styled", r#"voiceGender="20" voiceBreath="70" voiceBrightness="-15" voiceModulation="30" voiceNormalize="40" voiceGain="-3.5" voiceVibrato="35" voiceVibratoRate="6" voicePortamento="70" voiceSnap="25" voiceOvershoot="60" voiceScoop="80""#),
+    );
+    std::fs::write(folder.join("voice.carve"), song)?;
     Ok(())
 }

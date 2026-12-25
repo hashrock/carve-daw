@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 use crate::clips::{Pattern, Placement};
 use crate::files::{key_of, name_of};
 use crate::convert::{Problem, generators, instrument_state};
+use crate::singer::STYLE;
 use crate::tables::{Content, EffectType, GeneratorType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
 use crate::tree::Tree;
@@ -31,6 +32,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
                 "id": g.text("id"),
                 "name": g.text("name"),
                 "type": g.text("type"),
+                "voice": if g.text("type") == "utau" { STYLE.map(|(name, low, high, unset)| json!([name, low, high, unset, g.number(name, unset)])).into() } else { Value::Null },
                 "family": GeneratorType::of(g.text("type")).map_or("instrument", GeneratorType::family),
                 "sings": GeneratorType::of(g.text("type")).is_some_and(|t| matches!(t.content(), Content::Modelled | Content::Voicebank)),
                 "volumeDb": g.float("volumeDb", -6.0),

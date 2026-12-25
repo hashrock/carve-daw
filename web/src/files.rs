@@ -19,6 +19,7 @@ use carve_core::song::Song;
 use serde_json::{Value, json};
 
 use crate::live::LiveTable;
+use crate::singer::Bank;
 use crate::tree::Tree;
 
 /// Past this a file is no loop (BreakPlugin.cpp's loadAudio).
@@ -28,6 +29,7 @@ const LOOP_MAX_SECONDS: f64 = 600.0;
 enum Media {
     Sound(Arc<AudioFile>),
     Font(Rc<Font>),
+    Bank(Rc<Bank>),
 }
 
 #[derive(Default)]
@@ -64,6 +66,12 @@ impl Files {
         Ok(())
     }
 
+    /// A voicebank, from its text (singer.rs).
+    pub fn give_bank(&self, key: &str, text: &str) -> Result<(), String> {
+        self.give(key, Media::Bank(Rc::new(Bank::read(text)?)));
+        Ok(())
+    }
+
     /// For another song.
     pub fn forget(&self) {
         self.held.borrow_mut().clear();
@@ -86,7 +94,14 @@ impl Files {
     fn sound(&self, key: &str) -> Option<Arc<AudioFile>> {
         match self.get(key)? {
             Media::Sound(sound) => Some(sound),
-            Media::Font(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn bank(&self, key: &str) -> Option<Rc<Bank>> {
+        match self.get(key)? {
+            Media::Bank(bank) => Some(bank),
+            _ => None,
         }
     }
 }

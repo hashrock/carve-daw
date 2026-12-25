@@ -10,13 +10,15 @@ use carve_core::instruments::gabber_kick;
 use carve_core::instruments::vocal_model::{lyric, part};
 use carve_core::instruments::wavetable::table;
 use carve_core::mixer::PanLaw;
+use carve_core::singing::english::has_dictionary;
 use carve_core::song::{Bus, Send, Song, TempoChange, Track};
 use serde_json::{Map, Value, json};
 
-use crate::clips::{self, Part, Prepared};
+use crate::clips::{self, Part, Prepared, Singer};
 use crate::files::{Files, key_of};
-use crate::live::{Live, LiveTable};
-use crate::tables::{EffectType, GeneratorType, PluginType, engine_effect_type};
+use crate::live::{Live, LiveTable, Sings};
+use crate::singer::{Style, Voice};
+use crate::tables::{Content, EffectType, GeneratorType, PluginType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
 use crate::tree::Tree;
 
@@ -29,9 +31,7 @@ pub enum Problem {
     Files,
     /// An SFZ is a text of its own to read, which this version does not.
     Sfz,
-    /// A UTAU voicebank.
-    Voicebank,
-    /// English lyrics need the app's dictionary.
+    /// English lyrics are read with the app's dictionary, not given yet.
     English,
     Modifiers,
     /// It listens to a track left out.
@@ -46,7 +46,6 @@ impl Problem {
             Problem::Plugin => "plugin",
             Problem::Files => "files",
             Problem::Sfz => "sfz",
-            Problem::Voicebank => "voicebank",
             Problem::English => "english",
             Problem::Modifiers => "modifiers",
             Problem::Sidechain => "sidechain",
@@ -56,7 +55,7 @@ impl Problem {
 }
 
 /// The instruments this version has no player for.
-const LEFT_OUT: &[(&str, Problem)] = &[("carveSfz", Problem::Sfz), ("carveUtau", Problem::Voicebank)];
+const LEFT_OUT: &[(&str, Problem)] = &[("carveSfz", Problem::Sfz)];
 
 pub struct Converted {
     pub song: Song,
@@ -98,6 +97,7 @@ pub fn convert(song: &Tree, rate: f64, live: &LiveTable) -> Result<Converted, St
     let sounding = song.list("GENERATORS", "GENERATOR").filter(|g| makes_sound(g)).map(|g| g.text("id")).collect();
     let mut c = Converter { song, tempo: Tempo::of(song), rate, live, sounding, problems: Vec::new() };
     let song = c.song()?;
+    live.keep_only(&c.sounding);
     Ok(Converted { song, problems: c.problems })
 }
 
@@ -227,9 +227,13 @@ impl<'a> Converter<'a> {
             problem(*why);
             return silent();
         }
-        if kind.english() {
+        if kind.english() && !has_dictionary() {
             problem(Problem::English);
             return silent();
+        }
+
+        if kind.content() == Content::Voicebank {
+            return self.voicebank(g, kind, name);
         }
 
         let made;
@@ -252,9 +256,36 @@ impl<'a> Converter<'a> {
             self.problems.push((id.into(), String::new(), Problem::Files));
         }
         self.settings(&mut spec, plugin, Some((g, "instrument")), &[], patch);
-        let sings = kind.content() == clips::MODELLED;
-        let live = self.bind(&spec, plugin, name, state, sings)?;
-        let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, &mut |part| plan(part, state, plugin, &live));
+        let sings = kind.content() == Content::Modelled;
+        let live = self.bind(&spec, plugin, name, state, if sings { Sings::Plans { english: kind.english() } } else { Sings::Nothing })?;
+        let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::Modelled(&mut |part| plan(part, state, plugin, &live, kind.english())));
+        Ok((spec, clips))
+    }
+
+    /// A UTAU singer: its voicebank is its generator's one file.
+    fn voicebank(&mut self, g: &Tree, kind: GeneratorType, name: &str) -> Result<(Value, Vec<carve_core::song::Clip>), String> {
+        let id = g.text("id");
+        let mut spec = json!({ "type": "native", "plugin": name, "generator": id });
+        let plugin = PluginType::of(name).ok_or("no singer")?;
+        self.settings(&mut spec, plugin, Some((g, "instrument")), &[], None);
+        let style = Style::of(g);
+        let live = self.live.set(&spec, &[], &[style.gain()], Sings::Snippets);
+        let key = g.list("SOUNDS", "SOUND").next().map_or("", key_of);
+        let bank = self.live.files.bank(key);
+        let problem = match &bank {
+            None if !key.is_empty() => Some(Problem::Files),
+            Some(bank) if bank.is_english() && !has_dictionary() => Some(Problem::English),
+            _ => None,
+        };
+        self.problems.extend(problem.map(|why| (id.into(), String::new(), why)));
+        let (Some(bank), None, Some(snippets)) = (bank, problem, &live.snippets) else {
+            return Ok((spec, clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::None)));
+        };
+        let version = self.live.files.version(key);
+        let mut snippets = snippets.borrow_mut();
+        let mut voice = Voice::new(key, &version, bank, style, &mut snippets, self.live.making());
+        let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::Voicebank(&mut voice));
+        voice.end();
         Ok((spec, clips))
     }
 
@@ -279,7 +310,7 @@ impl<'a> Converter<'a> {
     }
 
     /// The knobs, where the plugin reads them live.
-    fn bind(&self, spec: &Value, plugin: PluginType, name: &str, state: &Tree, sings: bool) -> Result<std::rc::Rc<Live>, String> {
+    fn bind(&self, spec: &Value, plugin: PluginType, name: &str, state: &Tree, sings: Sings) -> Result<std::rc::Rc<Live>, String> {
         let values: Vec<f32> = plugin.params().map(|p| state.number(p.property, p.default) as f32).collect();
         let inputs = carve_web::patch::port_inputs(name, &properties(state))?;
         Ok(self.live.set(spec, &values, &inputs, sings))
@@ -335,7 +366,7 @@ impl<'a> Converter<'a> {
             };
             self.settings(&mut spec, plugin, lanes, &events, None);
             let values: Vec<f32> = plugin.params().map(|p| state.number(p.property, p.default) as f32).collect();
-            self.live.set(&spec, &values, &[], false);
+            self.live.set(&spec, &values, &[], Sings::Nothing);
             out.push(spec);
         }
         out
@@ -550,12 +581,12 @@ fn kick_patch(s: &Tree) -> Result<Value, String> {
 }
 
 /// A sung part, planned (VocalModelSinger::preparePart).
-fn plan(part: Part, state: &Tree, plugin: PluginType, live: &Live) -> Vec<Option<Prepared>> {
+fn plan(part: Part, state: &Tree, plugin: PluginType, live: &Live, english: bool) -> Vec<Option<Prepared>> {
     let silent = part.notes.iter().map(|_| None).collect();
     let Some(plans) = &live.plans else { return silent };
     let knob = |id: &str| plugin.params().find(|p| p.id == id).map_or(0.0, |p| state.float(p.property, p.default));
     let lyrics: Vec<&str> = part.notes.iter().map(|n| n.lyric.trim()).collect();
-    let moras = lyric::read_part(&lyrics, false);
+    let moras = lyric::read_part(&lyrics, english);
     let notes: Vec<part::PartNote> = part
         .notes
         .iter()

@@ -8,6 +8,7 @@ import { Gesture, button, menu } from "./gesture.js";
 import { renderControls } from "./play/controls.js";
 import { effectGraph, loadEffectWasm, valuesOf } from "./play/effects.js";
 import { renderLayout } from "./play/layout.js";
+import { singerEditor, singerShown } from "./singer.js";
 import { playsFiles, soundEditor, soundsShown } from "./sounds.js";
 import { words } from "./words.js";
 
@@ -65,7 +66,7 @@ export class GeneratorPanel {
     // Built again only when there is something else to show, so a knob being
     // turned stays under the pointer.
     const rows = this.host.song()?.rows.map((r) => [r.id, r.name, r.type]);
-    const what = JSON.stringify([this.of, strip?.name, strip?.instrument?.plugin, rows, soundsShown(strip?.row, this.host.media), strip?.chains.map(([, c]) => c.map((e) => [e.id, e.plugin, e.enabled, e.source]))]);
+    const what = JSON.stringify([this.of, strip?.name, strip?.instrument?.plugin, rows, soundsShown(strip?.row, this.host.media), singerShown(strip?.row, this.host.media), strip?.chains.map(([, c]) => c.map((e) => [e.id, e.plugin, e.enabled, e.source]))]);
     if (what === this.shown) return this.editors.forEach((e) => e.refresh());
     const { scrollTop } = this.root, same = this.name === strip?.name;
     this.shown = what;
@@ -82,8 +83,8 @@ export class GeneratorPanel {
       const { instrument } = strip.row;
       const values = () => this.#strip()?.row?.instrument?.values ?? {};
       if (instrument && plugins.has(instrument.plugin)) out.push(this.#plugin(strip.name, instrument.plugin, this.of, null, values, []));
-      else if (playsFiles(strip.row.type)) {
-        const editor = soundEditor(() => this.#strip()?.row ?? strip.row, this.host, this.gesture);
+      else if (playsFiles(strip.row.type) || strip.row.voice) {
+        const editor = (strip.row.voice ? singerEditor : soundEditor)(() => this.#strip()?.row ?? strip.row, this.host, this.gesture);
         this.editors.push(editor);
         out.push(this.#box(strip.name, [], editor.element));
       } else out.push(this.#box(strip.name, [], Object.assign(document.createElement("p"), { textContent: strip.row.family === "audio" ? words.audioRow : words.noKnobs })));

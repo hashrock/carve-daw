@@ -2,21 +2,22 @@
 // page: found by name, decoded here, and handed to what plays. They stay in
 // this browser.
 
+import { bankNamed, banksIn, plain, readBank } from "./voicebank.js";
+
 const encode = (text) => new TextEncoder().encode(text);
-// One name however a system writes it: a Mac's file names take kana apart.
-const plain = (path) => path.replaceAll("\\", "/").normalize("NFC").toLowerCase();
 export const nameOf = (key) => key.split(/[/\\]/).at(-1);
 export const isSound = (name) => /\.(wav|aiff?|aifc|flac|mp3|ogg|m4a|aac|caf|opus)$/i.test(name);
 export const isFont = (name) => /\.sf2$/i.test(name);
 
-// Every file the song names: key → { name, font, rows }.
+// Every file the song names: key → { name, font, bank, rows }. A voicebank is
+// a folder.
 export function wanted(song) {
   const out = new Map();
   for (const row of song.rows) {
-    if (row.type === "sfz" || row.type === "utau" || row.family === "visual") continue;
+    if (row.type === "sfz" || row.family === "visual") continue;
     for (const { key } of [...row.sounds, ...row.clips]) {
       if (!key) continue;
-      if (!out.has(key)) out.set(key, { name: nameOf(key), font: row.type === "soundfont", rows: new Set() });
+      if (!out.has(key)) out.set(key, { name: nameOf(key), font: row.type === "soundfont", bank: row.type === "utau", rows: new Set() });
       out.get(key).rows.add(row.id);
     }
   }
@@ -27,12 +28,37 @@ export class Media {
   // `engine()`: the page's wasm, which reads a WAV as the app does.
   constructor(engine) {
     this.engine = engine;
-    this.held = new Map(); // key → { blob, sound | font, seconds, peaks, presets }
+    this.given = 0;
+    this.held = new Map(); // key → { blob, sound | font, seconds, peaks, presets }, or { bank }
   }
 
   has(key) { return this.held.has(key); }
   get(key) { return this.held.get(key); }
   clear() { this.held.clear(); }
+  // Here, with every recording asked of it.
+  whole(key) { return this.has(key) && !this.held.get(key).bank?.short; }
+
+  // `bank`: { name, text, files } (voicebank.js), or without the files for one
+  // brought back from the browser's copy. Throws when it is none.
+  addBank(key, bank) {
+    const problem = this.engine().bankProblem(bank.text);
+    if (problem === null) throw new Error(new TextDecoder().decode(this.engine().error()));
+    this.held.set(key, { bank: { ...bank, english: problem === "english", short: false, version: ++this.given } });
+  }
+
+  // The song's voicebanks among `files`: [[key, bank]].
+  async matchBanks(song, files) {
+    const missing = [...wanted(song)].filter(([key, w]) => w.bank && !this.whole(key));
+    const out = [];
+    if (!missing.length) return out;
+    for (const [key, { name }] of missing) {
+      const folder = bankNamed(files, name);
+      if (folder !== null) out.push([key, await readBank(files, folder)]);
+    }
+    const all = banksIn(files);
+    if (!out.length && missing.length === 1 && all.length === 1) out.push([missing[0][0], await readBank(files, all[0])]);
+    return out;
+  }
 
   // Reads `blob` as the file the song calls `key`. Throws when it cannot be.
   async add(key, blob) {
@@ -49,7 +75,7 @@ export class Media {
   // The same name decides, then how much of the folders is the same; an only
   // file for an only gap needs neither, but for its kind.
   match(song, files) {
-    const missing = [...wanted(song)].filter(([key]) => !this.has(key));
+    const missing = [...wanted(song)].filter(([key, w]) => !w.bank && !this.has(key));
     const found = new Map();
     for (const [key, { name }] of missing) {
       const parts = plain(key).split("/").reverse();
@@ -71,8 +97,8 @@ export class Media {
 
   // What a player is told: a copy, the page draws from its own.
   message(key) {
-    const { sound, font } = this.held.get(key);
-    return { key: encode(key), ...(font ? { font } : sound) };
+    const { sound, font, bank } = this.held.get(key);
+    return { key: encode(key), ...(bank ? { bank: bank.text } : font ? { font } : sound) };
   }
 }
 

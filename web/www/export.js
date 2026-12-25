@@ -29,12 +29,23 @@ export function wav(samples, rate) {
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
-  self.onmessage = ({ data: { module, song, files, rate } }) => {
-    const engine = new Engine(module);
-    engine.start(rate);
-    for (const f of files) engine.giveFile(f.key, f);
-    const samples = engine.open(song) && engine.export(rate);
-    if (!samples) return self.postMessage({ error: new TextDecoder().decode(engine.error()) });
-    const file = wav(samples, rate);
-    self.postMessage({ file }, [file]);
-  };
+  (() => {
+    let engine = null, rate = 0;
+    const failed = () => self.postMessage({ error: new TextDecoder().decode(engine.error()) });
+    self.onmessage = ({ data }) => {
+      if (data.sung) return engine.giveSung(data.serial, data.sung);
+      if (data.module) {
+        engine = new Engine(data.module);
+        engine.start((rate = data.rate));
+        if (data.dictionary) engine.giveDictionary(data.dictionary);
+        for (const f of data.files) engine.giveFile(f.key, f);
+        // Every note is sung before any is written: { go } comes after the
+        // last of them.
+        return engine.open(data.song) ? self.postMessage({ asks: engine.asks() }) : failed();
+      }
+      const samples = engine.export(rate);
+      if (!samples) return failed();
+      const file = wav(samples, rate);
+      self.postMessage({ file }, [file]);
+    };
+  })();

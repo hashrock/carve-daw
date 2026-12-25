@@ -2,6 +2,7 @@
 // shows it (playlist.js, pianoroll.js) and what plays it (player.js in a
 // Worker, worklet.js).
 
+import { Choir } from "./choir.js";
 import { newId } from "./draw.js";
 import { Engine } from "./engine.js";
 import { GeneratorPanel } from "./generator.js";
@@ -10,7 +11,8 @@ import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
 import { Media, isFont, isSound, nameOf, wanted } from "./media.js";
 import { fileProps, playsFiles, useFile } from "./sounds.js";
-import { forgetFiles, keep, keepFile, kept, keptFiles } from "./store.js";
+import { forgetFiles, keep, keepBank, keepFile, keepRecording, kept, keptBanks, keptFiles, keptRecording } from "./store.js";
+import { banksIn, plain, readBank } from "./voicebank.js";
 import { words } from "./words.js";
 import { unzip, zip } from "./zip.js";
 
@@ -43,7 +45,7 @@ const host = {
   },
   sound, lyric: askLyric,
   song: () => song,
-  media, pick, use,
+  media, pick, use, pickBank,
   pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
   rate: () => audio?.context.sampleRate ?? 48000,
   // A strip's knobs; a bus has no row to choose.
@@ -69,8 +71,8 @@ function say(message) {
 // ---------------------------------------------------------------- the song
 
 // `files`: [{ path, blob }] that came with it; `held`: [[key, blob]] it had
-// when last open here.
-async function open(name, bytes, { unsaved = false, files = [], held = [] } = {}) {
+// when last open here, and `banks`, its voicebanks.
+async function open(name, bytes, { unsaved = false, files = [], held = [], banks = [] } = {}) {
   try {
     engine ??= new Engine(await wasm);
     if (!engine.openDocument(bytes)) throw new Error(decode(engine.error()));
@@ -82,8 +84,14 @@ async function open(name, bytes, { unsaved = false, files = [], held = [] } = {}
   fileName = name;
   neverSaved = unsaved;
   media.clear();
-  if (!held.length) await forgetFiles().catch((e) => console.warn("files kept", e));
+  if (!held.length && !banks.length) await forgetFiles().catch((e) => console.warn("files kept", e));
   await Promise.all(held.map(([key, blob]) => media.add(key, blob).catch((e) => console.warn(key, e))));
+  for (const [key, bank] of banks)
+    try {
+      media.addBank(key, bank);
+    } catch (e) {
+      console.warn(key, e);
+    }
   patterns.clear();
   looping = false;
   $("welcome").hidden = true;
@@ -102,9 +110,14 @@ function refresh(isNew = false) {
   song = JSON.parse(decode(engine.view()));
   // The wasm that draws has none of the files: whether they are here is
   // known here.
-  const gone = new Set([...wanted(song)].filter(([key]) => !media.has(key)).flatMap(([, w]) => [...w.rows]));
+  const gone = new Set([...wanted(song)].filter(([key]) => !media.whole(key)).flatMap(([, w]) => [...w.rows]));
   for (const r of song.rows) {
-    r.problems = r.problems.filter((p) => p !== "files" || gone.has(r.id));
+    const english = r.problems.includes("english") || r.sounds.some((s) => media.get(s.key)?.bank?.english);
+    r.problems = r.problems.filter((p) => p !== "english" && (p !== "files" || gone.has(r.id)));
+    if (english && !dictionary) {
+      if (dictionaryFailed) r.problems.push("english");
+      else loadDictionary();
+    }
     // It plays what it has.
     r.partly = [...r.sounds, ...r.clips].some((s) => media.has(s.key));
   }
@@ -116,6 +129,24 @@ function refresh(isNew = false) {
   generator.show(strip ?? (row && { generator: row }));
   mixer.refresh();
   showStatus();
+}
+
+// What English words sound like, read when a song first has some.
+let dictionary = null, dictionaryFailed = false, loadingDictionary = null;
+function loadDictionary() {
+  loadingDictionary ??= (async () => {
+    try {
+      const response = await fetch("en-dict.txt");
+      if (!response.ok) throw new Error(response.statusText);
+      dictionary = new Uint8Array(await response.arrayBuffer());
+      engine.giveDictionary(dictionary);
+      if (audio) send({ type: "dictionary", text: dictionary });
+    } catch (e) {
+      console.warn("no dictionary", e);
+      dictionaryFailed = true;
+    }
+    heardAnew();
+  })();
 }
 
 let neverSaved = false; // brought back from the browser, not from a file
@@ -200,12 +231,15 @@ function placesFor(keys) {
 // A song that names files by where they are on somebody's disk is saved as it
 // came. One with files that have no such place goes with them, as a zip.
 async function save() {
-  const keys = [...wanted(song).keys()];
+  // A voicebank is not packed: it is a folder of its maker's, often large,
+  // and seldom ours to hand on.
+  const [keys, banks] = [false, true].map((bank) => [...wanted(song)].filter(([, w]) => w.bank === bank).map(([key]) => key));
   if (keys.some((key) => media.has(key) && fileProps(key).relPath)) {
     const places = placesFor(keys), folder = stem().replace(/[/\\:*?"<>|]/g, "_") || "Song";
     try {
       const files = await Promise.all(keys.filter((k) => media.has(k)).map(async (k) => [`${folder}/${places[k]}`, new Uint8Array(await media.get(k).blob.arrayBuffer())]));
       download(zip([[`${folder}/${folder}.carve`, engine.packed(encode(JSON.stringify(places)))], ...files]), "application/zip", `${folder}.zip`);
+      say(banks.length ? words.bankNotPacked : null);
     } catch (e) {
       return say(words.cannotRead(fileName, e.message));
     }
@@ -221,6 +255,7 @@ let exporting = null;
 async function exportWav() {
   const done = (message) => {
     exporting?.terminate();
+    choir?.drop("export");
     exporting = null;
     $("export").textContent = "WAV";
     $("export").removeAttribute("aria-busy");
@@ -231,16 +266,18 @@ async function exportWav() {
   $("export").textContent = words.exporting;
   $("export").setAttribute("aria-busy", "true");
   const name = `${stem()}.wav`;
+  const module = await wasm, worker = exporting;
   exporting.onmessage = ({ data }) => {
+    if (data.asks) return sung("export", data.asks, (m, transfer) => worker.postMessage(m, transfer), () => worker.postMessage({ go: true }));
     if (data.file) download(data.file, "audio/wav", name);
     done(data.error && words.cannotExport(data.error));
   };
   exporting.onerror = (e) => done(words.cannotExport(e.message));
-  exporting.postMessage({ module: await wasm, song: engine.file(), files: [...wanted(song).keys()].filter((k) => media.has(k)).map((k) => media.message(k)), rate: audio?.context.sampleRate ?? 44100 });
+  exporting.postMessage({ module, song: engine.file(), dictionary, files: [...wanted(song).keys()].filter((k) => media.has(k)).map((k) => media.message(k)), rate: audio?.context.sampleRate ?? 44100 });
 }
 
 function showProblems() {
-  const names = [...new Set([...wanted(song)].filter(([key]) => !media.has(key)).map(([, w]) => w.name))];
+  const names = [...new Set([...wanted(song)].filter(([key]) => !media.whole(key)).map(([, w]) => w.name))];
   $("missing").hidden = !names.length;
   $("missing-text").textContent = words.missing(names.length > 4 ? `${names.slice(0, 3).join(", ")} … (${names.length})` : names.join(", "));
   const silent = [...new Set(song.rows.flatMap((r) => r.problems.filter((p) => p !== "files").map((p) => `${r.name}: ${words.problems[p]}`)))];
@@ -260,14 +297,93 @@ async function hold(key, blob) {
   keepFile(key, blob).catch((e) => say(words.notKept(e.message)));
 }
 
+function holdBank(key, bank) {
+  media.addBank(key, bank);
+  if (audio) send({ type: "file", ...media.message(key) });
+  keepBank(key, bank).catch((e) => say(words.notKept(e.message)));
+}
+
 // Files looked through for the ones the song misses; how many were found.
 async function give(files) {
-  const found = [...media.match(song, files)];
+  const found = [...media.match(song, files)], banks = await media.matchBanks(song, files);
+  for (const [key, bank] of banks)
+    try {
+      holdBank(key, bank);
+    } catch (e) {
+      say(words.cannotRead(nameOf(key), e.message));
+    }
   const results = await Promise.allSettled(found.map(([key, blob]) => hold(key, blob)));
   heardAnew();
   const failed = results.findIndex((r) => r.status === "rejected");
   say(failed >= 0 ? words.cannotRead(nameOf(found[failed][0]), results[failed].reason.message) : null);
-  return found.length;
+  return found.length + banks.length;
+}
+
+// A row's voicebank, from a folder or a zip.
+function pickBank(r, asZip) {
+  pick(asZip ? ".zip" : "", false, async (files) => {
+    try {
+      await useBank(r, asZip ? await zipped(files[0]) : files.map((f) => ({ path: f.webkitRelativePath || f.name, blob: f })), files[0].name.replace(/\.zip$/i, ""));
+    } catch (e) {
+      say(words.cannotRead(files[0].name, e.message));
+    }
+  }, !asZip);
+}
+// Its files as they are asked for: they are unpacked one at a time.
+const zipped = async (file) => (await unzip(file)).filter((f) => !f.path.startsWith("__MACOSX/")).map((f) => ({ path: f.path, blob: { arrayBuffer: async () => (await f.bytes()).buffer } }));
+
+// `r`: the row that is to sing it, or null for a new one.
+async function useBank(r, files, fallback = "UTAU") {
+  const folders = banksIn(files);
+  if (folders.length !== 1) return say(folders.length ? words.manyBanks(folders.map((f) => nameOf(f)).slice(0, 5).join(", ")) : words.noBank);
+  const bank = await readBank(files, folders[0]), name = nameOf(folders[0]) || fallback;
+  // The one the song already names stays named as it is.
+  const own = r?.sounds[0]?.key, key = own && plain(nameOf(own)) === plain(name) ? own : `Media/${name}`;
+  holdBank(key, bank);
+  say(null);
+  if (key === own) return heardAnew();
+  const id = r?.id ?? newId(), ops = [];
+  if (!r) ops.push(...newTrack(id, bank.name || name, "utau"));
+  ops.push({ op: "sounds", generator: id, remove: (r?.sounds ?? []).map((_, i) => i), add: [{ id: newId(), ...fileProps(key), name }] });
+  edit(ops);
+  choose(id);
+}
+
+// ------------------------------------------------------ what UTAU singers sing
+
+let choir = null;
+// Has `asks` (web/src/singer.rs) sung for the player or an export: `to` it
+// each, then `done`.
+async function sung(who, asks, to, done) {
+  asks = JSON.parse(decode(asks));
+  if (!choir && !asks.length) return done?.();
+  choir ??= new Choir(await wasm, recording, () => {
+    const left = choir.left("player");
+    $("singing").textContent = left ? words.singing(left) : "";
+  });
+  choir.want(who, asks.map((a) => [...a, media.get(a[1])?.bank?.version]), (serial, made) => to({ type: "sung", serial, sung: made }, [made.audio.buffer]), done);
+}
+
+const keptAlready = new WeakMap(); // bank → the recordings written down
+async function recording(key, path) {
+  path = plain(path);
+  const bank = media.get(key)?.bank, own = bank?.files?.get(path);
+  if (!own) {
+    const blob = await keptRecording(key, path);
+    if (!blob && bank && !bank.files && !bank.short) {
+      // A note it had not sung before: the folder is needed again.
+      bank.short = true;
+      refresh();
+    }
+    return blob;
+  }
+  const blob = own instanceof Blob ? own : new Blob([await own.arrayBuffer()]);
+  if (!keptAlready.has(bank)) keptAlready.set(bank, new Set());
+  if (!keptAlready.get(bank).has(path)) {
+    keptAlready.get(bank).add(path);
+    keepRecording(key, path, blob).catch((e) => console.warn("not kept", path, e));
+  }
+  return blob;
 }
 
 // The song has not changed, but what it sounds like has.
@@ -324,9 +440,9 @@ async function place(files, r, beat) {
 }
 
 let picked = null;
-function pick(accept, multiple, done) {
+function pick(accept, multiple, done, folder = false) {
   picked = done;
-  Object.assign($("pick"), { accept, multiple, value: "" });
+  Object.assign($("pick"), { accept, multiple, webkitdirectory: folder, value: "" });
   $("pick").click();
 }
 $("pick").addEventListener("change", (e) => {
@@ -362,6 +478,7 @@ async function takeDrop(e) {
   const songFile = files.find((f) => /\.(carve|zip)$/i.test(f.path));
   if (songFile) return openFile(songFile.blob, files.filter((f) => f !== songFile));
   if (!song || !files.length || (await give(files))) return;
+  if (banksIn(files).length) return useBank(where?.row?.voice ? where.row : null, files);
   const blobs = files.map((f) => f.blob), r = where?.row;
   if (r && playsFiles(r.type)) {
     const fit = blobs.filter((b) => (r.type === "soundfont" ? isFont : isSound)(b.name));
@@ -378,7 +495,12 @@ async function takeDrop(e) {
 const TRACKS = [
   ["internal-synth", "Slate Synth"], ["wavetable", "Wavetable Synth"], ["piano", "Modelled Piano"], ["electric-bass", "Electric Bass"], ["bass-model", "Modelled Bass"],
   ["drum-synth", "Drum Synth"], ["acoustic-drums", "Acoustic Drums"], ["drum-sampler", "Drum Sampler"], ["gabber-kick", "Kick Designer"], ["vocal-model", "Modelled Voice (JP)"],
+  ["vocal-model-en", "Modelled Voice (EN)"], ["utau", "UTAU Singer"],
   ["sampler", "Sampler"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"], ["audio", "Audio"],
+];
+const newTrack = (id, name, kind) => [
+  { op: "addGenerator", id, name, kind },
+  ...(kind === "audio" ? [] : [{ op: "addPattern", generator: id, id: newId(), set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } }]),
 ];
 function addTrack(kind) {
   const [, name] = TRACKS.find(([type]) => type === kind);
@@ -386,11 +508,9 @@ function addTrack(kind) {
   let n = 1;
   while (taken.has(`${name} ${n}`)) n++;
   const id = newId();
-  const ops = [{ op: "addGenerator", id, name: `${name} ${n}`, kind }];
-  if (kind !== "audio") ops.push({ op: "addPattern", generator: id, id: newId(), set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } });
-  edit(ops);
+  edit(newTrack(id, `${name} ${n}`, kind));
   choose(id);
-  if (playsFiles(kind)) showPanel("generator");
+  if (playsFiles(kind) || kind === "utau") showPanel("generator");
   $("playlist").scrollTop = $("playlist").scrollHeight;
 }
 
@@ -504,10 +624,14 @@ async function startAudio() {
   player.postMessage({ module: await wasm, rate: context.sampleRate, port: between.port2 }, [between.port2]);
   node.connect(context.destination);
   node.port.onmessage = ({ data }) => heard(data);
-  player.onmessage = ({ data }) => say(words.noAudio(decode(data.message)));
+  player.onmessage = ({ data }) => {
+    if (data.type === "asks") sung("player", data.asks, (m, transfer) => player.postMessage(m, transfer));
+    else say(words.noAudio(decode(data.message)));
+  };
   player.onerror = (e) => say(words.noAudio(e.message));
   node.onprocessorerror = () => say(words.noAudio("AudioWorklet"));
   audio = { context, player, node };
+  if (dictionary) send({ type: "dictionary", text: dictionary });
   sendSong("open");
   if (state.beat > 0) send({ type: "seek", beat: state.beat });
 }
@@ -622,13 +746,12 @@ show({ beat: 0, playing: false, peaks: [] });
 
 async function openFile(file, files = []) {
   if (!file) return;
-  // Asked only when there is something to lose.
-  if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
   let bytes;
   try {
     if (/\.zip$/i.test(file.name)) {
       const packed = await unzip(file);
       const songs = packed.filter((f) => /\.carve$/i.test(f.path) && !f.path.startsWith("__MACOSX/"));
+      if (!songs.length && song && banksIn(packed).length) return useBank(song.rows.find((r) => r.id === row && r.voice) ?? null, await zipped(file), file.name.replace(/\.zip$/i, ""));
       if (!songs.length) throw new Error(words.noSongInZip);
       bytes = await songs[0].bytes();
       const rest = packed.filter((f) => isSound(f.path) || isFont(f.path));
@@ -637,6 +760,8 @@ async function openFile(file, files = []) {
   } catch (e) {
     return say(words.cannotOpen(file.name, e.message));
   }
+  // Asked only when there is something to lose.
+  if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
   if (await open(file.name, bytes, { files })) keepSong();
 }
 $("file").addEventListener("change", (e) => {
@@ -731,7 +856,7 @@ document.addEventListener("visibilitychange", () => {
 // The song there was when the page was last open.
 try {
   const last = await kept();
-  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles() });
+  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles(), banks: await keptBanks() });
 } catch (e) {
   console.warn("nothing kept", e);
 }

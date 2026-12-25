@@ -29,6 +29,8 @@ export class Player {
     let ok = true;
     if (m.type === "forget") e.forgetFiles();
     else if (m.type === "file") ok = e.giveFile(m.key, m);
+    else if (m.type === "dictionary") e.giveDictionary(m.text);
+    else if (m.type === "sung") e.giveSung(m.serial, m.sung);
     else if (m.type === "open" || m.type === "update") {
       ok = m.type === "open" ? e.open(m.song) : e.update(m.song);
       if (ok) {
@@ -36,6 +38,9 @@ export class Player {
         this.end = m.end;
         this.looping = m.loop !== null;
         ok = e.loop(...(m.loop ?? [0, 0]));
+        // Always said, also that there is none: what was asked before is no
+        // longer wanted.
+        this.tell({ type: "asks", asks: e.asks() });
       }
     } else if (m.type === "play") ok = e.play();
     else if (m.type === "stop") ok = e.stop();

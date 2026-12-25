@@ -5,7 +5,7 @@
 //! table, handed over the same C interface.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
 use std::rc::Rc;
@@ -19,6 +19,7 @@ use carve_core::native::CarveNativeBinding;
 use serde_json::Value;
 
 use crate::files::{self, Files};
+use crate::singer::{Ask, Making, Snippets, Sung};
 
 const MAX_PLANS: usize = 65536;
 
@@ -36,9 +37,9 @@ pub struct Plans {
 }
 
 impl Plans {
-    fn new() -> Plans {
+    fn new(english: bool) -> Plans {
         let slots: Vec<AtomicPtr<u8>> = (0..MAX_PLANS).map(|_| AtomicPtr::new(ptr::null_mut())).collect();
-        let moras = read_lyric("あ", false);
+        let moras = if english { read_lyric("aa1", true) } else { read_lyric("あ", false) };
         let mut lyric = Box::new(LiveLyric { serial: 1, count: moras.len() as i32, moras: [moras[0]; LiveLyric::CAPACITY] });
         lyric.moras[..moras.len()].copy_from_slice(&moras);
         let live = Box::new(AtomicPtr::new(&mut *lyric as *mut LiveLyric));
@@ -81,6 +82,15 @@ pub struct Live {
     values: Vec<AtomicU32>,
     inputs: Vec<AtomicU32>,
     pub plans: Option<RefCell<Plans>>,
+    pub snippets: Option<RefCell<Snippets>>,
+}
+
+/// What a plugin sings from, beside its knobs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sings {
+    Nothing,
+    Plans { english: bool },
+    Snippets,
 }
 
 fn atoms(values: &[f32]) -> Vec<AtomicU32> {
@@ -94,6 +104,10 @@ pub struct LiveTable {
     pub files: Rc<Files>,
     /// Whether the song moves, for what plays by where it is (files.rs).
     pub playing: Cell<bool>,
+    /// The last ask's number (singer.rs).
+    asked: Cell<u32>,
+    /// Sounds made for the player this one renders beside.
+    made: HashMap<(String, String), Rc<Sung>>,
 }
 
 /// A spec's place in the song: whose it is, and which effect.
@@ -108,9 +122,39 @@ impl LiveTable {
         LiveTable { files: files.clone(), playing: Cell::new(true), ..LiveTable::default() }
     }
 
+    /// The same with what this one's singers have been given.
+    pub fn rendered_beside(&self) -> LiveTable {
+        let plugins = self.plugins.borrow();
+        let made = plugins.values().filter_map(|l| l.snippets.as_ref()).flat_map(|s| s.borrow().made().collect::<Vec<_>>()).collect();
+        LiveTable { made, ..LiveTable::to_render(&self.files) }
+    }
+
+    /// What a singer makes new sounds with.
+    pub fn making(&self) -> Making<'_> {
+        Making { asked: &self.asked, made: &self.made }
+    }
+
+    /// Every sound the singers are still short of.
+    pub fn asks(&self) -> Vec<Rc<Ask>> {
+        let mut asks: Vec<_> = self.plugins.borrow().values().filter_map(|l| l.snippets.as_ref()).flat_map(|s| s.borrow().asks()).collect();
+        asks.sort_unstable_by_key(|a| a.serial);
+        asks
+    }
+
+    /// One of them, made. Nothing happens to one nobody wants any more.
+    pub fn give_sung(&self, serial: u32, sung: Sung) {
+        let sung = Rc::new(sung);
+        let _ = self.plugins.borrow().values().filter_map(|l| l.snippets.as_ref()).any(|s| s.borrow_mut().give(serial, &sung));
+    }
+
+    /// Drops the instruments the song no longer has.
+    pub fn keep_only(&self, generators: &HashSet<&str>) {
+        self.plugins.borrow_mut().retain(|key, live| live.snippets.is_none() || key.split('/').next().is_some_and(|g| generators.contains(g)));
+    }
+
     /// The live side of the plugin `spec` names, holding these values now:
     /// written into the one that is playing, if it is still that plugin.
-    pub fn set(&self, spec: &Value, values: &[f32], inputs: &[f32], sings: bool) -> Rc<Live> {
+    pub fn set(&self, spec: &Value, values: &[f32], inputs: &[f32], sings: Sings) -> Rc<Live> {
         let plugin = spec["plugin"].as_str().unwrap_or_default();
         let mut plugins = self.plugins.borrow_mut();
         let key = key_of(spec);
@@ -124,7 +168,11 @@ impl LiveTable {
             plugin: plugin.into(),
             values: atoms(values),
             inputs: atoms(inputs),
-            plans: sings.then(|| RefCell::new(Plans::new())),
+            plans: match sings {
+                Sings::Plans { english } => Some(RefCell::new(Plans::new(english))),
+                _ => None,
+            },
+            snippets: (sings == Sings::Snippets).then(RefCell::default),
         });
         plugins.insert(key, live.clone());
         live
@@ -180,6 +228,9 @@ unsafe extern "C" fn bind(context: *mut c_void, spec: *const c_char, out: *mut C
     }
     if let Some(plans) = &live.plans {
         out.plans = plans.borrow().table();
+    }
+    if let Some(snippets) = &live.snippets {
+        out.snippets = snippets.borrow().table();
     }
     // Kept alive by the binding until unbind.
     Rc::into_raw(live).cast_mut().cast()

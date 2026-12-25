@@ -12,6 +12,7 @@ pub mod convert;
 pub mod document;
 pub mod files;
 pub mod live;
+pub mod singer;
 pub mod load;
 pub mod tables;
 pub mod tempo;
@@ -26,6 +27,7 @@ use carve_core::render;
 use document::Document;
 use files::Files;
 use live::LiveTable;
+use singer::{Ask, Singing, Sung};
 use tree::Tree;
 
 /// The most frames one `process` makes. A worklet asks for 128.
@@ -111,6 +113,15 @@ impl App {
         Ok(())
     }
 
+    /// The sounds the song's UTAU singers are short of. A note without its
+    /// own is silent: an export waits for all of them.
+    pub fn asks(&self) -> Vec<Rc<Ask>> {
+        self.live.asks()
+    }
+    pub fn give_sung(&self, serial: u32, sung: Sung) {
+        self.live.give_sung(serial, sung);
+    }
+
     pub fn play(&mut self) -> Result<(), String> {
         self.live.playing.set(true);
         self.session.controller().play()
@@ -160,7 +171,7 @@ impl App {
     pub fn export(&self, rate: f64) -> Result<Vec<f32>, String> {
         let song = self.song.as_ref().ok_or("no song is open")?;
         // Its own live side: a render must not hear a knob turned meanwhile.
-        let live = Box::new(LiveTable::to_render(&self.live.files));
+        let live = Box::new(self.live.rendered_beside());
         let mut converted = convert::convert(&song.tree, rate, &live)?;
         // To a second past the last placement, as the app does. carve-core
         // counts from the last event: ask for more, and cut.
@@ -204,9 +215,11 @@ struct Out {
     text: String,
     audio: Vec<f32>,
     rate: f64,
+    hz: f64,
 }
 
 thread_local! {
+    static SINGING: RefCell<Singing> = RefCell::default();
     static DOCUMENT: RefCell<Option<Document>> = const { RefCell::new(None) };
     static OUT: RefCell<Out> = RefCell::default();
     static BLOCK: RefCell<[[f32; MAX_BLOCK]; 2]> = const { RefCell::new([[0.0; MAX_BLOCK]; 2]) };
@@ -372,6 +385,67 @@ pub extern "C" fn wa_file_sound(a: *mut App, key: *const u8, key_len: usize, dat
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_file_font(a: *mut App, key: *const u8, key_len: usize, data: *const u8, len: usize) -> i32 {
     done(app(a).files().give_font(text(key, key_len), bytes(data, len)))
+}
+/// The app's English dictionary (assets/voice/en-dict.txt), for every singer
+/// from here on.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_dictionary(data: *const u8, len: usize) {
+    carve_core::singing::english::set_dictionary(text(data, len).to_owned().leak());
+}
+/// A voicebank for `key`: its text, as JSON (singer.rs's BankText).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_bank(a: *mut App, key: *const u8, key_len: usize, bank: *const u8, len: usize) -> i32 {
+    done(app(a).files().give_bank(text(key, key_len), text(bank, len)))
+}
+/// What that says the bank is: "english", "" for one that sings here, or null
+/// for none at all.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_bank_problem(bank: *const u8, len: usize) -> *const u8 {
+    match singer::Bank::read(text(bank, len)) {
+        Ok(bank) => give(if bank.is_english() { "english".into() } else { String::new() }),
+        Err(e) => {
+            done(Err(e));
+            std::ptr::null()
+        }
+    }
+}
+
+// The UTAU singers' notes: what plays asks (wa_asks) and is given
+// (wa_sung); in a worker of its own, an instance that only sings makes them.
+
+/// [[serial, bank, recording, request]...], as JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_asks(a: *mut App) -> *const u8 {
+    let asks: Vec<_> = app(a).asks().iter().map(|a| serde_json::json!([a.serial, a.bank, a.path, a.request])).collect();
+    give(serde_json::Value::from(asks).to_string())
+}
+/// Samples as floats (at any address).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sung(a: *mut App, serial: u32, data: *const u8, len: usize, rate: f64, hz: f64) {
+    let audio = bytes(data, len).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    app(a).give_sung(serial, Sung { audio, rate, hz });
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sing_has(path: *const u8, len: usize) -> i32 {
+    SINGING.with_borrow(|s| s.has(text(path, len))).into()
+}
+/// A recording, from its file's bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sing_give(path: *const u8, path_len: usize, data: *const u8, len: usize) -> i32 {
+    let sound = files::decode(bytes(data, len)).filter(|s| !s.channels[0].is_empty()).ok_or("not a WAV this can read");
+    done(sound.map_err(String::from).map(|sound| SINGING.with_borrow_mut(|s| s.give(text(path, path_len), &sound))))
+}
+/// The sound of a request, at wa_audio as wa_audio_len floats, with
+/// wa_audio_rate and wa_audio_hz. 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sing(path: *const u8, path_len: usize, request: *const u8, len: usize) -> i32 {
+    done(SINGING.with_borrow_mut(|s| s.sing(text(path, path_len), text(request, len))).map(|sung| {
+        OUT.with_borrow_mut(|o| (o.audio, o.rate, o.hz) = (sung.audio, sung.rate, sung.hz));
+    }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_audio_hz() -> f64 {
+    OUT.with_borrow(|o| o.hz)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_files_forget(a: *mut App) {

@@ -2,6 +2,8 @@
 // (src/model/SongBundle.h): read and written here with nothing but what a
 // browser has.
 
+import { decodeText } from "./voicebank.js";
+
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
   return n >>> 0;
@@ -28,7 +30,8 @@ export async function unzip(blob) {
     const [flags, method] = [list.getUint16(at + 8, true), list.getUint16(at + 10, true)];
     const [packed, name, extra, comment] = [list.getUint32(at + 20, true), list.getUint16(at + 28, true), list.getUint16(at + 30, true), list.getUint16(at + 32, true)];
     const from = list.getUint32(at + 42, true);
-    const path = new TextDecoder().decode(new Uint8Array(list.buffer, at + 46, name));
+    // UTAU's voicebanks were packed on Windows, their names in Shift_JIS.
+    const path = decodeText(new Uint8Array(list.buffer, at + 46, name)).replaceAll("\\", "/");
     at += 46 + name + extra + comment;
     if (path.endsWith("/")) continue;
     files.push({

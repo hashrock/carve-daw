@@ -4,10 +4,10 @@
 
 const open = () =>
   new Promise((resolve, reject) => {
-    const request = indexedDB.open("carve", 2);
+    const request = indexedDB.open("carve", 3);
     request.onupgradeneeded = () => {
       const there = request.result.objectStoreNames;
-      for (const name of ["songs", "files"]) if (!there.contains(name)) request.result.createObjectStore(name);
+      for (const name of ["songs", "files", "banks", "recordings"]) if (!there.contains(name)) request.result.createObjectStore(name);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -37,7 +37,22 @@ export const keepFile = async (key, blob) => {
   const bytes = await blob.arrayBuffer();
   return run("files", "readwrite", (files) => files.put(bytes, key));
 };
-export const forgetFiles = () => run("files", "readwrite", (files) => files.clear());
+export const forgetFiles = () => Promise.all(["files", "banks", "recordings"].map((name) => run(name, "readwrite", (store) => store.clear())));
+// A voicebank: its text, and of its recordings those the song has sung. The
+// rest can be hundreds of megabytes.
+export const keepBank = (key, { name, text }) => run("banks", "readwrite", (banks) => banks.put({ name, text }, key));
+export async function keptBanks() {
+  const [keys, all] = await Promise.all([run("banks", "readonly", (b) => b.getAllKeys()), run("banks", "readonly", (b) => b.getAll())]);
+  return keys.map((key, i) => [key, all[i]]);
+}
+export const keepRecording = async (key, path, blob) => {
+  const bytes = await blob.arrayBuffer();
+  return run("recordings", "readwrite", (r) => r.put(bytes, [key, path]));
+};
+export async function keptRecording(key, path) {
+  const bytes = await run("recordings", "readonly", (r) => r.get([key, path]));
+  return bytes ? new Blob([bytes]) : null;
+}
 export async function keptFiles() {
   const [keys, all] = await Promise.all([run("files", "readonly", (f) => f.getAllKeys()), run("files", "readonly", (f) => f.getAll())]);
   return keys.map((key, i) => [key, new Blob([all[i]])]);

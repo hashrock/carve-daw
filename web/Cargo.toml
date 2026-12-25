@@ -18,7 +18,8 @@ carve-core = { path = "../carve-core", default-features = false, features = ["po
 # The playground's crate, for how it reads a PLUGIN's properties (patch.rs).
 carve-web = { path = "../carve-core/web" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: a number written for a worker is read as the same one.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [profile.release]
 opt-level = 3
