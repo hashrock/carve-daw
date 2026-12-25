@@ -917,9 +917,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
                     g.fillRect (x, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
             }
 
-            // A phone has no Pattern mode, whose bands show these.
-            if (compact)
-                paintNotePreview (g, *pattern, r, patternLength, clipLength);
+            paintNotePreview (g, *pattern, r, patternLength, clipLength);
 
             const auto menuRect = controls ? patternMenuBounds (r) : juce::Rectangle<float>();
 
@@ -934,7 +932,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
             g.setColour (juce::Colours::black.withAlpha (0.7f));
             g.setFont (uiFont (timelineTextHeight));
             const auto nameArea = r.withTrimmedRight (menuRect.isEmpty() ? 0.0f : r.getRight() - menuRect.getX())
-                                   .withHeight (compact ? 18.0f : r.getHeight())
+                                   .withHeight (18.0f)
                                    .reduced (4.0f, 0.0f).toNearestInt();
             // Beside the chevron on the narrowest clip that has one, the dots
             // would be all there is room for: the first letter says more.
