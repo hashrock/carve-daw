@@ -87,7 +87,7 @@ namespace
         return true;
     }
 
-    // One file of kept envelopes: what it holds, and what this run recorded
+    // The file of kept envelopes: what it holds, and what this run recorded
     // to go into it.
     struct Kept
     {
@@ -98,46 +98,15 @@ namespace
                 all = juce::var (new juce::DynamicObject());
         }
 
-        bool has (const juce::String& key) const  { return all.hasProperty (juce::Identifier (key)); }
-
         juce::File file;
         juce::var all;
         std::map<juce::String, juce::var> recorded;
     };
 
-    Kept& everywhere()
+    Kept& references()
     {
         static Kept kept (CARVE_CORE_REFERENCES_FILE);
         return kept;
-    }
-
-    // The references were rendered on a Mac, and a scenario that sounds a
-    // little different elsewhere has its own entry here, read in place of
-    // the shared one off Apple. Back Room is the one: its Acoustic Drums
-    // decode their kit with the OS's exp, pow and cos (decoder.rs), whose
-    // last bits differ between Apple's libm and glibc's or the UCRT's, and a
-    // ceil on a partial's length turns those bits into a different decay --
-    // up to 1.92 dB in a window of its drums. Linux and Windows agree with
-    // each other. Until carve-core does its own maths (carve-core/docs/
-    // README.md, OS をまたいだビット一致), these keep each OS held to 0.1 dB.
-    Kept* offApple()
-    {
-       #if defined (__APPLE__)
-        return nullptr;
-       #else
-        static Kept kept (CARVE_CORE_REFERENCES_OTHER_OS_FILE);
-        return &kept;
-       #endif
-    }
-
-    // Where `key` is kept for this OS: written back to the same place, so a
-    // scenario with an entry of its own off Apple is rewritten there.
-    Kept& keptFor (const juce::String& key)
-    {
-        if (auto* other = offApple(); other != nullptr && other->has (key))
-            return *other;
-
-        return everywhere();
     }
 
     void write (Kept& kept)
@@ -175,14 +144,14 @@ Verdict compare (const juce::String& key, const juce::AudioBuffer<float>& audio)
     const auto ours = envelopeOf (audio);
     if (writingFromCore())
     {
-        keptFor (key).recorded[key] = toVar (ours);
+        references().recorded[key] = toVar (ours);
         verdict.found = verdict.ok = true;
         verdict.text = "recorded";
         return verdict;
     }
 
     Envelope kept;
-    if (! fromVar (keptFor (key).all[juce::Identifier (key)], kept))
+    if (! fromVar (references().all[juce::Identifier (key)], kept))
     {
         verdict.ok = true;
         verdict.text = "no reference";
@@ -199,18 +168,14 @@ Verdict compare (const juce::String& key, const juce::AudioBuffer<float>& audio)
         worst = std::max (worst, std::abs (ours.peak[ch] - kept.peak[ch]));
     }
     verdict.ok = ours.length == kept.length && worst <= toleranceCentiDb;
-    const auto whose = &keptFor (key) == &everywhere() ? juce::String ("tracktion's") : juce::String ("this OS's");
-    verdict.text = juce::String (ours.length) + " samples against " + whose + " " + juce::String (kept.length)
+    verdict.text = juce::String (ours.length) + " samples against the kept " + juce::String (kept.length)
                  + ", loudness within " + juce::String (worst / 100.0, 2) + " dB";
     return verdict;
 }
 
 void save()
 {
-    write (everywhere());
-
-    if (auto* other = offApple())
-        write (*other);
+    write (references());
 }
 
 } // namespace carve::test::references

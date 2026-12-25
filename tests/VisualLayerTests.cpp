@@ -331,3 +331,30 @@ TEST_CASE ("An effect is on the beat wherever its clip starts, and as the tempo 
         }
     }
 }
+
+TEST_CASE ("A picture made for a short video fills its upright frame", "[visual]")
+{
+    Fixture f;
+    f.song.setVideoShape (Song::VideoShape::portrait, nullptr);
+    const auto size = visual::getVideoSize (Song::VideoShape::portrait);
+    const auto file = f.folder.getChildFile ("upright.png");
+    {
+        juce::Image picture (juce::Image::ARGB, size.width, size.height, true);
+        picture.clear (picture.getBounds(), juce::Colours::red);
+        juce::FileOutputStream out (file);
+        juce::PNGImageFormat().writeImageToStream (picture, out);
+    }
+
+    auto top = f.song.addGenerator ("Illustration", Generator::visualSamplerType, nullptr);
+    f.song.moveGenerator (top, 0, nullptr);
+    f.song.getPlaylist().addVisualClip (top, file, 0.0, 4.0, nullptr);
+
+    juce::Image image (juce::Image::RGB, size.width, size.height, true);
+    {
+        juce::Graphics g (image);
+        visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (f.song, nullptr), 0.5, f.cache);
+    }
+
+    for (const auto corner : { image.getBounds().getTopLeft(), image.getBounds().getBottomRight() - juce::Point<int> (1, 1) })
+        CHECK (isRed (image.getPixelAt (corner.x, corner.y)));
+}

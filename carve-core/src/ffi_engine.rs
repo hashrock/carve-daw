@@ -51,6 +51,15 @@ pub extern "C" fn carve_engine_new(sample_rate: f64, host: *const CarveInstrumen
     .unwrap_or(std::ptr::null_mut())
 }
 
+/// 1 when an audio clip can play this file as it is: a WAV of a kind
+/// carve-core reads, judged by its headers. A song with a clip of any other
+/// file is refused. Any thread but the audio one.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_wav_readable(path: *const c_char) -> c_int {
+    guard(|| Ok(crate::audio_clip::AudioFile::is_readable_wav(std::path::Path::new(read_str(path)?))), std::ptr::null_mut(), 0)
+        .map_or(0, c_int::from)
+}
+
 /// Prepares the song and hands it to the audio half, keeping unchanged
 /// tracks playing. UI thread. 0 on success.
 #[unsafe(no_mangle)]

@@ -440,8 +440,10 @@ set(CARVE_CORE_SOURCES
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/VisualSampler.h
+    src/model/VisualNotes.h
     src/model/GeneratorTypes.cpp
     src/model/VisualSampler.cpp
+    src/model/VisualNotes.cpp
     src/visual/Flipbook.h
     src/visual/Flipbook.cpp
     src/visual/FlipbookImport.h
@@ -451,7 +453,11 @@ set(CARVE_CORE_SOURCES
     src/visual/MediaCache.h
     src/visual/MediaCache.cpp
     src/visual/VisualRenderer.h
+    src/visual/SongOverlays.h
+    src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
+    src/visual/SongOverlays.cpp
+    src/visual/Spectrum.cpp
     src/model/DemoSong.h
     src/model/DemoSong.cpp
     src/model/SampleSongs.h
@@ -1602,10 +1608,7 @@ target_compile_definitions(carve-render PRIVATE
     CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2"
     # Where the references for the carve-core checks' scenarios are kept
     # (rendered by the engine the app played through before carve-core).
-    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json"
-    # The scenarios that sound a little different off Apple, read there in
-    # place of the shared ones (tests/CoreReferences.cpp, offApple).
-    CARVE_CORE_REFERENCES_OTHER_OS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references-other-os.json")
+    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
@@ -1688,11 +1691,14 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
+        src/model/VisualNotes.cpp
         src/visual/Flipbook.cpp
         src/visual/FlipbookImport.cpp
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/SongOverlays.cpp
+        src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp
@@ -1746,6 +1752,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/KoreanTests.cpp
         tests/VisualSamplerTests.cpp
         tests/VisualLayerTests.cpp
+        tests/VisualOverlayTests.cpp
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
@@ -1862,6 +1869,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # the playlist's row names (TrackPanelTests.cpp).
         # Where a loop turns round, over the real transport bar.
         tests/LoopTempoTests.cpp
+        tests/LoadFailureTests.cpp
         tests/TransportTraceReplay.cpp
         src/app/TransportBar.cpp
         # Two fingers on the roll and the playlist.
@@ -2063,6 +2071,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split
         src/model/VisualSampler.cpp
+        src/model/VisualNotes.cpp
         src/model/SampleSongs.cpp
         src/model/DemoSong.cpp
         src/visual/Flipbook.cpp
@@ -2070,6 +2079,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/SongOverlays.cpp
+        src/visual/Spectrum.cpp
         src/voice/Voicebank.cpp
         src/voice/VoicebankArchive.cpp
         src/voice/SingerMatch.cpp

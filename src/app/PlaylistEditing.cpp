@@ -24,7 +24,7 @@ juce::ValueTree PlaylistComponent::paintClip (int row, double beat)
 
     // A video track's row is marked out for a flipbook instead (see
     // flipbookRange); nothing is painted on it.
-    if (generator.isVisualSampler())
+    if (generator.isVisual())
         return {};
 
     auto pattern = patternForRow (generator);

@@ -323,9 +323,18 @@ public:
 
     // The song, listened to as `listening` says, with the plugins kept for
     // it now (LiveSync: sync it first): what did not change plays on through
-    // the swap. False, with `error`, if carve-core refused it; the last song
-    // it took plays on.
+    // the swap. False, with `error`, if carve-core refused it: the version of
+    // the song it took last plays on, or nothing does, when there is none or
+    // it is another document's (startOver). Loading again is how to retry.
     bool load (const model::Song& song, juce::String& error, const Listening& listening = {});
+    // Why the song handed over last is not what plays; empty when it is.
+    const juce::String& getLoadError() const  { return loadError; }
+    // Whether there is anything to play: after a load that failed, an
+    // earlier version of the song.
+    bool hasSong() const  { return loadedTempo != nullptr; }
+    // After every load, taken or refused (getLoadError), the ones made here
+    // when the device comes back at another rate included.
+    std::function<void()> onLoaded;
     // The next load plays on with nothing of the song playing now: its
     // instruments and effects, and what they still sound, go with it. For
     // another document (MainComponent::loadSong), whose plugins may share
@@ -401,6 +410,10 @@ private:
     bool suspended = false;
     bool open (double sampleRate, juce::String& error);
     void close();
+    bool handSongOver (juce::String& error);
+    // Plays nothing until the next load.
+    void unload();
+    void letGoOfInstances();
 
     void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,
                                            int numOutputs, int numSamples,
@@ -420,8 +433,12 @@ private:
     double rate = 0.0;
     std::atomic<double> deviceRate { 0.0 };
     std::vector<float> spare;   // a second channel for a mono device
-    std::optional<model::Song> song;
-    Listening listening;
+    // The song handed over last and how it is listened to, taken or not: what
+    // is loaded again at a new rate. What plays is loadedTempo's.
+    std::optional<model::Song> wantedSong;
+    Listening wantedListening;
+    juce::String loadError;
+    bool otherDocument = false;   // startOver, and nothing loaded since
     juce::StringArray skipped;
     LoadTimes loadTimes;
     // Each generator's MIDI clips from the last load, for the next to reuse.
@@ -429,7 +446,7 @@ private:
     bool playing = false;
     // The loop as it was asked for, and as carve-core last had it, in
     // seconds at the tempo of the song it plays (loadedTempo). That may not
-    // be `song`'s, which is the document itself and may have been edited.
+    // be `wantedSong`'s, which is the document itself and may have been edited.
     void sendLoop();
     bool looping = false;
     double loopStartBeat = 0.0, loopEndBeat = 0.0;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check src/app/Translations_ja.h against the TRANS() calls in src/app (and
-src/export, whose video encoders' messages the export panel shows).
+src/export and src/sync, whose messages the app shows).
 
   python3 scripts/check-translations.py
 
@@ -237,6 +237,11 @@ def main():
     # The video encoders (src/export) say why there is no video export, and
     # the export panel shows it: their strings are the app's.
     for key, where in trans_calls("src/export").items():
+        used.setdefault(key, where)
+
+    # As are why a track is not heard or a file not rendered (src/sync), which
+    # the app shows as it is given.
+    for key, where in trans_calls("src/sync").items():
         used.setdefault(key, where)
 
     help_used = help_literals()

@@ -37,10 +37,38 @@ public:
 
     static constexpr float defaultAmount = 0.5f;
 
+    // What follows is for the clips drawn from the song rather than from a
+    // file (VisualContent's piano roll, spectrum and text).
+
+    // The colour: automatic is each part's own in a roll, a spread of them
+    // across a spectrum, white for text.
+    enum class Tint { automatic, white, pink, orange, yellow, green, cyan, violet };
+
+    // Bars standing on a line, bars both ways from one, or one line filled.
+    enum class Style { bars, mirror, line };
+
+    enum class Align { left, centre, right };
+
+    // Where in the frame: the middle of what is drawn, down from the top, and
+    // its height (a text's: one line's), both 0..1 of the frame's height.
+    struct Place
+    {
+        float position = 0.5f, size = 0.3f;
+    };
+
+    // Where a clip that was never moved sits. Upright, clear of what a phone
+    // lays over a short video: its last fifth and its top.
+    static Place defaultPlaceOf (VisualContent, Song::VideoShape);
+
+    static constexpr float minSize = 0.02f;
+
     static juce::StringArray getEffectNames();     // display names, in Effect order
     static juce::StringArray getIntervalNames();
     static juce::StringArray getPlayModeNames();
     static juce::StringArray getRateNames();
+    static juce::StringArray getTintNames();
+    static juce::StringArray getStyleNames();
+    static juce::StringArray getAlignNames();
 
     juce::File getFile() const  { return FileRef::getFile (state); }
 
@@ -66,6 +94,33 @@ public:
 
     Rate getRate() const;
     void setRate (Rate, juce::UndoManager*);
+
+    Place getPlace (VisualContent, Song::VideoShape) const;
+    void setPosition (float, juce::UndoManager*);
+    void setSize (float, juce::UndoManager*);
+
+    Tint getTint() const;
+    void setTint (Tint, juce::UndoManager*);
+
+    Style getStyle() const;
+    void setStyle (Style, juce::UndoManager*);
+
+    // The one generator whose notes a roll shows, by itself and with its
+    // lyrics and sung pitch; empty for every part laid over the others. One
+    // that is no longer in the song counts as empty.
+    juce::String getSourceId() const  { return state[ids::visualSource]; }
+    void setSourceId (const juce::String&, juce::UndoManager*);
+
+    // How many beats fit across the frame; 0 for what suits its shape.
+    static constexpr int maxBeats = 64;
+    int getBeats() const  { return juce::jlimit (0, maxBeats, (int) state.getProperty (ids::visualBeats, 0)); }
+    void setBeats (int, juce::UndoManager*);
+
+    juce::String getText() const  { return state[ids::visualText]; }
+    void setText (const juce::String&, juce::UndoManager*);
+
+    Align getAlign() const;
+    void setAlign (Align, juce::UndoManager*);
 
     juce::ValueTree state;
 };

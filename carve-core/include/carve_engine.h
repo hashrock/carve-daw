@@ -332,6 +332,11 @@ int carve_analysis_replay_changed (CarveAnalysis*, const CarveDry*, const uint8_
                                    char* err, size_t err_len);
 void carve_dry_free (CarveDry*);
 
+// 1 when an audio clip can play this file (UTF-8) as it is: a WAV of a kind
+// carve-core reads, judged by its headers. A song with a clip of any other
+// file is refused. Any thread but the audio one.
+int carve_wav_readable (const char* path);
+
 // After carve_analysis_run, the signals it measured, valid until the
 // analysis is freed: stem `index` (in the report's track order), or the
 // master's mix for index SIZE_MAX. 0 on success.

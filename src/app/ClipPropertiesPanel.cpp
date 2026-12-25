@@ -1,6 +1,7 @@
 #include <cmath>
 
 #include "ClipPropertiesPanel.h"
+#include "VisualClipNames.h"
 #include "Fonts.h"
 #include "ChosenFile.h"
 #include "SandboxAccess.h"
@@ -136,8 +137,20 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
         if (newTransaction)
             undoManager.beginNewTransaction();
 
-        for (const auto& clip : liveVisualSelection())
+        // Those that show the same kind of thing: words are no setting of a
+        // spectrum selected with them.
+        const auto clips = liveVisualSelection();
+        const auto contentOf = [this] (const model::VisualClip& clip)
         {
+            const auto generator = song.findGenerator (clip.getGeneratorId());
+            return generator ? generator->getVisualContent() : model::VisualContent::none;
+        };
+
+        for (const auto& clip : clips)
+        {
+            if (contentOf (clip) != contentOf (clips.front()))
+                continue;
+
             model::VisualLook look (clip.state);
             change (look, &undoManager);
         }
@@ -366,6 +379,9 @@ void ClipPropertiesPanel::refresh()
 
     titleLabel.setTooltip ({});
 
+    if (showVisual)
+        refreshVisualClip (visualClips);
+
     // Which controls show decides how tall the content is.
     resized();
 
@@ -373,9 +389,7 @@ void ClipPropertiesPanel::refresh()
         refreshPatternClip (clips);
     else if (showAudio)
         refreshAudioClip (audioClips);
-    else if (showVisual)
-        refreshVisualClip (visualClips);
-    else
+    else if (! showVisual)
     {
         titleLabel.setText (TRANS ("No clip selected"), juce::dontSendNotification);
         titleLabel.setColour (juce::Label::textColourId, juce::Colour (0xff707078));
@@ -403,16 +417,19 @@ void ClipPropertiesPanel::refreshVisualClip (const std::vector<model::VisualClip
 {
     const auto& first = clips.front();
     const auto file = first.getFile();
+    const auto generator = song.findGenerator (first.getGeneratorId());
+    const auto shows = generator ? generator->getVisualContent() : model::VisualContent::pictures;
+    const bool overlay = shows != model::VisualContent::pictures;
 
     titleLabel.setColour (juce::Label::textColourId,
-                          file.existsAsFile() ? juce::Colours::white : warningColour);
-    titleLabel.setText (clips.size() == 1 ? first.getName()
-                                          : TRANS ("<n> pictures selected").replace ("<n>", juce::String ((int) clips.size())),
+                          overlay || file.existsAsFile() ? juce::Colours::white : warningColour);
+    titleLabel.setText (clips.size() == 1 ? (generator ? visualClipName (song, *generator, first) : first.getName())
+                                          : (overlay ? TRANS ("<n> clips selected") : TRANS ("<n> pictures selected")).replace ("<n>", juce::String ((int) clips.size())),
                         juce::dontSendNotification);
-    titleLabel.setTooltip (file.getFullPathName());
+    titleLabel.setTooltip (overlay ? juce::String() : file.getFullPathName());
 
     // The first one's look; a change goes to all of them.
-    visualPanel.setLook (model::VisualLook (first.state));
+    visualPanel.setLook (model::VisualLook (first.state), shows, song, { first.getStart(), first.getEnd() });
 }
 
 void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistClip>& clips)
@@ -725,7 +742,7 @@ int ClipPropertiesPanel::layOutContent (int width)
     // The picture layout, over the same area again.
     {
         auto visualArea = audioArea;
-        visualPanel.setBounds (visualArea.removeFromTop (VisualClipPanel::getPreferredHeight (visualArea.getWidth())));
+        visualPanel.setBounds (visualArea.removeFromTop (visualPanel.getPreferredHeight (visualArea.getWidth())));
         visualArea.removeFromTop (6);
         editFlipbookButton.setBounds (visualArea.removeFromTop (22));
     }

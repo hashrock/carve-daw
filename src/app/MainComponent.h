@@ -250,6 +250,9 @@ private:
     // The song's visual samplers as the Video window draws them and their
     // pads light, rebuilt on first use after videoChanged().
     const visual::VisualScene& getVisualScene();
+
+    // The spectrum of what was just played, for the video's spectrum layers.
+    visual::SpectrumLevels getHeardSpectrum() const;
     double getPlayheadSeconds() const;
 
     // Bounce: one generator's track rendered on its own into
@@ -378,6 +381,13 @@ private:
     bool coreMonitors = true;
     bool startCorePlayback();
     void reloadCorePlayback();
+    // Says so when carve-core refused the song: once for each reason, not at
+    // every edit made meanwhile, and again when asked to try again. And what
+    // it took but leaves out, once until that changes.
+    void corePlaybackLoaded();
+    void retryCorePlayback();
+    juce::String shownLoadError;
+    juce::StringArray shownLeftOut;
     void coreSongChanged();
     void mixCheckSongChanged();
 

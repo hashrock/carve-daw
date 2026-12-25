@@ -1,5 +1,8 @@
 #include "VisualRenderer.h"
 
+#include "SongOverlays.h"
+
+#include <algorithm>
 #include <cmath>
 
 namespace carve::visual
@@ -85,6 +88,71 @@ namespace
         return 0;
     }
 
+    // The effect at `beat`, on the song's beat wherever the clip starts. Two
+    // clips up at once shake apart, not in step.
+    Motion motionOf (const model::Song& song, const model::VisualHit& hit, double beat, double seconds)
+    {
+        const auto frameIndex = (uint32_t) std::floor (seconds * videoFps);
+        return motionAt (hit.look, model::effectRoundAt (song, beat, hit.look.getInterval()),
+                         frameIndex * 2654435761u + (uint32_t) (hit.startBeat * 97.0));
+    }
+
+    juce::AffineTransform transformOf (const Motion& motion, juce::Point<float> centre)
+    {
+        return juce::AffineTransform::scale (motion.scale, motion.scale, centre.x, centre.y)
+                   .rotated (motion.radians, centre.x, centre.y)
+                   .translated (motion.x, motion.y);
+    }
+
+    void drawFlash (juce::Graphics& g, juce::Rectangle<float> area, const Motion& motion, float opacity)
+    {
+        if (motion.flash > 0.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (juce::jlimit (0.0f, 1.0f, motion.flash * opacity)));
+            g.fillRect (area);
+        }
+    }
+
+    // What is drawn from the song: moved about its own middle, not the
+    // frame's, and faded as one piece where it lies over itself.
+    void drawOverlay (juce::Graphics& g, juce::Rectangle<float> area, const VisualScene& scene, model::VisualContent content,
+                      const model::Song& song, const model::VisualHit& hit, double beat, double seconds, const SpectrumLevels& spectrum)
+    {
+        const auto motion = motionOf (song, hit, beat, seconds);
+        const auto opacity = motion.hidden ? 0.0f : hit.look.getOpacity();
+
+        if (opacity <= 0.0f)
+            return;
+
+        const juce::Point<float> centre ((float) scene.size.width * 0.5f,
+                                         (float) scene.size.height * hit.look.getPlace (content, scene.getShape()).position);
+        const bool faded = opacity < 1.0f;
+
+        if (faded)
+            g.beginTransparencyLayer (opacity);
+
+        {
+            juce::Graphics::ScopedSaveState saved (g);
+            g.addTransform (transformOf (motion, centre)
+                                .followedBy (juce::AffineTransform::scale (area.getWidth() / (float) scene.size.width)
+                                                 .translated (area.getX(), area.getY())));
+
+            switch (content)
+            {
+                case model::VisualContent::pianoRoll:  overlay::drawPianoRoll (g, scene, hit, beat); break;
+                case model::VisualContent::spectrum:   overlay::drawSpectrum (g, scene, hit.look, spectrum); break;
+                case model::VisualContent::text:       overlay::drawText (g, scene, hit.look); break;
+                case model::VisualContent::pictures:
+                case model::VisualContent::none:       break;
+            }
+        }
+
+        if (faded)
+            g.endTransparencyLayer();
+
+        drawFlash (g, area, motion, opacity);
+    }
+
     void drawHit (juce::Graphics& g, juce::Rectangle<float> area, VideoSize frame, const model::Song& song,
                   const model::VisualHit& hit, double beat, double seconds, double hitSeconds, MediaCache& cache)
     {
@@ -110,16 +178,8 @@ namespace
                                 .appliedTo (juce::Rectangle<float> ((float) image.getWidth(), (float) image.getHeight()),
                                             juce::Rectangle<float> ((float) frame.width, (float) frame.height));
 
-        const auto centre = fitted.getCentre();
-
-        // On the song's beat, wherever the clip starts. Two clips up at once
-        // shake apart, not in step.
-        const auto frameIndex = (uint32_t) std::floor (seconds * videoFps);
-        const auto motion = motionAt (look, model::effectRoundAt (song, beat, look.getInterval()),
-                                      frameIndex * 2654435761u + (uint32_t) (hit.startBeat * 97.0));
-        const auto transform = juce::AffineTransform::scale (motion.scale, motion.scale, centre.x, centre.y)
-                                   .rotated (motion.radians, centre.x, centre.y)
-                                   .translated (motion.x, motion.y);
+        const auto motion = motionOf (song, hit, beat, seconds);
+        const auto transform = transformOf (motion, fitted.getCentre());
 
         if (motion.hidden)
             opacity = 0.0f;
@@ -141,12 +201,7 @@ namespace
 
         g.setOpacity (opacity);
         g.drawImageTransformed (image, imageToVideo.followedBy (transform).followedBy (toArea));
-
-        if (motion.flash > 0.0f)
-        {
-            g.setColour (juce::Colours::white.withAlpha (juce::jlimit (0.0f, 1.0f, motion.flash * opacity)));
-            g.fillRect (area);
-        }
+        drawFlash (g, area, motion, opacity);
 
         g.setOpacity (1.0f);
     }
@@ -237,7 +292,7 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
     const auto generators = song.getGenerators();
 
     for (auto generator = generators.rbegin(); generator != generators.rend(); ++generator)
-        if (generator->isVisualSampler())
+        if (generator->isVisual())
             visuals.push_back (*generator);
 
     const bool anySolo = std::any_of (visuals.begin(), visuals.end(),
@@ -247,6 +302,7 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
     {
         Layer layer;
         layer.generatorId = generator.getId();
+        layer.content = generator.getVisualContent();
         layer.drawn = ! generator.isMuted() && ! (anySolo && ! generator.isSoloed());
 
         // Pictures are placed on the playlist, so they show in Song mode;
@@ -257,7 +313,67 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
         scene.layers.push_back (std::move (layer));
     }
 
+    scene.addSongContent (song);
     return scene;
+}
+
+void VisualScene::addSongContent (const model::Song& song)
+{
+    const auto addWords = [this] (const juce::String& line)
+    {
+        if (line.isNotEmpty() && ! words.contains (line))
+            words[line] = overlay::pathForWords (line);
+    };
+
+    for (const auto& layer : layers)
+    {
+        if (! layer.drawn)
+            continue;
+
+        for (const auto& hit : layer.hits)
+        {
+            if (layer.content == model::VisualContent::text)
+                for (const auto& line : juce::StringArray::fromLines (hit.look.getText()))
+                    addWords (line);
+
+            if (layer.content != model::VisualContent::pianoRoll)
+                continue;
+
+            if (parts.empty())
+                parts = model::getVisualParts (song);
+
+            // Lyrics are written on a part shown by itself.
+            if (const auto* part = findPart (hit.look.getSourceId()))
+                for (const auto& note : part->notes)
+                    addWords (note.lyric);
+        }
+    }
+}
+
+const model::VisualPart* VisualScene::findPart (const juce::String& generatorId) const
+{
+    const auto found = std::find_if (parts.begin(), parts.end(),
+                                     [&] (const model::VisualPart& part) { return part.generatorId == generatorId; });
+    return found != parts.end() ? &*found : nullptr;
+}
+
+model::Song::VideoShape VisualScene::getShape() const
+{
+    return size.height > size.width ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape;
+}
+
+bool VisualScene::showsSpectrumAt (double seconds) const
+{
+    const auto shows = [] (const Layer& layer) { return layer.drawn && layer.content == model::VisualContent::spectrum; };
+
+    if (std::none_of (layers.begin(), layers.end(), shows))
+        return false;
+
+    const auto beat = model::Song (songCopy).beatsFromSeconds (seconds);
+    return std::any_of (layers.begin(), layers.end(), [&] (const Layer& layer)
+    {
+        return shows (layer) && ! model::getShownVisualHits (layer.hits, beat).empty();
+    });
 }
 
 bool VisualScene::isEmpty() const
@@ -266,7 +382,7 @@ bool VisualScene::isEmpty() const
 }
 
 void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const VisualScene& scene,
-                  double seconds, MediaCache& cache)
+                  double seconds, MediaCache& cache, const SpectrumLevels* spectrum)
 {
     g.setColour (juce::Colours::black);
     g.fillRect (bounds);
@@ -288,7 +404,12 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     for (const auto& layer : scene.layers)
         if (layer.drawn)
             for (const auto& hit : model::getShownVisualHits (layer.hits, beat))
-                drawHit (g, area, scene.size, song, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
+            {
+                if (layer.content == model::VisualContent::pictures)
+                    drawHit (g, area, scene.size, song, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
+                else
+                    drawOverlay (g, area, scene, layer.content, song, hit, beat, seconds, spectrum != nullptr ? *spectrum : SpectrumLevels {});
+            }
 }
 
 juce::Image getThumbnail (MediaCache& cache, const juce::File& file)

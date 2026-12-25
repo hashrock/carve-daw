@@ -53,27 +53,20 @@ MODEL_HEADER = "src/model/SongModel.h"
 # remove one; never raise it.
 BASELINE = {
     "src/app/EffectSlotList.cpp": 1,
-    "src/app/GeneratorController.cpp": 28,
+    "src/app/GeneratorController.cpp": 26,
     "src/app/GeneratorPianoRoll.cpp": 12,
     "src/app/GeneratorWindow.cpp": 3,
-    "src/app/MainComponent.cpp": 1,
     "src/app/MainComponentReference.cpp": 3,
-    "src/app/MainComponentWindows.cpp": 1,
     "src/app/ChannelStrip.h": 2,
     "src/app/PlaylistAutomation.cpp": 1,
-    "src/app/PlaylistClipboard.cpp": 2,
-    "src/app/PlaylistComponent.cpp": 6,
-    "src/app/PlaylistDrags.cpp": 1,
-    "src/app/PlaylistEditing.cpp": 1,
-    "src/app/PlaylistFileDrop.cpp": 1,
-    "src/app/PlaylistPaint.cpp": 2,
-    "src/app/PlaylistRack.cpp": 2,
+    "src/app/PlaylistComponent.cpp": 2,
+    "src/app/PlaylistPaint.cpp": 1,
+    "src/app/PlaylistRack.cpp": 1,
     "src/model/GeneratorModel.cpp": 1,
-    "src/model/ModelProblems.cpp": 3,
+    "src/model/ModelProblems.cpp": 2,
     "src/model/SongModel.cpp": 4,
     "src/sync/CoreSong.cpp": 1,
     "src/sync/SongPlugins.cpp": 1,
-    "src/visual/VisualRenderer.cpp": 1,
 }
 
 PREDICATE = re.compile(r'bool\s+(is\w+)\s*\(\)\s*const\s*\{\s*return\s+getType\s*\(\)\s*==')

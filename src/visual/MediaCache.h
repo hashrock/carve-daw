@@ -34,7 +34,8 @@ struct Media
 class MediaCache
 {
 public:
-    static constexpr int maxWidth = 1280, maxHeight = 720;
+    // Either way up: a picture made for a short video is 1280 tall.
+    static constexpr int maxWidth = 1280, maxHeight = 1280;
 
     // Null when the file cannot be read as a picture.
     std::shared_ptr<const Media> get (const juce::File&);

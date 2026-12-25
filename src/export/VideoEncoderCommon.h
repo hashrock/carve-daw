@@ -39,8 +39,16 @@ public:
     const juce::Image& render (int frameIndex);
 
 private:
+    // What a spectrum on the frame at `seconds` shows: the mixdown there.
+    visual::SpectrumLevels spectrumOf (double seconds);
+
     const VideoEncodeJob& job;
     juce::Image canvas;
+
+    // Opened for the first frame that shows a spectrum.
+    juce::AudioFormatManager formats;
+    std::unique_ptr<juce::AudioFormatReader> sound;
+    bool soundLookedFor = false;
 };
 
 // The mixdown, read from the start in blocks, interleaved.
