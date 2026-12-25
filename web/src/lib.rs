@@ -20,6 +20,7 @@ pub mod tables;
 pub mod tempo;
 pub mod tree;
 pub mod ust;
+pub mod ustx;
 pub mod view;
 
 use std::cell::RefCell;
@@ -419,12 +420,15 @@ pub extern "C" fn wa_dictionary(data: *const u8, len: usize) {
 pub extern "C" fn wa_file_bank(a: *mut App, key: *const u8, key_len: usize, bank: *const u8, len: usize) -> i32 {
     done(app(a).files().give_bank(text(key, key_len), text(bank, len)))
 }
-/// What a .ust is, as JSON: { singer, notes, tempos, leftOut }; null for text
-/// that is none.
+/// What a .ust, or with `project` a .ustx, is, as JSON: { parts: [{ name,
+/// singer, notes, tempos, leftOut }], signatures }; null for text that is none.
 #[unsafe(no_mangle)]
-pub extern "C" fn wa_ust(data: *const u8, len: usize) -> *const u8 {
-    let Some(ust) = ust::parse(text(data, len)) else { return std::ptr::null() };
-    give(serde_json::json!({ "singer": ust.singer, "notes": ust.count(), "tempos": ust.tempos, "leftOut": ust.left_out }).to_string())
+pub extern "C" fn wa_ust(data: *const u8, len: usize, project: i32) -> *const u8 {
+    let text = text(data, len);
+    let read = if project != 0 { ustx::parse(text) } else { ust::parse(text).map(|u| ustx::Project { parts: vec![(String::new(), u)], signatures: Vec::new() }) };
+    let Some(read) = read else { return std::ptr::null() };
+    let parts: Vec<_> = read.parts.iter().map(|(name, u)| serde_json::json!({ "name": name, "singer": u.singer, "notes": u.count(), "tempos": u.tempos, "leftOut": u.left_out })).collect();
+    give(serde_json::json!({ "parts": parts, "signatures": read.signatures }).to_string())
 }
 /// What that says the bank is: "english", "" for one that sings here, or null
 /// for none at all.

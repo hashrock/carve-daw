@@ -21,6 +21,7 @@ use crate::singer::{Bank, Style};
 use crate::tempo::{MAX_BPM, MIN_BPM, Tempo, song_bpm};
 use crate::tree::Tree;
 use crate::ust::{self, Ust};
+use crate::ustx;
 
 /// Steps kept to go back.
 const MAX_UNDO: usize = 200;
@@ -56,7 +57,12 @@ enum Op {
     /// The song's tempo and its changes, (beat, BPM), the first at beat 0, in
     /// place of those it has and of its signatures (midiio::
     /// takeTempoAndSignature). Audio stays where it is in seconds.
-    Tempos { tempos: Vec<(f64, f64)> },
+    Tempos {
+        tempos: Vec<(f64, f64)>,
+        /// (beat, numerator, denominator); with none it is in 4/4.
+        #[serde(default)]
+        signatures: Vec<(f64, i32, i32)>,
+    },
     /// A new pattern from a .ust, its notes under `tempos`, where they were
     /// in seconds. `bank`: the text of the voicebank that sings it.
     Ust {
@@ -160,6 +166,9 @@ enum Op {
 #[derive(Deserialize)]
 struct UstText {
     text: String,
+    /// The text is a .ustx, and this one of its parts is meant.
+    #[serde(default)]
+    part: Option<usize>,
     tempos: Vec<(f64, f64)>,
     #[serde(default)]
     bank: Option<String>,
@@ -167,7 +176,11 @@ struct UstText {
 
 impl UstText {
     fn read(&self) -> Result<(Ust, Option<Bank>), String> {
-        let ust = ust::parse(&self.text).ok_or("not a UTAU sequence")?;
+        let ust = match self.part {
+            Some(i) => ustx::parse(&self.text).and_then(|p| p.parts.into_iter().nth(i)).map(|p| p.1),
+            None => ust::parse(&self.text),
+        };
+        let ust = ust.ok_or("not a UTAU sequence")?;
         Ok((ust.with_tempos(&self.tempos), self.bank.as_deref().map(Bank::read).transpose()?))
     }
 }
@@ -431,7 +444,7 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
                 .collect();
             Ok(())
         }
-        Op::Tempos { tempos } => {
+        Op::Tempos { tempos, signatures } => {
             let before = Tempo::of(song);
             let (first, changes) = tempos.split_first().ok_or("no tempo")?;
             song.set("tempo", first.1);
@@ -446,6 +459,18 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
                         change
                     })
                     .collect();
+            }
+            // Only where it changes: a file may restate the one it is in.
+            let mut now = (4, 4);
+            for (start, numerator, denominator) in signatures {
+                if (numerator, denominator) != now {
+                    now = (numerator, denominator);
+                    let mut change = Tree::new("TIMESIG");
+                    change.set("start", start);
+                    change.set("numerator", numerator);
+                    change.set("denominator", denominator);
+                    list(song, "TIMESIGS").children.push(change);
+                }
             }
             let after = Tempo::of(song);
             for clip in list(song, "PLAYLIST").children.iter_mut().filter(|c| c.name == "AUDIOCLIP") {

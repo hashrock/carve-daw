@@ -13,10 +13,10 @@ use crate::singer::{Placed, Sing, Style};
 use crate::tempo::{MAX_BPM, MIN_BPM};
 use crate::tree::{Tree, read_double};
 
-const TICKS_PER_BEAT: f64 = 480.0;
+pub const TICKS_PER_BEAT: f64 = 480.0;
 const SPACING: f64 = 1.0 / 64.0;
 /// Ten thousand bars: a longer note is a broken number.
-const MAX_LENGTH_TICKS: f64 = TICKS_PER_BEAT * 4.0 * 10000.0;
+pub const MAX_LENGTH_TICKS: f64 = TICKS_PER_BEAT * 4.0 * 10000.0;
 const MAX_POINTS_PER_NOTE: usize = 4096;
 /// model::singing::joinBeats
 const JOIN_BEATS: f64 = 1.0 / 16.0;
@@ -32,68 +32,77 @@ pub type OtoTiming<'a> = &'a dyn Fn(&str, &str, i32) -> Option<(f64, f64)>;
 type Curve = Vec<(f64, f64)>;
 
 #[derive(Clone, Copy)]
-struct PitchPoint {
-    ms: f64,
-    semitones: f64,
+pub struct PitchPoint {
+    pub ms: f64,
+    pub semitones: f64,
     /// PBM's letter: 's', 'r', 'j', or none for UTAU's S-curve.
-    shape: Option<u8>,
+    pub shape: Option<u8>,
 }
 
 #[derive(Clone, Copy)]
-struct Vibrato {
-    length: f64,
-    cycle_ms: f64,
-    depth_cents: f64,
-    fade_in: f64,
-    fade_out: f64,
-    phase: f64,
-    height: f64,
+pub struct Vibrato {
+    pub length: f64,
+    pub cycle_ms: f64,
+    pub depth_cents: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub phase: f64,
+    pub height: f64,
 }
 
 #[derive(Clone, Copy)]
-struct Envelope {
-    p: [f64; 5],
-    v: [f64; 4],
-    v5: Option<f64>,
-    draws_fade_in: bool,
-    draws_fade_out: bool,
+pub struct Envelope {
+    pub p: [f64; 5],
+    pub v: [f64; 4],
+    pub v5: Option<f64>,
+    pub draws_fade_in: bool,
+    pub draws_fade_out: bool,
 }
 
-#[derive(Clone)]
-struct Note {
-    start: f64,
-    length: f64,
-    pitch: i32,
-    velocity: i32,
-    lyric: String,
-    consonant: i32,
-    preutter_ms: Option<f64>,
-    overlap_ms: Option<f64>,
-    start_point_ms: f64,
-    points: Vec<PitchPoint>,
-    vibrato: Option<Vibrato>,
-    envelope: Option<Envelope>,
+#[derive(Clone, Default)]
+pub struct Note {
+    pub start: f64,
+    pub length: f64,
+    pub pitch: i32,
+    pub velocity: i32,
+    pub lyric: String,
+    pub consonant: i32,
+    pub preutter_ms: Option<f64>,
+    pub overlap_ms: Option<f64>,
+    pub start_point_ms: f64,
+    /// Away from the oto.ini's: how a .ustx says it.
+    pub preutter_delta: f64,
+    pub overlap_delta: f64,
+    pub points: Vec<PitchPoint>,
+    pub vibrato: Option<Vibrato>,
+    pub envelope: Option<Envelope>,
 }
 
 /// How many notes say something that is not read (app::describeUstLeftOut).
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeftOut {
-    flags: usize,
-    modulation: usize,
-    mode1_pitch: usize,
-    start_point: usize,
+    pub flags: usize,
+    pub modulation: usize,
+    pub mode1_pitch: usize,
+    pub start_point: usize,
+    /// A .ustx's, attack and decay; a .ust's is read.
+    pub envelope: usize,
 }
 
 #[derive(Clone)]
 pub struct Ust {
-    notes: Vec<Note>,
-    length: f64,
+    pub notes: Vec<Note>,
+    pub length: f64,
     /// VoiceDir: where the voicebank was on its maker's disk.
     pub singer: String,
     /// (beat, BPM), the first at beat 0.
     pub tempos: Vec<(f64, f64)>,
     pub left_out: LeftOut,
+    /// A .ustx's drawn pitch, on top of what the notes say: (beat, semitones).
+    pub deviation: Curve,
+    /// Its drawn dynamics, in dB.
+    pub dynamics: Curve,
 }
 
 fn finite(v: f64) -> f64 {
@@ -101,7 +110,7 @@ fn finite(v: f64) -> f64 {
 }
 
 /// juce::roundToInt
-fn round(v: f64) -> i32 {
+pub fn round(v: f64) -> i32 {
     v.round_ties_even() as i32
 }
 
@@ -189,7 +198,7 @@ fn gain_at(gains: &Curve, ms: f64) -> f64 {
     }
 }
 
-fn follows_on(notes: &[Note], i: usize) -> bool {
+pub fn follows_on(notes: &[Note], i: usize) -> bool {
     let Some([before, note]) = i.checked_sub(1).and_then(|h| notes.get(h..=i)) else { return false };
     before.start < note.start && before.start + before.length >= note.start - JOIN_BEATS
 }
@@ -252,7 +261,7 @@ pub fn parse(text: &str) -> Option<Ust> {
         }
     }
 
-    let mut ust = Ust { notes: Vec::new(), length: 0.0, singer: String::new(), tempos: vec![(0.0, 120.0)], left_out: LeftOut::default() };
+    let mut ust = Ust::new(vec![(0.0, 120.0)]);
     let (mut tick, mut tempo) = (0.0, 120.0);
     let mut pitch_before: Option<i32> = None;
     for (name, keys) in &sections {
@@ -307,6 +316,8 @@ pub fn parse(text: &str) -> Option<Ust> {
             preutter_ms: number(keys, "PreUtterance"),
             overlap_ms: number(keys, "VoiceOverlap"),
             start_point_ms: if reads_start { start_point } else { 0.0 },
+            preutter_delta: 0.0,
+            overlap_delta: 0.0,
             points,
             vibrato: (vbr.len() >= 3 && vbr[0] > 0.0 && vbr[2] > 0.0).then(|| Vibrato {
                 length: at(0),
@@ -378,11 +389,21 @@ impl Note {
 
 /// The line a new row's voice sings the notes at by itself.
 fn own_line(notes: &[Note], ms_per_beat: f64) -> Vec<Segment> {
-    let placed: Vec<Placed> = notes.iter().map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: 0, lyric: "", sing: Sing::default() }).collect();
+    let mut placed: Vec<Placed> = notes.iter().map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: 0, lyric: "", sing: Sing::default() }).collect();
+    // Only a .ustx has chords.
+    placed.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
     line::segments(&placed, &Style::of(&Tree::new("GENERATOR")), ms_per_beat)
 }
 
 impl Ust {
+    pub fn new(tempos: Vec<(f64, f64)>) -> Ust {
+        Ust { notes: Vec::new(), length: 0.0, singer: String::new(), tempos, left_out: LeftOut::default(), deviation: Vec::new(), dynamics: Vec::new() }
+    }
+
+    fn deviation_at(&self, beat: f64) -> f64 {
+        if self.deviation.first().is_some_and(|p| beat >= p.0) && self.deviation.last().is_some_and(|p| beat <= p.0) { gain_at(&self.deviation, beat) } else { 0.0 }
+    }
+
     pub fn count(&self) -> usize {
         self.notes.len()
     }
@@ -417,10 +438,13 @@ impl Ust {
         let moved = |beat: f64| out.beat_at(self.ms_at(beat)).max(0.0);
         let places: Vec<_> = self.notes.iter().map(|n| (moved(n.start), moved(n.start + n.length))).collect();
         let length = moved(self.length);
+        let along = |curve: &Curve| -> Curve { curve.iter().map(|p| (moved(p.0), p.1)).collect() };
+        let (deviation, dynamics) = (along(&self.deviation), along(&self.dynamics));
         for (note, (start, end)) in out.notes.iter_mut().zip(places) {
             (note.start, note.length) = (start, end - start);
         }
         out.length = length;
+        (out.deviation, out.dynamics) = (deviation, dynamics);
         out
     }
 
@@ -433,7 +457,7 @@ impl Ust {
     fn write_timing(&self, i: usize, note: &mut Tree, oto: Option<OtoTiming>) {
         let u = &self.notes[i];
         let states = u.preutter_ms.is_some() || u.overlap_ms.is_some();
-        let (mut preutter, mut overlap) = if states { (0.0, 0.0) } else { (u.start_point_ms, u.start_point_ms) };
+        let (mut preutter, mut overlap) = if states { (u.preutter_delta, u.overlap_delta) } else { (u.preutter_delta + u.start_point_ms, u.overlap_delta + u.start_point_ms) };
         if let Some((oto_preutter, oto_overlap)) = oto.filter(|_| states).and_then(|oto| oto(&u.lyric, self.previous_lyric(i), u.pitch)) {
             let stretch = 2f64.powf(f64::from(u.consonant) / 100.0);
             preutter += u.start_point_ms + u.preutter_ms.map_or(0.0, |own| (own - oto_preutter) * stretch);
@@ -480,7 +504,7 @@ impl Ust {
         if pitch.iter().any(|p| p.1.abs() >= 1.0e-4) {
             draw(pattern, "pitch", length, &pitch);
         }
-        let mut dynamics: Vec<(f64, f32)> = self.dynamics(oto).iter().map(|p| (p.0, p.1.clamp(DYNAMICS_DB.0, DYNAMICS_DB.1) as f32)).collect();
+        let mut dynamics: Vec<(f64, f32)> = (if self.dynamics.is_empty() { self.envelopes(oto) } else { self.dynamics.clone() }).iter().map(|p| (p.0, p.1.clamp(DYNAMICS_DB.0, DYNAMICS_DB.1) as f32)).collect();
         // The line on its way past the pattern's end still is.
         if dynamics.first().is_some_and(|p| p.0 < length) && dynamics.last().is_some_and(|p| p.0 > length) {
             let at_end = value_on(&dynamics, length);
@@ -495,7 +519,8 @@ impl Ust {
     /// What the notes' own lines are away from the singer's.
     fn pitch(&self, ms_per_beat: f64) -> Vec<(f64, f32)> {
         let line = own_line(&self.notes, ms_per_beat);
-        let has_line = |n: &Note| !n.points.is_empty() || n.vibrato.is_some();
+        let drawn = self.deviation.first().zip(self.deviation.last());
+        let has_line = |n: &Note| !n.points.is_empty() || n.vibrato.is_some() || drawn.is_some_and(|(first, last)| n.start <= last.0 && n.start + n.length >= first.0);
         let mut points: Vec<(f64, f32)> = Vec::new();
         for (i, u) in self.notes.iter().enumerate().filter(|(_, u)| has_line(u)) {
             let start_ms = self.ms_at(u.start);
@@ -519,7 +544,7 @@ impl Ust {
                 let Some(own) = line::pitch_at(&line, beat, ms_per_beat, false) else { return 0.0 };
                 let ms = self.ms_at(beat) - start_ms;
                 let base = if u.points.is_empty() { own } else { f64::from(u.pitch) + u.pitch_offset(ms) };
-                ((base + u.vibrato_at(length_ms, ms) - own) as f32).clamp(-MAX_PITCH, MAX_PITCH)
+                ((base + u.vibrato_at(length_ms, ms) + self.deviation_at(beat) - own) as f32).clamp(-MAX_PITCH, MAX_PITCH)
             };
             // Back to the singer's own line either side.
             if points.last().is_none_or(|p| p.0 < from - 2.0 * SPACING) {
@@ -545,7 +570,7 @@ impl Ust {
 
     /// The notes' envelopes as one line of dynamics, in dB
     /// (dynamicsOfEnvelopes).
-    fn dynamics(&self, oto: Option<OtoTiming>) -> Curve {
+    fn envelopes(&self, oto: Option<OtoTiming>) -> Curve {
         let notes = &self.notes;
         let mut line = Line(Vec::new());
         if notes.iter().all(|n| n.envelope.is_none()) {

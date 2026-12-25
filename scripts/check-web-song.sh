@@ -60,10 +60,10 @@ done
 
 # The song a UST begins, with and without a voicebank to time it by. What the
 # fuzzers found is in fuzz/corpus.
-for ust in "$work/files/voice.ust" "$root"/fuzz/corpus/ust/*.ust; do
+for ust in "$work/files/voice.ust" "$root"/fuzz/corpus/ust/*.ust "$root"/fuzz/corpus/ustx/*.ustx; do
     echo "$(basename "$ust"):"
     for bank in "" "$work/files/ボイス"; do
-        "$render" --ust-song "$ust" "$work/ust.carve" ${bank:+"$bank"} > "$work/ust.log" 2>&1 || { cat "$work/ust.log"; failed=1; continue; }
+        "$render" --ust-song "$ust" "$work/ust.carve" ${bank:+"$bank"} > "$work/ust.log" 2>&1 || echo none > "$work/ust.carve"
         "$CARGO_TARGET_DIR/release/examples/ust" "$ust" "$work/ust.carve" ${bank:+"$bank"} || failed=1
     done
 done

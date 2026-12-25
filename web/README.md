@@ -19,6 +19,7 @@
 - 音のファイル: Sampler・Drum Sampler・SF2・Break Slicer・オーディオクリップ。ファイルは見る人が選ぶ (ボタン、フォルダー、ドロップ)。名前で探すので、`.carve` に書かれた場所と違ってよい
 - UTAU の音源で歌う: 見る人がフォルダーか zip を選ぶ。連続音・単独音・CVVC・多音階、韓国語と英語も。声のつまみ 12 個。歌は曲を鳴らしながら裏で作り、できた音符から聞こえる (残りの数は右上に出る)。書き出しは全部できてから
 - UTAU の `.ust` を開く・落とす (伴奏の音や、2 つの入った zip でも)。音符・歌詞・テンポ・Mode2 のピッチ・ビブラート・エンベロープ・先行発声とオーバーラップを読む。空の曲か伴奏だけの曲には、UST のテンポで入る。ほかのトラックがある曲に落とすと、曲のテンポは変えず、秒で同じ位置に入る。音源は UST に書かれた名前で頼む
+- OpenUtau の `.ustx` も同じように開く・落とす。トラックごとに 1 行になり、拍子とその変化、描いたピッチ (PITD) とダイナミクス (DYN) も読む
 - ノートとクリップのコピー・切り取り・貼り付け (⌘C・⌘X・⌘V か上のボタン)。クリップボードの形はアプリと同じなので、アプリとの間でも使える。マウスの下か、再生位置に入る
 - ルーラーのドラッグでループ範囲を作る・端を動かす。右クリックか長押しで消す。クリックは再生位置の移動
 - テンポの入力。再生位置で効いているテンポ (曲頭のものか、途中の変化) を変える
@@ -42,7 +43,7 @@
 | グリッドを無視 | Alt | — |
 | 範囲を選ぶ (Piano Roll) | Shift + ドラッグ | — |
 
-まだないもの: OpenUtau の `.ustx`、テンポと拍子の変化を足す・動かす、トラックの並べ替え、オーディオクリップの頭を削る、Break の切り分けを 1 か所ずつ動かす、オートメーションの編集、マスタリングのエフェクトの追加 (入っているものは動かせる)。
+まだないもの: テンポと拍子の変化を足す・動かす、トラックの並べ替え、オーディオクリップの頭を削る、Break の切り分けを 1 か所ずつ動かす、オートメーションの編集、マスタリングのエフェクトの追加 (入っているものは動かせる)。
 
 鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、SFZ、LFO を割り当てたトラック。
 
@@ -60,6 +61,7 @@
 | `src/clipboard.rs` | コピーと貼り付け | `NoteClipboard.h`、`PlaylistClipboard.cpp` |
 | `src/line.rs` | UTAU の歌い手が歌うピッチの線と、ペンで描いた線 | `Singing.h`、`PianoRollSinging.cpp` |
 | `src/ust.rs`、`www/ust.js` | UST から曲を始める | `UstImport.cpp`、`UstSongImport.cpp` |
+| `src/ustx.rs` | OpenUtau のプロジェクトを読む (使う分だけの YAML も) | `UstxImport.cpp` |
 | `src/live.rs` | 再生中に読むつまみの値、歌の計画 | `CoreRender.cpp` の `bind` |
 | `src/document.rs` | 編集・取り消し・未保存の判定 | — |
 | `src/view.rs` | 画面が描く JSON | — |
@@ -86,4 +88,4 @@ scripts/web-app.sh --once && node web/check.mjs
 scripts/check-web-song.sh     # アプリと比べる。build/carve-render が要る
 ```
 
-同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。UST は、アプリ (`carve-render --ust-song`) と同じ音符・ピッチ・ダイナミクスになるかを見る。ファイルを使う曲は `examples/files_song.rs` がその場で作る (UTAU の音源も。音はリポジトリに入れない)。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。
+同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。UST と `.ustx` は、アプリ (`carve-render --ust-song`) と同じ音符・ピッチ・ダイナミクスになるかを見る。ファイルを使う曲は `examples/files_song.rs` がその場で作る (UTAU の音源も。音はリポジトリに入れない)。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。

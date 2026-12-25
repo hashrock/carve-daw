@@ -1,20 +1,17 @@
-//! A song begun from a .ust as the page begins one, compared with the one
-//! `carve-render --ust-song` made of it: ust <in.ust> <the app's.carve>
+//! A song begun from a .ust or a .ustx as the page begins one, compared with the one
+//! `carve-render --ust-song` made of it ("none" for no
+//! notes in it): ust <in.ust(x)> <the app's.carve>
 //! [voicebank folder]. For scripts/check-web-song.sh.
 
 use std::path::Path;
 
 use carve_web_app::document::Document;
 use carve_web_app::tree::{Tree, parse};
-use carve_web_app::ust;
+use carve_web_app::{ust, ustx};
 use serde_json::json;
 
 #[path = "shared/bank_text.rs"]
 mod bank_text;
-
-fn pattern(song: &Tree) -> Option<&Tree> {
-    song.list("GENERATORS", "GENERATOR").next()?.list("PATTERNS", "PATTERN").next()
-}
 
 /// The app writes a number to 15 digits or so; a curve's are floats.
 fn compare(app: &Tree, web: &Tree, at: &str, found: &mut Vec<String>) {
@@ -28,7 +25,7 @@ fn compare(app: &Tree, web: &Tree, at: &str, found: &mut Vec<String>) {
             found.push(format!("{at} {key}: {a:?} in the app's, {b:?} in the web's"));
         }
     }
-    for kind in ["NOTE", "CTRL", "TEMPO"] {
+    for kind in ["NOTE", "CTRL", "TEMPO", "TIMESIG"] {
         let (a, b): (Vec<_>, Vec<_>) = (app.all(kind).collect(), web.all(kind).collect());
         if a.len() != b.len() {
             found.push(format!("{at}: {} {kind} in the app's, {} in the web's", a.len(), b.len()));
@@ -39,23 +36,50 @@ fn compare(app: &Tree, web: &Tree, at: &str, found: &mut Vec<String>) {
     }
 }
 
+fn patterns(song: &Tree) -> Vec<&Tree> {
+    song.list("GENERATORS", "GENERATOR").filter_map(|g| g.list("PATTERNS", "PATTERN").next()).collect()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let text = bank_text::text_of(Path::new(&args[1]));
     let bank = args.get(3).map(|folder| bank_text::bank_text(Path::new(folder))).transpose()?;
-    let tempos = ust::parse(&text).ok_or("not a UST")?.tempos;
+    let is_project = args[1].ends_with(".ustx");
+    let made = std::fs::read_to_string(&args[2])?;
+    // What the app finds no notes in, the page must not either.
+    if made.trim() == "none" {
+        let read = if is_project { ustx::parse(&text).is_some() } else { ust::parse(&text).is_some() };
+        return if read { Err("the app reads nothing in it".into()) } else { Ok(println!("  neither reads it")) };
+    }
+    let (count, tempos, signatures) = if is_project {
+        let project = ustx::parse(&text).ok_or("not a project")?;
+        (project.parts.len(), project.parts[0].1.tempos.clone(), project.signatures)
+    } else {
+        (1, ust::parse(&text).ok_or("not a UST")?.tempos, Vec::new())
+    };
     let mut song = Document::open("<SONG tempo=\"120\"><GENERATORS/><PLAYLIST/></SONG>")?;
-    let start = |bank: &Option<String>| json!({ "op": "ust", "generator": "g", "id": "p", "name": "x", "text": text, "tempos": tempos, "bank": bank });
-    song.edit(&json!([{ "op": "tempos", "tempos": tempos }, { "op": "addGenerator", "id": "g", "name": "x", "kind": "utau" }, start(&bank)]).to_string(), "")?;
+    let mut ops = vec![json!({ "op": "tempos", "tempos": tempos, "signatures": signatures })];
+    for i in 0..count {
+        let row = format!("g{i}");
+        ops.push(json!({ "op": "addGenerator", "id": row, "name": "x", "kind": "utau" }));
+        ops.push(json!({ "op": "ust", "generator": row, "id": format!("p{i}"), "name": "x", "text": text, "part": is_project.then_some(i), "tempos": tempos, "bank": bank }));
+    }
+    song.edit(&json!(ops).to_string(), "")?;
 
-    let app = parse(&std::fs::read_to_string(&args[2])?)?;
-    let (theirs, ours) = (pattern(&app).ok_or("the app made no pattern")?, pattern(song.tree()).ok_or("no pattern")?);
+    let app = parse(&made)?;
+    let (theirs, ours) = (patterns(&app), patterns(song.tree()));
     let mut found = Vec::new();
-    let mut ours = ours.clone();
-    ours.set("name", theirs.text("name"));
-    compare(theirs, &ours, "the pattern", &mut found);
-    if let (Some(a), Some(b)) = (app.child("TEMPOS").or(Some(&Tree::new("TEMPOS"))), song.tree().child("TEMPOS").or(Some(&Tree::new("TEMPOS")))) {
-        compare(a, b, "the tempos", &mut found);
+    if theirs.len() != ours.len() {
+        found.push(format!("{} parts in the app's, {} in the web's", theirs.len(), ours.len()));
+    }
+    for (i, (theirs, ours)) in theirs.iter().zip(&ours).enumerate() {
+        let mut ours = (*ours).clone();
+        ours.set("name", theirs.text("name"));
+        compare(theirs, &ours, &format!("part {i}"), &mut found);
+    }
+    for changes in ["TEMPOS", "TIMESIGS"] {
+        let none = Tree::new(changes);
+        compare(app.child(changes).unwrap_or(&none), song.tree().child(changes).unwrap_or(&none), changes, &mut found);
     }
     if (app.number("tempo", 0.0) - song.tree().number("tempo", 0.0)).abs() > 1.0e-6 {
         found.push("another tempo".into());
@@ -64,6 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("{} differences:\n{}", found.len(), found[..found.len().min(12)].join("\n"));
         std::process::exit(1);
     }
-    println!("  the UST is the same song ({} notes, {} points)", ours.all("NOTE").count(), ours.all("CTRL").count());
+    let sum = |kind: &str| ours.iter().map(|p| p.all(kind).count()).sum::<usize>();
+    println!("  the same song ({} parts, {} notes, {} points)", ours.len(), sum("NOTE"), sum("CTRL"));
     Ok(())
 }

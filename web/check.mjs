@@ -252,13 +252,13 @@ const sized = (path, n) => ({ path, blob: new Blob([new Uint8Array(n)]) });
 check(backingAmong([sized("song vocal.wav", 9), sized("song.mp3", 8), sized("song off vocal.mp3", 2), sized("readme.txt", 1)]).path === "song off vocal.mp3", "another backing");
 reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
 check(takesParts(view()), "an empty song takes no UST");
-const { ops, made } = ustOps(view(), parts, (name) => ({ key: `Media/${name}`, text: null }), { props: { relPath: "Media/t.wav" }, seconds: 2 }, "Backing");
+const { ops, made } = ustOps(view(), { parts, signatures: [] }, (name) => ({ key: `Media/${name}`, text: null }), { props: { relPath: "Media/t.wav" }, seconds: 2 }, "Backing");
 check(edit(ops), decode(reader.error()));
 const cover = view(), sungRow = cover.rows[0];
 check(cover.bpm === 90 && cover.rows.map((r) => r.name).join() === "cover,short,Backing" && cover.rows.every((r) => r.clips.length === 1) && [...wanted(cover).keys()].join() === "Media/声,Media/t.wav", `a cover: ${JSON.stringify(cover.rows.map((r) => [r.name, r.clips.length]))}`);
 const written = decode(reader.file());
 check(written.includes('kind="pitch"') && !written.includes("singPre"), "a UST's pitch and timing");
-check(edit([{ op: "ustTiming", generator: made[0].row, id: made[0].pattern, text: made[0].text, tempos: made[0].tempos, bank: decode(bank.text) }]) && decode(reader.file()).includes('singPre="30"'), `a UST is not timed: ${decode(reader.error())}`);
+check(edit([{ op: "ustTiming", generator: made[0].row, id: made[0].pattern, ...made[0].of, tempos: made[0].tempos, bank: decode(bank.text) }]) && decode(reader.file()).includes('singPre="30"'), `a UST is not timed: ${decode(reader.error())}`);
 check(!takesParts(view()), "a song with singers in it gives its tempo up");
 // The pen, over the line the singer sings.
 const inked = Object.keys(sungRow.patterns)[0], [noteAt, , noteKey] = sungRow.patterns[inked].notes[0];
@@ -268,7 +268,15 @@ check(pen(false) && lineAt() === noteKey + 3, `a drawn pitch: ${lineAt()}`);
 check(pen(true) && Math.abs(lineAt() - reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).own[0]) < 0.002, `a pitch put back: ${lineAt()}`);
 // Into a song with more in it, in seconds: a beat at 90 is two at 180.
 reader.openDocument(encode('<SONG tempo="180"><GENERATORS><GENERATOR id="a" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
-check(edit(ustOps(view(), parts.slice(0, 1), () => null, null, "Backing").ops) && view().bpm === 180 && Math.abs(view().rows[1].patterns[view().rows[1].patternOrder[0]].notes[1][0] - 2) < 1e-6, "a UST added to a song is not where it was in seconds");
+check(edit(ustOps(view(), { parts: parts.slice(0, 1), signatures: [] }, () => null, null, "Backing").ops) && view().bpm === 180 && Math.abs(view().rows[1].patterns[view().rows[1].patternOrder[0]].notes[1][0] - 2) < 1e-6, "a UST added to a song is not where it was in seconds");
+
+// An OpenUtau project: a row a track, in its time signatures.
+const project = await readUsts(reader, [{ path: "two.ustx", blob: new Blob([readFileSync(join(here, "../fuzz/corpus/ustx/two-tracks.ustx"))]) }]);
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
+check(edit(ustOps(view(), project, () => null, null, "Backing").ops), decode(reader.error()));
+const opened = view();
+check(opened.bpm === 170 && opened.rows.map((r) => r.name).join() === "lead: main,talk,Backing" && Object.values(opened.rows[0].patterns)[0].notes.length === 2 && Object.values(opened.rows[1].patterns)[0].notes.length === 1, `a project: ${JSON.stringify([opened.bpm, opened.rows.map((r) => r.name)])}`);
+check(decode(reader.file()).includes('numerator="3"'), "a project's time signatures");
 
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));

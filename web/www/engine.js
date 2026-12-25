@@ -86,9 +86,9 @@ export class Engine {
     const at = this.#with(text, (p, n) => this.w.wa_bank_problem(p, n));
     return at ? new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())) : null;
   }
-  // What a .ust says (ust.js), or null when it is none.
-  readUst(text) {
-    const at = this.#with(text, (p, n) => this.w.wa_ust(p, n));
+  // What a .ust, or a .ustx, says (ust.js), or null when it is none.
+  readUst(text, project) {
+    const at = this.#with(text, (p, n) => this.w.wa_ust(p, n, project ? 1 : 0));
     return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
   }
   // What is chosen as text for the clipboard, or null (web/src/clipboard.rs).

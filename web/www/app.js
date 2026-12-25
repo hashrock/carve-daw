@@ -373,7 +373,7 @@ const imported = new Map(); // row → what its .ust said, until a voicebank say
 // song of their own, unless this one waits for them.
 async function openUsts(files, anew) {
   engine ??= new Engine(await wasm);
-  const { parts, unreadable } = await readUsts(engine, files);
+  const read = await readUsts(engine, files), { parts, unreadable } = read;
   if (!parts.length) return say(words.cannotOpen(unreadable[0], words.noNotes));
   if (!song || (anew && !takesParts(song))) {
     if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
@@ -392,7 +392,7 @@ async function openUsts(files, anew) {
     } catch (e) {
       failed = words.cannotRead(nameOf(sound.path), e.message);
     }
-  const { ops, made } = ustOps(song, parts, bankFor, backing, words.backing);
+  const { ops, made } = ustOps(song, read, bankFor, backing, words.backing);
   edit(ops);
   for (const m of made) if (!m.timed) imported.set(m.row, m);
   choose(made[0].row);
@@ -405,12 +405,12 @@ async function openUsts(files, anew) {
 // What the .ust say of the consonants' timing is against the voicebank's own.
 function timeUsts() {
   const ops = [];
-  for (const [id, { pattern, text, tempos }] of imported) {
+  for (const [id, { pattern, of, tempos }] of imported) {
     const r = song.rows.find((other) => other.id === id), bank = r && media.get(r.sounds[0]?.key)?.bank;
     if (!r) imported.delete(id);
     if (!bank) continue;
     imported.delete(id);
-    if (r.patterns[pattern]) ops.push({ op: "ustTiming", generator: id, id: pattern, text, tempos, bank: decode(bank.text) });
+    if (r.patterns[pattern]) ops.push({ op: "ustTiming", generator: id, id: pattern, ...of, tempos, bank: decode(bank.text) });
   }
   if (ops.length) edit(ops);
 }
@@ -904,7 +904,7 @@ async function openFile(file, files = []) {
 $("file").addEventListener("change", (e) => {
   const files = [...e.target.files];
   e.target.value = ""; // the same file can be opened again
-  const main = files.find((f) => /\.(carve|zip|ust)$/i.test(f.name));
+  const main = files.find((f) => /\.(carve|zip)$/i.test(f.name) || isUst(f.name));
   if (!main) return files.length && say(words.cannotOpen(files[0].name, words.noSong));
   openFile(main, files.filter((f) => f !== main).map((f) => ({ path: f.name, blob: f })));
 });

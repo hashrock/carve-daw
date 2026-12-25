@@ -21,7 +21,7 @@
 | Slate の音 (`carve-core/src/instruments/slate.rs`、`SlatePresets.cpp`) | `./run.sh --render --check-slate-level` (`--check-full` には入っていない) |
 | オーディオスレッドで呼ばれる C++ のコールバックを足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
 | ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 60 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
-| Web 版 (`web/`)、またはそこへ移した C++ の規則 (曲の読み込み `SongLoad.cpp`・`LegacyInstruments.cpp`、配置を MIDI にする `ClipContent.cpp`・`TriggerContent.cpp`・`CoreSong.cpp`、UTAU の歌の頼み方 `UtauSinger.cpp`、UST の取り込み `UstImport.cpp`・`UstSongImport.cpp`、歌うピッチの線 `Singing.h`、クリップボード `NoteClipboard.h`・`PlaylistClipboard.cpp`、テンポ、型とつまみの表) | `scripts/check-web-song.sh` (アプリと Web 版が同じ曲・同じ音になるか)。`web/` を変えたら `cd web && CARGO_TARGET_DIR=../carve-core/target cargo test --release` と `scripts/web-app.sh --once && node web/check.mjs` も。対応は [web/README.md](web/README.md) |
+| Web 版 (`web/`)、またはそこへ移した C++ の規則 (曲の読み込み `SongLoad.cpp`・`LegacyInstruments.cpp`、配置を MIDI にする `ClipContent.cpp`・`TriggerContent.cpp`・`CoreSong.cpp`、UTAU の歌の頼み方 `UtauSinger.cpp`、UST と `.ustx` の取り込み `UstImport.cpp`・`UstxImport.cpp`・`UstSongImport.cpp`、歌うピッチの線 `Singing.h`、クリップボード `NoteClipboard.h`・`PlaylistClipboard.cpp`、テンポ、型とつまみの表) | `scripts/check-web-song.sh` (アプリと Web 版が同じ曲・同じ音になるか)。`web/` を変えたら `cd web && CARGO_TARGET_DIR=../carve-core/target cargo test --release` と `scripts/web-app.sh --once && node web/check.mjs` も。対応は [web/README.md](web/README.md) |
 | UI | `./run.sh --playground --story <名前> --snapshot` で前後を見比べる ([docs/ui-playground.md](docs/ui-playground.md)) |
 | 文言 (`TRANS`) | `Translations_ja.h` に訳を足す。DAW / Carve の概念名 (Generator、Pattern、Mixer など) は訳さず英語のまま (ファイル冒頭の方針) |
 
