@@ -8,6 +8,7 @@
 #include "PortraitDevice.h"
 #include "app/ExportComponent.h"
 #include "app/PictureFile.h"
+#include "app/Palette.h"
 #include "app/QuickVideoComponent.h"
 #include "model/QuickVideo.h"
 #include "visual/VideoChoices.h"
@@ -280,6 +281,30 @@ TEST_CASE ("The quick video window's controls keep clear of each other at any si
             if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
                 checkNothingOverlaps (*viewport->getViewedComponent());
     }
+}
+
+TEST_CASE ("The quick video window's main button is the one that makes the video", "[quick-video]")
+{
+    const Device own;
+    Tune t;
+    app::QuickVideoComponent window (t.song, t.um);
+
+    const auto mainButtons = [&window]
+    {
+        juce::StringArray found;
+
+        for (auto* child : window.getChildren())
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->isVisible() && app::buttonRoleOf (*button) == app::ButtonRole::primary)
+                found.add (button->getButtonText());
+
+        return found;
+    };
+
+    CHECK (mainButtons() == juce::StringArray { TRANS ("Export...") });
+
+    // Where no video can be written, the rows are all there is to make.
+    window.setCanExport (false);
+    CHECK (mainButtons() == juce::StringArray { TRANS ("Edit in the Song") });
 }
 
 TEST_CASE ("The choice of notes is of the parts there are, whoever sings first", "[quick-video]")
