@@ -971,7 +971,7 @@ void GeneratorController::getVoiceForSelected()
 {
     const auto generator = getSelectedGenerator();
 
-    if (! generator || ! generator->isUtau())
+    if (! generator || ! generator->getTypeInfo().readsSingParams)
         return;
 
     // One of a UST's that have none is given it together with the others.
