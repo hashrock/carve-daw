@@ -66,7 +66,7 @@ public:
             return;
 
         g.setColour (juce::Colours::white.withAlpha (isDragging ? 0.8f : 0.35f));
-        g.drawRect (getThingArea(), 1.0f);
+        g.drawRect (getThingArea().expanded (3.0f), 1.0f);   // clear of the letters
 
         if (isCentred())
         {

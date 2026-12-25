@@ -122,6 +122,7 @@ struct Placing
         song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
         look.setText ("Carve", nullptr);
         panel.setSize (260, 900);
+        panel.setVisible (true);   // or nothing is under any point of it
         panel.onEdit = [this] (app::VisualClipPanel::Edit edit, bool newTransaction)
         {
             if (newTransaction)
