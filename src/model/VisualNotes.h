@@ -4,6 +4,7 @@
 
 #include "Singing.h"
 #include "SongModel.h"
+#include "visual/MouthShape.h"
 
 namespace carve::model
 {
@@ -36,6 +37,14 @@ struct VisualSungLine
     double pitchAt (const singing::LineSegment& segment, double beat) const;
 };
 
+// What the singer's mouth does for a while (visual::Portrait). Between them it
+// is shut.
+struct VisualMouth
+{
+    double start = 0.0, end = 0.0;   // song beats
+    visual::MouthShape shape = visual::MouthShape::closed;
+};
+
 struct VisualPart
 {
     juce::String generatorId;
@@ -43,6 +52,9 @@ struct VisualPart
     bool heard = true;     // neither muted nor left out by another's solo
     std::vector<VisualNote> notes;       // by start
     std::vector<VisualSungLine> lines;   // by origin; only a UTAU singer's
+    std::vector<VisualMouth> mouths;     // by start, never two at once; only a part with words
+
+    visual::MouthShape getMouthAt (double beat) const;
 };
 
 // One for every generator that plays patterns, in playlist order.

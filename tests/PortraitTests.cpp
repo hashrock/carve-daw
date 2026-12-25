@@ -7,7 +7,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "model/VisualNotes.h"
+#include "TestDictionary.h"
 #include "visual/Portrait.h"
+#include "visual/ShortVideo.h"
 #include "ZipBuilder.h"
 
 using namespace carve::visual;
@@ -99,7 +102,142 @@ std::vector<PortraitPart> layersOf (std::initializer_list<const char*> names)
     return parts;
 }
 
+// A singer with a note a beat, half a second each: what the mouth is at in
+// the middle of every quarter of a beat. "N" is shut.
+juce::String mouthsOf (const char* type, std::initializer_list<const char*> lyrics)
+{
+    using namespace carve::model;
+    auto song = Song::create ("Mouths");
+    auto singer = song.addGenerator ("Singer", type, nullptr);
+    auto pattern = singer.addPattern ("A", (double) lyrics.size() + 1.0, nullptr);
+    double at = 0.0;
+
+    for (const auto* lyric : lyrics)
+    {
+        pattern.addNote (at, 1.0, 60, 100, nullptr).setLyric (u8 (lyric), nullptr);
+        at += 1.0;
+    }
+
+    song.getPlaylist().addClip (singer, pattern, 4.0, nullptr);
+    const auto parts = getVisualParts (song);
+    REQUIRE (parts.size() == 1);
+
+    juce::String seen;
+
+    for (int i = 0; i < ((int) lyrics.size() + 1) * 4; ++i)
+        seen << juce::String::charToString ("aiueoN"[(int) parts.front().getMouthAt (4.125 + i * 0.25)]);
+
+    // Nothing is sung before the clip.
+    CHECK (parts.front().getMouthAt (1.0) == MouthShape::closed);
+
+    for (size_t i = 1; i < parts.front().mouths.size(); ++i)
+        CHECK (parts.front().mouths[i - 1].end <= parts.front().mouths[i].start);
+
+    return seen;
+}
+
 } // namespace
+
+TEST_CASE ("The mouth is at the vowel that is sung", "[portrait]")
+{
+    using carve::model::Generator;
+
+    // か, held on, ん, a stop, and み with the lips shut before it.
+    CHECK (mouthsOf (Generator::utauType, { "か", "ー", "ん", "そ" }) == "aaaaaaaaNNNNooooNNNN");
+    CHECK (mouthsOf (Generator::utauType, { "a し", "ふ_C4", "ke", "R" }) == "iiiiuuuueeeeNNNNNNNN");
+    CHECK (mouthsOf (Generator::utauType, { "あ", "っ", "い" }) == "aaaaNNNNiiiiNNNN");
+    CHECK (mouthsOf (Generator::utauType, { "노", "래" }) == "ooooeeeeNNNN");
+
+    // A synth's notes have words and no mouth.
+    CHECK (mouthsOf (Generator::synthType, { "あ" }) == "NNNNNNNN");
+}
+
+TEST_CASE ("The lips meet before a ma, a ba and a pa, and for no other sound", "[portrait]")
+{
+    using namespace carve::model;
+    auto song = Song::create ("Lips");
+    auto singer = song.addGenerator ("Singer", Generator::utauType, nullptr);
+    auto pattern = singer.addPattern ("A", 4.0, nullptr);
+
+    for (const auto& [at, lyric] : { std::pair (0.0, "あ"), std::pair (1.0, "ま"), std::pair (2.0, "た") })
+        pattern.addNote (at, 1.0, 60, 100, nullptr).setLyric (u8 (lyric), nullptr);
+
+    song.getPlaylist().addClip (singer, pattern, 0.0, nullptr);
+    const auto part = getVisualParts (song).front();
+
+    // Half a second a beat: how long the mouth is shut round each note.
+    const auto shut = [&part] (double from, double to)
+    {
+        double beats = 0.0;
+
+        for (double at = from; at < to; at += 0.01)
+            beats += part.getMouthAt (at) == MouthShape::closed ? 0.01 : 0.0;
+
+        return beats * 500.0;
+    };
+
+    CHECK (shut (0.7, 1.3) > 30.0);
+    CHECK (shut (0.7, 1.3) < 160.0);
+    CHECK (shut (1.7, 2.3) == 0.0);
+}
+
+TEST_CASE ("The mouth of an English singer", "[portrait]")
+{
+    carve::tests::useTestDictionary();
+    const auto seen = mouthsOf (carve::model::Generator::vocalModelEnType, { "star", "my" });
+    INFO (seen);
+    CHECK (seen.substring (1, 3) == "aa");
+
+    // A diphthong gets to where it goes.
+    CHECK (seen.substring (5, 6) == "a");
+    CHECK (seen.substring (7, 8) == "i");
+    CHECK (seen.endsWith ("NNN"));
+}
+
+TEST_CASE ("A short video's singer stands behind the notes and sings", "[portrait]")
+{
+    using namespace carve::model;
+    const auto drawing = open (juce::File (CARVE_FUZZ_CORPUS_DIR).getChildFile ("psd/mouths.psd"));
+    REQUIRE (drawing != nullptr);
+
+    auto song = Song::create ("Short");
+    auto singer = song.addGenerator ("Singer", Generator::utauType, nullptr);
+    auto pattern = singer.addPattern ("A", 4.0, nullptr);
+    pattern.addNote (0.0, 1.0, 60, 100, nullptr).setLyric (u8 ("あ"), nullptr);
+    song.getPlaylist().addClip (singer, pattern, 0.0, nullptr);
+
+    ShortVideo video;
+    video.portrait = std::make_shared<PortraitPicture> (*drawing, drawing->getGuess().look);
+    video.portraitSize = 0.5f;
+    const auto scene = buildShortVideo (song, video);
+    REQUIRE (scene.singer.has_value());
+    CHECK (scene.singer->generatorId == singer.getId());
+
+    const auto place = scene.singer->place;
+    CHECK (place.getBottom() == 1280.0f);
+    CHECK (place.getHeight() == 640.0f);
+    CHECK (std::abs (place.getCentreX() - 360.0f) < 0.5f);
+
+    // Larger than there is room for under the notes: nearer, not higher.
+    video.portraitSize = 1.5f;
+    CHECK (getPortraitPlace (video, scene.size).getY() == 0.36f * 1280.0f);
+    CHECK (getPortraitPlace (video, scene.size).getHeight() == 1920.0f);
+
+    const auto greenAt = [&] (double beat)
+    {
+        MediaCache cache;
+        juce::Image image (juce::Image::RGB, 720, 1280, true);
+        juce::Graphics g (image);
+        renderFrame (g, image.getBounds().toFloat(), scene, song.secondsFromBeats (beat), cache);
+
+        // The lower lip of あ, on the canvas of 16 by 16 from (2, 2).
+        const auto x = place.getX() + place.getWidth() * (7.5f - 2.0f) / 12.0f, y = place.getY() + place.getHeight() * (13.5f - 2.0f) / 14.0f;
+        return (int) image.getPixelAt ((int) x, (int) y).getGreen();
+    };
+
+    CHECK (greenAt (0.5) < 80);
+    CHECK (greenAt (1.5) > 200);
+}
 
 TEST_CASE ("A drawing in layers opens with its mouths and eyes found", "[portrait]")
 {

@@ -404,6 +404,14 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     if (scene.backdrop.isValid())
         g.drawImage (scene.backdrop, area);
 
+    if (scene.singer)
+    {
+        const auto* part = scene.findPart (scene.singer->generatorId);
+        const auto mouth = part != nullptr ? part->getMouthAt (beat) : MouthShape::closed;
+        const auto scale = area.getWidth() / (float) scene.size.width;
+        g.drawImage (scene.singer->picture->at (mouth, isBlinkingAt (seconds)), scene.singer->place * scale + area.getPosition());
+    }
+
     for (const auto& layer : scene.layers)
         if (layer.drawn)
             for (const auto& hit : model::getShownVisualHits (layer.hits, beat))

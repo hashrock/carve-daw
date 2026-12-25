@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <juce_graphics/juce_graphics.h>
@@ -10,6 +11,7 @@
 #include "model/VisualNotes.h"
 #include "model/VisualSampler.h"
 #include "MediaCache.h"
+#include "Portrait.h"
 #include "Spectrum.h"
 
 namespace carve::sync
@@ -66,6 +68,15 @@ struct VisualScene
 
     // Under every layer, of the frame's own size, in place of black (ShortVideo).
     juce::Image backdrop;
+
+    // Between the two, singing one part (ShortVideo).
+    struct Singer
+    {
+        std::shared_ptr<const PortraitPicture> picture;
+        juce::Rectangle<float> place;     // of the frame, in its pixels
+        juce::String generatorId;
+    };
+    std::optional<Singer> singer;
 
     // The frame the pictures are laid out in: the song's shape.
     VideoSize size;
