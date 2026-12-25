@@ -56,6 +56,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
 | オーディオスレッドのコールバックの先頭に `CARVE_REALTIME_SCOPE` | 今あるのは `CorePlayback::audioDeviceIOCallbackWithContext` だけで、そこには書いてある。新しいコールバックには**なし** (RTSan は nightly だけ) |
 | テストで「何 ms 待ったからタイマーやメッセージが来たはず」としない (遅い CI では来ない) | **なし**。指の待ち時間と長押しは `tests/ManualGestureClock.h` で時計を進め、メッセージは `tests/MessagePump.h`、ほかは起きるまで待つ。`taskpolicy -b` を付けて回すと、遅い機械での失敗が手元で出る |
+| 曲が鳴らした音は、鳴らした回数だけ離す (離鍵は `player.rs` の `send_releases` を通す。重なった音符は MIDI の離鍵が 1 つしかない) | carve-core の `release_tests`、`carve-sync-tests "[stuck-note]"` |
 | コードのコメントは英語 | **なし** |
 | `LIVE()` はメッセージスレッドでだけ読む | Debug ビルドの jassert (アプリと Playground のウィンドウで監視が動いているときだけ) |
 | 詰め終わった `LIVE()` は素の数値に戻す | **なし** (残っても `CARVE_LIVE_TWEAKS` が OFF の配布物ではただの定数) |

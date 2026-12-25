@@ -280,11 +280,19 @@ struct TrackState {
     /// Notes struck and not yet released, per key. A count, not a flag: the
     /// same key can be struck again before its earlier note ends.
     active: [u8; 128],
+    /// Note-ons sent to the instrument and not yet answered with a release of
+    /// their own, per key. More than `active` when a note was struck over
+    /// another whose release the song leaves out, or whose note an edit has
+    /// taken away since: `send_releases` answers them all, for the instruments
+    /// that end one voice per release.
+    struck: [u8; 128],
     /// Releases owed before anything else plays (after a stop, seek or loop
     /// jump that fell on a block boundary).
     flush_pending: bool,
-    /// This block's events. Capacity for every event plus a release per key
-    /// and a halt (`Arrangement::halt`), reserved up front so filling it never allocates.
+    /// This block's events. Capacity for every event, a release for each
+    /// note-on among them, one per key, `INHERITED_CAPACITY` more for what an
+    /// earlier version struck, and a halt (`Arrangement::halt`), reserved up
+    /// front so filling it never allocates.
     block_events: Vec<TimedEvent>,
     dry: Dry,
     /// Written with its signal after its fader as it renders, when kept:
@@ -739,7 +747,7 @@ impl Arrangement {
                     Some(j)
                 })
                 .collect();
-            let capacity = sched.events.len() + 128 + 1 + LIVE_CAPACITY;
+            let capacity = 2 * sched.events.len() + 128 + INHERITED_CAPACITY + 1 + LIVE_CAPACITY;
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
             // A send to a return that is not there goes nowhere, as in
             // carve-daw. A muted track's sends are silent, unless it is run
@@ -766,6 +774,7 @@ impl Arrangement {
                     sched: Arc::clone(&sched),
                     next: 0,
                     active: [0; 128],
+                    struck: [0; 128],
                     flush_pending: false,
                     block_events: Vec::with_capacity(capacity),
                     dry: Dry::Off,
@@ -1239,13 +1248,19 @@ impl Arrangement {
                 }
                 // A loop jump on the old version's last block owed releases
                 // for everything: those notes end whatever the new version has.
+                t.struck[key] = o.struck[key];
                 if o.flush_pending || alive[key] == 0 {
-                    push_event(t, TimedEvent { offset: 0, event: Event::NoteOff { note: key as u8 } });
+                    send_releases(t, key as u8, 0, Event::NoteOff { note: key as u8 });
                 } else {
+                    // Of notes struck over each other, those no longer here
+                    // (a copy dragged off its original) end with the ones
+                    // that are: a release now would end them all in an
+                    // instrument that keeps one voice a key.
                     t.active[key] = held.min(alive[key]);
                 }
             }
             o.active = [0; 128];
+            o.struck = [0; 128];
             o.flush_pending = false;
         }
         missing
@@ -1331,9 +1346,27 @@ fn create(t: &Track, rate: f64, max_block: usize, host: Option<&CarveInstrumentH
 fn push_releases(t: &mut TrackState, offset: usize) {
     for note in 0..t.active.len() {
         if t.active[note] > 0 {
-            t.active[note] = 0;
-            push_event(t, TimedEvent { offset, event: Event::NoteOff { note: note as u8 } });
+            send_releases(t, note as u8, offset, Event::NoteOff { note: note as u8 });
         }
+    }
+}
+
+/// Counts a note-on of the song's about to be sent.
+fn count_strike(t: &mut TrackState, key: u8) {
+    let key = key as usize;
+    t.active[key] = t.active[key].saturating_add(1);
+    t.struck[key] = t.struck[key].saturating_add(1);
+}
+
+/// Lets go of a key for good: `release` once for every note-on the instrument
+/// was sent on it. The song's MIDI has one release for notes struck over each
+/// other (as tracktion plays them), which ends them all in most instruments,
+/// but only the oldest in one that ends a voice per release, as Slate does.
+/// A release too many ends nothing.
+fn send_releases(t: &mut TrackState, key: u8, offset: usize, release: Event) {
+    t.active[key as usize] = 0;
+    for _ in 0..std::mem::take(&mut t.struck[key as usize]).max(1) {
+        push_event(t, TimedEvent { offset, event: release });
     }
 }
 
@@ -1351,7 +1384,7 @@ fn strike_held(t: &mut TrackState, position: u64, margin: f64, offset: usize) {
     for i in first..before {
         let (_, off, key, event) = t.sched.spans[i];
         if (off as f64) > position as f64 + margin {
-            t.active[key as usize] = t.active[key as usize].saturating_add(1);
+            count_strike(t, key);
             push_event(t, TimedEvent { offset, event });
         }
     }
@@ -1398,6 +1431,9 @@ enum Command {
 /// Room in each track's block for keys played live, on top of what its
 /// own notes need: more than any hands play in one block.
 const LIVE_CAPACITY: usize = 128;
+/// Releases a track can owe, past one a key, for notes struck over each other
+/// by the versions of the song before it.
+const INHERITED_CAPACITY: usize = 256;
 
 /// What the audio thread publishes for the UI. Relaxed: each value is read on
 /// its own, for display.
@@ -1851,7 +1887,7 @@ impl Player {
                             _ => None,
                         };
                         match note {
-                            Some((true, key)) => t.active[key as usize] = t.active[key as usize].saturating_add(1),
+                            Some((true, key)) => count_strike(t, key),
                             Some((false, key)) => {
                                 // A release for a note a jump already released.
                                 if t.active[key as usize] == 0 {
@@ -1859,7 +1895,12 @@ impl Player {
                                 }
                                 // Bytes are MIDI: one release ends every
                                 // note on its key, as it does for a plugin.
-                                t.active[key as usize] = if matches!(event, Event::Raw(_)) { 0 } else { t.active[key as usize] - 1 };
+                                if matches!(event, Event::Raw(_)) || t.active[key as usize] == 1 {
+                                    send_releases(t, key, offset, event);
+                                    continue;
+                                }
+                                t.active[key as usize] -= 1;
+                                t.struck[key as usize] = t.struck[key as usize].saturating_sub(1);
                             }
                             None => {}
                         }
@@ -2350,6 +2391,171 @@ mod halt_tests {
         block(&mut p);
         for _ in 0..4 {
             assert!(!block(&mut p).contains(&Event::Halt));
+        }
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    //! Every note-on the song sends gets a release of its own, however few the
+    //! song's MIDI has: carve-daw leaves out the release of a note another on
+    //! its key overlaps, and an instrument that ends one voice per release
+    //! (Slate) would hold the other for good.
+
+    use super::*;
+    use crate::song::{Clip, MidiList};
+
+    const KEY: u8 = 60;
+
+    // Notes on one key as (on, off) in beats, sent as carve-daw sends them
+    // (CoreSong.cpp, playbackSequenceOf): one overlapped has no release.
+    fn song(notes: &[(f64, f64)]) -> Song {
+        let mut song = Song::from_json(r#"{ "bpm": 120, "tail": 0, "tracks": [ { "instrument": { "type": "testTone" } } ] }"#).unwrap();
+        let mut notes = notes.to_vec();
+        notes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut midi = MidiList::default();
+        for (i, &(on, off)) in notes.iter().enumerate() {
+            midi.push(on, &[0x90, KEY, 100]);
+            if !notes[i + 1..].iter().any(|n| n.0 < off) {
+                midi.push(off, &[0x80, KEY, 0]);
+            }
+        }
+        song.tracks[0].clips = vec![Clip { start: 0.0, length: 64.0, r#loop: None, notes: Vec::new(), midi }];
+        song
+    }
+
+    // What an instrument that ends one voice per release still holds.
+    struct Ear {
+        session: Session,
+        player: Player,
+        held: i32,
+    }
+
+    impl Ear {
+        fn new(notes: &[(f64, f64)]) -> Ear {
+            let (controller, player) = new(512);
+            let mut ear = Ear { session: Session::new(controller, 44100.0, 512), player, held: 0 };
+            ear.load(notes);
+            ear.session.controller().play().unwrap();
+            ear
+        }
+
+        fn load(&mut self, notes: &[(f64, f64)]) {
+            self.session.load(&song(notes)).unwrap();
+        }
+
+        fn block(&mut self) {
+            let (mut l, mut r) = ([0.0f32; 512], [0.0f32; 512]);
+            self.player.process(&mut l, &mut r);
+            for e in &self.player.arrangement.as_ref().unwrap().tracks[0].block_events {
+                match e.event {
+                    Event::NoteOn { .. } => self.held += 1,
+                    Event::NoteOff { .. } => self.held = (self.held - 1).max(0),
+                    Event::Raw(r) => match r.note() {
+                        Some((true, _)) => self.held += 1,
+                        Some((false, _)) => self.held = (self.held - 1).max(0),
+                        None => {}
+                    },
+                    _ => {}
+                }
+            }
+        }
+
+        fn play_to(&mut self, beat: f64) {
+            while (self.player.position as f64) < beat * 22050.0 {
+                self.block();
+            }
+        }
+    }
+
+    #[test]
+    fn notes_struck_over_each_other_all_end() {
+        for notes in [&[(1.0, 2.0), (1.0, 2.0)][..], &[(0.0, 2.0), (1.0, 3.0)], &[(0.0, 4.0), (1.0, 2.0), (1.0, 3.0)]] {
+            let mut ear = Ear::new(notes);
+            ear.play_to(1.5);
+            assert_eq!(ear.held, notes.len() as i32, "{notes:?}");
+            ear.play_to(5.0);
+            assert_eq!(ear.held, 0, "{notes:?} played through");
+
+            for what in ["stop", "seek", "loop"] {
+                let mut ear = Ear::new(notes);
+                ear.play_to(1.5);
+                match what {
+                    "stop" => ear.session.controller().stop().unwrap(),
+                    "seek" => ear.session.controller().seek(22050 * 10).unwrap(),
+                    _ => ear.session.controller().set_loop(Some((22050 * 10, 22050 * 11))).unwrap(),
+                }
+                ear.block();
+                if what == "loop" {
+                    ear.play_to(5.0);
+                }
+                assert_eq!(ear.held, 0, "{notes:?} after a {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_dragged_off_a_note_under_the_playhead_ends() {
+        let mut ear = Ear::new(&[(1.0, 2.0)]);
+        ear.play_to(0.5);
+        ear.load(&[(1.0, 2.0), (1.0, 2.0)]);
+        ear.play_to(1.5);
+        assert_eq!(ear.held, 2);
+        // The note left behind carries on, and its end is the end of both.
+        ear.load(&[(1.0, 2.0), (4.0, 5.0)]);
+        ear.play_to(1.9);
+        assert_eq!(ear.held, 2);
+        ear.play_to(3.0);
+        assert_eq!(ear.held, 0);
+    }
+
+    // Whatever is added, moved, stretched and taken away as it plays, looped
+    // or not: past every note, and after a stop, nothing is held.
+    #[test]
+    fn random_edits_as_it_plays_leave_nothing_held() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut below = |n: u64| {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            seed.wrapping_mul(0x2545_f491_4f6c_dd1d) % n
+        };
+        for round in 0..300 {
+            let mut notes = vec![(1.0, 2.0)];
+            let mut ear = Ear::new(&notes);
+            if round % 3 == 0 {
+                ear.session.controller().set_loop(Some((11025, 22050 * 3))).unwrap();
+            }
+            for _ in 0..12 {
+                for _ in 0..below(20) {
+                    ear.block();
+                }
+                let i = below(notes.len().max(1) as u64) as usize;
+                match below(5) {
+                    0 if !notes.is_empty() => notes.push(notes[i]),
+                    1 if !notes.is_empty() => {
+                        let by = below(9) as f64 * 0.25 - notes[i].0.min(1.0);
+                        notes[i] = (notes[i].0 + by, notes[i].1 + by);
+                    }
+                    2 if !notes.is_empty() => notes[i].1 = notes[i].0 + 0.25 * (1 + below(8)) as f64,
+                    3 if !notes.is_empty() => {
+                        notes.remove(i);
+                    }
+                    _ => {
+                        let on = below(12) as f64 * 0.25;
+                        notes.push((on, on + 1.0));
+                    }
+                }
+                ear.load(&notes);
+            }
+            if round % 2 == 0 {
+                ear.session.controller().set_loop(None).unwrap();
+                ear.play_to(40.0);
+            } else {
+                ear.session.controller().stop().unwrap();
+                ear.block();
+            }
+            assert_eq!(ear.held, 0, "round {round}, last {notes:?}");
         }
     }
 }

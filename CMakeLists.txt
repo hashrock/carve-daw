@@ -1819,6 +1819,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
+        # Notes edited under the playhead, and what still sounds after.
+        tests/StuckNoteTests.cpp
         # What stopped people making their first song.
         tests/FirstSongTests.cpp
         src/app/GeneratorController.cpp
