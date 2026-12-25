@@ -302,6 +302,48 @@ TEST_CASE ("A click on a row's name chooses the track and lets go of the clips",
     CHECK (p.song.getPlaylist().getClips().size() == clips);
 }
 
+TEST_CASE ("A double click on empty grid with the select tool places the row's pattern", "[track-panel]")
+{
+    Playlist p (2);
+    const auto x = [] (double beat) { return (float) PlaylistComponent::labelWidth + (float) beat * 14.0f; };
+    const auto firstRow = (float) Playlist::firstRow + 30.0f;
+    const auto clips = [&p] { return p.song.getPlaylist().getNumClips(); };
+    const auto doubleClick = [&p] (juce::Point<float> at)
+    {
+        clickOn (p.playlist, at);
+        clickOn (p.playlist, at);
+        const auto now = juce::Time::getCurrentTime();
+        p.playlist.mouseDoubleClick ({ juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                                       0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &p.playlist, &p.playlist, now, at, now, 2, false });
+        pump();
+    };
+    const auto before = clips();
+    int opened = 0;
+    p.playlist.onEditPattern = [&opened] (const juce::String&, const juce::String&) { ++opened; };
+
+    // The first row's second bar is free. The clip lands on the bar, and is
+    // what is selected.
+    doubleClick ({ x (5.5), firstRow });
+    CHECK (clips() == before + 1);
+    CHECK (p.selected == 1);
+    CHECK (opened == 0);
+    CHECK (p.song.getPlaylist().getClips().back().getStart() == 4.0);
+
+    // On a clip, that one or another, it opens the pattern as ever.
+    doubleClick ({ x (5.5), firstRow });
+    CHECK (clips() == before + 1);
+    CHECK (opened == 1);
+
+    CHECK (p.undo.undo());
+    CHECK (clips() == before);
+
+    // The paint tool's clicks are its own: the double click adds nothing to
+    // what they did.
+    p.playlist.setTool (PlaylistComponent::Tool::paint);
+    doubleClick ({ x (13.0), firstRow });
+    CHECK (clips() == before + 1);
+}
+
 TEST_CASE ("The row meters rise at once, fall slowly, and look at every row", "[track-panel]")
 {
     app::RowMeters meters;

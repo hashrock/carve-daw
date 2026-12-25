@@ -1250,7 +1250,7 @@ void PlaylistComponent::updateShortcutHelp()
 
     entries.push_back (getEffectiveTool (mods) == Tool::select ? ShortcutHelpBar::Entry { "<paintTool>", "paint tool" }
                                                                 : ShortcutHelpBar::Entry { "<selectTool>", "select tool" });
-    entries.push_back ({ "double click", "edit pattern" });
+    entries.push_back ({ "double click", tool == Tool::select ? "edit or place pattern" : "edit pattern" });
     entries.push_back ({ "right-click label", "rename / delete" });
 
     entries.push_back ({ "right-drag", "erase" });
@@ -1616,7 +1616,29 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
             selectionChanged();
             onShowDetails();
         }
+
+        return;
     }
+
+    // Empty grid with the select tool lays down what one click with the paint
+    // tool would, as the piano roll does with a note. Not for the select tool
+    // that is only Shift held: the paint tool is a click away there.
+    if (tool != Tool::select || selection::isEraseGesture (e.mods))
+        return;
+
+    if (generator.isVisual())
+    {
+        const auto beat = xToBeat (e.position.x);
+        askForFlipbook (generator, flipbookRange (generator, beat, beat, false));
+        return;
+    }
+
+    undoManager.beginNewTransaction();
+
+    if (auto painted = paintClip (row, xToBeat (e.position.x)); painted.isValid())
+        selectClip (painted, false);
+
+    updateHover (e.position);
 }
 
 void PlaylistComponent::openTrack (const model::Generator& generator)

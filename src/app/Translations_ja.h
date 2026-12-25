@@ -998,6 +998,7 @@ R"ja(
 "long press label" = "名前を長押し"
 "double tap name" = "名前をダブルタップ"
 "edit pattern" = "Pattern を編集"
+"edit or place pattern" = "Pattern を編集・配置"
 "move tempo / time sig" = "テンポ / 拍子を動かす"
 "edit, or add a tempo change" = "編集、またはテンポ変更を追加"
 "add or remove" = "追加 / 削除"

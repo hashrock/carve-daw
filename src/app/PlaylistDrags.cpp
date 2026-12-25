@@ -1248,26 +1248,30 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
         flipbook != nullptr && flipbook->row >= 0 && flipbook->row < song.getNumGenerators())
     {
         const auto generator = song.getGenerator (flipbook->row);
-        const auto range = flipbookRange (generator, flipbook->anchor, xToBeat (e.position.x), flipbook->dragged);
-        const auto lo = range.first, hi = range.second;
-
-        if (hi - lo > beatTolerance && onNewFlipbook)
-        {
-            // Async: the host opens a window, which must not happen under
-            // this component's own mouse handling.
-            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this),
-                                              id = generator.getId(), lo, hi]
-            {
-                if (safe != nullptr && safe->onNewFlipbook)
-                    safe->onNewFlipbook (id, lo, hi - lo);
-            });
-        }
+        askForFlipbook (generator, flipbookRange (generator, flipbook->anchor, xToBeat (e.position.x), flipbook->dragged));
     }
 
     // The hover ghost is a click's bar again.
     drag = {};
     updateHover (e.position);
     repaint();
+}
+
+void PlaylistComponent::askForFlipbook (const model::Generator& generator, std::pair<double, double> range)
+{
+    const auto [lo, hi] = range;
+
+    if (hi - lo <= beatTolerance || ! onNewFlipbook)
+        return;
+
+    // Async: the host opens a window, which must not happen under this
+    // component's own mouse handling.
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this),
+                                      id = generator.getId(), start = lo, length = hi - lo]
+    {
+        if (safe != nullptr && safe->onNewFlipbook)
+            safe->onNewFlipbook (id, start, length);
+    });
 }
 
 bool PlaylistComponent::cancelDrag()

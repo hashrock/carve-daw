@@ -658,6 +658,7 @@ private:
     // click's bar.
     std::pair<double, double> flipbookRange (const model::Generator&, double anchorBeat, double beat,
                                              bool dragged) const;
+    void askForFlipbook (const model::Generator&, std::pair<double, double> range);   // onNewFlipbook, if there is room
     double snapForRow (const model::Generator&, double beat) const;
     double nextBarAfter (double beat) const;
     double barLengthAt (double beat) const;
