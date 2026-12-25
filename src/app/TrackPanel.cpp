@@ -19,7 +19,6 @@ TrackPanel::TrackPanel (juce::UndoManager& um) : undoManager (um)
     note.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     note.setText (TRANS ("The frame of the whole video: every video track, the preview and the export"), juce::dontSendNotification);
     shapeSwitch.onChoose = [this] (model::Song::VideoShape shape) { chooseVideoShape (song, shape, &undoManager); };
-    addChildComponent (recordPanel);
     addChildComponent (title);
     addChildComponent (shapeSwitch);
     addChildComponent (note);
@@ -96,6 +95,7 @@ void TrackPanel::setRecordSource (RecordPanel::Source source)
 {
     canRecord = true;
     recordPanel.setSource (std::move (source));
+    addChildComponent (recordPanel);
     rebuild();
 }
 

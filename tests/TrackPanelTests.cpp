@@ -198,6 +198,27 @@ TEST_CASE ("The track panel wires its effects, and outlives its track", "[track-
     CHECK (allIn<juce::Slider> (p.panel).empty());
 }
 
+TEST_CASE ("What is recorded from shows over an audio track, and nowhere else", "[track-panel]")
+{
+    Panel p;
+    const auto bass = p.song.addGenerator ("Bass", model::Generator::synthType, nullptr);
+    const auto vocal = p.song.addGenerator ("Vocal", model::Generator::audioType, nullptr);
+    pump();
+    p.panel.setGenerator (vocal.getId());
+    CHECK (allIn<app::RecordPanel> (p.panel).empty());   // where nothing can be recorded
+
+    p.panel.setRecordSource ({ [] { return juce::StringArray(); }, [] { return juce::String(); },
+                               [] { return juce::String(); }, [] (const juce::String&) {},
+                               [] { return 1; }, [] (int) {}, [] { return 0.0; }, [] (double) {},
+                               [] { return true; }, [] (bool) {}, [] { return true; }, [] (bool) {},
+                               [] { return false; }, [] (bool) {}, [] { return false; }, [] (int) { return 0.0f; } });
+    CHECK (allIn<app::RecordPanel> (p.panel).at (0)->isVisible());
+    CHECK (p.panel.isShowingRecordPanel());
+
+    p.panel.setGenerator (bass.getId());
+    CHECK_FALSE (p.panel.isShowingRecordPanel());
+}
+
 TEST_CASE ("A video track's panel turns the video upright and across", "[track-panel][video-shape]")
 {
     using Shape = model::Song::VideoShape;
