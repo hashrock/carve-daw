@@ -41,6 +41,11 @@ void MainComponent::openExport()
         if (safe != nullptr)
             safe->showPictureMenu (screenArea);
     });
+    exportWindow->setOnQuickVideo ([safe = juce::Component::SafePointer (this)]
+    {
+        if (safe != nullptr)
+            safe->openQuickVideo();
+    });
 
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,
                                                                                     bool withMastering)

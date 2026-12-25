@@ -10,7 +10,7 @@
 #include "model/VisualNotes.h"
 #include "TestDictionary.h"
 #include "visual/Portrait.h"
-#include "visual/ShortVideo.h"
+#include "visual/VisualRenderer.h"
 #include "ZipBuilder.h"
 
 using namespace carve::visual;
@@ -194,49 +194,22 @@ TEST_CASE ("The mouth of an English singer", "[portrait]")
     CHECK (seen.endsWith ("NNN"));
 }
 
-TEST_CASE ("A short video's singer stands behind the notes and sings", "[portrait]")
+TEST_CASE ("A character stands on the bottom of the frame, and comes nearer when there is no more room over it", "[portrait]")
 {
-    using namespace carve::model;
     const auto drawing = open (juce::File (CARVE_FUZZ_CORPUS_DIR).getChildFile ("psd/mouths.psd"));
     REQUIRE (drawing != nullptr);
+    const PortraitPicture picture (*drawing, drawing->getGuess().look);
+    constexpr VideoSize upright { 720, 1280 };
 
-    auto song = Song::create ("Short");
-    auto singer = song.addGenerator ("Singer", Generator::utauType, nullptr);
-    auto pattern = singer.addPattern ("A", 4.0, nullptr);
-    pattern.addNote (0.0, 1.0, 60, 100, nullptr).setLyric (u8 ("あ"), nullptr);
-    song.getPlaylist().addClip (singer, pattern, 0.0, nullptr);
-
-    ShortVideo video;
-    video.portrait = std::make_shared<PortraitPicture> (*drawing, drawing->getGuess().look);
-    video.portraitSize = 0.5f;
-    const auto scene = buildShortVideo (song, video);
-    REQUIRE (scene.singer.has_value());
-    CHECK (scene.singer->generatorId == singer.getId());
-
-    const auto place = scene.singer->place;
+    const auto place = getPortraitPlace (0.5f, 0.5f, picture, upright);
     CHECK (place.getBottom() == 1280.0f);
     CHECK (place.getHeight() == 640.0f);
     CHECK (std::abs (place.getCentreX() - 360.0f) < 0.5f);
+    CHECK (std::abs (getPortraitPlace (0.5f, 0.25f, picture, upright).getCentreX() - 180.0f) < 0.5f);
 
     // Larger than there is room for under the notes: nearer, not higher.
-    video.portraitSize = 1.5f;
-    CHECK (getPortraitPlace (video, scene.size).getY() == 0.36f * 1280.0f);
-    CHECK (getPortraitPlace (video, scene.size).getHeight() == 1920.0f);
-
-    const auto greenAt = [&] (double beat)
-    {
-        MediaCache cache;
-        juce::Image image (juce::Image::RGB, 720, 1280, true);
-        juce::Graphics g (image);
-        renderFrame (g, image.getBounds().toFloat(), scene, song.secondsFromBeats (beat), cache);
-
-        // The lower lip of あ, on the canvas of 16 by 16 from (2, 2).
-        const auto x = place.getX() + place.getWidth() * (7.5f - 2.0f) / 12.0f, y = place.getY() + place.getHeight() * (13.5f - 2.0f) / 14.0f;
-        return (int) image.getPixelAt ((int) x, (int) y).getGreen();
-    };
-
-    CHECK (greenAt (0.5) < 80);
-    CHECK (greenAt (1.5) > 200);
+    CHECK (getPortraitPlace (1.5f, 0.5f, picture, upright).getY() == 0.36f * 1280.0f);
+    CHECK (getPortraitPlace (1.5f, 0.5f, picture, upright).getHeight() == 1920.0f);
 }
 
 TEST_CASE ("A drawing in layers opens with its mouths and eyes found", "[portrait]")

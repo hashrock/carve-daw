@@ -10,7 +10,7 @@
 #include "PhotosAndSharing.h"
 #include "PictureFile.h"
 #include "TouchUi.h"
-#include "visual/ShortVideo.h"
+#include "visual/VideoChoices.h"
 
 namespace carve::app
 {
@@ -89,7 +89,7 @@ QuickVideoComponent::QuickVideoComponent (model::Song s, juce::UndoManager& um)
         // What the song says already, and what was used last.
         video.shape = song.hasVisualGenerator() || song.state.hasProperty (model::ids::videoShape) ? song.getVideoShape()
                                                                                                   : model::Song::VideoShape::portrait;
-        video.sourceId = visual::getDefaultShortVideoSource (visual::getShortVideoParts (song));
+        video.sourceId = visual::getUsualPartToShow (visual::getPartsToShow (song));
         video.picture = getUsualPicture();
 
         if (const auto kept = AppSettings::get().getValue (colourKey); kept.isNotEmpty())
@@ -212,7 +212,7 @@ void QuickVideoComponent::refresh()
     sourceBox.clear (juce::dontSendNotification);
     sourceBox.addItem (TRANS ("Every track"), 1);
 
-    for (const auto& part : visual::getShortVideoParts (song))
+    for (const auto& part : visual::getPartsToShow (song))
     {
         const auto generator = song.findGenerator (part.generatorId);
         sourceIds.add (part.generatorId);
@@ -275,7 +275,7 @@ void QuickVideoComponent::drawPreview()
 
     previewView.image = juce::Image (juce::Image::RGB, scene.size.width / 2, scene.size.height / 2, true);
     juce::Graphics g (previewView.image);
-    visual::renderFrame (g, previewView.image.getBounds().toFloat(), scene, visual::getShortVideoPreviewTime (scene, 0.0), cache);
+    visual::renderFrame (g, previewView.image.getBounds().toFloat(), scene, visual::getPreviewTime (scene), cache);
     previewView.repaint();
 }
 

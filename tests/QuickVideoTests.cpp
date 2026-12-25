@@ -4,30 +4,20 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "MessagePump.h"
 #include "ModelAssertions.h"
-#include "app/AppSettings.h"
+#include "PortraitDevice.h"
 #include "app/ExportComponent.h"
 #include "app/PictureFile.h"
 #include "app/QuickVideoComponent.h"
 #include "model/QuickVideo.h"
-#include "visual/ShortVideo.h"
+#include "visual/VideoChoices.h"
 
 using namespace carve;
 using namespace carve::model;
+using namespace carve::test;
 
 namespace
 {
-// The app's folder somewhere of its own, for as long as this is there.
-struct OwnFolder
-{
-    juce::File before = app::AppSettings::getFolder();
-    juce::File folder = juce::File::createTempFile ("carve-quick-video");
-
-    OwnFolder()   { folder.createDirectory(); app::AppSettings::useFolder (folder); }
-    ~OwnFolder()  { app::AppSettings::useFolder (before); folder.deleteRecursively(); }
-};
-
 struct Tune
 {
     Song song = Song::create ("Quick");
@@ -103,37 +93,14 @@ juce::File savePicture (const juce::File& folder, int width, int height)
     return file;
 }
 
-// How far apart two pictures are at the worst of a grid of points, 0..255.
-int furthestApart (const juce::Image& a, const juce::Image& b)
+juce::Image halves (int width, int height, juce::Colour first, juce::Colour second)
 {
-    int furthest = 0;
-
-    for (int y = 0; y < a.getHeight(); y += 3)
-        for (int x = 0; x < a.getWidth(); x += 3)
-        {
-            const auto p = a.getPixelAt (x, y), q = b.getPixelAt (x, y);
-            furthest = juce::jmax (furthest, std::abs (p.getRed() - q.getRed()), std::abs (p.getGreen() - q.getGreen()), std::abs (p.getBlue() - q.getBlue()));
-        }
-
-    return furthest;
-}
-
-void checkNothingOverlaps (const juce::Component& page)
-{
-    juce::Array<juce::Component*> shown;
-
-    for (auto* child : page.getChildren())
-        if (child->isVisible() && ! child->getBounds().isEmpty())
-            shown.add (child);
-
-    for (auto* child : shown)
-    {
-        INFO (child->getBounds().toString().toStdString());
-        CHECK (page.getLocalBounds().contains (child->getBounds()));
-
-        for (auto* other : shown)
-            CHECK ((other == child || ! other->getBounds().intersects (child->getBounds())));
-    }
+    juce::Image image (juce::Image::RGB, width, height, true);
+    juce::Graphics g (image);
+    g.fillAll (second);
+    g.setColour (first);
+    g.fillRect (0, 0, width / 2, height);
+    return image;
 }
 }
 
@@ -230,8 +197,8 @@ TEST_CASE ("A quick video put again changes its own rows and no others", "[quick
     CHECK_FALSE (notes.state.hasProperty (ids::visualPosition));
 
     // A picture for the colour: another kind of row in its place.
-    const OwnFolder own;
-    video.picture = savePicture (own.folder, 60, 40);
+    const Device own;
+    video.picture = savePicture (own.folder.dir, 60, 40);
     t.put (video);
     CHECK_FALSE (t.rows().contains (colour));
     CHECK (t.rows().contains (pictures));
@@ -254,66 +221,19 @@ TEST_CASE ("Only a quick video's rows are still there while the reverb rings out
     CHECK (t.song.getLengthBeats() == 4.0);
 }
 
-TEST_CASE ("A quick video looks as the export dialog's short video did", "[quick-video][short-video][portrait]")
-{
-    const OwnFolder own;
-    Tune t;
-    const juce::SharedResourcePointer<app::Portraits> portraits;
-    const auto file = juce::File (CARVE_FUZZ_CORPUS_DIR).getChildFile ("portrait/layers.zip");
-    juce::String id;
-    portraits->look (file, [&] (const std::vector<visual::PortraitSource>& sources)
-    {
-        portraits->add (file, sources.front(), [&id] (const juce::String& added) { id = added; }, {});
-    }, {});
-
-    for (const auto end = juce::Time::getMillisecondCounter() + 60000; portraits->isLoading() && juce::Time::getMillisecondCounter() < end;)
-    {
-        carve::test::deliverMessages();
-        juce::Thread::sleep (2);
-    }
-
-    REQUIRE (portraits->getOpened (id) != nullptr);
-    const bool withPortrait = GENERATE (true, false);
-
-    // The frame's own size, so that scaling it twice is no difference.
-    const auto picture = savePicture (own.folder, 720, 1280);
-
-    visual::ShortVideo before;
-    before.sourceId = t.singer.getId();
-    before.picture = app::loadPictureUpright (picture, 4000);
-
-    QuickVideo now;
-    now.sourceId = t.singer.getId();
-    now.picture = picture;
-
-    if (withPortrait)
-    {
-        before.portrait = portraits->getOpened (id)->picture;
-        now.portrait = portraits->find (id)->getReference();
-    }
-
-    t.put (now);
-
-    for (const auto seconds : { 0.25, 0.75, 1.2, 2.3 })
-    {
-        INFO (seconds << " s, " << (withPortrait ? "with" : "without") << " a character");
-        CHECK (furthestApart (t.frame (seconds), t.frame (visual::buildShortVideo (t.song, before), seconds)) <= 6);
-    }
-}
-
 TEST_CASE ("The quick video window puts what it shows, and opens on it again", "[quick-video][undo]")
 {
-    const OwnFolder own;
+    const Device own;
     Tune t;
 
     {
         app::QuickVideoComponent window (t.song, t.um);
         CHECK (window.getChoices().sourceId == t.singer.getId());   // whoever sings
         CHECK (window.getChoices().shape == Song::VideoShape::portrait);
-        CHECK (window.takePicture (savePicture (own.folder, 300, 200)));
+        CHECK (window.takePicture (savePicture (own.folder.dir, 300, 200)));
 
         // A copy: the one picked may go.
-        own.folder.getChildFile ("sunset.png").deleteFile();
+        own.folder.dir.getChildFile ("sunset.png").deleteFile();
         CHECK (window.getChoices().picture.existsAsFile());
         CHECK (t.rows().size() == 2);
         CHECK_FALSE (t.um.canUndo());
@@ -346,7 +266,7 @@ TEST_CASE ("The quick video window puts what it shows, and opens on it again", "
 
 TEST_CASE ("The quick video window's controls keep clear of each other at any size", "[quick-video]")
 {
-    const OwnFolder own;
+    const Device own;
     Tune t;
     app::QuickVideoComponent window (t.song, t.um);
 
@@ -360,4 +280,116 @@ TEST_CASE ("The quick video window's controls keep clear of each other at any si
             if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
                 checkNothingOverlaps (*viewport->getViewedComponent());
     }
+}
+
+TEST_CASE ("The choice of notes is of the parts there are, whoever sings first", "[quick-video]")
+{
+    Tune t;
+    const auto parts = visual::getPartsToShow (t.song);
+    REQUIRE (parts.size() == 2);
+    CHECK (visual::getUsualPartToShow (parts) == t.singer.getId());
+
+    QuickVideo video;
+    video.sourceId = t.lead.getId();
+    t.put (video);
+    CHECK (visual::getPreviewTime (visual::VisualScene::build (t.song, nullptr)) == t.song.secondsFromBeats (0.5));
+}
+
+#if JUCE_MAC
+TEST_CASE ("A photo is read the way up it was taken", "[quick-video]")
+{
+    // A JPEG 40 wide and 20 high, its left half red, noted as taken with the
+    // camera turned (EXIF orientation 6: turn it clockwise to look at it).
+    juce::MemoryOutputStream jpeg;
+    juce::JPEGImageFormat().writeImageToStream (halves (40, 20, juce::Colours::red, juce::Colours::blue), jpeg);
+
+    const juce::uint8 exif[] { 0xff, 0xe1, 0x00, 0x22, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 0x2a, 0, 0, 0, 8,
+                               0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0 };
+    juce::TemporaryFile file (".jpg");
+    {
+        juce::FileOutputStream out (file.getFile());
+        const auto* bytes = static_cast<const char*> (jpeg.getData());
+        out.write (bytes, 2);
+        out.write (exif, sizeof (exif));
+        out.write (bytes + 2, jpeg.getDataSize() - 2);
+    }
+
+    const auto image = app::loadPictureUpright (file.getFile(), 1000);
+    REQUIRE (image.isValid());
+    CHECK (image.getWidth() == 20);
+    CHECK (image.getHeight() == 40);
+    CHECK (image.getPixelAt (10, 4).getRed() > 180);
+    CHECK (image.getPixelAt (10, 36).getBlue() > 180);
+
+    CHECK (app::loadPictureUpright (file.getFile(), 20).getHeight() == 20);
+}
+#endif
+
+TEST_CASE ("The export dialog writes a quick video, with its character and whom to credit", "[quick-video][portrait]")
+{
+    if (! app::canEncodeVideo())
+        SKIP ("nothing to write a video with here");
+
+    Device device;
+    Tune t;
+    app::ExportComponent dialog (t.song, false);
+    int asked = 0;
+    dialog.setOnAddPictures ([] (juce::Rectangle<int>) {});
+    dialog.setOnQuickVideo ([&asked] { ++asked; });
+
+    const auto findButton = [&dialog] (const juce::String& words) -> juce::TextButton*
+    {
+        for (auto* child : dialog.getChildren())
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText() == words && button->isVisible())
+                return button;
+
+        return nullptr;
+    };
+
+    // Nothing to see yet: that is where the way to a video is. On a phone too.
+    for (const auto size : { juce::Point<int> (320, 480), juce::Point<int> (390, 640), juce::Point<int> (400, dialog.getWantedHeight()) })
+    {
+        INFO (size.x << " wide");
+        dialog.setSize (size.x, size.y);
+        checkNothingOverlaps (dialog);
+    }
+
+    REQUIRE (findButton (TRANS ("Quick Video...")) != nullptr);
+    findButton (TRANS ("Quick Video..."))->onClick();
+    CHECK (asked == 1);
+
+    QuickVideo video;
+    video.portrait = device.add (portraitSeed ("layers.zip")).getReference();
+    t.put (video);
+    CHECK (findButton (TRANS ("Quick Video...")) == nullptr);
+    dialog.chooseVideo();
+    device.wait();
+
+    const juce::TemporaryFile file (app::getVideoFormat()->extension);
+    dialog.renderTo (file.getFile());
+    REQUIRE (dialog.isRendering());
+
+    // Long enough for a slow machine; three seconds of video take about one.
+    for (const auto end = juce::Time::getMillisecondCounter() + 120000; dialog.isRendering() && juce::Time::getMillisecondCounter() < end;)
+    {
+        deliverMessages();
+        juce::Thread::sleep (5);
+    }
+
+    CHECK (! dialog.isRendering());
+    CHECK (file.getFile().getSize() > 10000);
+    CHECK (findButton (TRANS ("Copy the Credit")) != nullptr);
+    checkNothingOverlaps (dialog);
+
+    // One that is not here is not in it, which is said.
+    VisualLook (t.clip (Generator::visualPortraitType).state).setPortrait (somebody, nullptr);
+    dialog.setMasteringMode (false);
+    bool said = false;
+
+    for (auto* child : dialog.getChildren())
+        if (auto* label = dynamic_cast<juce::Label*> (child); label != nullptr && label->isVisible() && label->getText().contains ("Somebody"))
+            said = true;
+
+    CHECK (said);
+    checkNothingOverlaps (dialog);
 }
