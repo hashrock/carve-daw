@@ -88,6 +88,7 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/model/PatternModel.cpp
     ${CMAKE_SOURCE_DIR}/src/model/NoteModel.cpp
     ${CMAKE_SOURCE_DIR}/src/model/GeneratorModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/model/SingerSwap.cpp
     ${CMAKE_SOURCE_DIR}/src/model/BreakModel.cpp
     ${CMAKE_SOURCE_DIR}/src/model/EffectModel.cpp
     ${CMAKE_SOURCE_DIR}/src/model/PlaylistModel.cpp
@@ -109,6 +110,7 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/voice/EnglishLyric.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Korean.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/LyricText.cpp
+    ${CMAKE_SOURCE_DIR}/src/voice/VocalScore.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/GifDecoder.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/Flipbook.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/FlipbookImport.cpp

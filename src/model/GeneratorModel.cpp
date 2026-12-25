@@ -2,6 +2,7 @@
 // patterns, its instrument and that instrument's saved state, and the
 // modifiers, automation lanes and sends hung off it.
 
+#include "SingerSwap.h"
 #include "SongModel.h"
 #include "SongTree.h"
 
@@ -284,6 +285,11 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
                                    juce::UndoManager* um)
 {
     jassert (canReplaceInstrument() && getGeneratorTypeInfo (type).family == GeneratorFamily::instrument);
+
+    if (const auto& from = getTypeInfo(); from.singsLyrics)
+        if (const auto& to = getGeneratorTypeInfo (type); to.singsLyrics)
+            for (const auto& pattern : getPatterns())
+                singing::refitLyrics (pattern, from.lyricReading, to.lyricReading, um);
 
     // Not INSTRUMENT: the stored state of a built-in instrument is kept per
     // plugin type (see getInternalState), and the type now set simply reads

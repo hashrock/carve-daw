@@ -50,6 +50,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | switch・return-type・uninitialized・shadow | コンパイラ (自前のターゲットではエラー) |
 | 基底クラス・囲むクラスのメンバーと同じ名前のローカル変数・引数 (GCC と MSVC だけが shadow にする) | `scripts/check-shadow.py` (`--check`。変えたソースだけで、`git add` 前の新しいファイルも入る。libclang で GCC と MSVC の規則を合わせたもの。ラムダの引数が外のローカルと同じ名前なのは**見つけない**: GCC だけがエラーにする)。全部は CI の Linux / Windows のビルド |
 | JUCE の Mac / iOS だけの API (`String::convertToPrecomposedUnicode` など) は、`#if` の外で使わない | 手元では**なし** (Mac ではビルドが通る)。CI の `build-linux.yml` が main への push ごとに落とす。Windows でだけ落ちるものは、`windows.yml` (Nightly・手動・タグ) |
+| `juce::String` の `begin()` / `end()` を `std::all_of` などに渡さない (イテレーターの型情報がなく、libstdc++ では通らない)。範囲 for か `containsOnly` を使う | 手元では**なし** (Mac の libc++ では通る)。CI の `build-linux.yml` |
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
 | 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
