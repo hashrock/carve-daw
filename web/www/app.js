@@ -28,6 +28,7 @@ let song = null; // what to draw (web/src/view.rs)
 let fileName = "";
 let state = { beat: 0, playing: false };
 let looping = false; // the app's, too, is off when a song opens
+let mastering = false; // heard through the mastering chain
 let audio = null; // { context, player, node }, once something has played
 let row = null; // the chosen row's id
 const media = new Media(() => engine);
@@ -38,6 +39,8 @@ const host = {
   edit, end, cancel,
   seek,
   looping: () => looping,
+  mastering: () => mastering,
+  master: () => actions.mastering(),
   choose: (id, pattern) => choose(id, pattern),
   patternOf: (r) => (r.patterns[patterns.get(r.id)] ? patterns.get(r.id) : r.patternOrder[0]),
   openPattern: (r) => {
@@ -174,6 +177,7 @@ function showStatus() {
   document.title = `${title}${unsaved ? " *" : ""} – Carve`;
   $("loop").disabled = !song.loop;
   $("loop").setAttribute("aria-pressed", looping);
+  $("mastering").hidden = !mastering;
 }
 
 function edit(ops, step = "") {
@@ -285,6 +289,7 @@ async function exportWav() {
     if (data.asks) return sung("export", data.asks, (m, transfer) => worker.postMessage(m, transfer), () => worker.postMessage({ go: true }));
     if (data.file) download(data.file, "audio/wav", name);
     done(data.error && words.cannotExport(data.error));
+    if (data.file && !mastering && song.master.mastering.some((effect) => effect.enabled)) say(words.exportMastered, true);
   };
   exporting.onerror = (e) => done(words.cannotExport(e.message));
   exporting.postMessage({ module, song: engine.file(), dictionary, files: [...wanted(song).keys()].filter((k) => media.has(k)).map((k) => media.message(k)), rate: audio?.context.sampleRate ?? 44100 });
@@ -737,7 +742,7 @@ function sendSong(type) {
     send({ type: "forget" });
     for (const key of media.held.keys()) send({ type: "file", ...media.message(key) });
   }
-  send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? song.loop : null, end: song.length });
+  send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? song.loop : null, end: song.length, mastering });
 }
 
 // Until blocks rendered before the last seek have gone by, their position is
@@ -1013,6 +1018,15 @@ const actions = {
     looping = !looping;
     showStatus();
     playlist.surface.draw();
+    if (audio) sendSong("update");
+  },
+  // As in the app: a mix is balanced without it, and what is exported always
+  // goes through it.
+  mastering: () => {
+    mastering = !mastering;
+    showStatus();
+    generator.refresh();
+    mixer.refresh();
     if (audio) sendSong("update");
   },
   export: exportWav,

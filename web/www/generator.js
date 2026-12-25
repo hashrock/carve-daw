@@ -88,7 +88,7 @@ export class GeneratorPanel {
     // Built again only when there is something else to show, so a knob being
     // turned stays under the pointer.
     const rows = this.host.song()?.rows.map((r) => [r.id, r.name, r.type]);
-    const what = JSON.stringify([this.of, strip?.name, strip?.instrument?.plugin, rows, soundsShown(strip?.row, this.host.media), singerShown(strip?.row, this.host.media), strip?.chains.map(([, c]) => c.map((e) => [e.id, e.plugin, e.enabled, e.source]))]);
+    const what = JSON.stringify([this.of, strip?.name, strip?.instrument?.plugin, this.of === "master" && this.host.mastering(), rows, soundsShown(strip?.row, this.host.media), singerShown(strip?.row, this.host.media), strip?.chains.map(([, c]) => c.map((e) => [e.id, e.plugin, e.enabled, e.source]))]);
     if (what === this.shown) return this.editors.forEach((e) => e.refresh());
     const { scrollTop } = this.root, same = this.name === strip?.name;
     this.shown = what;
@@ -113,9 +113,17 @@ export class GeneratorPanel {
       out[0].querySelector(".head").append(button("🗑", words.removeTrack(strip.name), () => this.host.edit([{ op: "removeGenerator", id: strip.row.id }])));
     } else out.push(Object.assign(document.createElement("h2"), { textContent: strip.name }));
     for (const [of, chain] of strip.chains) {
-      // The mastering chain is the app's to begin; what is in it can be turned.
-      if (of === "mastering" && !chain.length) continue;
-      chain.forEach((effect, i) => out.push(this.#effect(of, chain, effect, i, strip)));
+      const on = this.host.mastering();
+      if (of === "mastering") {
+        const mode = button("MASTERING", words.mastering, () => this.host.master(), "mode");
+        mode.setAttribute("aria-pressed", on);
+        out.push(this.#box(mode, [], Object.assign(document.createElement("p"), { textContent: on ? words.masteringOn : words.masteringOff })));
+      }
+      chain.forEach((effect, i) => {
+        const box = this.#effect(of, chain, effect, i, strip);
+        if (of === "mastering" && !on) box.classList.add("unheard");
+        out.push(box);
+      });
       const add = menu(words.addEffect, [["", `+ ${words.effect}`], ...this.host.song().effectTypes], "", (kind) => this.host.edit([{ op: "addEffect", of, id: newId(), kind }]));
       add.className = "add";
       out.push(add);

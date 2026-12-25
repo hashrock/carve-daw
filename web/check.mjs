@@ -315,6 +315,24 @@ const cut = (how) => edit([{ op: "break", generator: "k", seconds: 1, cut: how }
 const broken = () => JSON.stringify([view().rows[0].slices, Object.values(view().rows[0].patterns).map((p) => p.notes.map((n) => [n[0], n[2]]))]);
 check(cut({ load: { was: null, bars: 1, starts: [0, 0.5], pattern: null, id: "p", name: "P" } }) && cut({ add: 0.25 }) && cut({ move: [2, 0.75] }) && cut({ remove: 0 }) && broken() === "[[0.25,0.75],[[[1,36],[3,37]]]]", `a break: ${broken()}`);
 
+// The mastering chain is heard only when asked for, and always exported.
+const loudest = (sides) => sides.reduce((most, side) => side.reduce((m, v) => Math.max(m, Math.abs(v)), most), 0);
+const mastered = new Engine(module);
+mastered.start(48000);
+const chained = encode('<SONG tempo="120"><GENERATORS><GENERATOR id="g" type="piano"><PATTERNS><PATTERN id="p" lengthBeats="4"><NOTE start="0" length="4" pitch="60" velocity="100"/></PATTERN></PATTERNS></GENERATOR></GENERATORS><PLAYLIST><CLIP id="c" generatorId="g" patternId="p" start="0" length="4"/></PLAYLIST><MASTER><MASTERING><EFFECTS><EFFECT id="e" type="compressor"><PLUGIN type="carveCompressor" outputDb="-24"/></EFFECT></EFFECTS></MASTERING></MASTER></SONG>');
+const levelWith = (on) => {
+  mastered.mastering(on);
+  mastered.open(chained);
+  mastered.play();
+  let most = 0;
+  for (let i = 0; i < 60; i++) most = Math.max(most, loudest(mastered.process(512)));
+  return most;
+};
+const [without, through] = [levelWith(false), levelWith(true)];
+levelWith(false);
+const inFile = loudest([mastered.export(48000)]);
+check(without > 0 && through < without / 4 && inFile < without / 4, `mastering: ${[without, through, inFile]}`);
+
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
 check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");

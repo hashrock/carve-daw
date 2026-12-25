@@ -32,6 +32,7 @@ export class Player {
     else if (m.type === "dictionary") e.giveDictionary(m.text);
     else if (m.type === "sung") e.giveSung(m.serial, m.sung);
     else if (m.type === "open" || m.type === "update") {
+      e.mastering(m.mastering);
       ok = m.type === "open" ? e.open(m.song) : e.update(m.song);
       if (ok) {
         this.rows = m.rows;

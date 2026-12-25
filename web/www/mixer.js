@@ -41,7 +41,7 @@ export class Mixer {
     const chain = (s) => s.effects.map((e) => [e.id, e.name, e.enabled]);
     const what = JSON.stringify([
       song.rows.map((r) => [r.id, r.name, r.family, r.group, chain(r)]),
-      [...song.groups, ...song.returns].map((b) => [b.id, b.name, chain(b)]), chain(song.master), song.master.mastering.map((e) => [e.name, e.enabled]),
+      [...song.groups, ...song.returns].map((b) => [b.id, b.name, chain(b)]), chain(song.master), song.master.mastering.map((e) => [e.name, e.enabled]), this.host.mastering(),
     ]);
     if (what !== this.shown) {
       const { scrollLeft } = this.root;
@@ -94,8 +94,15 @@ export class Mixer {
 
     const name = button(first.name, words.openStrip, () => this.host.openStrip(of), "name");
     const effects = Object.assign(document.createElement("div"), { className: "effects" });
-    for (const e of [...first.effects, ...(first.mastering ?? [])]) effects.append(button(e.name.replace(/ \(.*/, ""), words.openStrip, () => this.host.openStrip(of), e.enabled ? "" : "off"));
-    effects.append(button("+", words.addEffect, () => this.host.openStrip(of, true)));
+    const list = (chain) => chain.map((e) => button(e.name.replace(/ \(.*/, ""), words.openStrip, () => this.host.openStrip(of), e.enabled ? "" : "off"));
+    effects.append(...list(first.effects), button("+", words.addEffect, () => this.host.openStrip(of, !first.mastering)));
+    if (first.mastering) {
+      const on = this.host.mastering(), mode = button("MASTERING", words.mastering, () => this.host.master(), "mode");
+      mode.setAttribute("aria-pressed", on);
+      const heard = Object.assign(document.createElement("div"), { className: on ? "effects" : "effects unheard" });
+      heard.append(...list(first.mastering), button("+", words.addMastering, () => this.host.openStrip(of, true)));
+      effects.append(mode, heard);
+    }
     el.append(name, effects);
 
     if (isRow)

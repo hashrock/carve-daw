@@ -178,7 +178,7 @@ impl<'a> Converter<'a> {
         if let Some(master) = song.child("MASTER") {
             out.master_volume_db = master.float("volumeDb", 0.0);
             out.master_effects = self.effects(master, Owner::Master);
-            if let Some(mastering) = master.child("MASTERING") {
+            if let Some(mastering) = master.child("MASTERING").filter(|_| !self.live.unmastered.get()) {
                 out.master_effects.extend(self.effects(mastering, Owner::Master));
             }
         }

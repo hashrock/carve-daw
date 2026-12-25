@@ -297,6 +297,11 @@ pub extern "C" fn wa_drop(app: *mut App) {
 pub extern "C" fn wa_open(a: *mut App, xml: *const u8, len: usize) -> i32 {
     done(app(a).open(text(xml, len)))
 }
+/// Whether the next open or update plays through the mastering chain.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_mastering(a: *mut App, on: i32) {
+    app(a).live.unmastered.set(on == 0);
+}
 /// The song as edited, playing on.
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_update(a: *mut App, xml: *const u8, len: usize) -> i32 {

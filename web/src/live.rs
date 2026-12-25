@@ -104,6 +104,9 @@ pub struct LiveTable {
     pub files: Rc<Files>,
     /// Whether the song moves, for what plays by where it is (files.rs).
     pub playing: Cell<bool>,
+    /// The mastering chain is left out: a mix is balanced without it, and only
+    /// what is rendered to a file always goes through (model::MasteringChain).
+    pub unmastered: Cell<bool>,
     /// The last ask's number (singer.rs).
     asked: Cell<u32>,
     /// Sounds made for the player this one renders beside.

@@ -123,6 +123,8 @@ export class Engine {
     return { audio: new Float32Array(this.w.memory.buffer, this.w.wa_audio(), this.w.wa_audio_len()).slice(), rate: this.w.wa_audio_rate(), hz: this.w.wa_audio_hz() };
   }
 
+  // Whether what is opened or updated next is heard through its mastering chain.
+  mastering(on) { this.w.wa_mastering(this.app, on ? 1 : 0); }
   open(song) { return this.#with(song, (p, n) => this.w.wa_open(this.app, p, n)) === 1; }
   update(song) { return this.#with(song, (p, n) => this.w.wa_update(this.app, p, n)) === 1; }
   key(id, note, velocity) { return this.#with(id, (p, n) => this.w.wa_key(this.app, p, n, note, velocity)) === 1; }
