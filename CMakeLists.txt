@@ -989,7 +989,7 @@ set_source_files_properties(src/kernels/sfz/SfzKernel.cpp src/plugins/SoundFontK
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
 # The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
 target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp
-    src/sync/ClipCache.h src/sync/ClipCache.cpp)
+    src/sync/ClipCache.h src/sync/ClipCache.cpp src/sync/AudioRecorder.h src/sync/AudioRecorder.cpp)
 target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so
 # the headers' own warnings stay out of a build with JUCE's flags on.
@@ -1215,6 +1215,10 @@ target_sources(carve PRIVATE
     src/app/TransportBar.h
     src/app/TransportBar.cpp
     src/app/Transport.h
+    src/app/AudioInput.h
+    src/app/AudioInput.cpp
+    src/app/AudioRecording.h
+    src/app/AudioRecording.cpp
     src/app/ClipPropertiesPanel.h
     src/app/ClipPropertiesPanel.cpp
     src/app/MissingMediaWindow.h
@@ -1406,8 +1410,8 @@ target_sources(carve PRIVATE
 # readable the same way (see claimChosen).
 if(APPLE)
     target_sources(carve PRIVATE src/app/PictureFileApple.mm src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/WindowSeen.mm
-        src/app/ReducedMotion.mm)
-    target_link_libraries(carve PRIVATE "-framework ImageIO")
+        src/app/ReducedMotion.mm src/app/AudioInput.mm)
+    target_link_libraries(carve PRIVATE "-framework ImageIO" "-framework AVFoundation")
     # Restarting for a new language (see src/app/Relaunch.h): AppKit, the Mac only.
     if(NOT CARVE_IOS)
         target_sources(carve PRIVATE src/app/Relaunch.mm)
@@ -1819,6 +1823,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
+        # A take placed in the song, over devices whose delays are known.
+        tests/AudioRecorderTests.cpp
         # Notes edited under the playhead, and what still sounds after.
         tests/StuckNoteTests.cpp
         # What stopped people making their first song.
@@ -1920,6 +1926,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
         src/app/MidiInputs.cpp
+        # A take from the button to the clip (spec/recording.qnt).
+        tests/AudioRecordingTests.cpp
+        src/app/AudioRecording.cpp
         src/app/AudioDevices.cpp
         src/app/AppSettings.cpp
         src/app/TypingKeyboard.cpp)

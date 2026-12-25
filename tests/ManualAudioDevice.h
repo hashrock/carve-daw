@@ -13,9 +13,10 @@ namespace carve::test
 class ManualAudioDevices
 {
 public:
-    ManualAudioDevices (double rate, int blockSize)
+    // `numInputs`: a device opened both ways, with that many channels in.
+    ManualAudioDevices (double rate, int blockSize, int numInputs = 0)
     {
-        devices.addAudioDeviceType (std::make_unique<Type> (rate, blockSize));
+        devices.addAudioDeviceType (std::make_unique<Type> (rate, blockSize, numInputs));
         devices.setCurrentAudioDeviceType (Type::typeName, true);
         juce::AudioDeviceManager::AudioDeviceSetup setup;
         setup.outputDeviceName = Type::typeName;
@@ -29,10 +30,13 @@ public:
     juce::AudioDeviceManager& getDeviceManager()  { return devices; }
 
     // One block into `audio` (two channels), from whatever is on the device.
-    void process (juce::AudioBuffer<float>& audio)
+    // `hostTimeNs`: when it leaves the device, if the device says so;
+    // `inputs`: what came in with it, from a device opened both ways.
+    void process (juce::AudioBuffer<float>& audio, const std::uint64_t* hostTimeNs = nullptr,
+                  const juce::AudioBuffer<float>* inputs = nullptr)
     {
         if (auto* device = dynamic_cast<Device*> (devices.getCurrentAudioDevice()))
-            device->process (audio);
+            device->process (audio, hostTimeNs, inputs);
     }
 
     // The device comes back at another rate, as one does when the system's
@@ -46,7 +50,7 @@ public:
 private:
     struct Device final : juce::AudioIODevice
     {
-        Device (double r, int b) : juce::AudioIODevice (Type::typeName, Type::typeName), rate (r), block (b) {}
+        Device (double r, int b, int i) : juce::AudioIODevice (Type::typeName, Type::typeName), rate (r), block (b), numInputs (i) {}
 
         juce::StringArray getOutputChannelNames() override       { return { "L", "R" }; }
         juce::StringArray getInputChannelNames() override        { return {}; }
@@ -86,11 +90,11 @@ private:
         double getCurrentSampleRate() override                   { return rate; }
         int getCurrentBitDepth() override                        { return 32; }
         juce::BigInteger getActiveOutputChannels() const override { return 3; }
-        juce::BigInteger getActiveInputChannels() const override  { return 0; }
+        juce::BigInteger getActiveInputChannels() const override  { return (1 << numInputs) - 1; }
         int getOutputLatencyInSamples() override                 { return 0; }
         int getInputLatencyInSamples() override                  { return 0; }
 
-        void process (juce::AudioBuffer<float>& audio)
+        void process (juce::AudioBuffer<float>& audio, const std::uint64_t* hostTimeNs, const juce::AudioBuffer<float>* inputs)
         {
             const juce::ScopedLock sl (lock);
             if (callback == nullptr)
@@ -98,8 +102,10 @@ private:
                 audio.clear();
                 return;
             }
-            callback->audioDeviceIOCallbackWithContext (nullptr, 0, audio.getArrayOfWritePointers(), audio.getNumChannels(),
-                                                        audio.getNumSamples(), {});
+            callback->audioDeviceIOCallbackWithContext (inputs != nullptr ? inputs->getArrayOfReadPointers() : nullptr,
+                                                        inputs != nullptr ? inputs->getNumChannels() : 0,
+                                                        audio.getArrayOfWritePointers(), audio.getNumChannels(),
+                                                        audio.getNumSamples(), { hostTimeNs });
         }
 
         void setRate (double newRate)
@@ -112,6 +118,7 @@ private:
 
         double rate;
         const int block;
+        const int numInputs;
         bool isOpenNow = false;
         juce::CriticalSection lock;
         juce::AudioIODeviceCallback* callback = nullptr;
@@ -121,7 +128,7 @@ private:
     {
         static constexpr const char* typeName = "Carve Manual";
 
-        Type (double r, int b) : juce::AudioIODeviceType (typeName), rate (r), block (b) {}
+        Type (double r, int b, int i) : juce::AudioIODeviceType (typeName), rate (r), block (b), numInputs (i) {}
 
         void scanForDevices() override {}
         juce::StringArray getDeviceNames (bool wantInputNames) const override
@@ -133,11 +140,12 @@ private:
         bool hasSeparateInputsAndOutputs() const override  { return true; }
         juce::AudioIODevice* createDevice (const juce::String& output, const juce::String&) override
         {
-            return output == typeName ? new Device (rate, block) : nullptr;
+            return output == typeName ? new Device (rate, block, numInputs) : nullptr;
         }
 
         const double rate;
         const int block;
+        const int numInputs;
     };
 
     juce::AudioDeviceManager devices;

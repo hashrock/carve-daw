@@ -308,6 +308,29 @@ std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::Str
 // for the song's model ids (LiveSync) -- the ones the user hears and edits,
 // so a knob turned is heard at once. Everything but the device's callback on
 // the message thread.
+// Follows playback on the audio thread: what a recording is placed in the song
+// by (AudioRecorder.h).
+struct PlaybackTap
+{
+    struct Block
+    {
+        // Where in the song, in samples at `rate`, the sound this block ends
+        // with is; -1 while stopped.
+        std::int64_t songEnd = -1;
+        double rate = 0.0;
+        int numSamples = 0;
+        // When its first sample leaves the device, on the host's clock, in
+        // nanoseconds; negative when the device does not say.
+        double hostTimeNs = -1.0;
+        // What came in with it, from a device opened both ways.
+        const float* const* inputs = nullptr;
+        int numInputs = 0;
+    };
+
+    virtual ~PlaybackTap() = default;
+    virtual void blockPlayed (const Block&) noexcept = 0;
+};
+
 class CorePlayback : private juce::AudioIODeviceCallback,
                      private juce::AsyncUpdater,
                      private juce::Timer
@@ -393,6 +416,10 @@ public:
     // and released 100 ms after.
     void playGuideNote (const juce::String& generatorId, int note, int velocity);
 
+    // Tells `tap` of every block from here on; nullptr for none. Not owned;
+    // once this returns, the one before it is not called again.
+    void setTap (PlaybackTap* tap);
+
     // What a meter shows: the loudest sample (a gain) on each side of a
     // generator's track (by its id, after its fader), a bus ("group:" or
     // "return:", then its id) or "master" since `reader` last asked. Each
@@ -432,6 +459,7 @@ private:
     ::CarveEngineAudio* audio = nullptr;   // the device's; freed only once it is off the device
     double rate = 0.0;
     std::atomic<double> deviceRate { 0.0 };
+    PlaybackTap* tap = nullptr;   // under the device manager's callback lock
     std::vector<float> spare;   // a second channel for a mono device
     // The song handed over last and how it is listened to, taken or not: what
     // is loaded again at a new rate. What plays is loadedTempo's.

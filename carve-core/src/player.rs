@@ -1970,6 +1970,11 @@ impl Player {
         self.mark_count += 1;
     }
 
+    /// Where the song is heard as of the last block's end; none while stopped.
+    pub fn heard(&self) -> Option<u64> {
+        self.playing.then(|| self.audible())
+    }
+
     /// See `Status::audible`. As of the block's end.
     fn audible(&self) -> u64 {
         let latency = self.arrangement.as_deref().map_or(0, |a| a.latency) as u64;

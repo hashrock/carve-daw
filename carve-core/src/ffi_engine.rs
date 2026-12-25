@@ -246,6 +246,15 @@ pub extern "C" fn carve_engine_process(a: *mut CarveEngineAudio, left: *mut f32,
     }
 }
 
+/// Where in the song, in samples, the sound the last `carve_engine_process`
+/// ended with is (`Status::audible`, as of that block's end): what a
+/// recording is placed by. -1 while stopped. The audio thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_audio_heard(a: *const CarveEngineAudio) -> i64 {
+    let Some(a) = (unsafe { a.as_ref() }) else { return -1 };
+    a.player.heard().map_or(-1, |s| s as i64)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_free(e: *mut CarveEngine) {
     if !e.is_null() {

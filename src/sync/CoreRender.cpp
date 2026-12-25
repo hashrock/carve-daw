@@ -2029,8 +2029,15 @@ void CorePlayback::handleAsyncUpdate()
         stop();
 }
 
-void CorePlayback::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
-                                                     int numSamples, const juce::AudioIODeviceCallbackContext&)
+void CorePlayback::setTap (PlaybackTap* newTap)
+{
+    // Held around every callback the manager makes.
+    const juce::ScopedLock sl (devices.getAudioCallbackLock());
+    tap = newTap;
+}
+
+void CorePlayback::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
+                                                     int numSamples, const juce::AudioIODeviceCallbackContext& context)
 {
     CARVE_REALTIME_SCOPE;
     for (int ch = 0; ch < numOutputs; ++ch)
@@ -2049,6 +2056,10 @@ void CorePlayback::audioDeviceIOCallbackWithContext (const float* const*, int, f
         right = spare.data();
     }
     carve_engine_process (audio, outputs[0], right, (uint32_t) numSamples);
+
+    if (tap != nullptr)
+        tap->blockPlayed ({ carve_engine_audio_heard (audio), rate, numSamples,
+                            context.hostTimeNs != nullptr ? (double) *context.hostTimeNs : -1.0, inputs, numInputs });
 }
 
 } // namespace carve::sync
