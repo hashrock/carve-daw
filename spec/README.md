@@ -290,6 +290,8 @@ cd carve-core && cargo test --release trace_tests
 
 確かめたこと: プレイヤーの次の改変は、どれもリプレイが落とす。停止で Halt を送らない、差し替えで残らない音符を離さない、差し替えで折り返しの残した離鍵を見ない、差し替えがそのブロックの古いイベントを引き継がない、ブロックの終わりの折り返しで離鍵を残さない、シークでライブの鍵を止める、待っている曲を置き換える、差し替えでループを新しいテンポに移さない。
 
+モデルで見えないもの: 同じキーで重なった音符。モデルは「重ならない」とし、鳴っている鍵を集合で持つので、鳴らした回数を数えない。重なった音符は MIDI の離鍵が 1 つしかなく、離鍵 1 つで声を 1 つだけ止める楽器 (Slate) では残りが鳴り続けていた (2026-12-25 に直した。再生中にコピーしてドラッグすると起きる)。今は `TrackState::struck` が回数を数え、その数だけ離鍵を送る。確かめるのは player.rs の `release_tests` (乱数で編集) と、`carve-sync-tests "[stuck-note]"` (ピアノロールの操作から音まで)。
+
 ## C++ へのリプレイ
 
 `tests/traces/transport-app/` に `transportApp` のトレースを置いてある。`timeStep` のランダムなもの 24 本（40 ステップ）と、シナリオ 2 本。`carve-sync-tests "[quint]"`（tests/TransportTraceReplay.cpp）が、アプリの `Transport` と `CorePlayback` に同じ操作をし、音を出さないデバイスで carve-core を 1 ブロックずつ鳴らして、再生中かと位置をモデルと比べる。Rust のリプレイは秒を受け取る側、こちらは拍を秒にする側を見る。`TransportBar` のタイマーは通らない（tests/LoopTempoTests.cpp が見る）。
