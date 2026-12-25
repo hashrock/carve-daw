@@ -67,7 +67,11 @@ public:
     std::function<void (int note)> onPadPressed;
 
     int getPreferredWidth() const;
-    int getPreferredHeight() const;
+    int getPreferredHeight() const  { return getHeightFor (getPreferredWidth()); }
+
+    // Narrower than getPreferredWidth (a phone), a band breaks into lines of
+    // boxes and a box's rows into lines of knobs, and the page is taller.
+    int getHeightFor (int width) const;
 
     // Pulls every control back into line with its parameter.
     void refresh();
@@ -96,7 +100,11 @@ private:
     struct Box;
 
     static int getFixedWidth (int columns);
-    int getBoxHeight (const Box&) const;
+    int getBoxHeight (const Box&, int width) const;
+
+    // Hands each box its place in a page this wide, and returns the height
+    // that takes: one walk for both, so the two cannot disagree.
+    int arrange (int width, const std::function<void (Box&, juce::Rectangle<int>)>& place) const;
 
     std::shared_ptr<LayoutParameters> parameters;
     std::vector<std::vector<std::unique_ptr<Box>>> bands;

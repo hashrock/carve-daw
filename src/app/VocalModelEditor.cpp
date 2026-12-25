@@ -73,11 +73,16 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
     status.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     addAndMakeVisible (status);
 
-    setSize (juce::jmax (minWidth, page.getPreferredWidth()),
-             PresetBar::height + stripHeight + page.getPreferredHeight() + hintHeight);
+    setNaturalSize (juce::jmax (minWidth, page.getPreferredWidth()),
+                    PresetBar::height + stripHeight + page.getPreferredHeight() + hintHeight);
 
     refreshControls();
     startPolling (30);
+}
+
+int VocalModelEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + stripHeight * 3 + page.getHeightFor (width) + hintHeight * 2;
 }
 
 void VocalModelEditor::resized()
@@ -92,13 +97,22 @@ void VocalModelEditor::resized()
         strip.removeFromLeft (6);
     };
 
+    // A line each where they do not fit in one.
+    auto nextLine = [this, &strip, &area]
+    {
+        if (isFolded())
+            strip = area.removeFromTop (stripHeight).reduced (margin, 4);
+    };
+
     place (characterLabel, 64);
-    place (characterBox, 120);
-    place (lyricLabel, 66);
-    place (lyricEditor, 140);
+    place (characterBox, isFolded() ? strip.getWidth() : 120);
+    nextLine();
+    place (lyricLabel, isFolded() ? 64 : 66);
+    place (lyricEditor, isFolded() ? strip.getWidth() : 140);
+    nextLine();
     status.setBounds (strip);
 
-    page.setBounds (area.removeFromTop (page.getPreferredHeight()));
+    page.setBounds (area.removeFromTop (page.getHeightFor (getWidth())));
     hint.setBounds (area.reduced (margin, 0));
 }
 

@@ -54,9 +54,12 @@ void GabberKickEditor::paint (juce::Graphics& g)
     g.drawText ("OUTPUT", outputArea.reduced (8, 3).removeFromTop (titleHeight), juce::Justification::centredLeft);
     g.drawText ("DRIVE STAGES", stagesLabelArea.withTrimmedLeft (8), juce::Justification::centredLeft);
 
-    g.setFont (uiFont (fonts::small));
-    g.drawText (TRANS ("EQ -> Shaper, left to right. Drag a tab to reorder."),
-                stagesLabelArea.withTrimmedLeft (104), juce::Justification::centredLeft);
+    if (! isFoldedAt (getWidth()))
+    {
+        g.setFont (uiFont (fonts::small));
+        g.drawText (TRANS ("EQ -> Shaper, left to right. Drag a tab to reorder."),
+                    stagesLabelArea.withTrimmedLeft (104), juce::Justification::centredLeft);
+    }
 
     // Ties the selected tab to the panel it opens.
     g.setColour (palette::accent());
@@ -65,8 +68,67 @@ void GabberKickEditor::paint (juce::Graphics& g)
 
 void GabberKickEditor::fitTo (juce::Rectangle<int> area, int bar)
 {
-    setSize (juce::jmax (minWidth, area.getWidth() - (area.getHeight() < minHeight ? bar : 0)),
-             juce::jmax (minHeight, area.getHeight() - (area.getWidth() < minWidth ? bar : 0)));
+    const bool scrolls = area.getHeight() < getMinHeightFor (area.getWidth());
+    const auto width = area.getWidth() - (scrolls ? bar : 0);
+    setSize (width, juce::jmax (getMinHeightFor (width), area.getHeight()));
+}
+
+int GabberKickEditor::getMinHeightFor (int width) const
+{
+    if (! isFoldedAt (width))
+        return minHeight;
+
+    const int inner = width - margin * 2;
+    return PresetBar::height + margin * 2 + rowHeight + gap + getFoldedSourceHeight (inner) + gap
+             + stagesLabelHeight + tabHeight + stagePanel->getFoldedHeight (inner) + gap + getFoldedOutputHeight();
+}
+
+int GabberKickEditor::getFoldedSourceHeight (int width) const
+{
+    return 6 + titleHeight + 2 * (foldedGraphHeight + gap) + sourceKnobs->getHeightFor (width - 16);
+}
+
+int GabberKickEditor::getFoldedOutputHeight() const
+{
+    return 6 + titleHeight + 70 + gap + juce::jmax (outputKnobs->getPreferredHeight(), foldedRowHeight * 2 + 4);
+}
+
+void GabberKickEditor::layOutFolded (juce::Rectangle<int> area)
+{
+    sourceArea = area.removeFromTop (getFoldedSourceHeight (area.getWidth()));
+    {
+        auto inner = sourceArea.reduced (8, 3);
+        inner.removeFromTop (titleHeight);
+
+        for (auto* graph : { pitchGraph.get(), ampGraph.get() })
+        {
+            graph->setBounds (inner.removeFromTop (foldedGraphHeight));
+            inner.removeFromTop (gap);
+        }
+
+        sourceKnobs->setBounds (inner);
+    }
+    area.removeFromTop (gap);
+
+    stagesLabelArea = area.removeFromTop (stagesLabelHeight);
+    stageTabs->setBounds (area.removeFromTop (tabHeight));
+    stageArea = area.removeFromTop (stagePanel->getFoldedHeight (area.getWidth()));
+    stagePanel->setBounds (stageArea);
+    noStages.setBounds (stageArea);
+    area.removeFromTop (gap);
+
+    outputArea = area.removeFromTop (getFoldedOutputHeight());
+    {
+        auto inner = outputArea.reduced (8, 3);
+        inner.removeFromTop (titleHeight);
+        waveform->setBounds (inner.removeFromTop (70));
+        inner.removeFromTop (gap);
+        outputKnobs->setBounds (inner.removeFromLeft (90));
+        inner.removeFromLeft (gap);
+        normalize.setBounds (inner.removeFromTop (foldedRowHeight));
+        inner.removeFromTop (4);
+        exportButton.setBounds (inner.removeFromTop (foldedRowHeight));
+    }
 }
 
 void GabberKickEditor::resized()
@@ -79,6 +141,9 @@ void GabberKickEditor::resized()
     hit.setBounds (top.removeFromLeft (70));
     status.setBounds (top);
     area.removeFromTop (gap);
+
+    if (isFoldedAt (getWidth()))
+        return layOutFolded (area);
 
     const auto extra = juce::jmax (0, getHeight() - minHeight);
     const auto extraSource = extra * 3 / 10, extraOutput = extra * 2 / 10;
@@ -367,9 +432,41 @@ void GabberKickEditor::StagePanel::paint (juce::Graphics& g)
         g.fillAll (juce::Colour (0x66232327));
 }
 
+int GabberKickEditor::StagePanel::getFoldedHeight (int width) const
+{
+    return 6 + 2 * (foldedRowHeight + 4) + 2 * (foldedGraphHeight + gap) + shaperKnobs->getHeightFor (width - 16);
+}
+
 void GabberKickEditor::StagePanel::resized()
 {
     auto area = getLocalBounds().reduced (8, 3);
+
+    if (isFoldedAt (getWidth() + margin * 2))
+    {
+        auto buttons = area.removeFromTop (foldedRowHeight);
+        enabled.setBounds (buttons.removeFromLeft (38));
+        buttons.removeFromLeft (4);
+        up.setBounds (buttons.removeFromLeft (32));
+        buttons.removeFromLeft (4);
+        down.setBounds (buttons.removeFromLeft (32));
+        buttons.removeFromLeft (4);
+        duplicate.setBounds (buttons.removeFromLeft (buttons.getWidth() * 11 / 20));
+        buttons.removeFromLeft (4);
+        remove.setBounds (buttons);
+        area.removeFromTop (4);
+        shape.setBounds (area.removeFromTop (foldedRowHeight));
+        area.removeFromTop (4);
+
+        auto top = area.removeFromTop (foldedGraphHeight);
+        eqKnobs->setBounds (top.removeFromRight (52));
+        eq.setBounds (top);
+        area.removeFromTop (gap);
+        curve.setBounds (area.removeFromTop (foldedGraphHeight));
+        area.removeFromTop (gap);
+        shaperKnobs->setBounds (area);
+        return;
+    }
+
     auto head = area.removeFromTop (20);
 
     enabled.setBounds (head.removeFromLeft (38));

@@ -74,9 +74,9 @@ public:
 
     void paint (juce::Graphics& g) override;
 
-    // It fills the window it is given (GeneratorWindow sizes it), down to
-    // the widest of its sections; narrower than the two side by side, the
-    // sections stack, and it needs the height for that.
+    // It fills the window it is given (GeneratorWindow sizes it), down to a
+    // small phone's width; narrower than the two side by side, the sections
+    // stack, and narrower than one of them, its knobs take more lines.
     int getMinWidth() const;
 
     int getMinHeightFor (int width) const;
@@ -99,6 +99,9 @@ private:
     static constexpr int margin = 12, singerHeight = 44, statusHeight = 18, sectionGap = 10, maxSingerWidth = 560, previewHeight = 120;
 
     bool sideBySide (int width) const;
+
+    // The size a section takes in an editor this wide.
+    juce::Point<int> getSectionSize (const KnobSection&, int width) const;
 
     void showSingerMenu();
 

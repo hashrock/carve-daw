@@ -49,7 +49,7 @@ public:
     void resized() override;
 
     juce::Point<int> getPreferredSize() const override  { return { 560, 480 }; }
-    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override  { fill (area, scrollBarThickness, { 360, 260 }); }
+    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override  { fill (area, scrollBarThickness, { 260, 260 }); }
 
     // Only .sf2 files: an audio file dropped here is a sampler's, and taking
     // it would mean silently failing to load it as a font.

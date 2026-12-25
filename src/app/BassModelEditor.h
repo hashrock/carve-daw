@@ -29,6 +29,8 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     static constexpr int minWidth = 560;
     static constexpr int neckHeight = 132;
     static constexpr int margin = 6;

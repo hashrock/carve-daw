@@ -77,7 +77,7 @@ AcousticDrumsEditor::AcousticDrumsEditor (plugins::PluginRef ref)
     addAndMakeVisible (legend);
 
     worker.startThread();
-    setSize (defaultWidth, defaultHeight);
+    setNaturalSize (defaultWidth, defaultHeight);
     select (0);
     startPolling (30);
 }
@@ -107,6 +107,12 @@ void AcousticDrumsEditor::paint (juce::Graphics& g)
     }
 }
 
+int AcousticDrumsEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + margin * 4 + foldedKitHeight + foldedDrumHeight
+             + CompressorPanel<Plugin>::getHeightFor (width - margin * 2);
+}
+
 void AcousticDrumsEditor::resized()
 {
     auto area = getLocalBounds();
@@ -114,11 +120,12 @@ void AcousticDrumsEditor::resized()
     area.reduce (margin, margin);
 
     // The bus compressor across the bottom: it is the whole kit's.
-    compressor.setBounds (area.removeFromBottom (CompressorPanel<Plugin>::preferredHeight));
+    compressor.setBounds (area.removeFromBottom (CompressorPanel<Plugin>::getHeightFor (area.getWidth())));
     area.removeFromBottom (margin);
 
-    kitArea = area.removeFromLeft (kitWidth);
-    area.removeFromLeft (margin);
+    // The kit over the drum it picks, where they do not fit side by side.
+    kitArea = isFolded() ? area.removeFromTop (foldedKitHeight) : area.removeFromLeft (kitWidth);
+    isFolded() ? area.removeFromTop (margin) : area.removeFromLeft (margin);
     drumArea = area;
 
     layoutKit();
@@ -157,13 +164,15 @@ void AcousticDrumsEditor::layoutKit()
     auto area = kitArea.reduced (8, 0);
     area.removeFromTop (graphs::panelTitleHeight);
 
+    const int padWidth = juce::jmin (fullPadWidth, (area.getWidth() - 6 * padGap) / 7);
+
     using Group = Plugin::Group;
     std::map<Group, std::vector<int>> byGroup;
 
     for (int i = 0; i < Plugin::numPads; ++i)
         byGroup[Plugin::getPads()[(size_t) i].group].push_back (i);
 
-    auto placeRow = [this] (juce::Rectangle<int> row, const std::vector<int>& which)
+    auto placeRow = [this, padWidth] (juce::Rectangle<int> row, const std::vector<int>& which)
     {
         for (auto i : which)
         {
@@ -200,7 +209,7 @@ void AcousticDrumsEditor::layoutKit()
     placeRow (area.removeFromTop (padHeight), std::vector<int> (half, perc.end()));
 
     area.removeFromTop (10);
-    kitHint.setBounds (area.removeFromTop (34));
+    kitHint.setBounds (area.removeFromTop (isFolded() ? 50 : 34));
 }
 
 void AcousticDrumsEditor::layoutDrum()
@@ -213,26 +222,27 @@ void AcousticDrumsEditor::layoutDrum()
     header.removeFromRight (6);
     playButton.setBounds (header.removeFromRight (56).reduced (0, 2));
     drumName.setBounds (header.removeFromLeft (180));
-    drumNote.setBounds (header);
+    drumNote.setBounds (isFolded() ? area.removeFromTop (18) : header);
 
     area.removeFromTop (4);
     panelLabels.push_back ({ "Sound", area.removeFromTop (18).toFloat() });
     sound.setBounds (area.removeFromTop (190));
     area.removeFromTop (8);
 
-    auto bottom = area;
+    auto bottom = isFolded() ? area.withTrimmedBottom (48) : area;
     auto labels = bottom.removeFromTop (18);
-    auto xyLabel = labels.removeFromLeft (220);
+    const int xyWidth = juce::jmin (220, labels.getWidth() - 80);
+    auto xyLabel = labels.removeFromLeft (xyWidth);
     labels.removeFromLeft (10);
     auto levelLabel = labels.removeFromLeft (70);
     panelLabels.push_back ({ "Pitch & Tone", xyLabel.toFloat() });
     panelLabels.push_back ({ "Level", levelLabel.toFloat() });
 
-    pitchTone.setBounds (bottom.removeFromLeft (220));
+    pitchTone.setBounds (bottom.removeFromLeft (xyWidth));
     bottom.removeFromLeft (10);
     level.setBounds (bottom.removeFromLeft (70));
     bottom.removeFromLeft (14);
-    legend.setBounds (bottom.withTrimmedTop (4));
+    legend.setBounds (isFolded() ? area.removeFromBottom (44) : bottom.withTrimmedTop (4));
 }
 
 void AcousticDrumsEditor::refreshFromPlugin (Plugin& p)
@@ -498,7 +508,8 @@ void AcousticDrumsEditor::PadButton::paintButton (juce::Graphics& g, bool highli
 
     g.setColour (textColour);
     g.setFont (uiFont (fonts::small, juce::Font::bold));
-    g.drawText (info.shortName, box.removeFromTop (box.getHeight() / 2 + 1), juce::Justification::centredBottom);
+    // Squeezed on a small phone's pads, where two bongos both ending in "..." would read the same.
+    g.drawFittedText (info.shortName, box.removeFromTop (box.getHeight() / 2 + 1), juce::Justification::centredBottom, 1, 0.6f);
     g.setColour (textColour.withAlpha (0.65f));
     g.setFont (uiFont (fonts::small));
     g.drawText (juce::String (info.notes[0]), box, juce::Justification::centredTop);

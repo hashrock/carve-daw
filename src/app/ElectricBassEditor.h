@@ -51,6 +51,11 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+    void layOutFolded (juce::Rectangle<int> area);
+
+    static constexpr int foldedStringHeight = 164, foldedKnobsHeight = 98, foldedGraphHeight = 200, foldedLeftHandHeight = 260;
+
     static constexpr int margin = 6;
 
     //==========================================================================

@@ -69,7 +69,10 @@ public:
     void resized() override;
 
 private:
-    static constexpr int margin = 6, kitWidth = 7 * 50 + 6 * 4 + 16, padHeight = 42, padGap = 4, groupLabelHeight = 16;
+    int getFoldedHeight (int width) const override;
+
+    static constexpr int margin = 6, kitWidth = 7 * 50 + 6 * 4 + 16, padHeight = 42, padGap = 4, groupLabelHeight = 16,
+                         fullPadWidth = 50, foldedKitHeight = 380, foldedDrumHeight = 510;
 
     void play (int pad, int velocity);
 
@@ -251,7 +254,6 @@ private:
 
     juce::Rectangle<int> kitArea, drumArea;
     std::vector<std::pair<juce::String, juce::Rectangle<float>>> groupLabels, panelLabels;
-    static constexpr int padWidth = 50;
 
     int selected = 0;
     bool refreshing = false;

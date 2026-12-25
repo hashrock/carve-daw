@@ -87,7 +87,7 @@ ElectricBassEditor::ElectricBassEditor (plugins::PluginRef ref)
         recorded.reserve (*kit);
     }
 
-    setSize (defaultWidth, defaultHeight);
+    setNaturalSize (defaultWidth, defaultHeight);
     refresh();
     startPolling (30);
 }
@@ -100,6 +100,64 @@ void ElectricBassEditor::paint (juce::Graphics& g)
         graphs::drawPanel (g, area, title);
 }
 
+int ElectricBassEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + margin * 7 + foldedStringHeight + foldedKnobsHeight + 2 * foldedGraphHeight
+             + foldedLeftHandHeight + BassAmpPanel<Plugin>::getHeightFor (width - margin * 2);
+}
+
+// The panels one under another, the four loose knobs sharing a row.
+void ElectricBassEditor::layOutFolded (juce::Rectangle<int> area)
+{
+    auto inner = [] (juce::Rectangle<int> r) { return r.reduced (8, 0).withTrimmedTop (graphs::panelTitleHeight).withTrimmedBottom (8); };
+    auto next = [this, &area] (const char* title, int height)
+    {
+        auto panel = area.removeFromTop (height);
+        area.removeFromTop (margin);
+        panels.push_back ({ title, panel });
+        return panel;
+    };
+
+    const auto rightHand = next ("Right Hand", foldedStringHeight);
+    string.setBounds (inner (rightHand));
+    playButton.setBounds (rightHand.getRight() - 60, rightHand.getY() + 2, 52, 18);
+    noteLabel.setBounds (rightHand.withHeight (22).withTrimmedLeft (84).withTrimmedRight (66));
+
+    auto knobs = area.removeFromTop (foldedKnobsHeight);
+    area.removeFromTop (margin);
+    const auto attack = knobs.removeFromLeft ((knobs.getWidth() - margin) / 2);
+    const auto setup = knobs.withTrimmedLeft (margin);
+    panels.push_back ({ "Attack", attack });
+    panels.push_back ({ "Setup", setup });
+
+    auto placePair = [] (juce::Rectangle<int> r, juce::Component& first, juce::Component& second)
+    {
+        r = r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 140), 64);
+        first.setBounds (r.removeFromLeft (r.getWidth() / 2));
+        second.setBounds (r);
+    };
+    placePair (inner (attack), *attackKnob, *evenKnob);
+    placePair (inner (setup), *tuneKnob, *levelKnob);
+
+    spectrum.setBounds (inner (next ("Tone", foldedGraphHeight)));
+    envelope.setBounds (inner (next ("Sustain", foldedGraphHeight)));
+
+    auto left = inner (next ("Left Hand", foldedLeftHandHeight));
+    auto buttons = left.removeFromTop (30);
+    const int w = buttons.getWidth() / Plugin::numTechniques;
+    for (auto& b : techniqueButtons)
+        b.setBounds (buttons.removeFromLeft (w));
+
+    left.removeFromTop (6);
+    auto switches = left.removeFromTop (56);
+    outFretsKnob->setBounds (switches.removeFromRight (70));
+    switches = switches.withSizeKeepingCentre (switches.getWidth(), 24);
+    monoButton.setBounds (switches.removeFromLeft (switches.getWidth() / 2));
+    fretlessButton.setBounds (switches);
+    left.removeFromTop (6);
+    legato.setBounds (left);
+}
+
 void ElectricBassEditor::resized()
 {
     panels.clear();
@@ -108,8 +166,11 @@ void ElectricBassEditor::resized()
     area.reduce (margin, margin);
 
     // The amp across the bottom, last in the chain as on stage.
-    amp.setBounds (area.removeFromBottom (BassAmpPanel<Plugin>::preferredHeight));
+    amp.setBounds (area.removeFromBottom (BassAmpPanel<Plugin>::getHeightFor (area.getWidth())));
     area.removeFromBottom (margin);
+
+    if (isFolded())
+        return layOutFolded (area);
 
     auto inner = [] (juce::Rectangle<int> r) { return r.reduced (8, 0).withTrimmedTop (graphs::panelTitleHeight).withTrimmedBottom (8); };
 

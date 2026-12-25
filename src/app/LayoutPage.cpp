@@ -548,12 +548,12 @@ int LayoutPage::getFixedWidth (int columns)
     return columns * columnWidth + (columns - 1) * gap;
 }
 
-int LayoutPage::getBoxHeight (const Box& box) const
+int LayoutPage::getBoxHeight (const Box& box, int width) const
 {
     if (box.graph != nullptr)
         return graphHeight;
 
-    return (box.pads.empty() ? 0 : padHeight) + box.section->getPreferredHeight();
+    return (box.pads.empty() ? 0 : padHeight) + box.section->getHeightFor (width);
 }
 
 int LayoutPage::getPreferredWidth() const
@@ -573,21 +573,66 @@ int LayoutPage::getPreferredWidth() const
     return width + margin * 2;
 }
 
-int LayoutPage::getPreferredHeight() const
+int LayoutPage::getHeightFor (int width) const
 {
-    int height = margin;
+    return arrange (width, [] (Box&, juce::Rectangle<int>) {});
+}
+
+int LayoutPage::arrange (int width, const std::function<void (Box&, juce::Rectangle<int>)>& place) const
+{
+    const int inner = juce::jmax (0, width - margin * 2);
+    int y = margin, emptyBands = 0;
 
     for (auto& band : bands)
     {
-        int bandHeight = 0;
+        if (band.empty())   // of graphs alone, where the page leaves those out
+        {
+            emptyBands += gap;
+            continue;
+        }
+
+        std::vector<int> widths;
 
         for (auto& box : band)
-            bandHeight = juce::jmax (bandHeight, getBoxHeight (*box));
+            widths.push_back (juce::jmin (inner, box->getPreferredWidth()));
 
-        height += bandHeight + gap;
+        const auto lines = breakIntoLines (widths, gap, inner);
+        size_t next = 0;
+
+        for (const auto count : lines)
+        {
+            const auto end = next + (size_t) count;
+
+            // Broken into lines, a band's fixed columns line up with nothing
+            // any more: every box takes its share, so the lines are full.
+            const auto grows = [&] (size_t i) { return band[i]->columns == 0 || lines.size() > 1; };
+            int used = -gap, growing = 0, height = 0;
+
+            for (size_t i = next; i < end; ++i)
+            {
+                used += widths[i] + gap;
+                growing += grows (i) ? 1 : 0;
+            }
+
+            const int extra = growing == 0 ? 0 : juce::jmax (0, inner - used) / growing;
+
+            for (size_t i = next; i < end; ++i)
+            {
+                widths[i] += grows (i) ? extra : 0;
+                height = juce::jmax (height, getBoxHeight (*band[i], widths[i]));
+            }
+
+            for (int x = margin; next < end; ++next)
+            {
+                place (*band[next], { x, y, widths[next], height });
+                x += widths[next] + gap;
+            }
+
+            y += height + gap;
+        }
     }
 
-    return height - gap + margin;
+    return y - gap + margin + emptyBands;
 }
 
 void LayoutPage::refresh()
@@ -630,54 +675,27 @@ void LayoutPage::paint (juce::Graphics& g)
 
 void LayoutPage::resized()
 {
-    auto area = getLocalBounds().reduced (margin);
-
-    for (auto& band : bands)
+    arrange (getWidth(), [] (Box& box, juce::Rectangle<int> bounds)
     {
-        if (band.empty())
-            continue;
+        box.bounds = bounds;
 
-        int bandHeight = 0, preferred = 0, growing = 0;
-
-        for (auto& box : band)
+        if (box.graph != nullptr)
         {
-            bandHeight = juce::jmax (bandHeight, getBoxHeight (*box));
-            preferred += box->getPreferredWidth() + gap;
-
-            if (box->columns == 0)
-                ++growing;
+            box.graph->setBounds (bounds);
+            return;
         }
 
-        auto bandArea = area.removeFromTop (bandHeight);
-        area.removeFromTop (gap);
-
-        const int extra = growing == 0 ? 0 : juce::jmax (0, bandArea.getWidth() - (preferred - gap)) / growing;
-
-        for (auto& box : band)
+        if (! box.pads.empty())
         {
-            box->bounds = bandArea.removeFromLeft (box->getPreferredWidth() + (box->columns == 0 ? extra : 0));
-            bandArea.removeFromLeft (gap);
+            auto padRow = bounds.removeFromTop (padHeight).reduced (4, 4);
+            const int padWidth = padRow.getWidth() / (int) box.pads.size();
 
-            auto inner = box->bounds;
-
-            if (box->graph != nullptr)
-            {
-                box->graph->setBounds (inner);
-                continue;
-            }
-
-            if (! box->pads.empty())
-            {
-                auto padRow = inner.removeFromTop (padHeight).reduced (4, 4);
-                const int padWidth = padRow.getWidth() / (int) box->pads.size();
-
-                for (auto& pad : box->pads)
-                    pad->setBounds (padRow.removeFromLeft (padWidth).reduced (1, 0));
-            }
-
-            box->section->setBounds (inner.withHeight (box->section->getPreferredHeight()));
+            for (auto& pad : box.pads)
+                pad->setBounds (padRow.removeFromLeft (padWidth).reduced (1, 0));
         }
-    }
+
+        box.section->setBounds (bounds.withHeight (box.section->getHeightFor (bounds.getWidth())));
+    });
 }
 
 } // namespace carve::app

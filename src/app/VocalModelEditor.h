@@ -30,6 +30,8 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     static constexpr int minWidth = 640;
     static constexpr int stripHeight = 32;
     static constexpr int hintHeight = 24;

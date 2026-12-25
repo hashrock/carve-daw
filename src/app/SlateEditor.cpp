@@ -11,8 +11,13 @@ SlateEditor::SlateEditor (plugins::PluginRef ref)
                                                       [this] { return isPluginAlive(); }))
 {
     addAndMakeVisible (page);
-    setSize (page.getPreferredWidth(), PresetBar::height + page.getPreferredHeight());
+    setNaturalSize (page.getPreferredWidth(), PresetBar::height + page.getPreferredHeight());
     startPolling (15);
+}
+
+int SlateEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + page.getHeightFor (width);
 }
 
 void SlateEditor::resized()

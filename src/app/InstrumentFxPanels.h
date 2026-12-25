@@ -226,6 +226,10 @@ class CompressorPanel : public juce::Component,
 public:
     static constexpr int preferredHeight = 168;
 
+    // Narrower than this the knobs go under the graphs.
+    static constexpr int leastWidthForOneRow = 430;
+    static constexpr int getHeightFor (int width)  { return width < leastWidthForOneRow ? preferredHeight + 72 : preferredHeight; }
+
     CompressorPanel (Plugin& p, std::function<bool()> isAliveTest)
         : plugin (&p), alive (std::move (isAliveTest)), transfer (p, alive), history (*this)
     {
@@ -273,11 +277,17 @@ public:
         onButton.setBounds (title.withX (title.getX() + 130).withWidth (46).reduced (0, 2));
         area.removeFromBottom (8);
 
+        const bool folded = getWidth() < leastWidthForOneRow;
+        auto knobArea = folded ? area.removeFromBottom (72) : juce::Rectangle<int>();
+
         transfer.setBounds (area.removeFromLeft (area.getHeight() + 10));
         area.removeFromLeft (8);
 
-        auto knobArea = area.removeFromRight (4 * 66);
-        area.removeFromRight (8);
+        if (! folded)
+        {
+            knobArea = area.removeFromRight (4 * 66);
+            area.removeFromRight (8);
+        }
 
         // Below this the history is a sliver its scale and handle crowd and
         // its reduction reads "...": in a narrow editor it goes, and the
@@ -288,7 +298,7 @@ public:
 
         if (roomForHistory)
             history.setBounds (area);
-        else
+        else if (! folded)
             knobArea = knobArea.withLeft (area.getX());
 
         const int knobWidth = juce::jmin (knobArea.getWidth() / 4, 90);
@@ -449,6 +459,10 @@ class BassAmpPanel : public juce::Component,
 public:
     static constexpr int preferredHeight = 168;
 
+    // Narrower than this the knobs go under the graphs.
+    static constexpr int leastWidthForOneRow = 480;
+    static constexpr int getHeightFor (int width)  { return width < leastWidthForOneRow ? preferredHeight + 72 : preferredHeight; }
+
     BassAmpPanel (Plugin& p, std::function<bool()> isAliveTest)
         : plugin (&p), alive (std::move (isAliveTest)), drive (*this), eq (*this)
     {
@@ -495,14 +509,21 @@ public:
         onButton.setBounds (title.withX (title.getX() + 50).withWidth (46).reduced (0, 2));
         area.removeFromBottom (8);
 
-        drive.setBounds (area.removeFromLeft (area.getHeight() + 30));
+        const bool folded = getWidth() < leastWidthForOneRow;
+        auto knobArea = folded ? area.removeFromBottom (72) : juce::Rectangle<int>();
+
+        drive.setBounds (area.removeFromLeft (juce::jmin (area.getHeight() + 30, (area.getWidth() - 8) / 2)));
         area.removeFromLeft (8);
 
-        auto knobArea = area.removeFromRight (2 * 70);
-        area.removeFromRight (8);
+        if (! folded)
+        {
+            knobArea = area.removeFromRight (2 * 70);
+            area.removeFromRight (8);
+        }
+
         eq.setBounds (area);
 
-        auto row = knobArea.withSizeKeepingCentre (knobArea.getWidth(), 64);
+        auto row = knobArea.withSizeKeepingCentre (2 * 70, 64);
         for (auto& k : knobs)
             k->setBounds (row.removeFromLeft (70));
     }

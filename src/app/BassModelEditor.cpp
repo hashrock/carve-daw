@@ -19,17 +19,22 @@ BassModelEditor::BassModelEditor (plugins::PluginRef ref)
     };
     addAndMakeVisible (neck);
 
-    setSize (juce::jmax (minWidth, page.getPreferredWidth()),
-             PresetBar::height + page.getPreferredHeight() + neckHeight + margin);
+    setNaturalSize (juce::jmax (minWidth, page.getPreferredWidth()),
+                    PresetBar::height + page.getPreferredHeight() + neckHeight + margin);
 
     startPolling (30);
+}
+
+int BassModelEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + page.getHeightFor (width) + neckHeight + margin;
 }
 
 void BassModelEditor::resized()
 {
     auto area = getLocalBounds();
     layOutPresetBar (area);
-    page.setBounds (area.removeFromTop (page.getPreferredHeight()));
+    page.setBounds (area.removeFromTop (page.getHeightFor (getWidth())));
     neck.setBounds (area.reduced (margin, 0).withTrimmedBottom (margin));
 }
 

@@ -1889,6 +1889,34 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
         tests/TouchMenuTests.cpp
+        # Every instrument's Inst tab and effect's window at a phone's width.
+        tests/NarrowEditorTests.cpp
+        src/app/GeneratorWindow.cpp
+        src/app/GeneratorPianoRoll.cpp
+        src/app/PianoRollWindow.cpp
+        src/app/PatternPicker.cpp
+        src/app/PhonemeBand.cpp
+        src/app/PianoRollRuler.cpp
+        src/app/PianoRollVelocityLane.cpp
+        src/app/InstrumentEditors.cpp
+        src/app/EffectGraphs.cpp
+        src/app/DrumPadGrid.cpp
+        src/app/PresetManager.cpp
+        src/app/LayoutPage.cpp
+        src/app/SoundButton.cpp
+        src/app/SlateEditor.cpp
+        src/app/DrumSynthEditor.cpp
+        src/app/GabberKickEditor.cpp
+        src/app/AcousticDrumsEditor.cpp
+        src/app/ElectricBassEditor.cpp
+        src/app/BreakEditor.cpp
+        src/app/UtauEditor.cpp
+        src/app/WavetableEditor.cpp
+        src/app/SoundFontEditor.cpp
+        src/app/SfzEditor.cpp
+        src/app/VocalModelEditor.cpp
+        src/app/PianoEditor.cpp
+        src/app/BassModelEditor.cpp
         tests/PatternLengthTests.cpp
         src/app/PhoneLayout.cpp
         src/app/SampleBrowser.cpp
@@ -1918,7 +1946,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/AppSettings.cpp
         src/app/TypingKeyboard.cpp)
     if(APPLE)
-        target_sources(carve-sync-tests PRIVATE src/app/SoundLibraryApple.mm)
+        target_sources(carve-sync-tests PRIVATE src/app/SoundLibraryApple.mm src/app/WindowSeen.mm)
     endif()
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py

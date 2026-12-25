@@ -63,7 +63,8 @@ UtauEditor::UtauEditor (plugins::PluginRef ref)
 
     // Last: setSize lays the children out, and the knobs only exist once
     // addKnob has made them. Sized first, they kept no bounds at all.
-    setSize (getMinWidth() * 2, getMinHeightFor (getMinWidth() * 2));
+    const auto natural = 2 * (margin * 2 + juce::jmax (voice.getPreferredWidth(), expression.getPreferredWidth()));
+    setSize (natural, getMinHeightFor (natural));
 
     poll();
     startPolling (4);
@@ -134,14 +135,14 @@ void UtauEditor::fitTo (juce::Rectangle<int> area, int bar)
 
 int UtauEditor::getMinWidth() const
 {
-    return margin * 2 + juce::jmax (voice.getPreferredWidth(), expression.getPreferredWidth());
+    return margin * 2 + 240;
 }
 
 int UtauEditor::getMinHeightFor (int width) const
 {
     const auto top = margin * 2 + singerHeight + 4 + statusHeight + 6;
     const auto sections = sideBySide (width) ? juce::jmax (voice.getPreferredHeight(), expression.getPreferredHeight())
-                                             : voice.getPreferredHeight() + sectionGap + expression.getPreferredHeight();
+                                             : getSectionSize (voice, width).y + sectionGap + getSectionSize (expression, width).y;
     return top + sections + sectionGap + previewHeight;
 }
 
@@ -163,14 +164,13 @@ void UtauEditor::resized()
     // offer take the knobs' place, and all the room there is.
     recent.setBounds (area.withWidth (juce::jmin (area.getWidth(), maxSingerWidth)));
 
-    voice.setBounds (area.getX(), area.getY(), voice.getPreferredWidth(), voice.getPreferredHeight());
+    const auto voiceSize = getSectionSize (voice, getWidth()), expressionSize = getSectionSize (expression, getWidth());
+    voice.setBounds (area.getX(), area.getY(), voiceSize.x, voiceSize.y);
 
     if (sideBySide (getWidth()))
-        expression.setBounds (voice.getRight() + sectionGap, area.getY(),
-                              expression.getPreferredWidth(), expression.getPreferredHeight());
+        expression.setBounds (voice.getRight() + sectionGap, area.getY(), expressionSize.x, expressionSize.y);
     else
-        expression.setBounds (area.getX(), voice.getBottom() + sectionGap,
-                              expression.getPreferredWidth(), expression.getPreferredHeight());
+        expression.setBounds (area.getX(), voice.getBottom() + sectionGap, expressionSize.x, expressionSize.y);
 
     // Under the knobs, as wide as they run.
     const auto right = juce::jmax (voice.getRight(), expression.getRight());
@@ -191,6 +191,12 @@ void UtauEditor::filesDropped (const juce::StringArray& files, int, int)
 
     if (onVoicebankDropped && ! files.isEmpty())
         onVoicebankDropped (juce::File (files[0]));
+}
+
+juce::Point<int> UtauEditor::getSectionSize (const KnobSection& section, int width) const
+{
+    const auto across = juce::jmin (section.getPreferredWidth(), width - margin * 2);
+    return { across, section.getHeightFor (across) };
 }
 
 bool UtauEditor::sideBySide (int width) const

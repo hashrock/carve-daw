@@ -474,7 +474,7 @@ void BreakSliceView::drawWaveform (juce::Graphics& g, juce::Rectangle<int> area)
 BreakEditor::BreakEditor (plugins::PluginRef ref)
     : InstrumentEditorBase (std::move (ref), Presets::none)
 {
-    setSize (760, 340);
+    setNaturalSize (760, 340);
 
     loadButton.onClick = [this] { if (onLoadBreak) onLoadBreak(); };
     addAndMakeVisible (loadButton);
@@ -632,45 +632,91 @@ void BreakEditor::paint (juce::Graphics& g)
     }
 }
 
+int BreakEditor::getFoldedHeight (int) const
+{
+    return 420;
+}
+
 void BreakEditor::resized()
 {
     auto area = getLocalBounds().reduced (12);
 
-    auto top = area.removeFromTop (26);
-    loadButton.setBounds (top.removeFromLeft (110));
-    top.removeFromLeft (10);
-    helpButton.setBounds (top.removeFromRight (26));
-    top.removeFromRight (8);
-    repitchToggle.setBounds (top.removeFromRight (90));
-    top.removeFromRight (8);
-    bpmLabel.setBounds (top.removeFromRight (84));
-    barsBox.setBounds (top.removeFromRight (56));
-    barsLabel.setBounds (top.removeFromRight (36));
-    top.removeFromRight (8);
-    fileLabel.setBounds (top);
-
-    area.removeFromTop (8);
-    auto row = area.removeFromTop (24);
-    slicesLabel.setBounds (row.removeFromLeft (40));
-
-    for (auto& button : divideButtons)
+    if (isFolded())
     {
-        button.setBounds (row.removeFromLeft (40));
+        auto nextRow = [&area]
+        {
+            auto next = area.removeFromTop (26);
+            area.removeFromTop (6);
+            return next;
+        };
+
+        auto row = nextRow();
+        loadButton.setBounds (row.removeFromLeft (110));
+        helpButton.setBounds (row.removeFromRight (26));
+        fileLabel.setBounds (row.reduced (6, 0));
+
+        row = nextRow();
+        barsLabel.setBounds (row.removeFromLeft (36));
+        barsBox.setBounds (row.removeFromLeft (56));
+        bpmLabel.setBounds (row.removeFromLeft (84));
+        repitchToggle.setBounds (row.removeFromRight (90));
+
+        row = nextRow();
+        slicesLabel.setBounds (row.removeFromLeft (40));
+        for (auto& button : divideButtons)
+        {
+            button.setBounds (row.removeFromLeft (40));
+            row.removeFromLeft (4);
+        }
+        countLabel.setBounds (row);
+
+        row = nextRow();
+        detectButton.setBounds (row.removeFromLeft (64));
         row.removeFromLeft (4);
+        fitButton.setBounds (row.removeFromRight (40));
+        zoomInButton.setBounds (row.removeFromRight (28));
+        zoomOutButton.setBounds (row.removeFromRight (28));
+        row.removeFromRight (4);
+        sensitivity.setBounds (row);
+    }
+    else
+    {
+        auto top = area.removeFromTop (26);
+        loadButton.setBounds (top.removeFromLeft (110));
+        top.removeFromLeft (10);
+        helpButton.setBounds (top.removeFromRight (26));
+        top.removeFromRight (8);
+        repitchToggle.setBounds (top.removeFromRight (90));
+        top.removeFromRight (8);
+        bpmLabel.setBounds (top.removeFromRight (84));
+        barsBox.setBounds (top.removeFromRight (56));
+        barsLabel.setBounds (top.removeFromRight (36));
+        top.removeFromRight (8);
+        fileLabel.setBounds (top);
+
+        area.removeFromTop (8);
+        auto row = area.removeFromTop (24);
+        slicesLabel.setBounds (row.removeFromLeft (40));
+
+        for (auto& button : divideButtons)
+        {
+            button.setBounds (row.removeFromLeft (40));
+            row.removeFromLeft (4);
+        }
+
+        row.removeFromLeft (12);
+        detectButton.setBounds (row.removeFromLeft (64));
+        row.removeFromLeft (6);
+        sensitivity.setBounds (row.removeFromLeft (110));
+        fitButton.setBounds (row.removeFromRight (40));
+        zoomInButton.setBounds (row.removeFromRight (28));
+        zoomOutButton.setBounds (row.removeFromRight (28));
+        row.removeFromRight (10);
+        countLabel.setBounds (row);
     }
 
-    row.removeFromLeft (12);
-    detectButton.setBounds (row.removeFromLeft (64));
-    row.removeFromLeft (6);
-    sensitivity.setBounds (row.removeFromLeft (110));
-    fitButton.setBounds (row.removeFromRight (40));
-    zoomInButton.setBounds (row.removeFromRight (28));
-    zoomOutButton.setBounds (row.removeFromRight (28));
-    row.removeFromRight (10);
-    countLabel.setBounds (row);
-
     area.removeFromTop (8);
-    hint.setBounds (area.removeFromBottom (20));
+    hint.setBounds (area.removeFromBottom (isFolded() ? 52 : 20));
     area.removeFromBottom (4);
     slices.setBounds (area);
 

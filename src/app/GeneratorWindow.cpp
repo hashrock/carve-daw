@@ -248,6 +248,7 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
             builtInEditor = std::move (editor);
             viewport.setViewedComponent (builtInEditor.get(), false);
             viewport.setScrollBarsShown (true, true);
+            letBackgroundScroll (viewport);
             addAndMakeVisible (viewport);
         }
         else if (hosted != nullptr)
@@ -385,18 +386,41 @@ void InstrumentView::resized()
 
     if (pads.isVisible())
     {
-        auto kit = area.reduced (16);
-        auto panel = kit.removeFromRight (200);
+        // On a phone the pad's knobs go under the pads, in one row, and the
+        // pads take the height that is left up to their usual one.
+        const bool under = area.getWidth() < 520;
+        auto kit = area.reduced (under ? 8 : 16);
+        auto panel = under ? kit.removeFromBottom (146) : kit.removeFromRight (200);
+
+        if (under)
+        {
+            kit.removeFromBottom (8);
+            pads.setBounds (kit.withHeight (juce::jmin (kit.getHeight(), DrumPadGrid::getPreferredHeight())));
+            panel.setY (pads.getBottom() + 8);
+        }
+        else
+        {
+            kit.removeFromRight (16);
+            pads.setBounds (kit.withHeight (DrumPadGrid::getPreferredHeight()));
+        }
+
         padPanelBounds = panel;
-        kit.removeFromRight (16);
-        pads.setBounds (kit.withHeight (DrumPadGrid::getPreferredHeight()));
         panel = panel.reduced (10);
         auto titleRow = panel.removeFromTop (24);
         samplerHelpButton.setBounds (titleRow.removeFromRight (24));
         padTitle.setBounds (titleRow);
-        panel.removeFromTop (8);
+        panel.removeFromTop (under ? 2 : 8);
+        const int columnWidth = panel.getWidth() / 3;
         for (int i = 0; i < 3; ++i)
         {
+            if (under)
+            {
+                auto column = panel.removeFromLeft (columnWidth);
+                padLabels[(size_t) i].setBounds (column.removeFromTop (18));
+                padControls[(size_t) i].setBounds (column);
+                continue;
+            }
+
             auto row = panel.removeFromTop (100);
             padLabels[(size_t) i].setBounds (row.removeFromLeft (64));
             padControls[(size_t) i].setBounds (row);
