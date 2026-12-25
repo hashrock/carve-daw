@@ -54,7 +54,7 @@ fn compare(app: &Value, web: &Value, at: &str, found: &mut Vec<String>) {
 #[test]
 fn everything_is_the_song_the_app_makes_of_it() {
     let app: Value = serde_json::from_str(include_str!("everything.json")).unwrap();
-    let web: Value = serde_json::from_str(&carve_web_app::core_song_json(include_str!("everything.carve"), 44100.0).unwrap()).unwrap();
+    let web: Value = serde_json::from_str(&carve_web_app::core_song_json(include_str!("everything.carve"), 44100.0, &Default::default()).unwrap()).unwrap();
     let mut found = Vec::new();
     compare(&app, &web, "", &mut found);
     assert!(found.is_empty(), "{} differences:\n{}", found.len(), found[..found.len().min(20)].join("\n"));
@@ -72,15 +72,19 @@ fn what_cannot_be_played_says_why_and_the_song_still_opens() {
         (r#"<GENERATOR id="a" type="plugin"/>"#, "plugin"),
         (r#"<GENERATOR id="a" type="from-the-future"/>"#, "plugin"),
         (r#"<GENERATOR id="a" type="internal-synth"><EFFECTS><EFFECT id="e" type="plugin"/></EFFECTS></GENERATOR>"#, "plugin"),
-        (r#"<GENERATOR id="a" type="sampler"/>"#, "files"),
-        (r#"<GENERATOR id="a" type="audio"/>"#, "files"),
-        (r#"<GENERATOR id="a" type="utau"/>"#, "voicebank"),
+        (r#"<GENERATOR id="a" type="sampler"><SOUNDS><SOUND file="/a.wav"/></SOUNDS></GENERATOR>"#, "files"),
+        (r#"<GENERATOR id="a" type="soundfont"><SOUNDS><SOUND relPath="a.sf2"/></SOUNDS></GENERATOR>"#, "files"),
+        (r#"<GENERATOR id="a" type="sfz"/>"#, "sfz"),
+        (r#"<GENERATOR id="a" type="utau"><SOUNDS><SOUND file="/a bank"/></SOUNDS></GENERATOR>"#, "files"),
         (r#"<GENERATOR id="a" type="vocal-model-en"/>"#, "english"),
         (r#"<GENERATOR id="a" type="piano"><MODIFIERS><MODIFIER id="m"><ASSIGN target="pan"/></MODIFIER></MODIFIERS></GENERATOR>"#, "modifiers"),
     ] {
         assert_eq!(problems(generator), [why], "{generator}");
     }
-    assert!(problems(r#"<GENERATOR id="a" type="piano"/>"#).is_empty());
+    // Nothing to play is not a problem.
+    for kind in ["piano", "sampler", "drum-sampler", "soundfont", "break", "utau", "audio"] {
+        assert!(problems(&format!(r#"<GENERATOR id="a" type="{kind}"/>"#)).is_empty(), "{kind}");
+    }
 }
 
 /// An edit made while the song plays is heard without the rest being cut: the

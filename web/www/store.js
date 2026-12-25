@@ -1,20 +1,24 @@
 // The song being worked on, kept in this browser (IndexedDB) as it is edited,
-// so closing the page loses nothing. A copy to keep is a file: Save.
+// so closing the page loses nothing: the song, and the files it plays, which
+// change seldom, apart. A copy to keep is a file: Save.
 
 const open = () =>
   new Promise((resolve, reject) => {
-    const request = indexedDB.open("carve", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("songs");
+    const request = indexedDB.open("carve", 3);
+    request.onupgradeneeded = () => {
+      const there = request.result.objectStoreNames;
+      for (const name of ["songs", "files", "banks", "recordings"]) if (!there.contains(name)) request.result.createObjectStore(name);
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 
-async function run(mode, use) {
+async function run(store, mode, use) {
   const db = await open();
   try {
     return await new Promise((resolve, reject) => {
-      const transaction = db.transaction("songs", mode);
-      const request = use(transaction.objectStore("songs"));
+      const transaction = db.transaction(store, mode);
+      const request = use(transaction.objectStore(store));
       transaction.oncomplete = () => resolve(request.result);
       transaction.onerror = transaction.onabort = () => reject(transaction.error);
     });
@@ -24,5 +28,32 @@ async function run(mode, use) {
 }
 
 // { name, file, unsaved }: the file's name and its bytes.
-export const keep = (song) => run("readwrite", (songs) => songs.put(song, "current"));
-export const kept = () => run("readonly", (songs) => songs.get("current"));
+export const keep = (song) => run("songs", "readwrite", (songs) => songs.put(song, "current"));
+export const kept = () => run("songs", "readonly", (songs) => songs.get("current"));
+
+// By what the song calls them. Their bytes, not the Blob they came in: one
+// from a file on disk is gone when the file is.
+export const keepFile = async (key, blob) => {
+  const bytes = await blob.arrayBuffer();
+  return run("files", "readwrite", (files) => files.put(bytes, key));
+};
+export const forgetFiles = () => Promise.all(["files", "banks", "recordings"].map((name) => run(name, "readwrite", (store) => store.clear())));
+// A voicebank: its text, and of its recordings those the song has sung. The
+// rest can be hundreds of megabytes.
+export const keepBank = (key, { name, text }) => run("banks", "readwrite", (banks) => banks.put({ name, text }, key));
+export async function keptBanks() {
+  const [keys, all] = await Promise.all([run("banks", "readonly", (b) => b.getAllKeys()), run("banks", "readonly", (b) => b.getAll())]);
+  return keys.map((key, i) => [key, all[i]]);
+}
+export const keepRecording = async (key, path, blob) => {
+  const bytes = await blob.arrayBuffer();
+  return run("recordings", "readwrite", (r) => r.put(bytes, [key, path]));
+};
+export async function keptRecording(key, path) {
+  const bytes = await run("recordings", "readonly", (r) => r.get([key, path]));
+  return bytes ? new Blob([bytes]) : null;
+}
+export async function keptFiles() {
+  const [keys, all] = await Promise.all([run("files", "readonly", (f) => f.getAllKeys()), run("files", "readonly", (f) => f.getAll())]);
+  return keys.map((key, i) => [key, new Blob([all[i]])]);
+}

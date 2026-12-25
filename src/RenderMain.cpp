@@ -5,6 +5,7 @@
 #include "plugins/PluginHost.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
+#include "model/UstSongImport.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
 #include "sync/RenderFile.h"
@@ -110,6 +111,8 @@ void printUsage()
                  "  carve-render --dump-web-tables <out.json>\n"
                  "        write the tables the web version (web/) reads a .carve by: generator and\n"
                  "        effect types and every built-in plugin's parameters (see tests/WebGenerators.cpp)\n"
+                 "  carve-render --ust-song <in.ust> <out.carve> [voicebank folder]\n"
+                 "        begin a song from a UST as Open UST does, for web/ to be compared with\n"
                  "  carve-render --list-device-types\n"
                  "        list the audio device types this build offers and the outputs each finds\n"
                  "  carve-render --check-video <out.mp4>\n"
@@ -226,6 +229,25 @@ bool takeSampleRateOption (juce::StringArray& args)
 juce::File resolveFile (const juce::String& path)
 {
     return juce::File::getCurrentWorkingDirectory().getChildFile (path);
+}
+
+// The song Open UST begins from a file, for the web version's to be compared
+// with (web/examples/ust.rs).
+int makeUstSong (const juce::File& ust, const juce::File& out, const juce::File& voicebank)
+{
+    namespace ustsong = carve::model::ustsong;
+    const auto reading = ustsong::read ({ ust });
+
+    if (reading.parts.empty())
+    {
+        std::cerr << "No UST in " << ust.getFullPathName() << "\n";
+        return 1;
+    }
+
+    const auto prepared = ustsong::prepare (reading, carve::model::Song::create ("Import"), ustsong::chooseVoices (reading, {}, voicebank));
+    auto song = carve::model::Song::create (reading.parts.front().name);
+    ustsong::commit (prepared, song, {}, "Backing", nullptr);
+    return song.saveToFile (out) ? 0 : 1;
 }
 
 // Offset of a named chunk's payload in a RIFF/WAVE file, or nothing if the
@@ -641,6 +663,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--dump-web-generators"                     ? 2
                            : args[0] == "--dump-web-tables"                         ? 2
+                           : args[0] == "--ust-song"                                ? juce::jlimit (3, 4, args.size())
                            : args[0] == "--check-video"                             ? 2
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
@@ -775,6 +798,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--dump-web-tables")
         return carve::test::dumpWebTables (resolveFile (args[1]));
+
+    if (args[0] == "--ust-song")
+        return makeUstSong (resolveFile (args[1]), resolveFile (args[2]), args.size() > 3 ? resolveFile (args[3]) : juce::File());
 
     if (args[0] == "--analyse-wavetables")
         return carve::test::runWavetableAnalysis (resolveFile (args[1]));

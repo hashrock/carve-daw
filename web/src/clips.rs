@@ -6,17 +6,16 @@
 
 use carve_core::song::{Clip, MidiList};
 
+use crate::singer::{Sing, Voice};
 use crate::load::{NOTE_MIN_LENGTH, PATTERN_MIN_LENGTH};
 use crate::tables::{Content, GeneratorType};
 use crate::tempo::Tempo;
 use crate::tree::Tree;
 
-/// The content that needs planning (convert.rs), and the generator a Ducker
-/// follows (Generator::gabberKickType).
-pub const MODELLED: Content = Content::Modelled;
+/// The generator a Ducker follows (Generator::gabberKickType).
 pub const KICK: &str = "gabber-kick";
 
-const EPSILON: f64 = 1.0e-9;
+pub const EPSILON: f64 = 1.0e-9;
 const MAX_REPEATS: usize = 512;
 /// How finely a drawn curve is sent.
 const CONTROLLER_STEP: f64 = 1.0 / 64.0;
@@ -36,6 +35,8 @@ pub struct Note {
     technique: Technique,
     slide_length: f64,
     slide_out: f64,
+    slice: Slice,
+    pub sing: Sing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +57,8 @@ pub struct Pattern {
     bend: Curve,
     modulation: Curve,
     dynamics: Curve,
+    /// Drawn over a UTAU singer's notes, in semitones.
+    pub pitch: Curve,
 }
 
 impl Pattern {
@@ -74,6 +77,8 @@ impl Pattern {
             },
             slide_length: n.number("slideLen", 0.25).clamp(0.125, 2.0),
             slide_out: n.number("slideOut", 0.0).clamp(-2.0, 2.0),
+            slice: Slice::of(n),
+            sing: Sing::of(n),
         });
         let curve = |kind: &str, lo: f32, hi: f32| {
             let mut points: Curve = tree
@@ -90,6 +95,7 @@ impl Pattern {
             bend: curve("bend", -1.0, 1.0),
             modulation: curve("mod", 0.0, 1.0),
             dynamics: curve("dyn", -24.0, 12.0),
+            pitch: curve("pitch", -12.0, 12.0),
         }
     }
 
@@ -124,13 +130,13 @@ impl Pattern {
             out.extend(points.iter().filter(|p| p.0 >= offset - BEAT_EPSILON && p.0 <= self.length + BEAT_EPSILON).map(|p| ((p.0 - offset).clamp(0.0, length), p.1)));
             if out.iter().all(|p| p.1.abs() < 1.0e-4) { Vec::new() } else { out }
         };
-        Pattern { length: length.max(PATTERN_MIN_LENGTH), notes, bend: cut(&self.bend), modulation: cut(&self.modulation), dynamics: cut(&self.dynamics) }
+        Pattern { length: length.max(PATTERN_MIN_LENGTH), notes, bend: cut(&self.bend), modulation: cut(&self.modulation), dynamics: cut(&self.dynamics), pitch: cut(&self.pitch) }
     }
 }
 
 /// A curve at a beat (Pattern::valueOn): at rest before its first point, a
 /// line between two, held after the last.
-fn value_on(points: &[(f64, f32)], beat: f64) -> f32 {
+pub fn value_on(points: &[(f64, f32)], beat: f64) -> f32 {
     let after = points.partition_point(|p| p.0 <= beat);
     let Some(before) = after.checked_sub(1).map(|i| points[i]) else { return 0.0 };
     let Some(next) = points.get(after) else { return before.1 };
@@ -189,8 +195,14 @@ pub struct Prepared {
     pub lead: f64,
 }
 
-/// Plans a part for a modelled voice; one entry a note, None for a silent one.
-pub type Singer<'a> = &'a mut dyn FnMut(Part) -> Vec<Option<Prepared>>;
+/// Who sings a generator's lyrics.
+pub enum Singer<'a, 'b> {
+    None,
+    /// Plans a part for a modelled voice; one entry a note, None for a silent
+    /// one.
+    Modelled(&'a mut dyn FnMut(Part) -> Vec<Option<Prepared>>),
+    Voicebank(&'a mut Voice<'b>),
+}
 
 /// Where a placement is and what of its pattern it plays.
 pub struct Placement<'a> {
@@ -219,7 +231,7 @@ impl<'a> Placement<'a> {
     }
 }
 
-fn compile(song: &Tree, generator: &Tree, kind: GeneratorType, tempo: &Tempo, singer: Singer) -> Vec<Compiled> {
+fn compile(song: &Tree, generator: &Tree, kind: GeneratorType, tempo: &Tempo, mut singer: Singer) -> Vec<Compiled> {
     let id = generator.text("id");
     let mut out = Vec::new();
     for clip in song.list("PLAYLIST", "CLIP").filter(|c| c.text("generatorId") == id) {
@@ -236,9 +248,12 @@ fn compile(song: &Tree, generator: &Tree, kind: GeneratorType, tempo: &Tempo, si
         match kind.content() {
             Content::Notes => c.notes = plain_notes(&pattern, &place),
             Content::Bass => bass_content(&pattern, &place, tempo, &mut c),
-            Content::Modelled => c.triggers = sung_triggers(&pattern, &place, tempo, singer),
-            // Their instruments need files the page has not been given.
-            Content::Voicebank | Content::Break => {}
+            Content::Modelled | Content::Voicebank => match &mut singer {
+                Singer::Modelled(plan) => c.triggers = sung_triggers(&pattern, &place, tempo, *plan),
+                Singer::Voicebank(voice) => c.triggers = voice.triggers(&pattern, &place, tempo),
+                Singer::None => {}
+            },
+            Content::Break => break_content(&pattern, &place, tempo, &mut c),
         }
         controllers(&pattern, &place, kind, &mut c.controllers);
         out.push(c);
@@ -247,7 +262,7 @@ fn compile(song: &Tree, generator: &Tree, kind: GeneratorType, tempo: &Tempo, si
 }
 
 /// Each repeat's start, as far as the clip goes.
-fn repeats(place: &Placement) -> impl Iterator<Item = (usize, f64)> {
+pub fn repeats(place: &Placement) -> impl Iterator<Item = (usize, f64)> {
     let (played, length) = (place.played, place.length);
     (0..MAX_REPEATS).map(move |r| (r, r as f64 * played)).take_while(move |(_, at)| *at < length - EPSILON)
 }
@@ -318,8 +333,107 @@ fn controllers(pattern: &Pattern, place: &Placement, kind: GeneratorType, out: &
 }
 
 /// Seven bits at a time, high first.
-fn bits21(v: i32) -> [u8; 3] {
+pub fn bits21(v: i32) -> [u8; 3] {
     [(v >> 14 & 0x7f) as u8, (v >> 7 & 0x7f) as u8, (v & 0x7f) as u8]
+}
+
+/// How a break slicer's note plays its slice.
+#[derive(Clone, Copy, Debug, Default)]
+struct Slice {
+    /// Note::PlayMode's number; 0 is forward.
+    mode: u8,
+    /// Restarts a beat, 0 for none.
+    retrigger: i32,
+    /// Louder (1) or softer (-1) along the roll.
+    dynamics: i32,
+    step: i32,
+    tune: i32,
+    buzz: i32,
+    ramped: bool,
+}
+
+impl Slice {
+    const BUZZ: u8 = 6;
+
+    fn of(n: &Tree) -> Slice {
+        Slice {
+            mode: match n.text("play") {
+                "reverse" => 1,
+                "stop" => 2,
+                "fadein" => 4,
+                "fadeout" => 5,
+                "buzz" => Slice::BUZZ,
+                _ => 0,
+            },
+            retrigger: Some(n.int("retrig", 0)).filter(|r| [2, 3, 4, 6, 8, 12, 16].contains(r)).unwrap_or(0),
+            dynamics: match n.text("rollDyn") {
+                "cresc" => 1,
+                "decresc" => -1,
+                _ => 0,
+            },
+            step: n.int("rollStep", 0).clamp(-12, 12),
+            tune: n.int("tune", 0).clamp(-12, 12),
+            buzz: n.int("buzz", 48).clamp(24, 96),
+            ramped: n.flag("buzzRamp", false),
+        }
+    }
+
+    /// Note::rollVelocity
+    fn velocity(self, velocity: i32, index: usize, count: usize) -> i32 {
+        if self.dynamics == 0 || count <= 1 {
+            return velocity.clamp(1, 127);
+        }
+        let t = index as f64 / (count - 1) as f64;
+        let t = if self.dynamics < 0 { 1.0 - t } else { t };
+        round_to_int(f64::from(velocity) * (0.1 + (1.0 - 0.1) * t)).clamp(1, 127)
+    }
+}
+
+/// wantedBreakContentFor: a roll written out as the notes it plays, and in
+/// front of each that is not simply played, how.
+fn break_content(pattern: &Pattern, place: &Placement, tempo: &Tempo, out: &mut Compiled) {
+    const HEADER: [u8; 3] = [0x7d, 0x43, 0x42];
+    const MAX_NOTES: usize = 20_000;
+    let seconds = |beat: f64| tempo.to_seconds(place.start + beat);
+    for (_, offset) in repeats(place) {
+        for n in &pattern.notes {
+            let from = offset + n.start;
+            if from >= place.length - EPSILON {
+                continue;
+            }
+            let end = (from + n.length).min(place.length);
+            let pitch = (n.pitch + place.transpose).clamp(0, 127);
+            let s = n.slice;
+            let step = if s.retrigger > 0 { 1.0 / f64::from(s.retrigger) } else { end - from };
+            let climb = if s.retrigger > 0 { s.step } else { 0 };
+            let count = (((end - from) / step - EPSILON).ceil() as usize).max(1);
+            let (mut start, mut index) = (from, 0);
+            while start < end - EPSILON && out.notes.len() < MAX_NOTES {
+                let length = step.min(end - start);
+                out.notes.push(Wanted { pitch, start, length, velocity: s.velocity(n.velocity, index, count) });
+                let tune = (s.tune + climb * index as i32).clamp(-36, 36);
+                if s.mode != 0 || tune != 0 {
+                    let ms = round_to_int((seconds(start + length) - seconds(start)) * 1000.0).clamp(1, (1 << 21) - 1);
+                    let mut data = HEADER.to_vec();
+                    data.extend([s.mode, pitch as u8]);
+                    data.extend(bits21(ms));
+                    data.push((64 + tune) as u8);
+                    // What a buzz sounds, and where it comes from: a ramp
+                    // starts at a roll of sixteenths, in tenths of a hertz.
+                    if s.mode == Slice::BUZZ {
+                        let sixteenth = seconds(start + 0.25) - seconds(start);
+                        let target = 440.0 * 2f64.powf(f64::from(s.buzz - 69) / 12.0);
+                        let hertz = if s.ramped && sixteenth > 0.0 { 1.0 / sixteenth } else { target };
+                        data.push(s.buzz as u8);
+                        data.extend(bits21(round_to_int(hertz * 10.0).clamp(1, (1 << 21) - 1)));
+                    }
+                    out.triggers.push((start, data));
+                }
+                start += step;
+                index += 1;
+            }
+        }
+    }
 }
 
 fn bass_content(pattern: &Pattern, place: &Placement, tempo: &Tempo, out: &mut Compiled) {
@@ -425,7 +539,7 @@ fn bass_content(pattern: &Pattern, place: &Placement, tempo: &Tempo, out: &mut C
     }
 }
 
-fn sung_triggers(pattern: &Pattern, place: &Placement, tempo: &Tempo, singer: Singer) -> Vec<(f64, Vec<u8>)> {
+fn sung_triggers(pattern: &Pattern, place: &Placement, tempo: &Tempo, plan: &mut dyn FnMut(Part) -> Vec<Option<Prepared>>) -> Vec<(f64, Vec<u8>)> {
     let mut notes: Vec<&Note> = pattern.notes.iter().collect();
     notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
     let seconds = |beat: f64| tempo.to_seconds(place.start + beat);
@@ -448,7 +562,7 @@ fn sung_triggers(pattern: &Pattern, place: &Placement, tempo: &Tempo, singer: Si
             })
             .collect();
         let starts: Vec<f64> = part.iter().map(|n| n.start).collect();
-        for (note, prepared) in starts.into_iter().zip(singer(Part { clip: place.id, repeat, notes: part })) {
+        for (note, prepared) in starts.into_iter().zip(plan(Part { clip: place.id, repeat, notes: part })) {
             let Some(p) = prepared else { continue };
             // A lead-in from before the clip starts with it, that far in.
             let sound = note - p.lead;
@@ -564,7 +678,7 @@ pub fn midi_clips(song: &Tree, generator: &Tree, kind: GeneratorType, tempo: &Te
 /// (LiveSync.cpp's kickTriggers).
 pub fn kick_hits(song: &Tree, kick: &Tree, kind: GeneratorType, tempo: &Tempo) -> Vec<(f64, f64)> {
     let mut hits: Vec<(f64, f64)> = Vec::new();
-    for clip in compile(song, kick, kind, tempo, &mut |_| Vec::new()) {
+    for clip in compile(song, kick, kind, tempo, Singer::None) {
         for n in clip.notes.iter().filter(|n| n.start >= 0.0 && n.start < clip.length) {
             let time = tempo.to_seconds(clip.start + n.start);
             hits.push((time, 1.0 / tempo.beats_per_second_at(time)));

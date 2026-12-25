@@ -3,7 +3,9 @@
 // song, and exported; the song played by the page's own player and worklet
 // (www/player.js, www/worklet.js) sounds, moves, stops, seeks, loops, ends and
 // goes on through an edit; a file that is no song is refused and leaves the
-// open one as it was.
+// open one as it was; a song plays the files it is given, and only those; a
+// UTAU voicebank is found in a folder, and its notes are sung beside the song;
+// a .ust begins a cover.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +56,21 @@ reader.undo();
 check(startNow() === clip.start && !reader.status().unsaved && !reader.status().canUndo && reader.status().canRedo, "one undo does not take a drag back");
 check(!edit([{ op: "clips", remove: ["none"] }]) && decode(reader.error()).includes("no clip"), "an edit of nothing is not refused");
 
+// Every effect the page offers can be added, has knobs the editors' table
+// (carve-core/web/www/generators.json) knows, and is heard of by the engine.
+const table = JSON.parse(readFileSync(join(here, "../carve-core/web/www/generators.json"), "utf8"));
+const drawn = new Map([...table.generators, ...table.effects].map((p) => [p.type, new Set(p.params.map((k) => k.property))]));
+check(edit(song.effectTypes.map(([kind]) => ({ op: "addEffect", of: "master", id: `check ${kind}`, kind }))), decode(reader.error()));
+for (const e of view().master.effects.filter((e) => e.id.startsWith("check"))) {
+  const knob = [...(drawn.get(e.plugin) ?? [])][0];
+  check(knob, `${e.name}: no knobs to draw`);
+  for (const value of [1, null]) check(edit([{ op: "knobs", of: "master", effect: e.id, set: { [knob]: value } }]), `${e.name}: ${decode(reader.error())}`);
+}
+for (const r of song.rows) check(!r.instrument || drawn.has(r.instrument.plugin), `${r.name}: no editor for ${r.instrument?.plugin}`);
+check(view().otherProblems.length === 0, `effects the engine lacks: ${view().otherProblems}`);
+const allEffects = reader.file().slice();
+reader.openDocument(bytes);
+
 // The player and the worklet, as a browser runs them, but for the threads:
 // what one posts the other has at once.
 const RATE = 48000;
@@ -67,7 +84,8 @@ const worklet = new Processor();
 const toWorklet = { postMessage: () => player.heard() };
 worklet.port.onmessage({ data: { port: toWorklet } });
 const errors = [];
-const player = new Player(module, RATE, (m) => toWorklet.onmessage({ data: m }), (m) => errors.push(decode(m.message)));
+let asked = null; // what the UTAU singers are short of
+const player = new Player(module, RATE, (m) => toWorklet.onmessage({ data: m }), (m) => (m.type === "asks" ? (asked = JSON.parse(decode(m.asks))) : errors.push(decode(m.message))));
 player.fill();
 const send = (m) => player.receive(m);
 function run(seconds) {
@@ -130,6 +148,161 @@ engine.start(RATE);
 check(engine.open(bytes), "not opened");
 const exported = engine.export(RATE);
 check(exported && peak(exported) > 0.1 && exported.every(Number.isFinite), "the export is silent or broken");
+
+check(engine.open(allEffects) && peak(engine.export(RATE)) > 0.01, "silent through every effect");
+const { wav } = await import("./www/export.js");
+const file = new DataView(wav(Float32Array.of(0, 1, -1, 0.5), RATE));
+check(file.byteLength === 56 && file.getUint32(24, true) === RATE && file.getUint32(40, true) === 12, "the WAV's header");
+const sample = (i) => (file.getInt8(46 + i * 3) << 16) | file.getUint16(44 + i * 3, true);
+check([0, 1, 2, 3].map(sample).join() === "0,8388607,-8388607,4194304", `the WAV's samples: ${[0, 1, 2, 3].map(sample)}`);
+
+// Files: read, given, played, packed with the song and found again.
+const tone = Float32Array.from({ length: RATE * 2 }, (_, i) => 0.5 * Math.sin((i >> 1) * 0.05));
+const toneFile = new Uint8Array(wav(tone, RATE));
+const heardAs = reader.readSound(toneFile);
+check(heardAs?.rate === RATE && heardAs.channels.length === 2 && heardAs.channels[0].every((v, i) => Math.abs(v - tone[i * 2]) < 1e-6), "a WAV written is not the WAV read");
+check(reader.readSound(encode("no sound at all")) === null, "anything is a sound");
+send({ type: "stop" });
+run(4); // what the songs before leave sounding
+const row1 = (id, type, inside) => `<GENERATOR id="${id}" type="${type}">${inside}<PATTERNS><PATTERN id="p${id}" lengthBeats="4"><NOTE start="0" length="2" pitch="60" velocity="100"/></PATTERN></PATTERNS></GENERATOR>`;
+const clipOf = (id) => `<CLIP id="c${id}" generatorId="${id}" patternId="p${id}" start="0"/>`;
+const used = '<SOUNDS><SOUND file="/of somebody/t.wav"/></SOUNDS>';
+const fileSong = (rows) => encode(`<SONG tempo="120"><GENERATORS>${rows.map((r) => r[0]).join("")}</GENERATORS><PLAYLIST>${rows.map((r) => r[1]).join("")}</PLAYLIST></SONG>`);
+const { Media, wanted } = await import("./www/media.js");
+const media = new Media(() => reader);
+for (const [what, ...song] of [
+  ["a sampler", row1("a", "sampler", used), clipOf("a")],
+  ["a break", row1("a", "break", used + '<SLICES><SLICE start="0"/></SLICES>').replace('pitch="60"', 'pitch="36"'), clipOf("a")],
+  ["an audio clip", '<GENERATOR id="a" type="audio"/>', '<AUDIOCLIP id="x" generatorId="a" file="/of somebody/t.wav" start="0" length="1"/>'],
+]) {
+  const text = fileSong([song]);
+  check(reader.openDocument(text), decode(reader.error()));
+  check(view().rows[0].problems.join() === "files" && [...wanted(view()).keys()].join() === "/of somebody/t.wav", `${what}: does not ask for its file`);
+  media.clear();
+  const found = media.match(view(), [{ path: "x/other.wav", blob: null }, { path: "x/T.wav", blob: new Blob([toneFile]) }]);
+  for (const [key, blob] of found) await media.add(key, blob);
+  // Before the file, and after it, as the page's own player hears it.
+  send({ type: "forget" });
+  send({ type: "open", song: text, rows: [encode("a")], loop: null, end: 4 });
+  settle();
+  send({ type: "play" });
+  check(peak(run(0.3)) === 0, `${what}: sounds without its file`);
+  for (const key of media.held.keys()) send({ type: "file", ...media.message(key) });
+  send({ type: "seek", beat: 0 });
+  send({ type: "update", song: text, rows: [encode("a")], loop: null, end: 4 });
+  check(peak(run(0.4)) > 0.05, `${what}: silent with its file`);
+  send({ type: "stop" });
+  run(0.3);
+  // Standing still, a clip under the playhead must not go on.
+  check(peak(run(0.3)) < 1e-3, `${what}: sounds on when stopped`);
+}
+const { zip, unzip } = await import("./www/zip.js");
+const packed = zip([["曲/曲.carve", reader.packed(encode('{"/of somebody/t.wav":"Media/t.wav"}'))], ["曲/Media/t.wav", toneFile]]);
+const [songBack, toneBack] = await unzip(packed);
+check(songBack.path === "曲/曲.carve" && !decode(await songBack.bytes()).includes("somebody"), "a packed song says where its files were");
+check(Buffer.compare(await toneBack.bytes(), toneFile) === 0, "a packed file is another");
+check(reader.openDocument(await songBack.bytes()) && media.match(view(), []).size === 0 && [...wanted(view()).keys()].join() === "Media/t.wav", "a packed song does not name its file");
+
+// A voicebank, somewhere in a folder, its text half in Shift_JIS.
+const { banksIn, bankNamed, readBank } = await import("./www/voicebank.js");
+const { sing } = await import("./www/sing.js");
+const kana = Uint8Array.of(0x82, 0xa0); // あ
+const aOto = Buffer.concat([kana, encode(".wav="), kana, encode(",100,60,-1200,40,20\r\n")]);
+const vowel = Float32Array.from({ length: RATE * 3 }, (_, i) => [1, 2, 3, 4, 5].reduce((sum, h) => sum + (0.1 / h) * Math.sin(((i >> 1) * h * 220 * 2 * Math.PI) / RATE), 0));
+const bankFiles = [["Banks/声/high/oto.ini", aOto], ["Banks/声/high/あ.wav".normalize("NFD"), new Uint8Array(wav(vowel, RATE))], ["Banks/声/character.txt", encode("name=こえ")], ["Banks/readme.txt", encode("")]].map(([path, bytes]) => ({ path, blob: new Blob([bytes]) }));
+check(banksIn(bankFiles).join() === "Banks/声" && bankNamed(bankFiles, "声") === "Banks/声" && bankNamed(bankFiles, "other") === null, `voicebanks: ${banksIn(bankFiles)}`);
+check(banksIn(bankFiles.filter((f) => !f.path.includes("character"))).join() === "Banks", "a bank without a character.txt");
+const bank = await readBank(bankFiles, "Banks/声");
+check(bank.name === "こえ" && JSON.parse(decode(bank.text)).otos[0][1].startsWith("あ.wav=あ"), `a voicebank's text: ${decode(bank.text)}`);
+const sungSong = fileSong([[row1("a", "utau", '<SOUNDS><SOUND file="/of somebody/声"/></SOUNDS>').replace("<NOTE", '<NOTE lyric="あ"'), clipOf("a")]]);
+check(reader.openDocument(sungSong) && view().rows[0].problems.join() === "files", "a singer does not ask for its voicebank");
+media.clear();
+for (const [key, found] of await media.matchBanks(view(), bankFiles)) media.addBank(key, found);
+check(media.has("/of somebody/声"), "the voicebank is not found by its name");
+const sungOpen = { type: "open", song: sungSong, rows: [encode("a")], loop: null, end: 4 };
+send({ type: "forget" });
+send(sungOpen);
+check(asked.length === 0, "a singer without a voicebank asks for notes");
+send({ type: "file", ...media.message("/of somebody/声") });
+send({ ...sungOpen, type: "update" });
+// The recording as a held key plays it, and the note.
+check(asked.length === 2 && asked.every((a) => a[2] === "high/あ.wav"), `asked for: ${JSON.stringify(asked)}`);
+send({ type: "play" });
+check(peak(run(0.3)) === 0, "a note sounds before it is sung");
+const singer = new Engine(module);
+check((await sing(singer, { name: "x", blob: null, request: encode(asked[0][3]) })).missing, "a recording that is not there is not missed");
+for (const [serial, , path, request] of asked) {
+  const made = await sing(singer, { name: "x", blob: bank.files.get(path), request: encode(request) });
+  check(made.audio && peak(made.audio) > 0.01, `not sung: ${made.error && decode(made.error)}`);
+  send({ type: "sung", serial, sung: made });
+}
+send({ type: "seek", beat: 0 });
+check(peak(run(0.6)) > 0.01, "a note sung is silent");
+send({ ...sungOpen, type: "update" });
+check(asked.length === 0, "a note sung is asked for again");
+send({ type: "stop" });
+
+// A cover: a .ust and its backing, begun as the page does, and timed once the
+// voicebank it names is here.
+const { backingAmong, readUsts, singerName, takesParts, ustOps } = await import("./www/ust.js");
+const ustText = "[#SETTING]\nTempo=90\nVoiceDir=C:\\UTAU\\voice\\声\n[#0000]\nLength=480\nLyric=あ\nNoteNum=60\nPreUtterance=70\n[#0001]\nLength=480\nLyric=あ\nNoteNum=62\nPBS=-40\nPBW=240\nFlags=g1\n";
+const { parts, unreadable } = await readUsts(reader, [{ path: "short.ust", blob: new Blob([ustText.split("[#0001]")[0]]) }, { path: "x/cover.ust", blob: new Blob([ustText]) }, { path: "no.ust", blob: new Blob(["?"]) }]);
+check(parts.map((p) => p.name).join() === "cover,short" && unreadable.join() === "no.ust" && singerName(parts[0].singer) === "声" && parts[0].leftOut.flags === 1, `USTs read: ${JSON.stringify(parts)}`);
+const sized = (path, n) => ({ path, blob: new Blob([new Uint8Array(n)]) });
+check(backingAmong([sized("song vocal.wav", 9), sized("song.mp3", 8), sized("song off vocal.mp3", 2), sized("readme.txt", 1)]).path === "song off vocal.mp3", "another backing");
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
+check(takesParts(view()), "an empty song takes no UST");
+const { ops, made } = ustOps(view(), { parts, signatures: [] }, (name) => ({ key: `Media/${name}`, text: null }), { props: { relPath: "Media/t.wav" }, seconds: 2 }, "Backing");
+check(edit(ops), decode(reader.error()));
+const cover = view(), sungRow = cover.rows[0];
+check(cover.bpm === 90 && cover.rows.map((r) => r.name).join() === "cover,short,Backing" && cover.rows.every((r) => r.clips.length === 1) && [...wanted(cover).keys()].join() === "Media/声,Media/t.wav", `a cover: ${JSON.stringify(cover.rows.map((r) => [r.name, r.clips.length]))}`);
+const written = decode(reader.file());
+check(written.includes('kind="pitch"') && !written.includes("singPre"), "a UST's pitch and timing");
+check(edit([{ op: "ustTiming", generator: made[0].row, id: made[0].pattern, ...made[0].of, tempos: made[0].tempos, bank: decode(bank.text) }]) && decode(reader.file()).includes('singPre="30"'), `a UST is not timed: ${decode(reader.error())}`);
+check(!takesParts(view()), "a song with singers in it gives its tempo up");
+// The pen, over the line the singer sings.
+const inked = Object.keys(sungRow.patterns)[0], [noteAt, , noteKey] = sungRow.patterns[inked].notes[0];
+const lineAt = () => reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).sung[0];
+const pen = (reset) => edit([{ op: "pitch", generator: sungRow.id, pattern: inked, path: [[noteAt + 0.2, noteKey + 3], [noteAt + 0.4, noteKey + 3]], reset }]);
+check(pen(false) && lineAt() === noteKey + 3, `a drawn pitch: ${lineAt()}`);
+check(pen(true) && Math.abs(lineAt() - reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).own[0]) < 0.002, `a pitch put back: ${lineAt()}`);
+// Into a song with more in it, in seconds: a beat at 90 is two at 180.
+reader.openDocument(encode('<SONG tempo="180"><GENERATORS><GENERATOR id="a" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
+check(edit(ustOps(view(), { parts: parts.slice(0, 1), signatures: [] }, () => null, null, "Backing").ops) && view().bpm === 180 && Math.abs(view().rows[1].patterns[view().rows[1].patternOrder[0]].notes[1][0] - 2) < 1e-6, "a UST added to a song is not where it was in seconds");
+
+// An OpenUtau project: a row a track, in its time signatures.
+const project = await readUsts(reader, [{ path: "two.ustx", blob: new Blob([readFileSync(join(here, "../fuzz/corpus/ustx/two-tracks.ustx"))]) }]);
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
+check(edit(ustOps(view(), project, () => null, null, "Backing").ops), decode(reader.error()));
+const opened = view();
+check(opened.bpm === 170 && opened.rows.map((r) => r.name).join() === "lead: main,talk,Backing" && Object.values(opened.rows[0].patterns)[0].notes.length === 2 && Object.values(opened.rows[1].patterns)[0].notes.length === 1, `a project: ${JSON.stringify([opened.bpm, opened.rows.map((r) => r.name)])}`);
+check(decode(reader.file()).includes('numerator="3"'), "a project's time signatures");
+
+// Tempo and signature changes, put on a beat, moved and taken off.
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS/><PLAYLIST/></SONG>'));
+const changes = () => JSON.stringify([view().bpm, view().tempoChanges, view().signatures]);
+check(edit([{ op: "tempoAt", at: 8, bpm: 90 }, { op: "tempoAt", at: 8, bpm: 95 }, { op: "signatureAt", at: 8, signature: [3, 4] }, { op: "tempoAt", at: 0, bpm: 130 }]) && changes() === "[130,[[8,95]],[[8,3,4]]]", `changes put: ${changes()}`);
+check(view().bars.slice(0, 4).map((b) => b[0]).join() === "0,4,8,11", "the bars of a 3/4");
+check(edit([{ op: "tempoAt", at: 12, bpm: 200 }, { op: "moveChange", signature: false, from: 8, to: 12 }]) && changes() === "[130,[[8,95],[12,200]],[[8,3,4]]]", "a change goes onto another");
+check(edit([{ op: "moveChange", signature: false, from: 8, to: 5 }, { op: "moveChange", signature: true, from: 8, to: 4 }, { op: "tempoAt", at: 12 }]) && changes() === "[130,[[5,95]],[[4,3,4]]]", `changes moved: ${changes()}`);
+check(edit([{ op: "tempoAt", at: 5 }, { op: "signatureAt", at: 4 }, { op: "signatureAt", at: 0 }]) && changes() === "[130,[],[]]", "changes taken off");
+
+// A row carried to another place; it plays the same song.
+reader.openDocument(encode('<SONG tempo="120"><GENERATORS><GENERATOR id="a" type="piano"/><GENERATOR id="b" type="piano"/><GENERATOR id="c" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
+const order = () => view().rows.map((r) => r.id).join("");
+check(edit([{ op: "moveGenerator", id: "a", at: 1 }]) && order() === "bac" && edit([{ op: "moveGenerator", id: "a", at: 9 }]) && order() === "bca" && edit([{ op: "moveGenerator", id: "c", at: 0 }]) && order() === "cba", `rows moved: ${order()}`);
+
+// Points of what moves a knob: the first makes the lane, each by its place.
+const lane = (what) => edit([{ op: "automation", generator: "a", target: "instrument", param: "filterFreq", ...what }]);
+const curve = () => JSON.stringify(view().rows.find((r) => r.id === "a").automation);
+check(lane({ add: [{ beat: 4, value: 50 }, { beat: 0, value: 20 }] }) && lane({ change: [[0, { beat: 3 }]] }) && lane({ remove: [1] }) && curve() === '[{"param":"filterFreq","points":[[3,50]],"target":"instrument"}]', `automation: ${curve()}`);
+check(reader.params("carveCompressor").some(([id, property]) => id === "output gain" && property === "outputDb"), "a plugin's knobs");
+
+// English, once the dictionary is there.
+const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
+check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");
+reader.giveDictionary(readFileSync(join(here, "../assets/voice/en-dict.txt")));
+check(reader.openDocument(english) && view().rows[0].problems.length === 0, `English is not sung with its dictionary: ${view().rows[0].problems}`);
 
 console.log(failed ? `${failed} failed` : `OK: ${files.length} songs`);
 process.exit(failed ? 1 : 0);

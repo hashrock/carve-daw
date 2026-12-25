@@ -3,16 +3,26 @@
 // docs/GUIDE.md). It changes nothing itself: `edit` does, and hands the new
 // song back.
 
+import { drawPeaks, fileProps } from "./sounds.js";
+import { FADERS } from "./generator.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, rowColour } from "./draw.js";
 
-const RULER = 26, ROW = 46, METER = 3, EDGE = 7;
+// The lane of tempos and time signatures, and the ruler under it.
+const LANE = 18, RULER = LANE + 26, ROW = 46, METER = 3, EDGE = 7;
+// The lane under an unfolded row, and how far its curve stays from its edges.
+const AUTO = 48, PAD = 6;
 const MIN_ZOOM = 1.5, MAX_ZOOM = 160; // pixels a beat
+// The fader's travel in dB (app/FaderTaper.h); a pan left or right.
+const valueText = ({ target }, v) =>
+  target === "volume" ? (v > 0 ? `${(20 * Math.log(v) + 6).toFixed(1)} dB` : "-inf")
+  : target === "pan" ? (Math.abs(v) < 0.005 ? "C" : `${v < 0 ? "L" : "R"}${Math.round(Math.abs(v) * 100)}`)
+  : String(Number(v.toPrecision(3)));
 // The names' column: narrow on a phone, whose width is for the song.
 let LABEL = 132;
 
 export class Playlist {
   // `host`: edit(ops, step), end(), cancel(), seek(beat), choose(row, pattern),
-  // openPattern(row).
+  // openPattern(row), change(beat, x, y) to edit the tempo there, media, pickAudio(row, beat), loop() once a range is made.
   constructor(scroller, host) {
     this.host = host;
     this.song = null;
@@ -22,8 +32,11 @@ export class Playlist {
     this.peaks = [];
     this.selected = new Set(); // clips' ids
     this.row = null; // the chosen row's id
+    this.lanes = new Map(); // row's id → { target, param, all: what it can show, select }, for those unfolded
+    this.gap = null; // where a row being carried would go: before this one
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.scroller = scroller;
+    this.surface.followPointer();
     this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
     onPinch(this.surface, (factor, x) => this.zoomBy(factor, x));
     scroller.addEventListener("dblclick", (e) => {
@@ -32,20 +45,32 @@ export class Playlist {
     });
     scroller.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch" || e.buttons) return;
-      const { zone } = this.#hit(this.surface.point(e));
-      scroller.style.cursor = zone === "edge" ? "ew-resize" : zone === "clip" ? "grab" : "default";
+      const { zone, marker } = this.#hit(this.surface.point(e));
+      scroller.style.cursor = zone === "edge" || zone === "head" ? "ew-resize" : zone === "clip" || marker?.start !== undefined ? "grab" : "default";
     });
   }
 
   #size() {
     LABEL = this.scroller.clientWidth < 560 ? 92 : 132;
     return this.song
-      ? { width: LABEL + (this.song.length + 64) * this.zoom, height: RULER + this.song.rows.length * ROW }
+      ? { width: LABEL + (this.song.length + 64) * this.zoom, height: this.#top(this.song.rows.length) + this.scroller.scrollTop }
       : { width: 0, height: 0 };
+  }
+
+  // Where a row begins: those unfolded have a lane under them.
+  #top(i) {
+    const lanes = this.lanes.size && this.song.rows.slice(0, i).filter((r) => this.lanes.has(r.id)).length;
+    return RULER + i * ROW + lanes * AUTO - this.scroller.scrollTop;
   }
 
   setSong(song, isNew) {
     this.song = song;
+    if (isNew) for (const id of [...this.lanes.keys()]) this.#close(id);
+    for (const [id, lane] of this.lanes) {
+      const row = song.rows.find((r) => r.id === id);
+      if (row) this.#fill(row, lane);
+      else this.#close(id);
+    }
     const clips = new Set(song.rows.flatMap((r) => r.clips.map((c) => c.id)));
     if (isNew) this.selected.clear();
     for (const id of this.selected) if (!clips.has(id)) this.selected.delete(id);
@@ -88,6 +113,41 @@ export class Playlist {
     this.scroller.scrollLeft = beat * this.zoom - (Math.max(LABEL, x) - LABEL);
   }
 
+  // Seconds into the song, for what is as long as its file: a tempo holds
+  // until the next.
+  #seconds(beat) {
+    let at = 0, bpm = this.song.bpm, out = 0;
+    for (const [start, next] of this.song.tempoChanges) {
+      if (start >= beat) break;
+      out += ((start - at) * 60) / bpm;
+      [at, bpm] = [start, next];
+    }
+    return out + ((beat - at) * 60) / bpm;
+  }
+
+  #beatOf(seconds) {
+    let at = 0, bpm = this.song.bpm, left = seconds;
+    for (const [start, next] of this.song.tempoChanges) {
+      const long = ((start - at) * 60) / bpm;
+      if (long >= left) break;
+      left -= long;
+      [at, bpm] = [start, next];
+    }
+    return at + (left * bpm) / 60;
+  }
+
+  // The first bar at a beat or after it.
+  barAfter(beat) {
+    const [start, length] = this.#barAt(beat);
+    return beat - start > 1e-6 ? start + length : start;
+  }
+
+  // Where a file is dropped: { row, beat }, the start of the bar.
+  dropAt(e) {
+    const p = this.surface.point(e), hit = this.#hit(p);
+    return { row: hit.row ?? null, beat: this.#barAt(Math.max(0, this.beatAt(Math.max(LABEL, p.x))))[0] };
+  }
+
   beatAt(x) { return (x - LABEL + this.scroller.scrollLeft) / this.zoom; }
   xOf(beat) { return LABEL + beat * this.zoom - this.scroller.scrollLeft; }
 
@@ -102,12 +162,15 @@ export class Playlist {
 
   #hit({ x, y }) {
     if (!this.song) return { zone: "none" };
+    if (y < LANE && x >= LABEL) return { zone: "lane", marker: this.#markers().findLast((m) => x >= m.x - 2 && x < m.x + m.width + 2) };
     if (y < RULER) return { zone: x >= LABEL ? "ruler" : "none" };
-    const i = Math.floor((y - RULER + this.scroller.scrollTop) / ROW), row = this.song.rows[i];
+    const i = this.song.rows.findIndex((r, k) => y < this.#top(k + 1)), row = this.song.rows[i];
     if (!row) return { zone: "none" };
+    if (y >= this.#top(i) + ROW) return x < LABEL ? { zone: "none" } : { zone: "lane-below", row, y: this.#top(i) + ROW };
     if (x < LABEL) {
-      const top = RULER + i * ROW - this.scroller.scrollTop;
+      const top = this.#top(i);
       if (y > top + ROW / 2 - 2 && x >= LABEL - 46) return { zone: x < LABEL - 23 ? "mute" : "solo", row };
+      if (y > top + ROW / 2 && x < 26 && row.family !== "visual") return { zone: "fold", row };
       return { zone: "label", row };
     }
     const beat = this.beatAt(x);
@@ -115,18 +178,23 @@ export class Playlist {
     const clip = row.clips.findLast((c) => beat >= c.start && beat < c.start + c.length);
     if (!clip) return { zone: "empty", row, beat };
     const right = this.xOf(clip.start + clip.length);
-    const edge = clip.kind === "pattern" && right - x < EDGE && right - this.xOf(clip.start) > EDGE * 3;
-    return { zone: edge ? "edge" : "clip", row, clip, beat };
+    const left = this.xOf(clip.start), isWide = right - left > EDGE * 3;
+    const edge = clip.kind !== "visual" && right - x < EDGE && isWide;
+    return { zone: edge ? "edge" : clip.kind === "audio" && x - left < EDGE && isWide ? "head" : "clip", row, clip, beat };
   }
 
   #press(p, e) {
     const hit = this.#hit(p), { row, clip } = hit;
     if (hit.zone === "none") return null;
-    if (hit.zone === "ruler") return { tap: () => this.host.seek(Math.max(0, this.beatAt(p.x))), move: (at) => this.host.seek(Math.max(0, this.beatAt(at.x))) };
+    if (hit.zone === "lane") return this.#change(p, e, hit.marker);
+    if (hit.zone === "ruler") return this.#rule(p, e);
     if (hit.zone === "mute" || hit.zone === "solo")
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
-    if (hit.zone === "label") return { scrolls: e.touch, tap: () => this.host.choose(row.id) };
+    if (hit.zone === "fold") return { tap: () => this.#fold(row) };
+    if (hit.zone === "lane-below") return this.#point(p, e, hit);
+    if (hit.zone === "label") return this.#carry(row, e);
     if (e.right) return this.#erase(p);
+    if (!clip && row.family === "audio") return { scrolls: e.touch, tap: () => this.host.pickAudio(row, this.#barAt(hit.beat)[0]) };
     if (!clip) {
       if (e.touch) return { scrolls: true, tap: () => this.#place(row, hit.beat) };
       return this.#draw(row, hit.beat);
@@ -139,7 +207,226 @@ export class Playlist {
     if (!this.selected.has(clip.id)) this.#select(row, clip);
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
-    return { ...finger, ...(hit.zone === "edge" ? this.#stretch(row, clip) : this.#drag(p, e, clip)) };
+    if (hit.zone === "head") return { ...finger, ...this.#trimHead(clip) };
+    return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
+  }
+
+  // What the lane shows, left to right: { x, width, text, signature: which of
+  // the two it is, beat, start: undefined for what the song opens with, which
+  // is no change and stays }.
+  #markers() {
+    const { bpm, tempoChanges, signatures } = this.song, g = this.surface.g;
+    const all = [
+      ...tempoChanges.map(([start, tempo]) => ({ start, beat: start, signature: false, text: String(Math.round(tempo * 100) / 100) })),
+      ...signatures.map(([start, n, d]) => ({ start, beat: start, signature: true, text: `${n}/${d}` })),
+    ];
+    if (!all.some((m) => !m.signature && m.beat < 1e-6)) all.push({ beat: 0, signature: false, text: String(Math.round(bpm * 100) / 100) });
+    if (!all.some((m) => m.signature && m.beat < 1e-6)) all.push({ beat: 0, signature: true, text: "4/4" });
+    all.sort((a, b) => a.beat - b.beat || a.signature - b.signature);
+    g.font = `10px ${FONT}`;
+    all.forEach((m, i) => {
+      const before = all[i - 1];
+      m.width = Math.ceil(g.measureText(m.text).width) + 8;
+      // The two on one beat stand side by side.
+      m.x = before && Math.abs(before.beat - m.beat) < 1e-6 ? before.x + before.width + 2 : this.xOf(m.beat);
+    });
+    return all;
+  }
+
+  // The bar line nearest a beat as the signatures but the one at `without`
+  // lay them: where that one can go.
+  #barWithout(without, beat) {
+    let start = 0, length = 4, end = Infinity;
+    for (const [at, n, d] of this.song.signatures) {
+      if (Math.abs(at - without) < 1e-6) continue;
+      if (at > beat) {
+        end = at;
+        break;
+      }
+      [start, length] = [at, (n * 4) / d];
+    }
+    return Math.min(end, start + Math.max(0, Math.round((beat - start) / length)) * length);
+  }
+
+  // A click opens the tempo and signature there for editing; a change is
+  // dragged along, a tempo by beats and a signature by bars, and a right click
+  // or a held finger removes it.
+  #change(p, e, marker) {
+    const isChange = marker?.start !== undefined, step = newId();
+    const gone = () => isChange && this.host.edit([marker.signature ? { op: "signatureAt", at: marker.start } : { op: "tempoAt", at: marker.start }]);
+    if (e.right) return { tap: gone };
+    const beat = marker?.beat ?? Math.max(0, Math.round(this.beatAt(p.x)));
+    const open = () => this.host.change(beat, marker?.x ?? this.xOf(beat), LANE);
+    if (!isChange) return { scrolls: e.touch, tap: open };
+    const others = (marker.signature ? this.song.signatures : this.song.tempoChanges).map(([at]) => at).filter((at) => Math.abs(at - marker.start) > 1e-6);
+    const grid = this.song, grip = this.beatAt(p.x) - marker.start;
+    let last = marker.start;
+    return {
+      tap: open,
+      hold: gone,
+      move: (at) => {
+        const wanted = Math.max(0, this.beatAt(at.x) - grip), now = this.song;
+        this.song = grid; // the bars as they were taken hold of
+        const to = marker.signature ? this.#barWithout(marker.start, wanted) : Math.round(wanted);
+        this.song = now;
+        if (Math.abs(to - last) < 1e-6 || others.some((b) => Math.abs(b - to) < 1e-6)) return;
+        last = to;
+        this.host.edit([{ op: "moveChange", signature: marker.signature, from: marker.start, to }], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // A click goes there; a drag makes the loop range, or moves the end of it
+  // that it takes; a right click or a held finger clears it.
+  #rule(p, e) {
+    const beat = Math.max(0, this.beatAt(p.x)), { loop } = this.song, step = newId();
+    const clear = () => loop && this.host.edit([{ op: "song", set: { loopStart: null, loopEnd: null } }]);
+    if (e.right) return { tap: clear };
+    const near = (at) => Math.abs(this.xOf(at) - p.x) < (e.touch ? 14 : 5);
+    const anchor = loop && near(loop[1]) ? loop[0] : loop && near(loop[0]) ? loop[1] : this.#nearestBar(beat);
+    let made = false;
+    return {
+      tap: () => this.host.seek(beat),
+      hold: clear,
+      move: (at) => {
+        const to = this.#nearestBar(this.beatAt(at.x));
+        if (Math.abs(to - anchor) < 1e-6) return;
+        made = true;
+        this.host.edit([{ op: "song", set: { loopStart: Math.min(anchor, to), loopEnd: Math.max(anchor, to) } }], step);
+      },
+      up: () => {
+        if (!made) return;
+        this.host.end();
+        this.host.loop();
+      },
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // ---------------------------------------------------------- automation
+  // A lane under an unfolded row shows one knob's curve over the song. Which
+  // rows are unfolded, and what they show, is the page's and not the song's.
+
+  #fold(row) {
+    if (this.lanes.has(row.id)) this.#close(row.id);
+    else {
+      const has = row.automation.find((l) => l.points.length) ?? FADERS[0];
+      const select = Object.assign(document.createElement("select"), { className: "lane", title: this.host.words.automated });
+      const lane = { target: has.target, param: has.param, all: FADERS, select };
+      select.addEventListener("change", () => {
+        [lane.target, lane.param] = JSON.parse(select.value);
+        select.blur();
+        this.surface.draw();
+      });
+      this.scroller.append(select);
+      this.lanes.set(row.id, lane);
+      this.#fill(row, lane);
+    }
+    this.surface.layout();
+  }
+  #close(id) {
+    this.lanes.get(id).select.remove();
+    this.lanes.delete(id);
+  }
+  async #fill(row, lane) {
+    this.#options(row, lane);
+    lane.all = await this.host.paramsOf(row).catch(() => lane.all);
+    this.#options(row, lane);
+    this.surface.draw();
+  }
+  #options(row, lane) {
+    const moved = (p) => row.automation.some((l) => l.target === p.target && l.param === p.param && l.points.length);
+    const now = this.#shown(lane), key = (p) => JSON.stringify([p.target, p.param]);
+    const what = lane.all.map((p) => [`${p.name}${moved(p) ? " *" : ""}`, key(p)]), said = JSON.stringify(what);
+    if (said !== lane.said) lane.select.replaceChildren(...what.map(([name, k]) => new Option(name, k)));
+    lane.said = said;
+    lane.select.value = key(now);
+  }
+  // The knob it shows: the fader, once the effect it was on is gone.
+  #shown(lane) { return lane.all.find((p) => p.target === lane.target && p.param === lane.param) ?? lane.all[0]; }
+  #points(row, of) { return row.automation.find((l) => l.target === of.target && l.param === of.param)?.points ?? []; }
+  #laneY(value, of, y) {
+    const part = Math.min(1, Math.max(0, (value - of.min) / (of.max - of.min)));
+    return y + AUTO - PAD - (of.reversed ? 1 - part : part) * (AUTO - 2 * PAD);
+  }
+  #laneValue(at, of, y) {
+    const part = Math.min(1, Math.max(0, (y + AUTO - PAD - at) / (AUTO - 2 * PAD)));
+    return of.min + (of.reversed ? 1 - part : part) * (of.max - of.min);
+  }
+  // The grid the zoom has room for, down to a sixteenth (fineStep).
+  #fine(beat) {
+    const step = [0.25, 0.5].find((s) => s * this.zoom >= 12) ?? 1;
+    return Math.max(0, Math.round(beat / step) * step);
+  }
+
+  // A press takes the point under it, or puts one there and takes that; a
+  // right click or a held finger removes it. A finger's drag elsewhere scrolls.
+  #point(p, e, { row, y }) {
+    const lane = this.lanes.get(row.id), of = this.#shown(lane), points = this.#points(row, of), step = newId();
+    const reach = e.touch ? 18 : 7;
+    const far = ([beat, value]) => Math.hypot(this.xOf(beat) - p.x, this.#laneY(value, of, y) - p.y);
+    const near = points.map((q, i) => [far(q), i]).filter(([d]) => d <= reach).sort((a, b) => a[0] - b[0])[0]?.[1];
+    const edit = (what, as = step) => this.host.edit([{ op: "automation", generator: row.id, target: of.target, param: of.param, ...what }], as);
+    const gone = () => near !== undefined && edit({ remove: [near] }, "");
+    if (e.right) return { tap: gone };
+    const place = (at, free) => {
+      const beat = Math.max(0, this.beatAt(at.x));
+      return { beat: free ? beat : this.#fine(beat), value: Math.fround(this.#laneValue(at.y, of, y)) };
+    };
+    const set = (to) => {
+      this.held = { row: row.id, ...to };
+      edit(near === undefined ? { add: [to] } : { change: [[near, to]] });
+    };
+    if (e.asking) return near === undefined ? { scrolls: true } : {};
+    const up = () => {
+      this.held = null;
+      this.host.end();
+      this.surface.draw();
+    };
+    if (near === undefined && e.touch) return { scrolls: true, tap: () => (set(place(p)), up()) };
+    if (near === undefined) set(place(p, e.alt));
+    return {
+      hold: gone,
+      move: (at, { alt }) => set(place(at, alt)),
+      up,
+      cancel: () => {
+        this.held = null;
+        this.host.cancel();
+      },
+    };
+  }
+
+  #lane(g, row, i, y, w) {
+    const lane = this.lanes.get(row.id), of = this.#shown(lane), points = this.#points(row, of).toSorted((a, b) => a[0] - b[0]);
+    g.fillStyle = C.outside;
+    g.fillRect(LABEL, y, w, AUTO - 1);
+    g.fillStyle = C.row;
+    g.fillRect(0, y + AUTO - 1, w, 1);
+    const yOf = (value) => this.#laneY(value, of, y);
+    const flat = points.length ? points : [[0, of.value]];
+    g.strokeStyle = rowColour(i, 0.95, points.length ? 0.9 : 0.35);
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(LABEL, yOf(flat[0][1]));
+    for (const [beat, value] of flat) g.lineTo(Math.max(LABEL - 1e4, this.xOf(beat)), yOf(value));
+    g.lineTo(w, yOf(flat.at(-1)[1]));
+    g.stroke();
+    const { held } = this;
+    for (const [beat, value] of points) {
+      const x = this.xOf(beat);
+      if (x < LABEL - 6 || x > w + 6) continue;
+      const taken = held?.row === row.id && Math.abs(held.beat - beat) < 1e-6 && Math.abs(held.value - value) < 1e-6;
+      g.fillStyle = taken ? C.white : rowColour(i, 0.95);
+      g.beginPath();
+      g.arc(x, yOf(value), 3.5, 0, 7);
+      g.fill();
+      if (!taken) continue;
+      g.font = `10px ${FONT}`;
+      g.textBaseline = "middle";
+      g.fillText(valueText(of, value), x + 8, Math.min(y + AUTO - 8, Math.max(y + 8, yOf(value) - 8)));
+    }
   }
 
   #select(row, clip) {
@@ -209,9 +496,10 @@ export class Playlist {
       move: (at, { alt, command }) => {
         const to = held.start + this.beatAt(at.x) - beat;
         const by = Math.max(-first, (alt ? to : this.#nearestBar(to)) - held.start);
-        // Copying takes patterns: only they can be made anew.
-        if (command && clips.every(({ clip }) => clip.kind === "pattern")) {
-          const add = clips.map(({ row, clip }) => ({
+        if (command && clips.every(({ clip }) => clip.kind !== "visual")) {
+          const add = clips.map(({ row, clip }) => clip.kind === "audio" ? {
+            id: copies.get(clip.id), generatorId: row.id, ...fileProps(clip.key), start: clip.start + by, length: clip.seconds, ...(clip.offset && { offset: clip.offset }),
+          } : ({
             id: copies.get(clip.id), generatorId: row.id, patternId: clip.pattern, start: clip.start + by,
             ...(clip.own && { length: clip.length }), ...(clip.offset && { offset: clip.offset }), ...(clip.transpose && { transpose: clip.transpose }),
           }));
@@ -252,8 +540,84 @@ export class Playlist {
     };
   }
 
+  // An audio clip's end: as far as its file goes.
+  #trim(clip) {
+    const step = newId(), whole = this.host.media.get(clip.key)?.seconds ?? Infinity;
+    return {
+      move: (at, { alt }) => {
+        const beat = this.beatAt(at.x), end = alt ? beat : this.#nearestBar(beat);
+        const length = Math.min(whole - clip.offset, Math.max(0.1, this.#seconds(end) - this.#seconds(clip.start)));
+        this.host.edit([{ op: "clips", change: [[clip.id, { length }]] }], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // Its start: the sound stays where it is in the song, and begins later or
+  // earlier in its file.
+  #trimHead(clip) {
+    const step = newId(), end = this.#seconds(clip.start) + clip.seconds;
+    return {
+      move: (at, { alt }) => {
+        const beat = Math.max(0, this.beatAt(at.x));
+        let start = alt ? beat : this.#nearestBar(beat), by = this.#seconds(start) - this.#seconds(clip.start);
+        // No further back than the file, or the song, begins.
+        if (by < -clip.offset) [start, by] = [this.#beatOf(this.#seconds(clip.start) - clip.offset), -clip.offset];
+        if (end - this.#seconds(start) < 0.1) return;
+        this.host.edit([{ op: "clips", change: [[clip.id, { start, offset: clip.offset + by, length: clip.seconds - by }]] }], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // A row by its name to another place, where the line shows. A finger carries
+  // the chosen one; on the others it scrolls.
+  #carry(row, e) {
+    const tap = () => this.host.choose(row.id);
+    if (e.right || (e.touch && this.row !== row.id)) return { scrolls: e.touch, tap };
+    const rows = this.song.rows, from = rows.findIndex((r) => r.id === row.id);
+    const drop = () => {
+      this.gap = null;
+      this.surface.draw();
+    };
+    return {
+      tap,
+      move: ({ y }) => {
+        // Past the top or the bottom of what shows, the rows follow.
+        const { scroller } = this, height = scroller.clientHeight;
+        if (y < RULER + 16) scroller.scrollTop -= Math.ceil((RULER + 16 - y) / 2);
+        else if (y > height - 16) scroller.scrollTop += Math.ceil((y - height + 16) / 2);
+        this.gap = rows.filter((r, i) => (this.#top(i) + this.#top(i + 1)) / 2 < y).length;
+        this.surface.draw();
+      },
+      up: () => {
+        const { gap } = this;
+        drop();
+        if (gap !== null && gap !== from && gap !== from + 1) this.host.edit([{ op: "moveGenerator", id: row.id, at: gap > from ? gap - 1 : gap }]);
+      },
+      cancel: drop,
+    };
+  }
+
   remove(ids = [...this.selected]) {
     if (ids.length) this.host.edit([{ op: "clips", remove: ids }]);
+  }
+
+  copied() { return { clips: [...this.selected] }; }
+
+  // Clips off the clipboard, from the bar the mouse is over or the playhead's.
+  // False when none of them had a place to go.
+  paste(text) {
+    const hit = this.surface.pointer && this.#hit(this.surface.pointer), over = hit?.beat !== undefined;
+    const id = newId();
+    this.host.edit([{ op: "pasteClips", text, at: this.#barAt(over ? hit.beat : this.at)[0], row: over ? hit.row.id : null, id }]);
+    const made = this.song.rows.flatMap((r) => r.clips.map((c) => c.id).filter((c) => c.startsWith(id)));
+    if (!made.length) return false;
+    this.selected = new Set(made);
+    this.surface.draw();
+    return true;
   }
 
   // From the keyboard. Whether it was one of the playlist's.
@@ -302,20 +666,34 @@ export class Playlist {
 
     const anySolo = song.rows.some((r) => r.solo);
     song.rows.forEach((row, i) => {
-      const y = RULER + i * ROW - top;
-      if (y > h || y + ROW < RULER) return;
+      const y = this.#top(i);
+      if (y > h || this.#top(i + 1) < RULER) return;
       g.fillStyle = C.row;
       g.fillRect(0, y + ROW - 1, w, 1);
-      const silent = row.mute || (anySolo && !row.solo) || row.problems.some((p) => p !== "importedTable");
+      const silent = row.mute || (anySolo && !row.solo) || row.problems.some((p) => p !== "importedTable" && !(p === "files" && row.partly));
       for (const clip of row.clips)
         if (clip.start + clip.length >= from && clip.start <= to) this.#clip(g, row, clip, i, y, silent, w);
+      if (this.lanes.has(row.id)) this.#lane(g, row, i, y + ROW, w);
     });
 
     // Over what scrolls under them: the names, then the ruler.
     song.rows.forEach((row, i) => {
-      const y = RULER + i * ROW - top;
-      if (y <= h && y + ROW >= RULER) this.#label(g, row, i, y, anySolo);
+      const y = this.#top(i);
+      if (y <= h && this.#top(i + 1) >= RULER) this.#label(g, row, i, y, anySolo);
+      const lane = this.lanes.get(row.id);
+      if (!lane) return;
+      g.fillStyle = C.ruler;
+      g.fillRect(0, y + ROW, LABEL, AUTO - 1);
+      g.fillStyle = rowColour(i);
+      g.fillRect(0, y + ROW, 4, AUTO - 1);
+      // The browser's own list, held over the canvas where its row is.
+      const at = y + ROW + (AUTO - 26) / 2;
+      Object.assign(lane.select.style, { left: `${this.scroller.scrollLeft + 10}px`, top: `${at + top}px`, width: `${LABEL - 16}px`, visibility: at < RULER ? "hidden" : "" });
     });
+    if (this.gap !== null) {
+      g.fillStyle = C.loop;
+      g.fillRect(0, this.#top(this.gap) - 2, w, 3);
+    }
     g.fillStyle = C.ruler;
     g.fillRect(0, 0, w, RULER);
     g.save();
@@ -330,9 +708,18 @@ export class Playlist {
     g.font = `11px ${FONT}`;
     g.textBaseline = "middle";
     bars.forEach(([beat], i) => {
-      if ((first + i) % step === 0) g.fillText(String(first + i + 1), this.xOf(beat) + 4, RULER / 2);
+      if ((first + i) % step === 0) g.fillText(String(first + i + 1), this.xOf(beat) + 4, (LANE + RULER) / 2);
     });
-    line(g, this.xOf(this.at), 0, h, C.playhead, 1.5);
+    line(g, this.xOf(this.at), LANE, h, C.playhead, 1.5);
+    for (const m of this.#markers()) {
+      if (m.x > w || m.x + m.width < LABEL) continue;
+      g.fillStyle = m.start === undefined ? C.ruler : C.chosen;
+      g.beginPath();
+      g.roundRect(m.x, 2, m.width, LANE - 4, 2);
+      g.fill();
+      g.fillStyle = m.start === undefined ? C.rulerInk : C.white;
+      g.fillText(m.text, m.x + 4, LANE / 2 + 0.5);
+    }
     g.restore();
   }
 
@@ -350,6 +737,11 @@ export class Playlist {
     const name = width > 26 && clip.name;
     const pattern = row.patterns[clip.pattern];
     if (pattern) this.#notes(g, clip, pattern, i, x, y + (name ? 14 : 3), height - (name ? 17 : 6), w);
+    const sound = clip.kind === "audio" && this.host.media.get(clip.key);
+    if (sound) {
+      const began = this.#seconds(clip.start) - clip.offset, from = Math.max(x, LABEL), to = Math.min(x + width, w);
+      drawPeaks(g, sound, (px) => this.#seconds(this.beatAt(px)) - began, from, to, y + (name ? 14 : 3), height - (name ? 17 : 6), rowColour(i, 0.95));
+    }
     if (name) {
       g.fillStyle = chosen ? C.white : C.ink;
       g.font = `10px ${FONT}`;
@@ -416,10 +808,17 @@ export class Playlist {
     g.textAlign = "start";
     // -60 dB to 0.
     const level = Math.min(1, Math.max(0, 1 + Math.log10(Math.max(1e-6, this.peaks[i] ?? 0)) / 3));
-    const width = LABEL - 62;
+    const sounds = row.family !== "visual", left = sounds ? 25 : 12, width = LABEL - 50 - left;
     g.fillStyle = C.ruler;
-    g.fillRect(12, y + 31, width, METER);
+    g.fillRect(left, y + 31, width, METER);
     g.fillStyle = rowColour(i, 0.9);
-    g.fillRect(12, y + 31, width * level, METER);
+    g.fillRect(left, y + 31, width * level, METER);
+    if (!sounds) return;
+    // Opens the lane; lit where something moves.
+    const open = this.lanes.has(row.id);
+    g.fillStyle = row.automation.some((l) => l.points.length) ? C.loop : C.dim;
+    g.beginPath();
+    for (const [dx, dy] of open ? [[-4, -2], [4, -2], [0, 3]] : [[-2, -4], [3, 0], [-2, 4]]) g.lineTo(15 + dx, y + 32.5 + dy);
+    g.fill();
   }
 }

@@ -7,22 +7,31 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+pub mod clipboard;
 pub mod clips;
 pub mod convert;
 pub mod document;
+pub mod files;
+pub mod line;
 pub mod live;
+pub mod singer;
 pub mod load;
 pub mod tables;
 pub mod tempo;
 pub mod tree;
+pub mod ust;
+pub mod ustx;
 pub mod view;
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use carve_core::player::{self, Player, Session, TempoMap};
 use carve_core::render;
 use document::Document;
+use files::Files;
 use live::LiveTable;
+use singer::{Ask, Singing, Sung};
 use tree::Tree;
 
 /// The most frames one `process` makes. A worklet asks for 128.
@@ -53,6 +62,12 @@ impl App {
         App { session, player, live, rate, song: None }
     }
 
+    /// The files songs are played with. One given while a song is open is
+    /// heard from the next `update`.
+    pub fn files(&self) -> &Files {
+        &self.live.files
+    }
+
     /// Opens a `.carve`: stopped, at the start. The song that was open stays
     /// when this one cannot be.
     pub fn open(&mut self, xml: &str) -> Result<(), String> {
@@ -60,7 +75,7 @@ impl App {
         self.live.clear();
         self.session.start_over();
         self.load(tree)?;
-        self.session.controller().stop()?;
+        self.stop()?;
         self.session.controller().seek(0)
     }
 
@@ -68,7 +83,16 @@ impl App {
     /// instruments it is playing on.
     pub fn update(&mut self, xml: &str) -> Result<(), String> {
         let beat = self.rendered_beat();
-        self.load(load::song_from_xml(xml)?)?;
+        let tree = load::song_from_xml(xml)?;
+        // The plans a voice may still be singing cannot be told from the old
+        // ones: all go, and the instruments with them. A cut, but a rare one.
+        if self.live.running_out() {
+            self.live.clear();
+            self.session.start_over();
+            self.load(tree)?;
+            return self.seek(beat);
+        }
+        self.load(tree)?;
         // The engine keeps the sample it is at. Another tempo puts another
         // beat there; the song goes on from the beat.
         if (self.rendered_beat() - beat).abs() > 1.0e-3 { self.seek(beat) } else { Ok(()) }
@@ -85,18 +109,30 @@ impl App {
     }
 
     fn load(&mut self, tree: Tree) -> Result<(), String> {
-        let converted = convert::convert(&tree, self.rate, &self.live)?;
+        let mut converted = convert::convert(&tree, self.rate, &self.live)?;
+        files::host_clips(&mut converted.song, self.rate, &self.live.files);
         let map = TempoMap::new(&converted.song, self.rate);
         self.session.load(&converted.song)?;
         self.song = Some(Open { tree, map });
         Ok(())
     }
 
+    /// The sounds the song's UTAU singers are short of. A note without its
+    /// own is silent: an export waits for all of them.
+    pub fn asks(&self) -> Vec<Rc<Ask>> {
+        self.live.asks()
+    }
+    pub fn give_sung(&self, serial: u32, sung: Sung) {
+        self.live.give_sung(serial, sung);
+    }
+
     pub fn play(&mut self) -> Result<(), String> {
+        self.live.playing.set(true);
         self.session.controller().play()
     }
 
     pub fn stop(&mut self) -> Result<(), String> {
+        self.live.playing.set(false);
         self.session.controller().stop()
     }
 
@@ -139,15 +175,15 @@ impl App {
     pub fn export(&self, rate: f64) -> Result<Vec<f32>, String> {
         let song = self.song.as_ref().ok_or("no song is open")?;
         // Its own live side: a render must not hear a knob turned meanwhile.
-        let live = Box::new(LiveTable::default());
+        let live = Box::new(self.live.rendered_beside());
         let mut converted = convert::convert(&song.tree, rate, &live)?;
         // To a second past the last placement, as the app does. carve-core
-        // counts from the last clip with something in it: ask for more, and
-        // cut.
+        // counts from the last event: ask for more, and cut.
         let tempo = tempo::Tempo::of(&song.tree);
         let end = tempo.to_seconds(view::length(&song.tree, &tempo));
-        let clips = converted.song.tracks.iter().filter(|t| !t.mute).flat_map(|t| &t.clips).filter(|c| !c.midi.is_empty());
-        let last = clips.map(|c| tempo.to_seconds(c.start + c.length)).fold(0.0, f64::max);
+        let clips = converted.song.tracks.iter().filter(|t| !t.mute).flat_map(|t| &t.clips);
+        let last = clips.flat_map(|c| c.midi.iter().map(|(beat, _)| tempo.to_seconds(c.start + beat))).fold(0.0, f64::max);
+        files::host_clips(&mut converted.song, rate, &live.files);
         converted.song.tail = (end - last).max(0.0) + EXPORT_TAIL + 0.1;
         let host = live.host();
         let mut out = render::render_hosted(&converted.song, Some(&host))?;
@@ -167,9 +203,9 @@ pub fn describe(tree: &Tree) -> Result<String, String> {
 
 /// A `.carve` as the song handed to carve-core, for comparing with the app's
 /// (carve-render's CARVE_DUMP_SONG).
-pub fn core_song_json(xml: &str, rate: f64) -> Result<String, String> {
+pub fn core_song_json(xml: &str, rate: f64, files: &Rc<Files>) -> Result<String, String> {
     let tree = load::song_from_xml(xml)?;
-    let converted = convert::convert(&tree, rate, &LiveTable::default())?;
+    let converted = convert::convert(&tree, rate, &LiveTable::to_render(files))?;
     serde_json::to_string(&converted.song).map_err(|e| e.to_string())
 }
 
@@ -182,9 +218,12 @@ struct Out {
     error: String,
     text: String,
     audio: Vec<f32>,
+    rate: f64,
+    hz: f64,
 }
 
 thread_local! {
+    static SINGING: RefCell<Singing> = RefCell::default();
     static DOCUMENT: RefCell<Option<Document>> = const { RefCell::new(None) };
     static OUT: RefCell<Out> = RefCell::default();
     static BLOCK: RefCell<[[f32; MAX_BLOCK]; 2]> = const { RefCell::new([[0.0; MAX_BLOCK]; 2]) };
@@ -306,6 +345,155 @@ pub extern "C" fn wa_doc_do(what: i32) -> i32 {
 pub extern "C" fn wa_doc_status() -> i32 {
     document(|d| Ok(d.status())).unwrap_or(0)
 }
+/// The pitch a UTAU singer's pattern is sung at, `count` beats from `from`,
+/// `step` apart, as JSON: { own, sung, chords } (line.rs). Null for a pattern
+/// there is not.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_line(generator: *const u8, generator_len: usize, pattern: *const u8, pattern_len: usize, from: f64, step: f64, count: usize) -> *const u8 {
+    let line = document(|d| {
+        let song = d.tree();
+        let g = song.list("GENERATORS", "GENERATOR").find(|g| g.text("id") == text(generator, generator_len)).ok_or("no such row")?;
+        let p = g.list("PATTERNS", "PATTERN").find(|p| p.text("id") == text(pattern, pattern_len)).ok_or("no such pattern")?;
+        Ok(line::Sung::new(&clips::Pattern::of(p), &singer::Style::of(g), tempo::song_bpm(song)).view(from, step, count))
+    });
+    line.map_or(std::ptr::null(), |l| give(l.to_string()))
+}
+
+/// A plugin's knobs that can be automated: [what a lane calls it, its
+/// property, lowest, highest, default] each.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_params(kind: *const u8, len: usize) -> *const u8 {
+    let params = tables::PluginType::of(text(kind, len)).into_iter().flat_map(tables::PluginType::params);
+    give(serde_json::Value::from_iter(params.map(|p| serde_json::json!([p.id, p.property, p.min, p.max, p.default]))).to_string())
+}
+
+/// What to put on the clipboard (clipboard.rs), or null for nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_copy(what: *const u8, len: usize) -> *const u8 {
+    let copied = document(|d| clipboard::copy(d.tree(), serde_json::from_str(text(what, len)).map_err(|e| e.to_string())?));
+    copied.map_or(std::ptr::null(), give)
+}
+/// The song to save packed with its files: `places` is a JSON object of where
+/// each is put, by what the song calls it.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_packed(places: *const u8, len: usize) -> *const u8 {
+    match document(|d| d.packed(text(places, len))) {
+        Ok(xml) => give(xml),
+        Err(e) => {
+            done(Err(e));
+            std::ptr::null()
+        }
+    }
+}
+
+// The files a song plays (files.rs).
+
+fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    // SAFETY: as in `text`.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+/// A WAV or AIFF read: how many channels it has (0: it is neither), one after
+/// the other at wa_audio, wa_audio_len floats in all, at wa_audio_rate.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sound_read(data: *const u8, len: usize) -> usize {
+    let Some(sound) = files::decode(bytes(data, len)) else { return 0 };
+    OUT.with_borrow_mut(|o| {
+        o.audio = sound.channels.concat();
+        o.rate = sound.rate;
+    });
+    sound.channels.len()
+}
+/// A sound for `key`: channels one after the other, floats (at any address).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_sound(a: *mut App, key: *const u8, key_len: usize, data: *const u8, len: usize, channels: usize, rate: f64) {
+    let samples: Vec<f32> = bytes(data, len).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let frames = samples.len() / channels.max(1);
+    if frames > 0 {
+        let channels = samples.chunks_exact(frames).map(<[f32]>::to_vec).collect();
+        app(a).files().give_sound(text(key, key_len), carve_core::audio_clip::AudioFile { rate, channels });
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_font(a: *mut App, key: *const u8, key_len: usize, data: *const u8, len: usize) -> i32 {
+    done(app(a).files().give_font(text(key, key_len), bytes(data, len)))
+}
+/// The app's English dictionary (assets/voice/en-dict.txt), for every singer
+/// from here on.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_dictionary(data: *const u8, len: usize) {
+    carve_core::singing::english::set_dictionary(text(data, len).to_owned().leak());
+}
+/// A voicebank for `key`: its text, as JSON (singer.rs's BankText).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_bank(a: *mut App, key: *const u8, key_len: usize, bank: *const u8, len: usize) -> i32 {
+    done(app(a).files().give_bank(text(key, key_len), text(bank, len)))
+}
+/// What a .ust, or with `project` a .ustx, is, as JSON: { parts: [{ name,
+/// singer, notes, tempos, leftOut }], signatures }; null for text that is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_ust(data: *const u8, len: usize, project: i32) -> *const u8 {
+    let text = text(data, len);
+    let read = if project != 0 { ustx::parse(text) } else { ust::parse(text).map(|u| ustx::Project { parts: vec![(String::new(), u)], signatures: Vec::new() }) };
+    let Some(read) = read else { return std::ptr::null() };
+    let parts: Vec<_> = read.parts.iter().map(|(name, u)| serde_json::json!({ "name": name, "singer": u.singer, "notes": u.count(), "tempos": u.tempos, "leftOut": u.left_out })).collect();
+    give(serde_json::json!({ "parts": parts, "signatures": read.signatures }).to_string())
+}
+/// What that says the bank is: "english", "" for one that sings here, or null
+/// for none at all.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_bank_problem(bank: *const u8, len: usize) -> *const u8 {
+    match singer::Bank::read(text(bank, len)) {
+        Ok(bank) => give(if bank.is_english() { "english".into() } else { String::new() }),
+        Err(e) => {
+            done(Err(e));
+            std::ptr::null()
+        }
+    }
+}
+
+// The UTAU singers' notes: what plays asks (wa_asks) and is given
+// (wa_sung); in a worker of its own, an instance that only sings makes them.
+
+/// [[serial, bank, recording, request]...], as JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_asks(a: *mut App) -> *const u8 {
+    let asks: Vec<_> = app(a).asks().iter().map(|a| serde_json::json!([a.serial, a.bank, a.path, a.request])).collect();
+    give(serde_json::Value::from(asks).to_string())
+}
+/// Samples as floats (at any address).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sung(a: *mut App, serial: u32, data: *const u8, len: usize, rate: f64, hz: f64) {
+    let audio = bytes(data, len).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    app(a).give_sung(serial, Sung { audio, rate, hz });
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sing_has(path: *const u8, len: usize) -> i32 {
+    SINGING.with_borrow(|s| s.has(text(path, len))).into()
+}
+/// A recording, from its file's bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sing_give(path: *const u8, path_len: usize, data: *const u8, len: usize) -> i32 {
+    let sound = files::decode(bytes(data, len)).filter(|s| !s.channels[0].is_empty()).ok_or("not a WAV this can read");
+    done(sound.map_err(String::from).map(|sound| SINGING.with_borrow_mut(|s| s.give(text(path, path_len), &sound))))
+}
+/// The sound of a request, at wa_audio as wa_audio_len floats, with
+/// wa_audio_rate and wa_audio_hz. 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sing(path: *const u8, path_len: usize, request: *const u8, len: usize) -> i32 {
+    done(SINGING.with_borrow_mut(|s| s.sing(text(path, path_len), text(request, len))).map(|sung| {
+        OUT.with_borrow_mut(|o| (o.audio, o.rate, o.hz) = (sung.audio, sung.rate, sung.hz));
+    }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_audio_hz() -> f64 {
+    OUT.with_borrow(|o| o.hz)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_files_forget(a: *mut App) {
+    app(a).files().forget();
+}
+
 /// The song to draw, as JSON, or to save, as XML (wa_text_len long); null on
 /// failure.
 #[unsafe(no_mangle)]
@@ -379,6 +567,66 @@ pub extern "C" fn wa_export(a: *mut App, rate: f64) -> *const f32 {
     }
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn wa_audio() -> *const f32 {
+    OUT.with_borrow(|o| o.audio.as_ptr())
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_audio_rate() -> f64 {
+    OUT.with_borrow(|o| o.rate)
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn wa_audio_len() -> usize {
     OUT.with_borrow(|o| o.audio.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A last clip with nothing at its end, and a song of nothing but a file.
+    #[test]
+    fn an_export_goes_on_to_a_second_past_the_last_placement() {
+        let mut app = App::new(48000.0);
+        app.files().give_sound("a", carve_core::audio_clip::AudioFile { rate: 48000.0, channels: vec![vec![0.5; 96000]] });
+        let notes = r#"<GENERATOR id="g" type="piano"><PATTERNS><PATTERN id="p" lengthBeats="8"><NOTE start="0.25" length="0.25" pitch="60" velocity="100"/></PATTERN></PATTERNS></GENERATOR>"#;
+        let clip = r#"<CLIP id="c" generatorId="g" patternId="p" start="0"/>"#;
+        let audio = r#"<AUDIOCLIP id="x" generatorId="a" file="a" start="10" length="1.5"/>"#;
+        for (clips, seconds) in [(clip.to_string(), 4.0), (audio.into(), 6.5), (format!("{clip}{audio}"), 6.5)] {
+            app.open(&format!(r#"<SONG tempo="120"><GENERATORS>{notes}<GENERATOR id="a" type="audio"/></GENERATORS><PLAYLIST>{clips}</PLAYLIST></SONG>"#)).unwrap();
+            assert_eq!(app.export(48000.0).unwrap().len(), ((seconds + 1.0) * 96000.0) as usize, "{clips}");
+        }
+    }
+
+    /// Turning a singer's knob plans every note again, and there is room for only
+    /// so many plans. None may go
+    /// without one: it would lose its lyric.
+    #[test]
+    fn a_singers_knob_turned_for_long_leaves_room_for_its_plans() {
+        let xml = |speed: f64| {
+            let notes: String = (0..64).map(|i| format!(r#"<NOTE start="{}" length="0.25" pitch="{}" velocity="100" lyric="ら"/>"#, i as f64 * 0.25, 60 + i % 5)).collect();
+            format!(
+                r#"<SONG tempo="120" loopStart="0" loopEnd="16"><GENERATORS><GENERATOR id="v" type="vocal-model"><INSTRUMENT><PLUGIN type="carveVocalModel" speed="{speed}"/></INSTRUMENT>
+                <PATTERNS><PATTERN id="p" lengthBeats="16">{notes}</PATTERN></PATTERNS></GENERATOR></GENERATORS><PLAYLIST><CLIP id="c" generatorId="v" patternId="p" start="0"/></PLAYLIST></SONG>"#
+            )
+        };
+        let mut app = App::new(48000.0);
+        app.open(&xml(0.5)).unwrap();
+        app.set_loop(0.0, 16.0).unwrap();
+        app.play().unwrap();
+        let mut quietest = f32::MAX;
+        for turn in 0..1500 {
+            app.update(&xml(0.5 + f64::from(turn) * 0.001)).unwrap();
+            let mut peak: f32 = 0.0;
+            for _ in 0..if turn % 100 == 99 { 100 } else { 1 } {
+                let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+                app.process(&mut l, &mut r);
+                peak = l.iter().fold(peak, |p, x| p.max(x.abs()));
+            }
+            if turn % 100 == 99 {
+                quietest = quietest.min(peak);
+            }
+        }
+        assert!(!app.live.running_out());
+        assert!(app.is_playing() && quietest > 0.01, "at its quietest {quietest}");
+    }
 }

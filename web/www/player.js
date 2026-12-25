@@ -17,7 +17,7 @@ export class Player {
     this.engine.start(rate);
     this.send = send;
     this.tell = tell;
-    this.rows = []; // the ids levels are asked for by, as bytes
+    this.rows = []; // whose levels are asked for: rows' ids, busses', "master", as bytes
     this.end = Infinity; // the beat to stop at
     this.looping = false;
     this.waiting = 0; // blocks sent and not yet heard
@@ -27,13 +27,20 @@ export class Player {
   receive(m) {
     const e = this.engine;
     let ok = true;
-    if (m.type === "open" || m.type === "update") {
+    if (m.type === "forget") e.forgetFiles();
+    else if (m.type === "file") ok = e.giveFile(m.key, m);
+    else if (m.type === "dictionary") e.giveDictionary(m.text);
+    else if (m.type === "sung") e.giveSung(m.serial, m.sung);
+    else if (m.type === "open" || m.type === "update") {
       ok = m.type === "open" ? e.open(m.song) : e.update(m.song);
       if (ok) {
         this.rows = m.rows;
         this.end = m.end;
         this.looping = m.loop !== null;
         ok = e.loop(...(m.loop ?? [0, 0]));
+        // Always said, also that there is none: what was asked before is no
+        // longer wanted.
+        this.tell({ type: "asks", asks: e.asks() });
       }
     } else if (m.type === "play") ok = e.play();
     else if (m.type === "stop") ok = e.stop();

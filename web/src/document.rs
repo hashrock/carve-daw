@@ -10,8 +10,18 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::clipboard;
+use crate::clips::Pattern;
+use crate::convert::instrument_state;
+use crate::files::key_of;
+use crate::line::Sung;
 use crate::load;
+use crate::tables::{EffectType, GeneratorType};
+use crate::singer::{Bank, Style};
+use crate::tempo::{MAX_BPM, MIN_BPM, Tempo, song_bpm};
 use crate::tree::Tree;
+use crate::ust::{self, Ust};
+use crate::ustx;
 
 /// Steps kept to go back.
 const MAX_UNDO: usize = 200;
@@ -36,12 +46,86 @@ enum Op {
     Song { set: Props },
     /// A row's: its name, mute, solo, volume.
     Generator { id: String, set: Props },
-    /// Placements, by id. What is added brings its own.
+    /// A new row, `at` a place among them or at the end.
+    AddGenerator {
+        id: String,
+        name: String,
+        kind: String,
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// A row to another place among them (Song::moveGenerator).
+    MoveGenerator { id: String, at: usize },
+    /// The tempo from a beat on, a change made there if there is none; without
+    /// a `bpm`, the change there goes.
+    TempoAt { at: f64, bpm: Option<f64> },
+    /// The same for the time signature, (numerator, denominator).
+    SignatureAt { at: f64, signature: Option<(i32, i32)> },
+    /// A tempo change, or a signature's, to another beat.
+    MoveChange { signature: bool, from: f64, to: f64 },
+    /// The song's tempo and its changes, (beat, BPM), the first at beat 0, in
+    /// place of those it has and of its signatures (midiio::
+    /// takeTempoAndSignature). Audio stays where it is in seconds.
+    Tempos {
+        tempos: Vec<(f64, f64)>,
+        /// (beat, numerator, denominator); with none it is in 4/4.
+        #[serde(default)]
+        signatures: Vec<(f64, i32, i32)>,
+    },
+    /// A new pattern from a .ust, its notes under `tempos`, where they were
+    /// in seconds. `bank`: the text of the voicebank that sings it.
+    Ust {
+        generator: String,
+        id: String,
+        name: String,
+        #[serde(flatten)]
+        from: UstText,
+    },
+    /// What only a voicebank can say of a .ust, for the pattern made from it
+    /// before there was one.
+    UstTiming {
+        generator: String,
+        id: String,
+        #[serde(flatten)]
+        from: UstText,
+    },
+    /// With it go its placements, and what listens to it does no longer.
+    RemoveGenerator { id: String },
+    /// The files a row plays, by where they are among its own before this
+    /// operation, as for notes.
+    Sounds {
+        generator: String,
+        #[serde(default)]
+        remove: Vec<usize>,
+        #[serde(default)]
+        change: Vec<(usize, Props)>,
+        #[serde(default)]
+        add: Vec<Props>,
+    },
+    /// Where a break slicer cuts its loop, in seconds.
+    Slices { generator: String, starts: Vec<f64> },
+    /// Placements, by id. What is added brings its own; one that names a file
+    /// is an audio clip.
     Clips {
         #[serde(default)]
         remove: Vec<String>,
         #[serde(default)]
         change: Vec<(String, Props)>,
+        #[serde(default)]
+        add: Vec<Props>,
+    },
+    /// Points of what moves a knob over the song, by where they are among
+    /// their lane's (as the view lists them). `target`: "volume", "pan",
+    /// "instrument" or an effect's id; `param` names the knob of the last two.
+    Automation {
+        generator: String,
+        target: String,
+        #[serde(default)]
+        param: String,
+        #[serde(default)]
+        remove: Vec<usize>,
+        #[serde(default)]
+        change: Vec<(usize, Props)>,
         #[serde(default)]
         add: Vec<Props>,
     },
@@ -57,6 +141,21 @@ enum Op {
         #[serde(default)]
         add: Vec<Props>,
     },
+    /// Notes off the clipboard, from `at` or where they were; text that is
+    /// none changes nothing (clipboard.rs).
+    PasteNotes { generator: String, pattern: String, text: String, at: Option<f64> },
+    PasteClips { text: String, at: f64, row: Option<String>, id: String },
+    /// The tempo in force at a beat: the song's, or the last change's.
+    Tempo { at: f64, bpm: f64 },
+    /// The pitch pen's stroke over a UTAU singer's notes: (beat, MIDI) each,
+    /// or with `reset` back to the singer's own line.
+    Pitch {
+        generator: String,
+        pattern: String,
+        path: Vec<(f64, f64)>,
+        #[serde(default)]
+        reset: bool,
+    },
     Pattern { generator: String, id: String, set: Props },
     /// A new pattern; `from`: a copy of that one's notes and curves.
     AddPattern {
@@ -66,6 +165,79 @@ enum Op {
         from: Option<String>,
         set: Props,
     },
+    /// A strip: its level, pan, mute, solo, group; a bus's name too.
+    Strip { of: Strip, set: Props },
+    /// The level a row sends to a return; none takes the send away.
+    Send { generator: String, to: String, db: Option<f64> },
+    AddBus { of: Strip, name: String },
+    /// With it go its members' routing and the sends into it.
+    RemoveBus { of: Strip },
+    /// `kind` is an effect's type; it goes to the chain's end.
+    AddEffect { of: Strip, id: String, kind: String },
+    RemoveEffect { of: Strip, id: String },
+    MoveEffect { of: Strip, id: String, to: usize },
+    /// An effect's own properties: whether it is on, what it listens to.
+    Effect { of: Strip, id: String, set: Props },
+    /// Knobs: the row's instrument's, or those of the effect `effect`.
+    Knobs {
+        of: Strip,
+        #[serde(default)]
+        effect: Option<String>,
+        set: Props,
+    },
+}
+
+#[derive(Deserialize)]
+struct UstText {
+    text: String,
+    /// The text is a .ustx, and this one of its parts is meant.
+    #[serde(default)]
+    part: Option<usize>,
+    tempos: Vec<(f64, f64)>,
+    #[serde(default)]
+    bank: Option<String>,
+}
+
+impl UstText {
+    fn read(&self) -> Result<(Ust, Option<Bank>), String> {
+        let ust = match self.part {
+            Some(i) => ustx::parse(&self.text).and_then(|p| p.parts.into_iter().nth(i)).map(|p| p.1),
+            None => ust::parse(&self.text),
+        };
+        let ust = ust.ok_or("not a UTAU sequence")?;
+        Ok((ust.with_tempos(&self.tempos), self.bank.as_deref().map(Bank::read).transpose()?))
+    }
+}
+
+/// Whose strip and whose chain of effects.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Strip {
+    Generator(String),
+    Group(String),
+    Return(String),
+    Master,
+    /// The master's second chain.
+    Mastering,
+}
+
+impl Strip {
+    fn list_and_item(&self) -> Option<(&'static str, &'static str, &str)> {
+        match self {
+            Strip::Generator(id) => Some(("GENERATORS", "GENERATOR", id)),
+            Strip::Group(id) => Some(("GROUPS", "GROUP", id)),
+            Strip::Return(id) => Some(("RETURNS", "RETURN", id)),
+            Strip::Master | Strip::Mastering => None,
+        }
+    }
+
+    fn of<'a>(&self, song: &'a mut Tree) -> Result<&'a mut Tree, String> {
+        match (self.list_and_item(), self) {
+            (Some((name, item, id)), _) => find(list(song, name), item, id),
+            (None, Strip::Mastering) => Ok(list(list(song, "MASTER"), "MASTERING")),
+            (None, _) => Ok(list(song, "MASTER")),
+        }
+    }
 }
 
 impl Document {
@@ -137,6 +309,21 @@ impl Document {
         i32::from(!self.undo.is_empty()) | i32::from(!self.redo.is_empty()) << 1 | i32::from(self.tree != self.saved) << 2
     }
 
+    /// The song as it is saved packed with its files (SongBundle.h): each is
+    /// named by its place beside the song alone. `places`: by `key_of`.
+    pub fn packed(&self, places: &str) -> Result<String, String> {
+        fn place(tree: &mut Tree, places: &std::collections::HashMap<String, String>) {
+            if let Some(to) = places.get(key_of(tree)) {
+                tree.remove("file");
+                tree.set("relPath", to);
+            }
+            tree.children.iter_mut().for_each(|c| place(c, places));
+        }
+        let mut tree = self.tree.clone();
+        place(&mut tree, &serde_json::from_str(places).map_err(|e| e.to_string())?);
+        Ok(tree.to_xml())
+    }
+
     pub fn mark_saved(&mut self) {
         self.saved = self.tree.clone();
     }
@@ -174,10 +361,76 @@ fn made(name: &str, props: &Props) -> Result<Tree, String> {
     Ok(tree)
 }
 
+/// Children named `item`, each by where it is among them before any of this.
+fn items(parent: &mut Tree, item: &str, remove: Vec<usize>, change: Vec<(usize, Props)>, add: Vec<Props>) -> Result<(), String> {
+    let there: Vec<usize> = (0..parent.children.len()).filter(|i| parent.children[*i].name == item).collect();
+    let at = |i: usize| there.get(i).copied().ok_or_else(|| format!("no {item} {i}"));
+    for (i, set) in change {
+        write(&mut parent.children[at(i)?], &set)?;
+    }
+    let mut gone = remove.into_iter().map(at).collect::<Result<Vec<_>, _>>()?;
+    gone.sort_unstable();
+    gone.dedup();
+    for i in gone.into_iter().rev() {
+        parent.children.remove(i);
+    }
+    for props in add {
+        parent.children.push(made(item, &props)?);
+    }
+    Ok(())
+}
+
+/// No effect anywhere listens to the row that is gone (Song::removeGenerator).
+fn stop_hearing(tree: &mut Tree, id: &str) {
+    if tree.name == "EFFECT" {
+        for key in ["sidechainSource", "duckSource"] {
+            if tree.text(key) == id {
+                tree.remove(key);
+            }
+        }
+    }
+    tree.children.iter_mut().for_each(|c| stop_hearing(c, id));
+}
+
+/// Two changes this near are on one beat.
+const SAME_BEAT: f64 = 1.0e-6;
+
+/// Which of the song's tempo or signature changes is on a beat.
+fn change_at(song: &Tree, changes: &str, at: f64) -> Option<usize> {
+    song.child(changes)?.children.iter().position(|c| (c.number("start", 0.0) - at).abs() < SAME_BEAT)
+}
+
+/// Sets the change on a beat, there already or made for it; with nothing to
+/// set, it goes.
+fn set_change(song: &mut Tree, changes: &str, change: &str, at: f64, set: Option<impl Fn(&mut Tree)>) {
+    let found = change_at(song, changes, at);
+    let Some(set) = set else {
+        if let Some(i) = found {
+            list(song, changes).children.remove(i);
+        }
+        return;
+    };
+    let all = &mut list(song, changes).children;
+    let i = found.unwrap_or_else(|| {
+        let mut made = Tree::new(change);
+        made.set("start", at);
+        all.push(made);
+        all.len() - 1
+    });
+    set(&mut all[i]);
+}
+
 fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
     match op {
         Op::Song { set } => write(song, &set),
         Op::Generator { id, set } => write(find(list(song, "GENERATORS"), "GENERATOR", &id)?, &set),
+        Op::MoveGenerator { id, at } => {
+            let generators = &mut list(song, "GENERATORS").children;
+            let from = generators.iter().position(|g| g.name == "GENERATOR" && g.text("id") == id).ok_or_else(|| format!("no row {id}"))?;
+            let moved = generators.remove(from);
+            generators.insert(at.min(generators.len()), moved);
+            Ok(())
+        }
         Op::Clips { remove, change, add } => {
             let playlist = list(song, "PLAYLIST");
             let at = |playlist: &Tree, id: &str| playlist.children.iter().position(|c| c.text("id") == id).ok_or_else(|| format!("no clip {id}"));
@@ -190,7 +443,7 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
                 playlist.children.remove(i);
             }
             for props in add {
-                let clip = made("CLIP", &props)?;
+                let clip = made(if props.contains_key("relPath") || props.contains_key("file") { "AUDIOCLIP" } else { "CLIP" }, &props)?;
                 if clip.text("id").is_empty() || at(playlist, clip.text("id")).is_ok() {
                     return Err("a clip needs an id of its own".into());
                 }
@@ -200,21 +453,194 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         }
         Op::Notes { generator, pattern, remove, change, add } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
-            let pattern = find(list(generator, "PATTERNS"), "PATTERN", &pattern)?;
-            let notes: Vec<usize> = (0..pattern.children.len()).filter(|i| pattern.children[*i].name == "NOTE").collect();
-            let at = |i: usize| notes.get(i).copied().ok_or_else(|| format!("no note {i}"));
-            for (i, set) in change {
-                write(&mut pattern.children[at(i)?], &set)?;
+            items(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, "NOTE", remove, change, add)
+        }
+        Op::Automation { generator, target, param, remove, change, add } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let lanes = &mut list(generator, "AUTOMATION").children;
+            // The first point makes the lane; the last leaves it, empty.
+            let i = lanes.iter().position(|l| l.name == "AUTOCURVE" && l.text("target") == target && l.text("param") == param).unwrap_or_else(|| {
+                let mut lane = Tree::new("AUTOCURVE");
+                lane.set("target", &target);
+                if !param.is_empty() {
+                    lane.set("param", &param);
+                }
+                lanes.push(lane);
+                lanes.len() - 1
+            });
+            items(&mut lanes[i], "PT", remove, change, add)
+        }
+        Op::PasteNotes { generator, pattern, text, at } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            clipboard::paste_notes(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, &text, at)
+        }
+        Op::PasteClips { text, at, row, id } => {
+            list(song, "PLAYLIST");
+            clipboard::paste_clips(song, &text, at, row.as_deref(), &id)
+        }
+        Op::Tempo { at, bpm } => {
+            if !bpm.is_finite() {
+                return Err("no tempo".into());
             }
-            let mut gone = remove.into_iter().map(at).collect::<Result<Vec<_>, _>>()?;
-            gone.sort_unstable();
-            gone.dedup();
-            for i in gone.into_iter().rev() {
-                pattern.children.remove(i);
+            let bpm = bpm.clamp(MIN_BPM, MAX_BPM);
+            let changes = song.child_mut("TEMPOS").map(|t| &mut t.children[..]).unwrap_or_default();
+            let now = changes.iter_mut().filter(|t| t.name == "TEMPO" && t.number("start", 0.0) <= at).max_by(|a, b| a.number("start", 0.0).total_cmp(&b.number("start", 0.0)));
+            match now {
+                Some(change) => change.set("bpm", bpm),
+                None => song.set("tempo", bpm),
             }
-            for props in add {
-                pattern.children.push(made("NOTE", &props)?);
+            Ok(())
+        }
+        Op::TempoAt { at, bpm } => {
+            let at = at.max(0.0);
+            let bpm = bpm.map(|b| b.clamp(MIN_BPM, MAX_BPM)).filter(|b| b.is_finite());
+            // The one the song opens with is its own, not a change.
+            if at < SAME_BEAT && change_at(song, "TEMPOS", at).is_none() {
+                if let Some(bpm) = bpm {
+                    song.set("tempo", bpm);
+                }
+                return Ok(());
             }
+            set_change(song, "TEMPOS", "TEMPO", at, bpm.map(|bpm| move |t: &mut Tree| t.set("bpm", bpm)));
+            Ok(())
+        }
+        Op::SignatureAt { at, signature } => {
+            let signature = signature.map(|(n, d)| (n.clamp(1, 99), d.clamp(1, 64)));
+            set_change(
+                song,
+                "TIMESIGS",
+                "TIMESIG",
+                at.max(0.0),
+                signature.map(|(numerator, denominator)| {
+                    move |t: &mut Tree| {
+                        t.set("numerator", numerator);
+                        t.set("denominator", denominator);
+                    }
+                }),
+            );
+            Ok(())
+        }
+        Op::MoveChange { signature, from, to } => {
+            let changes = if signature { "TIMESIGS" } else { "TEMPOS" };
+            let to = to.max(0.0);
+            let it = change_at(song, changes, from).ok_or("no change there")?;
+            // One a beat, as the app keeps it: onto another it does not go.
+            if change_at(song, changes, to).is_none_or(|other| other == it) {
+                list(song, changes).children[it].set("start", to);
+            }
+            Ok(())
+        }
+        Op::Pitch { generator, pattern, path, reset } => {
+            let bpm = song_bpm(song);
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let style = Style::of(generator);
+            let tree = find(list(generator, "PATTERNS"), "PATTERN", &pattern)?;
+            let pattern = Pattern::of(tree);
+            let curve = Sung::new(&pattern, &style, bpm).stroke(&path, reset);
+            tree.children.retain(|c| c.name != "CTRL" || c.text("kind") != "pitch");
+            ust::draw(tree, "pitch", pattern.length, &curve);
+            Ok(())
+        }
+        Op::Sounds { generator, remove, change, add } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            items(list(generator, "SOUNDS"), "SOUND", remove, change, add)
+        }
+        Op::Slices { generator, starts } => {
+            let slices = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "SLICES");
+            slices.children = starts
+                .into_iter()
+                .map(|start| {
+                    let mut slice = Tree::new("SLICE");
+                    slice.set("start", start);
+                    slice
+                })
+                .collect();
+            Ok(())
+        }
+        Op::Tempos { tempos, signatures } => {
+            let before = Tempo::of(song);
+            let (first, changes) = tempos.split_first().ok_or("no tempo")?;
+            song.set("tempo", first.1);
+            song.children.retain(|c| c.name != "TEMPOS" && c.name != "TIMESIGS");
+            if !changes.is_empty() {
+                list(song, "TEMPOS").children = changes
+                    .iter()
+                    .map(|(start, bpm)| {
+                        let mut change = Tree::new("TEMPO");
+                        change.set("start", start);
+                        change.set("bpm", bpm);
+                        change
+                    })
+                    .collect();
+            }
+            // Only where it changes: a file may restate the one it is in.
+            let mut now = (4, 4);
+            for (start, numerator, denominator) in signatures {
+                if (numerator, denominator) != now {
+                    now = (numerator, denominator);
+                    let mut change = Tree::new("TIMESIG");
+                    change.set("start", start);
+                    change.set("numerator", numerator);
+                    change.set("denominator", denominator);
+                    list(song, "TIMESIGS").children.push(change);
+                }
+            }
+            let after = Tempo::of(song);
+            for clip in list(song, "PLAYLIST").children.iter_mut().filter(|c| c.name == "AUDIOCLIP") {
+                let start = clip.number("start", 0.0);
+                if start > 0.0 {
+                    clip.set("start", after.to_beats(before.to_seconds(start)));
+                }
+            }
+            Ok(())
+        }
+        Op::Ust { generator, id, name, from } => {
+            let (ust, bank) = from.read()?;
+            let bpm = song_bpm(song);
+            let bar = Tempo::of(song).bars(1.0, 1).first().map_or(4.0, |b| b.1);
+            let patterns = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS");
+            if id.is_empty() || find(patterns, "PATTERN", &id).is_ok() {
+                return Err("a pattern needs an id of its own".into());
+            }
+            let mut pattern = Tree::new("PATTERN");
+            pattern.set("id", id);
+            pattern.set("name", name);
+            pattern.set("lengthBeats", bar);
+            let timing = bank.as_ref().map(|b| |lyric: &str, before: &str, pitch: i32| b.oto_timing(lyric, before, pitch));
+            ust.write(&mut pattern, bpm, bar, timing.as_ref().map(|t| t as ust::OtoTiming));
+            patterns.children.push(pattern);
+            Ok(())
+        }
+        Op::UstTiming { generator, id, from } => {
+            let (ust, bank) = from.read()?;
+            let bank = bank.ok_or("no voicebank")?;
+            let pattern = find(list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS"), "PATTERN", &id)?;
+            ust.time(pattern, &|lyric, before, pitch| bank.oto_timing(lyric, before, pitch));
+            Ok(())
+        }
+        Op::AddGenerator { id, name, kind, at } => {
+            let known = GeneratorType::of(&kind).ok_or_else(|| format!("no generator {kind}"))?;
+            let generators = list(song, "GENERATORS");
+            if id.is_empty() || find(generators, "GENERATOR", &id).is_ok() {
+                return Err("a row needs an id of its own".into());
+            }
+            let mut generator = Tree::new("GENERATOR");
+            generator.set("id", id);
+            generator.set("name", name);
+            generator.set("type", kind);
+            // An audio row plays off the playlist: no patterns.
+            if known.family() != "audio" {
+                generator.children.push(Tree::new("PATTERNS"));
+            }
+            let at = at.unwrap_or(usize::MAX).min(generators.children.len());
+            generators.children.insert(at, generator);
+            Ok(())
+        }
+        Op::RemoveGenerator { id } => {
+            find(list(song, "GENERATORS"), "GENERATOR", &id)?;
+            list(song, "GENERATORS").children.retain(|g| g.text("id") != id);
+            list(song, "PLAYLIST").children.retain(|c| c.text("generatorId") != id);
+            stop_hearing(song, &id);
             Ok(())
         }
         Op::Pattern { generator, id, set } => {
@@ -234,6 +660,116 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             write(&mut pattern, &set)?;
             patterns.children.push(pattern);
             Ok(())
+        }
+        Op::Strip { of, set } => write(of.of(song)?, &set),
+        Op::Send { generator, to, db } => {
+            find(list(song, "RETURNS"), "RETURN", &to)?;
+            let sends = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "SENDS");
+            let at = sends.children.iter().position(|s| s.text("returnId") == to);
+            match (at, db) {
+                (Some(i), Some(db)) => sends.children[i].set("gainDb", db),
+                (Some(i), None) => drop(sends.children.remove(i)),
+                (None, Some(db)) => {
+                    let mut send = Tree::new("SEND");
+                    send.set("returnId", to);
+                    send.set("gainDb", db);
+                    sends.children.push(send);
+                }
+                (None, None) => {}
+            }
+            Ok(())
+        }
+        Op::AddBus { of, name } => {
+            let Some((list_name, item, id)) = of.list_and_item().filter(|_| !matches!(of, Strip::Generator(_))) else {
+                return Err("not a bus".into());
+            };
+            let busses = list(song, list_name);
+            if id.is_empty() || find(busses, item, id).is_ok() {
+                return Err("a bus needs an id of its own".into());
+            }
+            let mut bus = Tree::new(item);
+            bus.set("id", id);
+            bus.set("name", name);
+            if matches!(of, Strip::Return(_)) {
+                // The lowest number free: older versions' sends find it by that.
+                let free = (1..).find(|n| busses.children.iter().all(|b| b.int("busNumber", 0) != *n));
+                bus.set("busNumber", free.unwrap_or(1));
+            }
+            busses.children.push(bus);
+            Ok(())
+        }
+        Op::RemoveBus { of } => {
+            let Some((list_name, item, id)) = of.list_and_item().filter(|_| !matches!(of, Strip::Generator(_))) else {
+                return Err("not a bus".into());
+            };
+            find(list(song, list_name), item, id)?;
+            list(song, list_name).children.retain(|b| b.text("id") != id);
+            for generator in &mut list(song, "GENERATORS").children {
+                if generator.text("groupId") == id {
+                    generator.remove("groupId");
+                }
+                for sends in generator.children.iter_mut().filter(|c| c.name == "SENDS") {
+                    sends.children.retain(|s| s.text("returnId") != id);
+                }
+            }
+            Ok(())
+        }
+        Op::AddEffect { of, id, kind } => {
+            let effects = list(of.of(song)?, "EFFECTS");
+            let known = EffectType::of(&kind).ok_or_else(|| format!("no effect {kind}"))?;
+            if id.is_empty() || find(effects, "EFFECT", &id).is_ok() {
+                return Err("an effect needs an id of its own".into());
+            }
+            let mut effect = Tree::new("EFFECT");
+            effect.set("id", id);
+            effect.set("type", kind);
+            effect.children.push(known.new_state());
+            effects.children.push(effect);
+            Ok(())
+        }
+        Op::RemoveEffect { of, id } => {
+            let owner = of.of(song)?;
+            find(list(owner, "EFFECTS"), "EFFECT", &id)?;
+            list(owner, "EFFECTS").children.retain(|e| e.text("id") != id);
+            // What moves its knobs goes with it (EffectChain::removeEffect).
+            for held in &mut owner.children {
+                match held.name.as_str() {
+                    "AUTOMATION" => held.children.retain(|lane| lane.text("target") != id),
+                    "MODIFIERS" => held.children.iter_mut().for_each(|m| m.children.retain(|a| a.name != "ASSIGN" || a.text("target") != id)),
+                    _ => {}
+                }
+            }
+            Ok(())
+        }
+        Op::MoveEffect { of, id, to } => {
+            let effects = &mut list(of.of(song)?, "EFFECTS").children;
+            let from = effects.iter().position(|e| e.text("id") == id).ok_or_else(|| format!("no effect {id}"))?;
+            let effect = effects.remove(from);
+            effects.insert(to.min(effects.len()), effect);
+            Ok(())
+        }
+        Op::Effect { of, id, set } => write(find(list(of.of(song)?, "EFFECTS"), "EFFECT", &id)?, &set),
+        Op::Knobs { of, effect: Some(id), set } => {
+            let effect = find(list(of.of(song)?, "EFFECTS"), "EFFECT", &id)?;
+            let kind = EffectType::of(effect.text("type")).ok_or("a plugin's knobs are its own")?;
+            if effect.child("PLUGIN").is_none() {
+                effect.children.push(kind.new_state());
+            }
+            write(list(effect, "PLUGIN"), &set)
+        }
+        Op::Knobs { of, effect: None, set } => {
+            let generator = of.of(song)?;
+            let kind = GeneratorType::of(generator.text("type")).filter(|k| k.keeps_state()).ok_or("no knobs")?;
+            let plugin = kind.plugin().ok_or("no knobs")?;
+            if instrument_state(generator, plugin).is_none() {
+                let mut holder = Tree::new("INSTRUMENT");
+                holder.children.push(kind.new_state());
+                generator.children.push(holder);
+            }
+            // The last there is, as instrument_state reads it.
+            let holders = generator.children.iter_mut().rev().filter(|c| c.name == "INSTRUMENT");
+            let state = holders.flat_map(|h| &mut h.children).find(|p| p.name == "PLUGIN" && p.text("type") == plugin);
+            write(state.ok_or("no knobs")?, &set)
         }
     }
 }
@@ -305,12 +841,47 @@ mod tests {
     }
 
     #[test]
+    fn the_tempo_in_force_is_the_one_set() {
+        let mut d = Document::open(r#"<SONG name="" tempo="120"><TEMPOS><TEMPO start="8" bpm="90"/><TEMPO start="16" bpm="60"/></TEMPOS><GENERATORS/><PLAYLIST/></SONG>"#).unwrap();
+        d.edit(r#"[{"op":"tempo","at":4,"bpm":100},{"op":"tempo","at":8,"bpm":5000}]"#, "").unwrap();
+        assert_eq!((song_bpm(d.tree()), crate::tempo::tempo_changes(d.tree())), (100.0, vec![(8.0, 999.0), (16.0, 60.0)]));
+    }
+
+    #[test]
     fn a_copied_pattern_is_the_same_under_another_id() {
         let mut d = Document::open(SONG).unwrap();
         d.edit(r#"[{"op":"addPattern","generator":"g","id":"q","from":"p","set":{"name":"Two"}},{"op":"clips","change":[["c",{"patternId":"q"}]]}]"#, "").unwrap();
         let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
         let p: Vec<_> = g.list("PATTERNS", "PATTERN").collect();
         assert_eq!((p[1].text("id"), p[1].text("name"), &p[1].children), ("q", "Two", &p[0].children));
+    }
+
+    #[test]
+    fn a_strip_and_its_chain() {
+        let mut d = Document::open(&SONG.replace(r#"type="plugin""#, r#"type="internal-synth""#)).unwrap();
+        d.edit(
+            r#"[{"op":"addBus","of":{"group":"b"},"name":"Group 1"},{"op":"addBus","of":{"return":"r"},"name":"Return 1"},
+            {"op":"strip","of":{"generator":"g"},"set":{"volumeDb":-3.5,"groupId":"b"}},{"op":"send","generator":"g","to":"r","db":-9},
+            {"op":"addEffect","of":{"return":"r"},"id":"v","kind":"reverb"},{"op":"addEffect","of":{"generator":"g"},"id":"c","kind":"compressor"},
+            {"op":"addEffect","of":"master","id":"l","kind":"carveLimiter"},{"op":"addEffect","of":{"generator":"g"},"id":"e","kind":"4bandEq"},
+            {"op":"moveEffect","of":{"generator":"g"},"id":"e","to":0},{"op":"effect","of":{"generator":"g"},"id":"e","set":{"enabled":false}},
+            {"op":"knobs","of":{"generator":"g"},"set":{"filterFreq":90}},{"op":"knobs","of":{"return":"r"},"effect":"v","set":{"roomSize":0.25}}]"#,
+            "",
+        )
+        .unwrap();
+        d.end();
+        let view: Value = serde_json::from_str(&crate::describe(d.tree()).unwrap()).unwrap();
+        let row = &view["rows"][0];
+        assert_eq!((&row["volumeDb"], &row["group"], &row["sends"]), (&serde_json::json!(-3.5), &"b".into(), &serde_json::json!({ "r": -9.0 })));
+        assert_eq!((&row["effects"][0]["id"], &row["effects"][0]["enabled"], &row["effects"][1]["id"]), (&"e".into(), &false.into(), &"c".into()));
+        assert_eq!((&row["instrument"]["plugin"], &row["instrument"]["values"]["filterFreq"]), (&"carveSlate".into(), &"90".into()));
+        assert_eq!((&view["returns"][0]["effects"][0]["values"]["roomSize"], &view["master"]["effects"][0]["plugin"]), (&"0.25".into(), &"carveLimiter".into()));
+
+        d.edit(r#"[{"op":"removeBus","of":{"group":"b"}},{"op":"removeBus","of":{"return":"r"}},{"op":"removeEffect","of":{"generator":"g"},"id":"c"}]"#, "").unwrap();
+        let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
+        assert_eq!((g.get("groupId"), g.list("SENDS", "SEND").count(), g.list("EFFECTS", "EFFECT").count()), (None, 0, 1));
+        assert!(d.undo() && d.undo() && !d.undo());
+        assert_eq!(d.status() & 4, 0);
     }
 
     #[test]

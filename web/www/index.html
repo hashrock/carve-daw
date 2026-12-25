@@ -10,32 +10,57 @@
 </head>
 <body>
 <header>
-  <label class="button"><input id="file" type="file" accept=".carve"><span id="open-label"></span></label>
+  <label class="button"><input id="file" type="file" accept=".carve,.zip,.ust,.ustx,audio/*" multiple><span id="open-label"></span></label>
   <select id="samples">
     <option value=""></option>
+    <option value="new"></option>
     <option value="upstream.carve">Upstream</option>
     <option value="beyond-dusk.carve">Beyond Dusk</option>
   </select>
   <button id="save" disabled></button>
   <button id="undo" disabled>↶</button>
   <button id="redo" disabled>↷</button>
+  <button id="copy" disabled><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="5.5" width="8" height="9" rx="1.5"/><path d="M10.5 3V2.5A1.5 1.5 0 0 0 9 1H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5"/></svg></button>
+  <button id="paste" disabled><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="11.5" rx="1.5"/><path d="M5.5 1.5h5v3h-5zM5.5 8h5M5.5 11h5"/></svg></button>
   <button id="start" disabled>⏮</button>
   <button id="play" class="play" disabled></button>
   <button id="loop" aria-pressed="false" disabled>⟳</button>
   <output id="position"></output>
-  <button id="edit" aria-pressed="false" disabled></button>
+  <label id="tempo"><input id="bpm" inputmode="decimal" autocomplete="off" disabled> BPM</label>
+  <button id="export" disabled>WAV</button>
   <span id="name"></span>
+  <output id="singing"></output>
 </header>
 <p id="message" role="alert" hidden></p>
 <details id="problems" hidden><summary id="problems-title"></summary><ul id="problems-list"></ul></details>
+<div id="missing" hidden><span id="missing-text"></span>
+  <label class="button"><input id="give" type="file" multiple><span id="give-label"></span></label>
+  <label class="button"><input id="give-folder" type="file" webkitdirectory><span id="give-folder-label"></span></label>
+</div>
 <main id="playlist" class="surface">
   <canvas></canvas>
   <div class="space"></div>
   <p id="welcome"></p>
 </main>
-<section id="editor" hidden>
+<div id="change" hidden>
+  <output id="change-at"></output>
+  <input id="change-bpm" inputmode="decimal" autocomplete="off"> BPM
+  <select id="change-signature"></select>
+  <button id="change-remove">🗑</button>
+</div>
+<nav id="tabs">
+  <button id="edit" aria-pressed="false" disabled>Piano Roll</button>
+  <button id="generator" aria-pressed="false" disabled>Generator</button>
+  <button id="mixer" aria-pressed="false" disabled>Mixer</button>
+  <select id="add-track" disabled></select>
+</nav>
+<section id="generator-panel" class="lower" hidden></section>
+<section id="mixer-panel" class="lower" hidden></section>
+<section id="editor" class="lower" hidden>
   <div class="bar">
     <strong id="row-name"></strong>
+    <button id="pen" hidden><svg viewBox="0 0 20 14" width="20" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 11c4 0 4-8 8-8s4 6 8 4"/></svg></button>
+    <button id="unpen" hidden>⌫</button>
     <select id="pattern"></select>
     <button id="new-pattern">+</button>
     <button id="clone">⧉</button>
@@ -51,5 +76,6 @@
     <input id="lyric" autocomplete="off" hidden>
   </div>
 </section>
+<input id="pick" type="file" hidden>
 </body>
 </html>

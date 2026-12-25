@@ -9,16 +9,31 @@
 ./run.sh --web-app --once     # ビルドだけ
 ```
 
-## できること (段階 2 まで)
+## できること
 
 - `.carve` を開く (「開く」、ドロップ、見本の曲)、保存する (ダウンロード)。知らない要素や、鳴らせないトラックの設定も、そのまま残す
 - 再生・停止・位置の移動 (ルーラー)・ループ範囲。再生したまま編集できる
-- Playlist: クリップを置く・動かす・複製・消す・Pattern の長さを変える、ミュートとソロ、拡大 (ピンチ、Ctrl / Cmd + ホイール)
+- Playlist: クリップを置く・動かす・複製・消す・Pattern の長さを変える、オーディオクリップの頭と終わりを削る、トラックを名前のドラッグで並べ替える (指では選んだトラックだけ)、ミュートとソロ、拡大 (ピンチ、Ctrl / Cmd + ホイール)
 - Piano Roll: ノートを足す・動かす・伸ばす・複製・消す、ベロシティ、歌詞、Pattern の追加と複製
+- Generator: 音源とエフェクトのつまみ、プリセット、エフェクトの追加・並べ替え・オンオフ、サイドチェイン。絵はアプリと同じ配置
+- 音のファイル: Sampler・Drum Sampler・SF2・Break Slicer・オーディオクリップ。ファイルは見る人が選ぶ (ボタン、フォルダー、ドロップ)。名前で探すので、`.carve` に書かれた場所と違ってよい
+- UTAU の音源で歌う: 見る人がフォルダーか zip を選ぶ。連続音・単独音・CVVC・多音階、韓国語と英語も。声のつまみ 12 個。歌は曲を鳴らしながら裏で作り、できた音符から聞こえる (残りの数は右上に出る)。書き出しは全部できてから
+- UTAU の `.ust` を開く・落とす (伴奏の音や、2 つの入った zip でも)。音符・歌詞・テンポ・Mode2 のピッチ・ビブラート・エンベロープ・先行発声とオーバーラップを読む。空の曲か伴奏だけの曲には、UST のテンポで入る。ほかのトラックがある曲に落とすと、曲のテンポは変えず、秒で同じ位置に入る。音源は UST に書かれた名前で頼む
+- OpenUtau の `.ustx` も同じように開く・落とす。トラックごとに 1 行になり、拍子とその変化、描いたピッチ (PITD) とダイナミクス (DYN) も読む
+- ノートとクリップのコピー・切り取り・貼り付け (⌘C・⌘X・⌘V か上のボタン)。クリップボードの形はアプリと同じなので、アプリとの間でも使える。マウスの下か、再生位置に入る
+- ルーラーのドラッグでループ範囲を作る・端を動かす。右クリックか長押しで消す。クリックは再生位置の移動
+- オートメーション: 行の名前の下の ▸ で帯を開き、つまみを選んで点を打つ・動かす・消す (右クリックか長押し)。音量・パンと、音源・エフェクトのつまみ
+- ルーラーの上の帯で、途中のテンポと拍子を変える。押すとその場に入力欄が出る。ドラッグで動かし (テンポは拍、拍子は小節ごと)、右クリックか長押しで消す
+- テンポの入力。再生位置で効いているテンポ (曲頭のものか、途中の変化) を変える
+- UTAU の行のピッチを描く (Piano Roll の線のボタンか P)。右ドラッグか「⌫」で歌い手本来の線に戻す。指では 1 本で描き、2 本で動かす
+- 英語の歌 (Modelled Voice (EN) と英語の UTAU 音源)
+- トラックの追加と削除、新しい曲
+- Mixer: 音量・パン・ミュート・ソロ・センド・グループ・リターン・マスター、レベルメーター
+- WAV の書き出し (24 bit)
 - 取り消しとやり直し (200 回)。1 回のドラッグは 1 回で戻る
 - 編集中の曲をこのブラウザーに残す (IndexedDB)。閉じても、次に開くと続きから
 
-ファイルはブラウザーの外へ出ない。
+ファイルはブラウザーの外へ出ない。UTAU の音源は、保存する zip にも入れない (作者のもので、大きい)。ブラウザーに残すのも、文字の設定と、実際に歌った録音だけ。まだ歌っていない録音が要るときは、フォルダーの選び直しを頼む。
 
 | 操作 | マウス | 指 |
 |---|---|---|
@@ -30,9 +45,9 @@
 | グリッドを無視 | Alt | — |
 | 範囲を選ぶ (Piano Roll) | Shift + ドラッグ | — |
 
-まだないもの: ノートとクリップのコピー・貼り付け、ピッチ曲線、テンポとループ範囲の編集、トラックの追加、ミキサー、つまみ、WAV の書き出し。
+まだないもの: Break の切り分けを 1 か所ずつ動かす、マスタリングのエフェクトの追加 (入っているものは動かせる)。
 
-鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、ファイルの要る音源 (Sampler、Drum Kit、SF2、SFZ、Break、オーディオクリップ)、UTAU、英語の歌、LFO を割り当てたトラック。
+鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、SFZ、LFO を割り当てたトラック。
 
 ## 作り
 
@@ -43,6 +58,12 @@
 | `src/tempo.rs` | 拍・秒・小節 | `TempoSequence.cpp`、`SongTempo.cpp` |
 | `src/clips.rs` | 配置を MIDI にする | `ClipContent.cpp`、`TriggerContent.cpp`、`CoreSong.cpp` |
 | `src/convert.rs` | carve-core に渡す曲 | `CoreSong.cpp` |
+| `src/files.rs` | 渡されたファイルを carve-core に貸す、オーディオクリップの再生、WAV と AIFF の読み込み | `CoreRender.cpp` の `lendAudio` など |
+| `src/singer.rs` | UTAU の音源と声のつまみ、歌う音符の頼みと、できた歌 | `TriggerContent.cpp`、`UtauSinger.cpp`、`SnippetTable` |
+| `src/clipboard.rs` | コピーと貼り付け | `NoteClipboard.h`、`PlaylistClipboard.cpp` |
+| `src/line.rs` | UTAU の歌い手が歌うピッチの線と、ペンで描いた線 | `Singing.h`、`PianoRollSinging.cpp` |
+| `src/ust.rs`、`www/ust.js` | UST から曲を始める | `UstImport.cpp`、`UstSongImport.cpp` |
+| `src/ustx.rs` | OpenUtau のプロジェクトを読む (使う分だけの YAML も) | `UstxImport.cpp` |
 | `src/live.rs` | 再生中に読むつまみの値、歌の計画 | `CoreRender.cpp` の `bind` |
 | `src/document.rs` | 編集・取り消し・未保存の判定 | — |
 | `src/view.rs` | 画面が描く JSON | — |
@@ -50,6 +71,14 @@
 | `www/` | 画面、Worker (`player.js`)、AudioWorklet (`worklet.js`) | — |
 
 wasm は 2 つ動く。ページの側は曲を編集して描くため、Worker の側は鳴らすため。Worker は約 85 ms 先まで音を作って AudioWorklet に渡す。編集のたびに曲を組み直しても、その間に音が途切れない。SharedArrayBuffer は使わない (要るヘッダーを GitHub Pages が付けられない)。
+
+UTAU の歌だけは、別の Worker (`www/sing.js`、最大 4 つ) が作る。1 音符に数十 ms かかり、音を作る側で待つと途切れるため。`player.js` が足りない音符を頼み、`www/choir.js` が配って、できたものを返す。音源のフォルダーを読むのは `www/voicebank.js`。英語の辞書 (`assets/voice/en-dict.txt`、3.3 MB) は、英語の歌がある曲を開いたときだけ読む。`serve.py` が `/en-dict.txt` として配る。
+
+ファイルは `www/media.js` が読み、ページと Worker の両方が持つ。WAV と AIFF はアプリと同じ値になるように自分で読み、ほかの形式 (MP3、FLAC など) はブラウザーに任せる。形式とブラウザーによっては、アプリとわずかに違う音になる。
+
+保存は、足したファイルがある曲だけ zip になる。中身はアプリの「曲とファイルをまとめる」と同じ並びで、展開した `.carve` をアプリで開ける。アプリで作った曲は、元のファイルの場所を書いたままの `.carve` で保存する。
+
+つまみの絵は、ヘルプのページと同じもの (`carve-core/web/www` の `layout.js` と `generators.json`) を使う。`serve.py` が `/play/` として配るので、写しは作らない。公開するときは、同じ場所に置く必要がある。
 
 編集は画面が JSON で頼み、`document.rs` が曲の木に対して行う。ドラッグの間は、毎回「始まりからの変化の全部」を同じ `step` で送る。
 
@@ -61,4 +90,4 @@ scripts/web-app.sh --once && node web/check.mjs
 scripts/check-web-song.sh     # アプリと比べる。build/carve-render が要る
 ```
 
-同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。
+同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。UST と `.ustx` は、アプリ (`carve-render --ust-song`) と同じ音符・ピッチ・ダイナミクスになるかを見る。ファイルを使う曲は `examples/files_song.rs` がその場で作る (UTAU の音源も。音はリポジトリに入れない)。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。

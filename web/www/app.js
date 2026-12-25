@@ -2,12 +2,20 @@
 // shows it (playlist.js, pianoroll.js) and what plays it (player.js in a
 // Worker, worklet.js).
 
+import { Choir } from "./choir.js";
 import { newId } from "./draw.js";
 import { Engine } from "./engine.js";
+import { GeneratorPanel, paramsOf } from "./generator.js";
+import { Mixer, levelIds } from "./mixer.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
-import { keep, kept } from "./store.js";
+import { Media, isFont, isSound, nameOf, wanted } from "./media.js";
+import { fileProps, playsFiles, useFile } from "./sounds.js";
+import { forgetFiles, keep, keepBank, keepFile, keepRecording, kept, keptBanks, keptFiles, keptRecording } from "./store.js";
+import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
+import { banksIn, plain, readBank } from "./voicebank.js";
 import { words } from "./words.js";
+import { unzip, zip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
 const decode = (bytes) => new TextDecoder().decode(bytes);
@@ -22,6 +30,7 @@ let state = { beat: 0, playing: false };
 let looping = false; // the app's, too, is off when a song opens
 let audio = null; // { context, player, node }, once something has played
 let row = null; // the chosen row's id
+const media = new Media(() => engine);
 const patterns = new Map(); // the pattern each row last worked on
 let focus = "playlist"; // whose keys the keyboard's are
 
@@ -33,21 +42,48 @@ const host = {
   patternOf: (r) => (r.patterns[patterns.get(r.id)] ? patterns.get(r.id) : r.patternOrder[0]),
   openPattern: (r) => {
     choose(r.id);
-    showRoll(true);
+    showPanel("edit");
   },
+  loop: () => looping || actions.loop(),
+  change: openChange,
+  words, paramsOf: (r) => paramsOf(r, engine, wasm),
   sound, lyric: askLyric,
+  sungLine: (...of) => engine.sungLine(...of),
+  tool: showPen,
+  song: () => song,
+  media, pick, use, pickBank,
+  pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
+  rate: () => audio?.context.sampleRate ?? 48000,
+  // A strip's knobs; a bus has no row to choose.
+  openStrip: (of, atEnd) => {
+    if (of.generator) choose(of.generator);
+    strip = of;
+    showPanel("generator");
+    if (atEnd) $("generator-panel").scrollTop = $("generator-panel").scrollHeight;
+  },
 };
+let strip = null; // whose knobs the Generator panel shows
+const panels = { edit: $("editor"), generator: $("generator-panel"), mixer: $("mixer-panel") };
 const playlist = new Playlist($("playlist"), host);
 const roll = new PianoRoll($("roll"), host);
+const generator = new GeneratorPanel($("generator-panel"), host, wasm);
+const mixer = new Mixer($("mixer-panel"), host);
 
-function say(message) {
+// `note`: nothing went wrong; "brief": and it need not stay.
+let saying = 0;
+function say(message, note = false) {
+  clearTimeout(saying);
+  if (note === "brief") saying = setTimeout(() => say(null), 4000);
+  $("message").classList.toggle("note", !!note);
   $("message").textContent = message ?? "";
   $("message").hidden = !message;
 }
 
 // ---------------------------------------------------------------- the song
 
-async function open(name, bytes, unsaved = false) {
+// `files`: [{ path, blob }] that came with it; `held`: [[key, blob]] it had
+// when last open here, and `banks`, its voicebanks.
+async function open(name, bytes, { unsaved = false, files = [], held = [], banks = [] } = {}) {
   try {
     engine ??= new Engine(await wasm);
     if (!engine.openDocument(bytes)) throw new Error(decode(engine.error()));
@@ -58,6 +94,16 @@ async function open(name, bytes, unsaved = false) {
   if (!unsaved) engine.markSaved();
   fileName = name;
   neverSaved = unsaved;
+  media.clear();
+  imported.clear();
+  if (!held.length && !banks.length) await forgetFiles().catch((e) => console.warn("files kept", e));
+  await Promise.all(held.map(([key, blob]) => media.add(key, blob).catch((e) => console.warn(key, e))));
+  for (const [key, bank] of banks)
+    try {
+      media.addBank(key, bank);
+    } catch (e) {
+      console.warn(key, e);
+    }
   patterns.clear();
   looping = false;
   $("welcome").hidden = true;
@@ -65,18 +111,56 @@ async function open(name, bytes, unsaved = false) {
   refresh(true);
   choose(song.rows.find((r) => r.patternOrder.length)?.id ?? null);
   show({ beat: 0, playing: false, peaks: [] });
-  for (const id of ["play", "start", "loop", "save", "edit"]) $(id).disabled = false;
+  for (const id of ["play", "start", "loop", "save", "export", "copy", "paste", "bpm", "add-track", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
+  if (files.length) await give(files);
   return true;
 }
 
 // Reads the document again, after anything changed it.
 function refresh(isNew = false) {
   song = JSON.parse(decode(engine.view()));
+  // The wasm that draws has none of the files: whether they are here is
+  // known here.
+  const gone = new Set([...wanted(song)].filter(([key]) => !media.whole(key)).flatMap(([, w]) => [...w.rows]));
+  for (const r of song.rows) {
+    const english = r.problems.includes("english") || r.sounds.some((s) => media.get(s.key)?.bank?.english);
+    r.problems = r.problems.filter((p) => p !== "english" && (p !== "files" || gone.has(r.id)));
+    if (english && !dictionary) {
+      if (dictionaryFailed) r.problems.push("english");
+      else loadDictionary();
+    }
+    // It plays what it has.
+    r.partly = [...r.sounds, ...r.clips].some((s) => media.has(s.key));
+  }
   playlist.setSong(song, isNew);
+  showPosition();
+  showChange();
   showProblems();
   showRow();
+  // A bus undone out of the song leaves its row's.
+  if (strip && strip !== "master" && !strip.generator && !song[strip.group ? "groups" : "returns"].some((b) => b.id === (strip.group ?? strip.return))) strip = null;
+  generator.show(strip ?? (row && { generator: row }));
+  mixer.refresh();
   showStatus();
+}
+
+// What English words sound like, read when a song first has some.
+let dictionary = null, dictionaryFailed = false, loadingDictionary = null;
+function loadDictionary() {
+  loadingDictionary ??= (async () => {
+    try {
+      const response = await fetch("en-dict.txt");
+      if (!response.ok) throw new Error(response.statusText);
+      dictionary = new Uint8Array(await response.arrayBuffer());
+      engine.giveDictionary(dictionary);
+      if (audio) send({ type: "dictionary", text: dictionary });
+    } catch (e) {
+      console.warn("no dictionary", e);
+      dictionaryFailed = true;
+    }
+    heardAnew();
+  })();
 }
 
 let neverSaved = false; // brought back from the browser, not from a file
@@ -85,7 +169,7 @@ function showStatus() {
   const unsaved = status.unsaved || neverSaved;
   $("undo").disabled = !status.canUndo;
   $("redo").disabled = !status.canRedo;
-  const title = song.name || fileName.replace(/\.carve$/, "");
+  const title = song.name || stem();
   $("name").textContent = `${title}${unsaved ? " *" : ""}`;
   document.title = `${title}${unsaved ? " *" : ""} – Carve`;
   $("loop").disabled = !song.loop;
@@ -136,23 +220,368 @@ async function keepSong() {
   }
 }
 
-function save() {
-  const file = new Blob([engine.file()], { type: "application/octet-stream" });
-  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: fileName });
+function download(bytes, type, name) {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([bytes], { type })), download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+const stem = () => fileName.replace(/\.(carve|zip)$/i, "");
+
+// Each file's place in the packed song, as the app gives them
+// (SongBundle.cpp): one name apart from another by a number.
+function placesFor(keys) {
+  const taken = new Set(), places = {};
+  for (const key of keys) {
+    const name = nameOf(key), dot = name.lastIndexOf("."), cut = dot > 0 ? dot : name.length;
+    let free = name;
+    for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${name.slice(0, cut)} ${n}${name.slice(cut)}`;
+    taken.add(free.toLowerCase());
+    places[key] = `Media/${free}`;
+  }
+  return places;
+}
+
+// A song that names files by where they are on somebody's disk is saved as it
+// came. One with files that have no such place goes with them, as a zip.
+async function save() {
+  // A voicebank is not packed: it is a folder of its maker's, often large,
+  // and seldom ours to hand on.
+  const [keys, banks] = [false, true].map((bank) => [...wanted(song)].filter(([, w]) => w.bank === bank).map(([key]) => key));
+  if (keys.some((key) => media.has(key) && fileProps(key).relPath)) {
+    const places = placesFor(keys), folder = stem().replace(/[/\\:*?"<>|]/g, "_") || "Song";
+    try {
+      const files = await Promise.all(keys.filter((k) => media.has(k)).map(async (k) => [`${folder}/${places[k]}`, new Uint8Array(await media.get(k).blob.arrayBuffer())]));
+      download(zip([[`${folder}/${folder}.carve`, engine.packed(encode(JSON.stringify(places)))], ...files]), "application/zip", `${folder}.zip`);
+      say(banks.length ? words.bankNotPacked : null, true);
+    } catch (e) {
+      return say(words.cannotRead(fileName, e.message));
+    }
+  } else download(engine.file(), "application/octet-stream", `${stem()}.carve`);
   engine.markSaved();
   neverSaved = false;
   showStatus();
   keepSong();
 }
 
+// The song as it is now, as the app exports it. Pressed again, it is given up.
+let exporting = null;
+async function exportWav() {
+  const done = (message) => {
+    exporting?.terminate();
+    choir?.drop("export");
+    exporting = null;
+    $("export").textContent = "WAV";
+    $("export").removeAttribute("aria-busy");
+    if (message !== undefined) say(message);
+  };
+  if (exporting) return done();
+  exporting = new Worker("export.js", { type: "module" });
+  $("export").textContent = words.exporting;
+  $("export").setAttribute("aria-busy", "true");
+  const name = `${stem()}.wav`;
+  const module = await wasm, worker = exporting;
+  exporting.onmessage = ({ data }) => {
+    if (data.asks) return sung("export", data.asks, (m, transfer) => worker.postMessage(m, transfer), () => worker.postMessage({ go: true }));
+    if (data.file) download(data.file, "audio/wav", name);
+    done(data.error && words.cannotExport(data.error));
+  };
+  exporting.onerror = (e) => done(words.cannotExport(e.message));
+  exporting.postMessage({ module, song: engine.file(), dictionary, files: [...wanted(song).keys()].filter((k) => media.has(k)).map((k) => media.message(k)), rate: audio?.context.sampleRate ?? 44100 });
+}
+
 function showProblems() {
-  const silent = [...new Set(song.rows.flatMap((r) => r.problems.map((p) => `${r.name}: ${words.problems[p]}`)))];
+  const names = [...new Set([...wanted(song)].filter(([key]) => !media.whole(key)).map(([, w]) => w.name))];
+  $("missing").hidden = !names.length;
+  $("missing-text").textContent = words.missing(names.length > 4 ? `${names.slice(0, 3).join(", ")} … (${names.length})` : names.join(", "));
+  const silent = [...new Set(song.rows.flatMap((r) => r.problems.filter((p) => p !== "files").map((p) => `${r.name}: ${words.problems[p]}`)))];
   const others = [...new Set(song.otherProblems)].map((p) => words.problems[p]);
   $("problems").hidden = silent.length + others.length === 0;
   $("problems-title").textContent = silent.length ? words.silent : words.effects;
   $("problems-list").replaceChildren(...[...silent, ...others].map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+}
+
+// ---------------------------------------------------------------- its files
+
+// Reads a file as the one the song calls `key`, for the page, the player and
+// the browser's own copy.
+async function hold(key, blob) {
+  await media.add(key, blob);
+  if (audio) send({ type: "file", ...media.message(key) });
+  keepFile(key, blob).catch((e) => say(words.notKept(e.message)));
+}
+
+function holdBank(key, bank) {
+  media.addBank(key, bank);
+  if (audio) send({ type: "file", ...media.message(key) });
+  keepBank(key, bank).catch((e) => say(words.notKept(e.message)));
+}
+
+// Files looked through for the ones the song misses; how many were found.
+async function give(files) {
+  const found = [...media.match(song, files)], banks = await media.matchBanks(song, files);
+  for (const [key, bank] of banks)
+    try {
+      holdBank(key, bank);
+    } catch (e) {
+      say(words.cannotRead(nameOf(key), e.message));
+    }
+  timeUsts();
+  const results = await Promise.allSettled(found.map(([key, blob]) => hold(key, blob)));
+  heardAnew();
+  const failed = results.findIndex((r) => r.status === "rejected");
+  say(failed >= 0 ? words.cannotRead(nameOf(found[failed][0]), results[failed].reason.message) : null);
+  return found.length + banks.length;
+}
+
+// A row's voicebank, from a folder or a zip.
+function pickBank(r, asZip) {
+  pick(asZip ? ".zip" : "", false, async (files) => {
+    try {
+      await useBank(r, asZip ? await zipped(files[0]) : files.map((f) => ({ path: f.webkitRelativePath || f.name, blob: f })), files[0].name.replace(/\.zip$/i, ""));
+    } catch (e) {
+      say(words.cannotRead(files[0].name, e.message));
+    }
+  }, !asZip);
+}
+// Its files as they are asked for: they are unpacked one at a time.
+const zipped = async (file) => (await unzip(file)).filter((f) => !f.path.startsWith("__MACOSX/")).map((f) => ({ path: f.path, blob: { arrayBuffer: async () => (await f.bytes()).buffer } }));
+
+// `r`: the row that is to sing it, or null for a new one.
+async function useBank(r, files, fallback = "UTAU") {
+  const folders = banksIn(files);
+  if (folders.length !== 1) return say(folders.length ? words.manyBanks(folders.map((f) => nameOf(f)).slice(0, 5).join(", ")) : words.noBank);
+  const bank = await readBank(files, folders[0]), name = nameOf(folders[0]) || fallback;
+  // The one the song already names stays named as it is.
+  const own = r?.sounds[0]?.key, key = own && plain(nameOf(own)) === plain(name) ? own : `Media/${name}`;
+  holdBank(key, bank);
+  say(null);
+  if (key === own) {
+    timeUsts();
+    return heardAnew();
+  }
+  const id = r?.id ?? newId(), ops = [];
+  if (!r) ops.push(...newTrack(id, bank.name || name, "utau"));
+  ops.push({ op: "sounds", generator: id, remove: (r?.sounds ?? []).map((_, i) => i), add: [{ id: newId(), ...fileProps(key), name }] });
+  edit(ops);
+  timeUsts();
+  choose(id);
+}
+
+// ---------------------------------------------------------------- UTAU sequences
+
+const imported = new Map(); // row → what its .ust said, until a voicebank says the rest
+
+// The .ust among `files`, and the backing there is with them. `anew`: as a
+// song of their own, unless this one waits for them.
+async function openUsts(files, anew) {
+  engine ??= new Engine(await wasm);
+  const read = await readUsts(engine, files), { parts, unreadable } = read;
+  if (!parts.length) return say(words.cannotOpen(unreadable[0], words.noNotes));
+  if (!song || (anew && !takesParts(song))) {
+    if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
+    if (!(await open(`${parts[0].name}.carve`, encode(`<SONG name="" tempo="120"><GENERATORS/><PLAYLIST/></SONG>`)))) return;
+  }
+  const bankFor = (name) => {
+    const here = [...media.held].find(([key, { bank }]) => bank && plain(nameOf(key)) === plain(name));
+    return here ? { key: here[0], text: decode(here[1].bank.text) } : { key: `Media/${name}`, text: null };
+  };
+  const sound = backingAmong(files);
+  let backing = null, failed = unreadable[0] && words.cannotOpen(unreadable[0], words.noNotes);
+  if (sound && !song.rows.some((r) => r.type === "audio" && r.clips.length))
+    try {
+      const key = await bring(sound.blob, nameOf(sound.path));
+      backing = { props: fileProps(key), seconds: media.get(key).seconds };
+    } catch (e) {
+      failed = words.cannotRead(nameOf(sound.path), e.message);
+    }
+  const { ops, made } = ustOps(song, read, bankFor, backing, words.backing);
+  edit(ops);
+  for (const m of made) if (!m.timed) imported.set(m.row, m);
+  choose(made[0].row);
+  showPanel(made[0].timed ? "edit" : "generator");
+  const left = parts.reduce((sum, p) => Object.fromEntries(Object.entries(p.leftOut).map(([k, n]) => [k, n + (sum[k] ?? 0)])), {});
+  if (failed) say(failed);
+  else say(words.ustLeftOut(Object.entries(left).filter(([, n]) => n).map(([k]) => k)), true);
+}
+
+// What the .ust say of the consonants' timing is against the voicebank's own.
+function timeUsts() {
+  const ops = [];
+  for (const [id, { pattern, of, tempos }] of imported) {
+    const r = song.rows.find((other) => other.id === id), bank = r && media.get(r.sounds[0]?.key)?.bank;
+    if (!r) imported.delete(id);
+    if (!bank) continue;
+    imported.delete(id);
+    if (r.patterns[pattern]) ops.push({ op: "ustTiming", generator: id, id: pattern, ...of, tempos, bank: decode(bank.text) });
+  }
+  if (ops.length) edit(ops);
+}
+
+// ------------------------------------------------------ what UTAU singers sing
+
+let choir = null;
+// Has `asks` (web/src/singer.rs) sung for the player or an export: `to` it
+// each, then `done`.
+async function sung(who, asks, to, done) {
+  asks = JSON.parse(decode(asks));
+  if (!choir && !asks.length) return done?.();
+  choir ??= new Choir(await wasm, recording, () => {
+    const left = choir.left("player");
+    $("singing").textContent = left ? words.singing(left) : "";
+  });
+  choir.want(who, asks.map((a) => [...a, media.get(a[1])?.bank?.version]), (serial, made) => to({ type: "sung", serial, sung: made }, [made.audio.buffer]), done);
+}
+
+const keptAlready = new WeakMap(); // bank → the recordings written down
+async function recording(key, path) {
+  path = plain(path);
+  const bank = media.get(key)?.bank, own = bank?.files?.get(path);
+  if (!own) {
+    const blob = await keptRecording(key, path);
+    if (!blob && bank && !bank.files && !bank.short) {
+      // A note it had not sung before: the folder is needed again.
+      bank.short = true;
+      refresh();
+    }
+    return blob;
+  }
+  const blob = own instanceof Blob ? own : new Blob([await own.arrayBuffer()]);
+  if (!keptAlready.has(bank)) keptAlready.set(bank, new Set());
+  if (!keptAlready.get(bank).has(path)) {
+    keptAlready.get(bank).add(path);
+    keepRecording(key, path, blob).catch((e) => console.warn("not kept", path, e));
+  }
+  return blob;
+}
+
+// The song has not changed, but what it sounds like has.
+function heardAnew() {
+  refresh();
+  if (audio) sendSong("update");
+}
+
+// A new file's name in the song: its place in the packed one.
+async function bring(blob, name) {
+  const taken = new Set([...wanted(song).keys(), ...media.held.keys()].map((k) => k.toLowerCase()));
+  const dot = name.lastIndexOf("."), cut = dot > 0 ? dot : name.length;
+  let key = `Media/${name}`;
+  for (let n = 2; taken.has(key.toLowerCase()); n++) key = `Media/${name.slice(0, cut)} ${n}${name.slice(cut)}`;
+  await hold(key, blob);
+  return key;
+}
+
+async function bringEach(files, act) {
+  for (const file of files)
+    try {
+      act(await bring(file, file.name), file.name);
+    } catch (e) {
+      say(words.cannotRead(file.name, e.message));
+    }
+}
+
+// Files for a row's instrument. One that takes one takes the first.
+async function use(r, files, index) {
+  await bringEach(r.type === "drum-sampler" && index === undefined ? files : files.slice(0, 1), (key, name) => {
+    const now = song.rows.find((other) => other.id === r.id);
+    if (now) edit(useFile(now, key, name, media.get(key), song, index));
+  });
+}
+
+// Sounds as clips, one after another from `beat`: on an audio row, or on a
+// new one.
+async function place(files, r, beat) {
+  const step = newId(), ops = [];
+  let id = r?.family === "audio" && r.type === "audio" ? r.id : null, at = beat;
+  await bringEach(files, (key, name) => {
+    if (!id) {
+      id = newId();
+      ops.push({ op: "addGenerator", id, name: name.replace(/\.[^.]*$/, ""), kind: "audio" });
+    }
+    const clip = newId(), { seconds } = media.get(key);
+    ops.push({ op: "clips", add: [{ id: clip, generatorId: id, ...fileProps(key), start: at, length: seconds }] });
+    edit(ops, step);
+    const placed = song.rows.find((other) => other.id === id)?.clips.find((c) => c.id === clip);
+    if (placed) at = playlist.barAfter(placed.start + placed.length);
+  });
+  end();
+  if (id) choose(id);
+}
+
+let picked = null;
+function pick(accept, multiple, done, folder = false) {
+  picked = done;
+  Object.assign($("pick"), { accept, multiple, webkitdirectory: folder, value: "" });
+  $("pick").click();
+}
+$("pick").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  if (files.length) picked?.(files);
+});
+
+// What was dropped, folders looked into.
+async function dropped(transfer) {
+  const out = [];
+  const walk = async (entry, path) => {
+    if (entry.isFile) out.push({ path: path + entry.name, blob: await new Promise((yes, no) => entry.file(yes, no)) });
+    else {
+      const reader = entry.createReader();
+      // It hands out a hundred at a time.
+      for (let some; (some = await new Promise((yes, no) => reader.readEntries(yes, no))).length; ) for (const e of some) await walk(e, `${path}${entry.name}/`);
+    }
+  };
+  const entries = [...(transfer.items ?? [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return [...transfer.files].map((f) => ({ path: f.name, blob: f }));
+  for (const entry of entries) await walk(entry, "");
+  return out;
+}
+
+async function takeDrop(e) {
+  const where = song && e.target.closest?.("#playlist") ? playlist.dropAt(e) : null;
+  let files;
+  try {
+    files = await dropped(e.dataTransfer);
+  } catch (error) {
+    return say(words.cannotRead("", error.message));
+  }
+  const songFile = files.find((f) => /\.(carve|zip)$/i.test(f.path));
+  if (songFile) return openFile(songFile.blob, files.filter((f) => f !== songFile));
+  if (files.some((f) => isUst(f.path)) && !banksIn(files).length) return openUsts(files, false);
+  if (!song || !files.length || (await give(files))) return;
+  if (banksIn(files).length) return useBank(where?.row?.voice ? where.row : null, files);
+  const blobs = files.map((f) => f.blob), r = where?.row;
+  if (r && playsFiles(r.type)) {
+    const fit = blobs.filter((b) => (r.type === "soundfont" ? isFont : isSound)(b.name));
+    if (fit.length) return use(r, fit);
+  }
+  const sounds = blobs.filter((b) => isSound(b.name));
+  if (sounds.length) return place(sounds, r, where?.beat ?? 0);
+  say(words.noneMatched);
+}
+
+// ---------------------------------------------------------------- tracks
+
+// What a new one can be: the app's names and order (GeneratorController.cpp).
+const TRACKS = [
+  ["internal-synth", "Slate Synth"], ["wavetable", "Wavetable Synth"], ["piano", "Modelled Piano"], ["electric-bass", "Electric Bass"], ["bass-model", "Modelled Bass"],
+  ["drum-synth", "Drum Synth"], ["acoustic-drums", "Acoustic Drums"], ["drum-sampler", "Drum Sampler"], ["gabber-kick", "Kick Designer"], ["vocal-model", "Modelled Voice (JP)"],
+  ["vocal-model-en", "Modelled Voice (EN)"], ["utau", "UTAU Singer"],
+  ["sampler", "Sampler"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"], ["audio", "Audio"],
+];
+const newTrack = (id, name, kind) => [
+  { op: "addGenerator", id, name, kind },
+  ...(kind === "audio" ? [] : [{ op: "addPattern", generator: id, id: newId(), set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } }]),
+];
+function addTrack(kind) {
+  const [, name] = TRACKS.find(([type]) => type === kind);
+  const taken = new Set(song.rows.map((r) => r.name));
+  let n = 1;
+  while (taken.has(`${name} ${n}`)) n++;
+  const id = newId();
+  edit(newTrack(id, `${name} ${n}`, kind));
+  choose(id);
+  if (playsFiles(kind) || kind === "utau") showPanel("generator");
+  $("playlist").scrollTop = $("playlist").scrollHeight;
 }
 
 // ---------------------------------------------------------------- the piano roll
@@ -161,6 +590,9 @@ function choose(id, pattern) {
   row = id;
   if (pattern) patterns.set(id, pattern);
   playlist.setRow(id);
+  mixer.setRow(id);
+  if (strip?.generator !== id) strip = id && { generator: id };
+  generator.show(strip);
   showRow();
 }
 
@@ -183,16 +615,29 @@ function showRow() {
   for (const id of ["new-pattern", "clone", "shorter", "longer", "pattern"]) $(id).disabled = !has || (id !== "new-pattern" && !pattern);
   $("bars").textContent = pattern ? words.bars(Math.round((pattern.length / barLength()) * 100) / 100) : "";
   roll.show(now?.row ?? null, now?.index ?? 0, now?.id, barLength());
+  showPen();
 }
 
-function showRoll(on) {
-  $("editor").hidden = !on;
-  $("edit").setAttribute("aria-pressed", on);
-  focus = on ? "roll" : "playlist";
-  if (on) {
+// The pitch pen, for the rows whose pitch it draws.
+function showPen() {
+  $("pen").hidden = !roll.hasLine();
+  $("unpen").hidden = !roll.pen;
+  $("pen").setAttribute("aria-pressed", roll.pen !== null);
+  $("unpen").setAttribute("aria-pressed", roll.pen === "reset");
+}
+
+// One at a time under the playlist, or none.
+function showPanel(name) {
+  for (const [id, panel] of Object.entries(panels)) {
+    panel.hidden = id !== name;
+    $(id).setAttribute("aria-pressed", id === name);
+  }
+  focus = name === "edit" ? "roll" : "playlist";
+  if (name === "edit") {
     roll.id = null; // finds its notes again at its new size
     showRow();
-  }
+  } else if (name === "generator") generator.show(strip);
+  else mixer.refresh();
 }
 
 // Bass 1, Bass 2...: after the last pattern's name, or the row's first letters.
@@ -258,10 +703,14 @@ async function startAudio() {
   player.postMessage({ module: await wasm, rate: context.sampleRate, port: between.port2 }, [between.port2]);
   node.connect(context.destination);
   node.port.onmessage = ({ data }) => heard(data);
-  player.onmessage = ({ data }) => say(words.noAudio(decode(data.message)));
+  player.onmessage = ({ data }) => {
+    if (data.type === "asks") sung("player", data.asks, (m, transfer) => player.postMessage(m, transfer));
+    else say(words.noAudio(decode(data.message)));
+  };
   player.onerror = (e) => say(words.noAudio(e.message));
   node.onprocessorerror = () => say(words.noAudio("AudioWorklet"));
   audio = { context, player, node };
+  if (dictionary) send({ type: "dictionary", text: dictionary });
   sendSong("open");
   if (state.beat > 0) send({ type: "seek", beat: state.beat });
 }
@@ -280,7 +729,11 @@ async function wake() {
 const send = (message) => audio.player.postMessage(message);
 
 function sendSong(type) {
-  send({ type, song: engine.file(), rows: song.rows.map((r) => encode(r.id)), loop: looping ? song.loop : null, end: song.length });
+  if (type === "open") {
+    send({ type: "forget" });
+    for (const key of media.held.keys()) send({ type: "file", ...media.message(key) });
+  }
+  send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? song.loop : null, end: song.length });
 }
 
 // Until blocks rendered before the last seek have gone by, their position is
@@ -338,7 +791,8 @@ function show({ beat, playing, peaks }) {
   }
   state = { beat, playing };
   playlist.setPosition(beat, playing, peaks);
-  $("position").textContent = positionText(beat);
+  mixer.setLevels(peaks);
+  showPosition();
   if (!$("editor").hidden) roll.setPosition(playing ? inPattern(beat) : null);
 }
 
@@ -350,40 +804,189 @@ function inPattern(beat) {
 }
 
 // Bar.beat, as the app's transport has it, and the tempo there.
-function positionText(beat) {
-  if (!song) return "";
-  const bar = Math.max(0, song.bars.findLastIndex((b) => b[0] <= beat + 1e-6));
-  const [at] = song.bars[bar] ?? [0];
-  const bpm = song.tempoChanges.findLast((t) => t[0] <= beat)?.[1] ?? song.bpm;
-  return `${bar + 1}.${Math.floor(beat - at + 1e-6) + 1}  ${Math.round(bpm * 100) / 100} BPM`;
+const tempoAt = (beat) => song.tempoChanges.findLast((t) => t[0] <= beat)?.[1] ?? song.bpm;
+function showPosition() {
+  if (!song) return;
+  const { beat } = state;
+  $("position").textContent = barAndBeat(beat);
+  if (document.activeElement !== $("bpm")) $("bpm").value = Math.round(tempoAt(beat) * 100) / 100;
 }
+
+// The tempo typed, for where the song is: what holds there.
+let typedAt = 0;
+function setTempo(bpm) {
+  if (bpm >= 20 && bpm <= 999 && Math.abs(bpm - tempoAt(typedAt)) > 0.005) edit([{ op: "tempo", at: typedAt, bpm }]);
+  $("bpm").value = Math.round(tempoAt(typedAt) * 100) / 100;
+}
+$("bpm").addEventListener("focus", (e) => {
+  typedAt = state.beat;
+  e.target.select();
+});
+$("bpm").addEventListener("blur", (e) => setTempo(parseFloat(e.target.value)));
+$("bpm").addEventListener("keydown", (e) => {
+  const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (by) setTempo(Math.round(tempoAt(typedAt)) + by);
+  else if (e.key === "Escape") e.target.value = tempoAt(typedAt);
+  if (e.key === "Enter" || e.key === "Escape") e.target.blur();
+  else if (!by) return;
+  e.preventDefault();
+});
+
+// The tempo and the time signature from a beat on, edited where the lane was
+// clicked. What is typed or chosen holds at once; it closes by a click anywhere
+// else, Enter or Esc.
+const SIGNATURES = ["4/4", "3/4", "2/4", "5/4", "6/4", "6/8", "7/8", "9/8", "12/8"];
+let changing = null; // { beat, x, y, bar: where a signature goes }
+const on = (list, beat) => list.some((c) => Math.abs(c[0] - beat) < 1e-6);
+const barAndBeat = (beat) => {
+  const bar = Math.max(0, song.bars.findLastIndex((b) => b[0] <= beat + 1e-6));
+  return `${bar + 1}.${Math.floor(beat - (song.bars[bar]?.[0] ?? 0) + 1e-6) + 1}`;
+};
+function openChange(beat, x, y) {
+  const [at, length] = song.bars.findLast((b) => b[0] <= beat + 1e-6) ?? [0, 4];
+  changing = { beat, x, y, bar: on(song.signatures, beat) ? beat : beat - at > length / 2 ? at + length : at };
+  $("change").hidden = false;
+  showChange();
+  if (matchMedia("(pointer: fine)").matches) $("change-bpm").select();
+}
+function showChange() {
+  if ($("change").hidden) return;
+  const { beat, bar, x, y } = changing;
+  const [, n, d] = song.signatures.findLast((s) => s[0] <= bar + 1e-6) ?? [0, 4, 4], now = `${n}/${d}`;
+  $("change-at").textContent = barAndBeat(beat);
+  $("change-bpm").value = Math.round(tempoAt(beat) * 100) / 100;
+  $("change-signature").replaceChildren(...[...new Set([now, ...SIGNATURES])].map((s) => new Option(s, s, false, s === now)));
+  $("change-remove").hidden = !on(song.tempoChanges, beat) && !on(song.signatures, bar);
+  const box = $("playlist").getBoundingClientRect();
+  $("change").style.left = `${Math.max(4, Math.min(box.left + x, innerWidth - $("change").offsetWidth - 4))}px`;
+  $("change").style.top = `${box.top + y + 2}px`;
+}
+function closeChange() {
+  if (!$("change").hidden) typeChange();
+  $("change").hidden = true;
+}
+function typeChange(by = 0) {
+  const { beat } = changing, bpm = (parseFloat($("change-bpm").value) || 0) + by;
+  if (bpm >= 20 && bpm <= 999 && Math.abs(bpm - tempoAt(beat)) > 0.005) edit([{ op: "tempoAt", at: beat, bpm }]);
+  else showChange();
+}
+$("change-bpm").addEventListener("change", () => $("change").hidden || typeChange());
+$("change").addEventListener("keydown", (e) => {
+  const by = e.target === $("change-bpm") && { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (by) typeChange(by);
+  else if (e.key === "Escape") {
+    $("change-bpm").value = "";
+    closeChange();
+  } else if (e.key === "Enter") closeChange();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+$("change-signature").addEventListener("change", (e) => edit([{ op: "signatureAt", at: changing.bar, signature: e.target.value.split("/").map(Number) }]));
+$("change-remove").addEventListener("click", () => {
+  const { beat, bar } = changing;
+  $("change").hidden = true;
+  edit([...(on(song.tempoChanges, beat) ? [{ op: "tempoAt", at: beat }] : []), ...(on(song.signatures, bar) ? [{ op: "signatureAt", at: bar }] : [])]);
+});
+addEventListener("pointerdown", (e) => $("change").contains(e.target) || closeChange(), true);
+
+// The clipboard is the app's too. A button may not read it unasked, so it
+// pastes what was last copied here, if anything was.
+let copiedHere = null;
+function copied() {
+  const text = song && engine.copy((focus === "roll" ? roll : playlist).copied());
+  if (text) copiedHere = text;
+  return text;
+}
+function paste(text) {
+  if (text.includes("<CARVENOTES")) {
+    if ($("editor").hidden) showPanel("edit");
+    roll.paste(text);
+  } else if (!text.includes("<CARVECLIPS")) say(words.nothingToPaste, "brief");
+  else if (!playlist.paste(text)) say(words.noRoom, "brief");
+}
+const typing = (e) => !song || e.target.closest?.("input, select, textarea");
+for (const kind of ["copy", "cut"])
+  document.addEventListener(kind, (e) => {
+    if (typing(e) || !focus) return;
+    const text = copied();
+    if (!text) return;
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    if (kind === "cut") (focus === "roll" ? roll : playlist).remove();
+  });
+document.addEventListener("paste", (e) => {
+  if (typing(e)) return;
+  e.preventDefault();
+  paste(e.clipboardData.getData("text/plain"));
+});
+// Safari has nothing to copy or paste otherwise, with no text selected.
+for (const kind of ["beforecopy", "beforecut", "beforepaste"]) document.addEventListener(kind, (e) => typing(e) || e.preventDefault());
 
 // ---------------------------------------------------------------- controls
 
 for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).ariaLabel = text;
 $("open-label").textContent = words.open;
 $("save").textContent = words.save;
-$("edit").textContent = words.edit;
 $("samples").options[0].textContent = words.samples;
+$("samples").options[1].textContent = words.newSong;
 $("welcome").textContent = words.welcome;
 for (const option of $("grid").options) if (option.value === "bar") option.textContent = words.bar;
 show({ beat: 0, playing: false, peaks: [] });
 
-async function openFile(file) {
+async function openFile(file, files = []) {
   if (!file) return;
+  if (isUst(file.name)) return openUsts([{ path: file.name, blob: file }, ...files], true);
+  let bytes;
+  try {
+    if (/\.zip$/i.test(file.name)) {
+      const packed = await unzip(file);
+      const songs = packed.filter((f) => /\.carve$/i.test(f.path) && !f.path.startsWith("__MACOSX/"));
+      if (!songs.length && song && banksIn(packed).length) return useBank(song.rows.find((r) => r.id === row && r.voice) ?? null, await zipped(file), file.name.replace(/\.zip$/i, ""));
+      if (!songs.length && packed.some((f) => isUst(f.path))) {
+        // The backing is unpacked whole; the rest of a zip can be anything.
+        const some = packed.filter((f) => !f.path.startsWith("__MACOSX/") && (isUst(f.path) || isSound(f.path)));
+        return openUsts(await Promise.all(some.map(async (f) => ({ path: f.path, blob: new Blob([await f.bytes()]) }))), true);
+      }
+      if (!songs.length) throw new Error(words.noSongInZip);
+      bytes = await songs[0].bytes();
+      const rest = packed.filter((f) => isSound(f.path) || isFont(f.path));
+      files = [...files, ...(await Promise.all(rest.map(async (f) => ({ path: f.path, blob: new Blob([await f.bytes()]) }))))];
+    } else bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (e) {
+    return say(words.cannotOpen(file.name, e.message));
+  }
   // Asked only when there is something to lose.
   if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
-  if (await open(file.name, new Uint8Array(await file.arrayBuffer()))) keepSong();
+  if (await open(file.name, bytes, { files })) keepSong();
 }
 $("file").addEventListener("change", (e) => {
-  const file = e.target.files[0];
+  const files = [...e.target.files];
   e.target.value = ""; // the same file can be opened again
-  openFile(file);
+  const main = files.find((f) => /\.(carve|zip)$/i.test(f.name) || isUst(f.name));
+  if (!main) return files.length && say(words.cannotOpen(files[0].name, words.noSong));
+  openFile(main, files.filter((f) => f !== main).map((f) => ({ path: f.name, blob: f })));
+});
+for (const id of ["give", "give-folder"])
+  $(id).addEventListener("change", async (e) => {
+    const files = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, blob: f }));
+    e.target.value = "";
+    if (files.length && !(await give(files))) say(words.noneMatched);
+  });
+$("give-label").textContent = words.giveFiles;
+$("give-folder-label").textContent = words.giveFolder;
+$("add-track").append(new Option(words.addTrack, ""), ...TRACKS.map(([type, name]) => new Option(name, type)));
+$("add-track").addEventListener("change", (e) => {
+  const kind = e.target.value;
+  e.target.value = "";
+  e.target.blur();
+  if (kind) addTrack(kind);
 });
 $("samples").addEventListener("change", async (e) => {
   const name = e.target.value;
   e.target.selectedIndex = 0;
   e.target.blur(); // the space bar plays again
+  if (name === "new") return openFile(new File([`<SONG name="" tempo="120"><GENERATORS/><PLAYLIST/></SONG>`], `${words.untitled}.carve`));
   const response = await fetch(`songs/${name}`);
   if (!response.ok) return say(words.cannotOpen(name, response.statusText));
   openFile(new File([await response.blob()], name));
@@ -391,22 +994,31 @@ $("samples").addEventListener("change", async (e) => {
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
-  openFile(e.dataTransfer.files[0]);
+  takeDrop(e);
 });
 
 const actions = {
   play: togglePlay, start: () => seek(looping && song.loop ? song.loop[0] : 0), save, undo, redo,
+  copy: () => {
+    const text = copied();
+    if (!text) return say(words.nothingToCopy, "brief");
+    navigator.clipboard?.writeText(text).catch(() => {}); // it is still copied here
+  },
+  paste: async () => paste(copiedHere ?? (await navigator.clipboard?.readText().catch(() => "")) ?? ""),
   loop: () => {
     looping = !looping;
     showStatus();
     playlist.surface.draw();
     if (audio) sendSong("update");
   },
-  edit: () => showRoll($("editor").hidden),
+  export: exportWav,
+  ...Object.fromEntries(Object.entries(panels).map(([id, panel]) => [id, () => showPanel(panel.hidden ? id : null)])),
   "new-pattern": () => addPattern(null),
   clone: () => addPattern(chosen().id),
   shorter: () => resizePattern(-1),
   longer: () => resizePattern(1),
+  pen: () => roll.setPen(roll.pen ? null : "draw"),
+  unpen: () => roll.setPen(roll.pen === "reset" ? "draw" : "reset"),
   delete: () => (focus === "roll" ? roll.remove() : playlist.remove()),
 };
 for (const [id, act] of Object.entries(actions)) $(id).addEventListener("click", act);
@@ -421,6 +1033,8 @@ $("grid").addEventListener("change", (e) => {
 });
 $("playlist").addEventListener("pointerdown", () => (focus = "playlist"), true);
 $("editor").addEventListener("pointerdown", () => (focus = "roll"), true);
+// Nothing there is moved or deleted from the keyboard.
+for (const id of ["generator-panel", "mixer-panel"]) $(id).addEventListener("pointerdown", () => (focus = null), true);
 
 document.addEventListener("keydown", (e) => {
   if (!song || e.target.closest("input, select, textarea")) return;
@@ -430,7 +1044,7 @@ document.addEventListener("keydown", (e) => {
   else if (command && key === "s") save();
   else if (e.code === "Space" && !command && !e.altKey) togglePlay();
   else if ((e.key === "Home" || (e.key === "Enter" && !e.target.closest("button"))) && !command) actions.start();
-  else if (!(focus === "roll" && !$("editor").hidden ? roll : playlist).key(e)) return;
+  else if (!focus || !(focus === "roll" ? roll : playlist).key(e)) return;
   e.preventDefault();
 });
 // The space bar is the transport's even with a button focused.
@@ -448,7 +1062,7 @@ document.addEventListener("visibilitychange", () => {
 // The song there was when the page was last open.
 try {
   const last = await kept();
-  if (last && !song) await open(last.name, last.file, last.unsaved);
+  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles(), banks: await keptBanks() });
 } catch (e) {
   console.warn("nothing kept", e);
 }

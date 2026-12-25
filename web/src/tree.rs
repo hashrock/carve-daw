@@ -117,7 +117,7 @@ impl Tree {
 
 /// The number a text starts with, and how many bytes it takes
 /// (juce::CharacterFunctions::readDoubleValue): 0 for none.
-fn read_double(text: &str) -> f64 {
+pub fn read_double(text: &str) -> f64 {
     let t = text.trim_start();
     let (sign, body) = match t.as_bytes().first() {
         Some(b'-') => (-1.0, &t[1..]),
