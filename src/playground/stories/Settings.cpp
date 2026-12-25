@@ -11,6 +11,7 @@
 #include "app/LanguageSettings.h"
 #include "app/SettingsWindow.h"
 #include "app/Shortcuts.h"
+#include "app/TouchSettings.h"
 #include "playground/StandInAudioDevice.h"
 #include "playground/Story.h"
 
@@ -103,6 +104,32 @@ CARVE_STORY ("Windows", "SettingsEditing")
         page->startListening (shortcuts::Command::capture);
         return page;
     });
+}
+
+// The same page on a touch screen, which scrolls whole: on an iPad, and as
+// wide as a phone (whose pencil row goes only in the app, where the window is
+// known to be a phone's).
+CARVE_STORY ("Windows", "SettingsEditingTouch")
+{
+    using namespace carve::app;
+
+    const auto page = [] (touchsettings::Settings settings, int width, int height)
+    {
+        return [settings, width, height]
+        {
+            shortcuts::restoreDefaults();
+            touchsettings::set (settings);
+            auto made = std::make_unique<EditingSettings> (true);
+            made->setSize (width, height);
+            return made;
+        };
+    };
+
+    const touchsettings::Settings changed { touchsettings::PenDrag::draw, touchsettings::Hold::menu, touchsettings::PencilDrag::draw };
+    story.add ("iPad", page ({}, 560, 620));
+    story.add ("iPad, changed", page (changed, 560, 620));
+    story.add ("iPhone width", page ({}, 375, 560));
+    story.add ("iPhone width, changed", page (changed, 375, 560));
 }
 
 // Both pages behind their tabs. The small ones are what is left inside the

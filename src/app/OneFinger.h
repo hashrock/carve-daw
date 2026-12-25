@@ -15,6 +15,7 @@
 #include "GestureTimer.h"
 #include "Haptics.h"
 #include "HoldRing.h"
+#include "TouchSettings.h"
 
 namespace carve::app
 {
@@ -54,8 +55,9 @@ struct FingerEditor
     // right click.
     virtual void fingerErases (const juce::MouseEvent& press) = 0;
 
-    // Held still on empty grid: where is shown, until the finger lifts or
-    // drags, or a second one makes nothing of it.
+    // Held still on empty grid, or on something that is to get a menu: where
+    // is shown, until the finger lifts or drags, or a second one makes nothing
+    // of it.
     virtual void fingerHeld (const juce::MouseEvent& press) = 0;
     virtual void fingerHoldTakenBack() = 0;
 
@@ -70,7 +72,7 @@ struct FingerEditor
 
     virtual Edges edgesFor (Does) const = 0;
 
-    // The finger held on empty grid lifted where it was.
+    // The finger so held lifted where it was: the menu of what is there.
     virtual void fingerMenu (const juce::MouseEvent& press) = 0;
 };
 
@@ -102,7 +104,7 @@ public:
         onlyStops = stoppedTheView;
         pressedAt = now();
         editor->fingerCameDown();
-        edit.press (where.on, editor->selectsWithDrags() ? Does::band : isPencil ? Does::draw : Does::scroll, isPencil);
+        edit.press (where.on, touchsettings::meaningOf (touchsettings::current(), editor->selectsWithDrags(), isPencil), isPencil);
         startTimer (tickMs);
     }
 

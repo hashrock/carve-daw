@@ -19,7 +19,7 @@ namespace carve::app
 //
 // General scrolls where it cannot have the height it needs: an iPad held
 // sideways is shorter than the page. By its bar only, as its controls take
-// the drags. Editing has a list in it that scrolls instead.
+// the drags. Editing scrolls for itself.
 class SettingsPages : public juce::Component
 {
 public:

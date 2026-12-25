@@ -1363,6 +1363,7 @@ target_sources(carve PRIVATE
     src/app/TouchUi.h
     src/app/FirstFingerWait.h
     src/app/FingerEdit.h
+    src/app/TouchSettings.h
     src/app/FingerReach.h
     src/app/HoldRing.h
     src/app/OneFinger.h

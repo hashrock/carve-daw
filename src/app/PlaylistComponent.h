@@ -346,9 +346,10 @@ public:
     // tool is this?" asks this instead, and so does the help bar.
     Tool getEffectiveTool (const juce::ModifierKeys& mods) const
     {
-        // A finger picks a range with the pen too, held first.
+        // A finger may pick a range with the pen, and a pencil draw with the
+        // select tool.
         if (fingerDoes != Does::nothing)
-            return fingerDoes == Does::band ? Tool::select : tool;
+            return fingerDoes == Does::band ? Tool::select : fingerDoes == Does::draw ? Tool::paint : tool;
 
         return selection::isSelectToolOverride (mods) ? Tool::select : tool;
     }
@@ -762,12 +763,13 @@ private:
     void fingerMenu (const juce::MouseEvent&) override;
     void beginRubberBand (const juce::MouseEvent&);
     void showGridMenu (int row, double beat, juce::Rectangle<int> screenArea);
+    void showClipMenu (juce::Rectangle<int> screenArea);
     void tellFinger (const juce::String& news) const  { if (onFingerNews) onFingerNews (news); }
 
     // What the mouse calls under way are, when they are a finger's.
     Does fingerDoes = Does::nothing;
 
-    // The empty bar a finger is held on, outlined.
+    // The clip or the empty bar a finger is held on, outlined.
     juce::Rectangle<float> heldBar;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
