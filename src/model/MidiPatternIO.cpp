@@ -5,6 +5,8 @@
 #include <cmath>
 #include <limits>
 
+#include "voice/Voicebank.h"
+
 namespace carve::model::midiio
 {
 
@@ -18,6 +20,16 @@ namespace
     // one the piano roll cannot grab and the engine never sounds. Comfortably
     // above Note::minLengthBeats, which is the floor the model itself keeps.
     constexpr double minNoteLengthBeats = 1.0 / 64.0;
+
+    // A meta event's text. The format says nothing of its encoding: UTF-8 from
+    // newer programs, Shift_JIS in Japanese files, anything at all in a
+    // broken one. Not MidiMessage::getTextFromTextMetaEvent, which takes the
+    // bytes for UTF-8 unchecked: String::trim, stepping back over bytes that
+    // are not, passes the start of the text and copies a negative length.
+    juce::String textOf (const juce::MidiMessage& message)
+    {
+        return voice::decodeVoicebankText ({ message.getMetaEventData(), (size_t) message.getMetaEventLength() });
+    }
 
     // What a note-on with no note-off gets. A sixteenth is short enough to
     // read as the broken note it came from rather than to drone over the
@@ -284,7 +296,7 @@ std::optional<ImportedSong> readSong (juce::InputStream& stream, const juce::Str
         for (const auto* event : track)
             if (event->message.isTrackNameEvent())
             {
-                trackName = event->message.getTextFromTextMetaEvent().trim();
+                trackName = textOf (event->message).trim();
                 break;
             }
 

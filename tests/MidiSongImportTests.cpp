@@ -209,6 +209,33 @@ TEST_CASE ("A song imported without its tempo keeps the song's", "[model][midi]"
     CHECK (song.getTimeSigChanges().empty());
 }
 
+TEST_CASE ("A track name comes in whatever its encoding", "[model][midi]")
+{
+    const auto nameFrom = [] (const std::string& bytes)
+    {
+        // As the bytes lie in the file: textMetaEvent would write UTF-8.
+        std::string raw { '\xff', '\x03', (char) bytes.size() };
+        raw += bytes;
+
+        juce::MidiMessageSequence track;
+        track.addEvent (juce::MidiMessage (raw.data(), (int) raw.size()));
+        addNotes (track, 1, { { 0.0, 1.0, 60, 100 } });
+
+        const auto imported = readBack ({ track });
+        REQUIRE (imported.has_value());
+        REQUIRE (imported->parts.size() == 1);
+        return imported->parts.front().name;
+    };
+
+    CHECK (nameFrom (" Bass ") == "Bass");
+    CHECK (nameFrom ("\xe3\x83\x94\xe3\x82\xa2\xe3\x83\x8e") == juce::String::fromUTF8 ("\xe3\x83\x94\xe3\x82\xa2\xe3\x83\x8e"));
+    // The same word in Shift_JIS.
+    CHECK (nameFrom ("\x83\x73\x83\x41\x83\x6d") == juce::String::fromUTF8 ("\xe3\x83\x94\xe3\x82\xa2\xe3\x83\x8e"));
+    // Whitespace, then bytes that are neither: juce::String::trim read
+    // before the start of such a text (fuzz/corpus/midi/track-name-not-utf8.mid).
+    CHECK_NOTHROW (nameFrom ("\x0c\x9a\x9a\x94"));
+}
+
 TEST_CASE ("Preparing an import says after each part how many are built", "[model][midi]")
 {
     std::vector<juce::MidiMessageSequence> tracks (3);
