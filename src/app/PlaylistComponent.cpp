@@ -368,12 +368,12 @@ int PlaylistComponent::contentHeight() const
         rowsHeight += rowTotalHeight (row);
 
     // addRowHeight is the band under the last row that holds "+ Generator".
-    return headerHeight() + juce::jmax (rowHeight, rowsHeight) + addRowHeight;
+    return headerHeight() + juce::jmax (rowHeight(), rowsHeight) + addRowHeight;
 }
 
 int PlaylistComponent::rowTotalHeight (int row) const
 {
-    return rowHeight + (isRowExpanded (row) ? automationLaneHeight : 0);
+    return rowHeight() + (isRowExpanded (row) ? automationLaneHeight : 0);
 }
 
 float PlaylistComponent::rowY (int row) const
@@ -409,7 +409,7 @@ int PlaylistComponent::clipRowAt (float y) const
     if (row < 0 || row >= song.getNumGenerators())
         return row;
 
-    return y < rowY (row) + (float) rowHeight ? row : -1;
+    return y < rowY (row) + (float) rowHeight() ? row : -1;
 }
 
 int PlaylistComponent::laneRowAt (float y) const
@@ -418,7 +418,7 @@ int PlaylistComponent::laneRowAt (float y) const
     if (row < 0 || row >= song.getNumGenerators() || ! isRowExpanded (row))
         return -1;
 
-    return y >= rowY (row) + (float) rowHeight ? row : -1;
+    return y >= rowY (row) + (float) rowHeight() ? row : -1;
 }
 
 juce::Viewport* PlaylistComponent::getViewport() const
@@ -547,7 +547,7 @@ void PlaylistComponent::layOutMeters()
     for (int row = 0; row < song.getNumGenerators(); ++row)
     {
         const auto generator = song.getGenerator (row);
-        rows.push_back ({ generator.getId(), (int) rowY (row) - top, rowHeight, rowTotalHeight (row) - rowHeight,
+        rows.push_back ({ generator.getId(), (int) rowY (row) - top, rowHeight(), rowTotalHeight (row) - rowHeight(),
                           labelCellColour (generator), generator.makesSound() });
     }
 
@@ -927,7 +927,7 @@ juce::Rectangle<float> PlaylistComponent::slotBounds (int row, double startBeats
                                                       double lengthBeats) const
 {
     return { beatToX (startBeats), rowY (row) + 2.0f,
-             (float) (lengthBeats * pixelsPerBeat) - 1.0f, (float) rowHeight - 4.0f };
+             (float) (lengthBeats * pixelsPerBeat) - 1.0f, (float) rowHeight() - 4.0f };
 }
 
 std::optional<juce::Rectangle<float>> PlaylistComponent::boundsForClip (int row,

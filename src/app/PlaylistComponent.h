@@ -273,7 +273,7 @@ public:
     void hostViewportResized()
     {
         if (auto* viewport = getViewport())
-            if (const bool isShort = viewport->getHeight() < leastHeightForTallRuler; isShort != shortRuler)
+            if (const bool isShort = viewport->getHeight() < leastHeightForTallRuler(); isShort != shortRuler)
             {
                 closeVolumePopup();   // the rows move
                 shortRuler = isShort;
@@ -335,7 +335,10 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
-    static constexpr int rowHeight = 44;
+    // A phone's row holds a finger's switches under the name rather than beside
+    // it, the column being narrow; elsewhere the rows on screen matter more.
+    static constexpr int wideRowHeight = 44, compactRowHeight = 76;
+    int rowHeight() const  { return compact ? compactRowHeight : wideRowHeight; }
 
     // The band under the last row, which holds the "+ Generator" button.
     static constexpr int addRowHeight = 38;
@@ -355,7 +358,7 @@ private:
     // on-screen keyboard up, a small window -- they get the ruler's extra back.
     static constexpr int shortRulerHeight = forTouch (20, 28);
     static_assert (fullHeaderHeight == toolbarHeight + markerLaneHeight + tallRulerHeight);
-    static constexpr int leastHeightForTallRuler = fullHeaderHeight + 3 * rowHeight + addRowHeight;
+    int leastHeightForTallRuler() const  { return fullHeaderHeight + 3 * rowHeight() + addRowHeight; }
     bool shortRuler = false;
     int rulerHeight() const  { return shortRuler ? shortRulerHeight : tallRulerHeight; }
 
