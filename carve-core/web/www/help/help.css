@@ -17,6 +17,9 @@ article h1 { font-size: 24px; margin: 0 0 12px; }
 article h2 { font-size: 18px; margin: 32px 0 8px; color: var(--accent); text-transform: none; letter-spacing: 0; }
 article h3 { font-size: 15px; margin: 20px 0 4px; color: var(--text); }
 article p, article li { color: var(--text); }
+/* The browser's own link blue and purple are too dark on this background. */
+article a, .help-editor a { color: var(--accent); text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+article a:hover, .help-editor a:hover { text-decoration-color: currentColor; }
 article dt { font-weight: 600; margin-top: 10px; }
 article dd { margin: 0 0 0 1.2em; color: var(--text); }
 article button[data-set] { margin: 2px 0; }
