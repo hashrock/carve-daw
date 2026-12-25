@@ -3,6 +3,7 @@
 // docs/GUIDE.md). It changes nothing itself: `edit` does, and hands the new
 // song back.
 
+import { drawPeaks, fileProps } from "./sounds.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, rowColour } from "./draw.js";
 
 const RULER = 26, ROW = 46, METER = 3, EDGE = 7;
@@ -12,7 +13,7 @@ let LABEL = 132;
 
 export class Playlist {
   // `host`: edit(ops, step), end(), cancel(), seek(beat), choose(row, pattern),
-  // openPattern(row).
+  // openPattern(row), media, pickAudio(row, beat).
   constructor(scroller, host) {
     this.host = host;
     this.song = null;
@@ -88,6 +89,30 @@ export class Playlist {
     this.scroller.scrollLeft = beat * this.zoom - (Math.max(LABEL, x) - LABEL);
   }
 
+  // Seconds into the song, for what is as long as its file: a tempo holds
+  // until the next.
+  #seconds(beat) {
+    let at = 0, bpm = this.song.bpm, out = 0;
+    for (const [start, next] of this.song.tempoChanges) {
+      if (start >= beat) break;
+      out += ((start - at) * 60) / bpm;
+      [at, bpm] = [start, next];
+    }
+    return out + ((beat - at) * 60) / bpm;
+  }
+
+  // The first bar at a beat or after it.
+  barAfter(beat) {
+    const [start, length] = this.#barAt(beat);
+    return beat - start > 1e-6 ? start + length : start;
+  }
+
+  // Where a file is dropped: { row, beat }, the start of the bar.
+  dropAt(e) {
+    const p = this.surface.point(e), hit = this.#hit(p);
+    return { row: hit.row ?? null, beat: this.#barAt(Math.max(0, this.beatAt(Math.max(LABEL, p.x))))[0] };
+  }
+
   beatAt(x) { return (x - LABEL + this.scroller.scrollLeft) / this.zoom; }
   xOf(beat) { return LABEL + beat * this.zoom - this.scroller.scrollLeft; }
 
@@ -115,7 +140,7 @@ export class Playlist {
     const clip = row.clips.findLast((c) => beat >= c.start && beat < c.start + c.length);
     if (!clip) return { zone: "empty", row, beat };
     const right = this.xOf(clip.start + clip.length);
-    const edge = clip.kind === "pattern" && right - x < EDGE && right - this.xOf(clip.start) > EDGE * 3;
+    const edge = clip.kind !== "visual" && right - x < EDGE && right - this.xOf(clip.start) > EDGE * 3;
     return { zone: edge ? "edge" : "clip", row, clip, beat };
   }
 
@@ -127,6 +152,7 @@ export class Playlist {
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
     if (hit.zone === "label") return { scrolls: e.touch, tap: () => this.host.choose(row.id) };
     if (e.right) return this.#erase(p);
+    if (!clip && row.family === "audio") return { scrolls: e.touch, tap: () => this.host.pickAudio(row, this.#barAt(hit.beat)[0]) };
     if (!clip) {
       if (e.touch) return { scrolls: true, tap: () => this.#place(row, hit.beat) };
       return this.#draw(row, hit.beat);
@@ -139,7 +165,7 @@ export class Playlist {
     if (!this.selected.has(clip.id)) this.#select(row, clip);
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
-    return { ...finger, ...(hit.zone === "edge" ? this.#stretch(row, clip) : this.#drag(p, e, clip)) };
+    return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
   }
 
   #select(row, clip) {
@@ -209,9 +235,10 @@ export class Playlist {
       move: (at, { alt, command }) => {
         const to = held.start + this.beatAt(at.x) - beat;
         const by = Math.max(-first, (alt ? to : this.#nearestBar(to)) - held.start);
-        // Copying takes patterns: only they can be made anew.
-        if (command && clips.every(({ clip }) => clip.kind === "pattern")) {
-          const add = clips.map(({ row, clip }) => ({
+        if (command && clips.every(({ clip }) => clip.kind !== "visual")) {
+          const add = clips.map(({ row, clip }) => clip.kind === "audio" ? {
+            id: copies.get(clip.id), generatorId: row.id, ...fileProps(clip.key), start: clip.start + by, length: clip.seconds, ...(clip.offset && { offset: clip.offset }),
+          } : ({
             id: copies.get(clip.id), generatorId: row.id, patternId: clip.pattern, start: clip.start + by,
             ...(clip.own && { length: clip.length }), ...(clip.offset && { offset: clip.offset }), ...(clip.transpose && { transpose: clip.transpose }),
           }));
@@ -246,6 +273,20 @@ export class Playlist {
           { op: "pattern", generator: row.id, id: clip.pattern, set: { lengthBeats: length } },
           { op: "clips", change: same.map((c) => [c.id, { length }]) },
         ], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // An audio clip's end: as far as its file goes.
+  #trim(clip) {
+    const step = newId(), whole = this.host.media.get(clip.key)?.seconds ?? Infinity;
+    return {
+      move: (at, { alt }) => {
+        const beat = this.beatAt(at.x), end = alt ? beat : this.#nearestBar(beat);
+        const length = Math.min(whole - clip.offset, Math.max(0.1, this.#seconds(end) - this.#seconds(clip.start)));
+        this.host.edit([{ op: "clips", change: [[clip.id, { length }]] }], step);
       },
       up: () => this.host.end(),
       cancel: () => this.host.cancel(),
@@ -306,7 +347,7 @@ export class Playlist {
       if (y > h || y + ROW < RULER) return;
       g.fillStyle = C.row;
       g.fillRect(0, y + ROW - 1, w, 1);
-      const silent = row.mute || (anySolo && !row.solo) || row.problems.some((p) => p !== "importedTable");
+      const silent = row.mute || (anySolo && !row.solo) || row.problems.some((p) => p !== "importedTable" && !(p === "files" && row.partly));
       for (const clip of row.clips)
         if (clip.start + clip.length >= from && clip.start <= to) this.#clip(g, row, clip, i, y, silent, w);
     });
@@ -350,6 +391,11 @@ export class Playlist {
     const name = width > 26 && clip.name;
     const pattern = row.patterns[clip.pattern];
     if (pattern) this.#notes(g, clip, pattern, i, x, y + (name ? 14 : 3), height - (name ? 17 : 6), w);
+    const sound = clip.kind === "audio" && this.host.media.get(clip.key);
+    if (sound) {
+      const began = this.#seconds(clip.start) - clip.offset, from = Math.max(x, LABEL), to = Math.min(x + width, w);
+      drawPeaks(g, sound, (px) => this.#seconds(this.beatAt(px)) - began, from, to, y + (name ? 14 : 3), height - (name ? 17 : 6), rowColour(i, 0.95));
+    }
     if (name) {
       g.fillStyle = chosen ? C.white : C.ink;
       g.font = `10px ${FONT}`;

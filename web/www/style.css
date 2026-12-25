@@ -27,13 +27,17 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #problems { padding: 6px 12px; background: #35302a; border-bottom: 1px solid var(--line); }
 #problems summary { cursor: pointer; }
 #problems ul { margin: 6px 0 2px; padding-left: 20px; color: var(--dim); max-height: 30vh; overflow: auto; }
+#missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: #35302a; border-bottom: 1px solid var(--line); }
+#missing span:first-child { margin-right: auto; }
+#missing .button { height: 28px; }
 .surface { flex: 1; min-height: 0; overflow: auto; position: relative; touch-action: pan-x pan-y; }
 .surface canvas { position: sticky; top: 0; left: 0; display: block; }
 .surface .space { position: absolute; top: 0; left: 0; pointer-events: none; }
 #welcome { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: var(--dim); }
 [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #tabs { display: flex; gap: 4px; padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--line); }
-#tabs button { height: 28px; }
+#tabs button, #tabs select { height: 28px; }
+#tabs select { margin-left: auto; }
 .lower { flex: 1.3; min-height: 0; }
 #editor { display: flex; flex-direction: column; }
 #editor .bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--panel); overflow-x: auto; }
@@ -54,6 +58,18 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .plugin .body { overflow-x: auto; padding: 0 6px 6px; }
 .plugin p { margin: 0; padding: 0 10px 10px; color: var(--dim); }
 .plugin.off .body { opacity: 0.45; }
+.sounds { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
+.sound { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sound button, .sound select { height: 28px; padding: 0 9px; }
+.sound select { max-width: 220px; }
+.sound .file { width: 170px; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.sound .missing { border-color: #e7a24a; color: #e7a24a; }
+.sound label { color: var(--dim); white-space: nowrap; }
+.sound input[type="number"] { width: 52px; height: 26px; background: #101013; color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+.sound label span { display: inline-block; min-width: 28px; }
+.sound .slider { width: 90px; }
+.sounds .choose { align-self: flex-start; }
+.wave { width: 100%; height: 90px; border-radius: 4px; touch-action: none; cursor: pointer; }
 /* What /play/layout.js and controls.js draw. */
 .layout-title { color: #e0a24f; font-weight: bold; font-size: 14px; line-height: 26px; white-space: nowrap; }
 .layout-label { text-align: center; line-height: 15px; white-space: nowrap; pointer-events: none; }

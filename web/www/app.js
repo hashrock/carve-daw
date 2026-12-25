@@ -8,8 +8,11 @@ import { GeneratorPanel } from "./generator.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
-import { keep, kept } from "./store.js";
+import { Media, isFont, isSound, nameOf, wanted } from "./media.js";
+import { fileProps, playsFiles, useFile } from "./sounds.js";
+import { forgetFiles, keep, keepFile, kept, keptFiles } from "./store.js";
 import { words } from "./words.js";
+import { unzip, zip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
 const decode = (bytes) => new TextDecoder().decode(bytes);
@@ -24,6 +27,7 @@ let state = { beat: 0, playing: false };
 let looping = false; // the app's, too, is off when a song opens
 let audio = null; // { context, player, node }, once something has played
 let row = null; // the chosen row's id
+const media = new Media(() => engine);
 const patterns = new Map(); // the pattern each row last worked on
 let focus = "playlist"; // whose keys the keyboard's are
 
@@ -39,6 +43,8 @@ const host = {
   },
   sound, lyric: askLyric,
   song: () => song,
+  media, pick, use,
+  pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
   rate: () => audio?.context.sampleRate ?? 48000,
   // A strip's knobs; a bus has no row to choose.
   openStrip: (of, atEnd) => {
@@ -62,7 +68,9 @@ function say(message) {
 
 // ---------------------------------------------------------------- the song
 
-async function open(name, bytes, unsaved = false) {
+// `files`: [{ path, blob }] that came with it; `held`: [[key, blob]] it had
+// when last open here.
+async function open(name, bytes, { unsaved = false, files = [], held = [] } = {}) {
   try {
     engine ??= new Engine(await wasm);
     if (!engine.openDocument(bytes)) throw new Error(decode(engine.error()));
@@ -73,6 +81,9 @@ async function open(name, bytes, unsaved = false) {
   if (!unsaved) engine.markSaved();
   fileName = name;
   neverSaved = unsaved;
+  media.clear();
+  if (!held.length) await forgetFiles().catch((e) => console.warn("files kept", e));
+  await Promise.all(held.map(([key, blob]) => media.add(key, blob).catch((e) => console.warn(key, e))));
   patterns.clear();
   looping = false;
   $("welcome").hidden = true;
@@ -80,14 +91,23 @@ async function open(name, bytes, unsaved = false) {
   refresh(true);
   choose(song.rows.find((r) => r.patternOrder.length)?.id ?? null);
   show({ beat: 0, playing: false, peaks: [] });
-  for (const id of ["play", "start", "loop", "save", "export", ...Object.keys(panels)]) $(id).disabled = false;
+  for (const id of ["play", "start", "loop", "save", "export", "add-track", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
+  if (files.length) await give(files);
   return true;
 }
 
 // Reads the document again, after anything changed it.
 function refresh(isNew = false) {
   song = JSON.parse(decode(engine.view()));
+  // The wasm that draws has none of the files: whether they are here is
+  // known here.
+  const gone = new Set([...wanted(song)].filter(([key]) => !media.has(key)).flatMap(([, w]) => [...w.rows]));
+  for (const r of song.rows) {
+    r.problems = r.problems.filter((p) => p !== "files" || gone.has(r.id));
+    // It plays what it has.
+    r.partly = [...r.sounds, ...r.clips].some((s) => media.has(s.key));
+  }
   playlist.setSong(song, isNew);
   showProblems();
   showRow();
@@ -104,7 +124,7 @@ function showStatus() {
   const unsaved = status.unsaved || neverSaved;
   $("undo").disabled = !status.canUndo;
   $("redo").disabled = !status.canRedo;
-  const title = song.name || fileName.replace(/\.carve$/, "");
+  const title = song.name || stem();
   $("name").textContent = `${title}${unsaved ? " *" : ""}`;
   document.title = `${title}${unsaved ? " *" : ""} – Carve`;
   $("loop").disabled = !song.loop;
@@ -161,8 +181,35 @@ function download(bytes, type, name) {
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
-function save() {
-  download(engine.file(), "application/octet-stream", fileName);
+const stem = () => fileName.replace(/\.(carve|zip)$/i, "");
+
+// Each file's place in the packed song, as the app gives them
+// (SongBundle.cpp): one name apart from another by a number.
+function placesFor(keys) {
+  const taken = new Set(), places = {};
+  for (const key of keys) {
+    const name = nameOf(key), dot = name.lastIndexOf("."), cut = dot > 0 ? dot : name.length;
+    let free = name;
+    for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${name.slice(0, cut)} ${n}${name.slice(cut)}`;
+    taken.add(free.toLowerCase());
+    places[key] = `Media/${free}`;
+  }
+  return places;
+}
+
+// A song that names files by where they are on somebody's disk is saved as it
+// came. One with files that have no such place goes with them, as a zip.
+async function save() {
+  const keys = [...wanted(song).keys()];
+  if (keys.some((key) => media.has(key) && fileProps(key).relPath)) {
+    const places = placesFor(keys), folder = stem().replace(/[/\\:*?"<>|]/g, "_") || "Song";
+    try {
+      const files = await Promise.all(keys.filter((k) => media.has(k)).map(async (k) => [`${folder}/${places[k]}`, new Uint8Array(await media.get(k).blob.arrayBuffer())]));
+      download(zip([[`${folder}/${folder}.carve`, engine.packed(encode(JSON.stringify(places)))], ...files]), "application/zip", `${folder}.zip`);
+    } catch (e) {
+      return say(words.cannotRead(fileName, e.message));
+    }
+  } else download(engine.file(), "application/octet-stream", `${stem()}.carve`);
   engine.markSaved();
   neverSaved = false;
   showStatus();
@@ -183,21 +230,168 @@ async function exportWav() {
   exporting = new Worker("export.js", { type: "module" });
   $("export").textContent = words.exporting;
   $("export").setAttribute("aria-busy", "true");
-  const name = fileName.replace(/\.carve$/, "") + ".wav";
+  const name = `${stem()}.wav`;
   exporting.onmessage = ({ data }) => {
     if (data.file) download(data.file, "audio/wav", name);
     done(data.error && words.cannotExport(data.error));
   };
   exporting.onerror = (e) => done(words.cannotExport(e.message));
-  exporting.postMessage({ module: await wasm, song: engine.file(), rate: audio?.context.sampleRate ?? 44100 });
+  exporting.postMessage({ module: await wasm, song: engine.file(), files: [...wanted(song).keys()].filter((k) => media.has(k)).map((k) => media.message(k)), rate: audio?.context.sampleRate ?? 44100 });
 }
 
 function showProblems() {
-  const silent = [...new Set(song.rows.flatMap((r) => r.problems.map((p) => `${r.name}: ${words.problems[p]}`)))];
+  const names = [...new Set([...wanted(song)].filter(([key]) => !media.has(key)).map(([, w]) => w.name))];
+  $("missing").hidden = !names.length;
+  $("missing-text").textContent = words.missing(names.length > 4 ? `${names.slice(0, 3).join(", ")} … (${names.length})` : names.join(", "));
+  const silent = [...new Set(song.rows.flatMap((r) => r.problems.filter((p) => p !== "files").map((p) => `${r.name}: ${words.problems[p]}`)))];
   const others = [...new Set(song.otherProblems)].map((p) => words.problems[p]);
   $("problems").hidden = silent.length + others.length === 0;
   $("problems-title").textContent = silent.length ? words.silent : words.effects;
   $("problems-list").replaceChildren(...[...silent, ...others].map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+}
+
+// ---------------------------------------------------------------- its files
+
+// Reads a file as the one the song calls `key`, for the page, the player and
+// the browser's own copy.
+async function hold(key, blob) {
+  await media.add(key, blob);
+  if (audio) send({ type: "file", ...media.message(key) });
+  keepFile(key, blob).catch((e) => say(words.notKept(e.message)));
+}
+
+// Files looked through for the ones the song misses; how many were found.
+async function give(files) {
+  const found = [...media.match(song, files)];
+  const results = await Promise.allSettled(found.map(([key, blob]) => hold(key, blob)));
+  heardAnew();
+  const failed = results.findIndex((r) => r.status === "rejected");
+  say(failed >= 0 ? words.cannotRead(nameOf(found[failed][0]), results[failed].reason.message) : null);
+  return found.length;
+}
+
+// The song has not changed, but what it sounds like has.
+function heardAnew() {
+  refresh();
+  if (audio) sendSong("update");
+}
+
+// A new file's name in the song: its place in the packed one.
+async function bring(blob, name) {
+  const taken = new Set([...wanted(song).keys(), ...media.held.keys()].map((k) => k.toLowerCase()));
+  const dot = name.lastIndexOf("."), cut = dot > 0 ? dot : name.length;
+  let key = `Media/${name}`;
+  for (let n = 2; taken.has(key.toLowerCase()); n++) key = `Media/${name.slice(0, cut)} ${n}${name.slice(cut)}`;
+  await hold(key, blob);
+  return key;
+}
+
+async function bringEach(files, act) {
+  for (const file of files)
+    try {
+      act(await bring(file, file.name), file.name);
+    } catch (e) {
+      say(words.cannotRead(file.name, e.message));
+    }
+}
+
+// Files for a row's instrument. One that takes one takes the first.
+async function use(r, files, index) {
+  await bringEach(r.type === "drum-sampler" && index === undefined ? files : files.slice(0, 1), (key, name) => {
+    const now = song.rows.find((other) => other.id === r.id);
+    if (now) edit(useFile(now, key, name, media.get(key), song, index));
+  });
+}
+
+// Sounds as clips, one after another from `beat`: on an audio row, or on a
+// new one.
+async function place(files, r, beat) {
+  const step = newId(), ops = [];
+  let id = r?.family === "audio" && r.type === "audio" ? r.id : null, at = beat;
+  await bringEach(files, (key, name) => {
+    if (!id) {
+      id = newId();
+      ops.push({ op: "addGenerator", id, name: name.replace(/\.[^.]*$/, ""), kind: "audio" });
+    }
+    const clip = newId(), { seconds } = media.get(key);
+    ops.push({ op: "clips", add: [{ id: clip, generatorId: id, ...fileProps(key), start: at, length: seconds }] });
+    edit(ops, step);
+    const placed = song.rows.find((other) => other.id === id)?.clips.find((c) => c.id === clip);
+    if (placed) at = playlist.barAfter(placed.start + placed.length);
+  });
+  end();
+  if (id) choose(id);
+}
+
+let picked = null;
+function pick(accept, multiple, done) {
+  picked = done;
+  Object.assign($("pick"), { accept, multiple, value: "" });
+  $("pick").click();
+}
+$("pick").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  if (files.length) picked?.(files);
+});
+
+// What was dropped, folders looked into.
+async function dropped(transfer) {
+  const out = [];
+  const walk = async (entry, path) => {
+    if (entry.isFile) out.push({ path: path + entry.name, blob: await new Promise((yes, no) => entry.file(yes, no)) });
+    else {
+      const reader = entry.createReader();
+      // It hands out a hundred at a time.
+      for (let some; (some = await new Promise((yes, no) => reader.readEntries(yes, no))).length; ) for (const e of some) await walk(e, `${path}${entry.name}/`);
+    }
+  };
+  const entries = [...(transfer.items ?? [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return [...transfer.files].map((f) => ({ path: f.name, blob: f }));
+  for (const entry of entries) await walk(entry, "");
+  return out;
+}
+
+async function takeDrop(e) {
+  const where = song && e.target.closest?.("#playlist") ? playlist.dropAt(e) : null;
+  let files;
+  try {
+    files = await dropped(e.dataTransfer);
+  } catch (error) {
+    return say(words.cannotRead("", error.message));
+  }
+  const songFile = files.find((f) => /\.(carve|zip)$/i.test(f.path));
+  if (songFile) return openFile(songFile.blob, files.filter((f) => f !== songFile));
+  if (!song || !files.length || (await give(files))) return;
+  const blobs = files.map((f) => f.blob), r = where?.row;
+  if (r && playsFiles(r.type)) {
+    const fit = blobs.filter((b) => (r.type === "soundfont" ? isFont : isSound)(b.name));
+    if (fit.length) return use(r, fit);
+  }
+  const sounds = blobs.filter((b) => isSound(b.name));
+  if (sounds.length) return place(sounds, r, where?.beat ?? 0);
+  say(words.noneMatched);
+}
+
+// ---------------------------------------------------------------- tracks
+
+// What a new one can be: the app's names and order (GeneratorController.cpp).
+const TRACKS = [
+  ["internal-synth", "Slate Synth"], ["wavetable", "Wavetable Synth"], ["piano", "Modelled Piano"], ["electric-bass", "Electric Bass"], ["bass-model", "Modelled Bass"],
+  ["drum-synth", "Drum Synth"], ["acoustic-drums", "Acoustic Drums"], ["drum-sampler", "Drum Sampler"], ["gabber-kick", "Kick Designer"], ["vocal-model", "Modelled Voice (JP)"],
+  ["sampler", "Sampler"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"], ["audio", "Audio"],
+];
+function addTrack(kind) {
+  const [, name] = TRACKS.find(([type]) => type === kind);
+  const taken = new Set(song.rows.map((r) => r.name));
+  let n = 1;
+  while (taken.has(`${name} ${n}`)) n++;
+  const id = newId();
+  const ops = [{ op: "addGenerator", id, name: `${name} ${n}`, kind }];
+  if (kind !== "audio") ops.push({ op: "addPattern", generator: id, id: newId(), set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } });
+  edit(ops);
+  choose(id);
+  if (playsFiles(kind)) showPanel("generator");
+  $("playlist").scrollTop = $("playlist").scrollHeight;
 }
 
 // ---------------------------------------------------------------- the piano roll
@@ -332,6 +526,10 @@ async function wake() {
 const send = (message) => audio.player.postMessage(message);
 
 function sendSong(type) {
+  if (type === "open") {
+    send({ type: "forget" });
+    for (const key of media.held.keys()) send({ type: "file", ...media.message(key) });
+  }
   send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? song.loop : null, end: song.length });
 }
 
@@ -417,25 +615,55 @@ for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).aria
 $("open-label").textContent = words.open;
 $("save").textContent = words.save;
 $("samples").options[0].textContent = words.samples;
+$("samples").options[1].textContent = words.newSong;
 $("welcome").textContent = words.welcome;
 for (const option of $("grid").options) if (option.value === "bar") option.textContent = words.bar;
 show({ beat: 0, playing: false, peaks: [] });
 
-async function openFile(file) {
+async function openFile(file, files = []) {
   if (!file) return;
   // Asked only when there is something to lose.
   if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
-  if (await open(file.name, new Uint8Array(await file.arrayBuffer()))) keepSong();
+  let bytes;
+  try {
+    if (/\.zip$/i.test(file.name)) {
+      const packed = await unzip(file);
+      const songs = packed.filter((f) => /\.carve$/i.test(f.path) && !f.path.startsWith("__MACOSX/"));
+      if (!songs.length) throw new Error(words.noSongInZip);
+      bytes = await songs[0].bytes();
+      const rest = packed.filter((f) => isSound(f.path) || isFont(f.path));
+      files = [...files, ...(await Promise.all(rest.map(async (f) => ({ path: f.path, blob: new Blob([await f.bytes()]) }))))];
+    } else bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (e) {
+    return say(words.cannotOpen(file.name, e.message));
+  }
+  if (await open(file.name, bytes, { files })) keepSong();
 }
 $("file").addEventListener("change", (e) => {
   const file = e.target.files[0];
   e.target.value = ""; // the same file can be opened again
   openFile(file);
 });
+for (const id of ["give", "give-folder"])
+  $(id).addEventListener("change", async (e) => {
+    const files = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, blob: f }));
+    e.target.value = "";
+    if (files.length && !(await give(files))) say(words.noneMatched);
+  });
+$("give-label").textContent = words.giveFiles;
+$("give-folder-label").textContent = words.giveFolder;
+$("add-track").append(new Option(words.addTrack, ""), ...TRACKS.map(([type, name]) => new Option(name, type)));
+$("add-track").addEventListener("change", (e) => {
+  const kind = e.target.value;
+  e.target.value = "";
+  e.target.blur();
+  if (kind) addTrack(kind);
+});
 $("samples").addEventListener("change", async (e) => {
   const name = e.target.value;
   e.target.selectedIndex = 0;
   e.target.blur(); // the space bar plays again
+  if (name === "new") return openFile(new File([`<SONG name="" tempo="120"><GENERATORS/><PLAYLIST/></SONG>`], `${words.untitled}.carve`));
   const response = await fetch(`songs/${name}`);
   if (!response.ok) return say(words.cannotOpen(name, response.statusText));
   openFile(new File([await response.blob()], name));
@@ -443,7 +671,7 @@ $("samples").addEventListener("change", async (e) => {
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
-  openFile(e.dataTransfer.files[0]);
+  takeDrop(e);
 });
 
 const actions = {
@@ -503,7 +731,7 @@ document.addEventListener("visibilitychange", () => {
 // The song there was when the page was last open.
 try {
   const last = await kept();
-  if (last && !song) await open(last.name, last.file, last.unsaved);
+  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles() });
 } catch (e) {
   console.warn("nothing kept", e);
 }

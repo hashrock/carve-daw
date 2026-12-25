@@ -29,9 +29,10 @@ export function wav(samples, rate) {
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
-  self.onmessage = ({ data: { module, song, rate } }) => {
+  self.onmessage = ({ data: { module, song, files, rate } }) => {
     const engine = new Engine(module);
     engine.start(rate);
+    for (const f of files) engine.giveFile(f.key, f);
     const samples = engine.open(song) && engine.export(rate);
     if (!samples) return self.postMessage({ error: new TextDecoder().decode(engine.error()) });
     const file = wav(samples, rate);

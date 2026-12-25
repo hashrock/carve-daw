@@ -9,13 +9,15 @@
 ./run.sh --web-app --once     # ビルドだけ
 ```
 
-## できること (段階 3 まで)
+## できること (段階 4 まで)
 
 - `.carve` を開く (「開く」、ドロップ、見本の曲)、保存する (ダウンロード)。知らない要素や、鳴らせないトラックの設定も、そのまま残す
 - 再生・停止・位置の移動 (ルーラー)・ループ範囲。再生したまま編集できる
 - Playlist: クリップを置く・動かす・複製・消す・Pattern の長さを変える、ミュートとソロ、拡大 (ピンチ、Ctrl / Cmd + ホイール)
 - Piano Roll: ノートを足す・動かす・伸ばす・複製・消す、ベロシティ、歌詞、Pattern の追加と複製
 - Generator: 音源とエフェクトのつまみ、プリセット、エフェクトの追加・並べ替え・オンオフ、サイドチェイン。絵はアプリと同じ配置
+- 音のファイル: Sampler・Drum Sampler・SF2・Break Slicer・オーディオクリップ。ファイルは見る人が選ぶ (ボタン、フォルダー、ドロップ)。名前で探すので、`.carve` に書かれた場所と違ってよい
+- トラックの追加と削除、新しい曲
 - Mixer: 音量・パン・ミュート・ソロ・センド・グループ・リターン・マスター、レベルメーター
 - WAV の書き出し (24 bit)
 - 取り消しとやり直し (200 回)。1 回のドラッグは 1 回で戻る
@@ -33,9 +35,9 @@
 | グリッドを無視 | Alt | — |
 | 範囲を選ぶ (Piano Roll) | Shift + ドラッグ | — |
 
-まだないもの: ノートとクリップのコピー・貼り付け、ピッチ曲線、テンポとループ範囲の編集、トラックの追加、オートメーションの編集、マスタリングのエフェクトの追加 (入っているものは動かせる)。
+まだないもの: ノートとクリップのコピー・貼り付け、ピッチ曲線、テンポとループ範囲の編集、トラックの並べ替え、オーディオクリップの頭を削る、Break の切り分けを 1 か所ずつ動かす、オートメーションの編集、マスタリングのエフェクトの追加 (入っているものは動かせる)。
 
-鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、ファイルの要る音源 (Sampler、Drum Kit、SF2、SFZ、Break、オーディオクリップ)、UTAU、英語の歌、LFO を割り当てたトラック。
+鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、SFZ、UTAU、英語の歌、LFO を割り当てたトラック。
 
 ## 作り
 
@@ -46,6 +48,7 @@
 | `src/tempo.rs` | 拍・秒・小節 | `TempoSequence.cpp`、`SongTempo.cpp` |
 | `src/clips.rs` | 配置を MIDI にする | `ClipContent.cpp`、`TriggerContent.cpp`、`CoreSong.cpp` |
 | `src/convert.rs` | carve-core に渡す曲 | `CoreSong.cpp` |
+| `src/files.rs` | 渡されたファイルを carve-core に貸す、オーディオクリップの再生、WAV と AIFF の読み込み | `CoreRender.cpp` の `lendAudio` など |
 | `src/live.rs` | 再生中に読むつまみの値、歌の計画 | `CoreRender.cpp` の `bind` |
 | `src/document.rs` | 編集・取り消し・未保存の判定 | — |
 | `src/view.rs` | 画面が描く JSON | — |
@@ -53,6 +56,10 @@
 | `www/` | 画面、Worker (`player.js`)、AudioWorklet (`worklet.js`) | — |
 
 wasm は 2 つ動く。ページの側は曲を編集して描くため、Worker の側は鳴らすため。Worker は約 85 ms 先まで音を作って AudioWorklet に渡す。編集のたびに曲を組み直しても、その間に音が途切れない。SharedArrayBuffer は使わない (要るヘッダーを GitHub Pages が付けられない)。
+
+ファイルは `www/media.js` が読み、ページと Worker の両方が持つ。WAV と AIFF はアプリと同じ値になるように自分で読み、ほかの形式 (MP3、FLAC など) はブラウザーに任せる。形式とブラウザーによっては、アプリとわずかに違う音になる。
+
+保存は、足したファイルがある曲だけ zip になる。中身はアプリの「曲とファイルをまとめる」と同じ並びで、展開した `.carve` をアプリで開ける。アプリで作った曲は、元のファイルの場所を書いたままの `.carve` で保存する。
 
 つまみの絵は、ヘルプのページと同じもの (`carve-core/web/www` の `layout.js` と `generators.json`) を使う。`serve.py` が `/play/` として配るので、写しは作らない。公開するときは、同じ場所に置く必要がある。
 
@@ -66,4 +73,4 @@ scripts/web-app.sh --once && node web/check.mjs
 scripts/check-web-song.sh     # アプリと比べる。build/carve-render が要る
 ```
 
-同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。
+同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。ファイルを使う曲は `examples/files_song.rs` がその場で作る (音はリポジトリに入れない)。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。

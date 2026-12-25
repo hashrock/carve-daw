@@ -163,12 +163,11 @@ impl App {
         let live = Box::new(LiveTable::to_render(&self.live.files));
         let mut converted = convert::convert(&song.tree, rate, &live)?;
         // To a second past the last placement, as the app does. carve-core
-        // counts from the last clip with something in it: ask for more, and
-        // cut.
+        // counts from the last event: ask for more, and cut.
         let tempo = tempo::Tempo::of(&song.tree);
         let end = tempo.to_seconds(view::length(&song.tree, &tempo));
-        let clips = converted.song.tracks.iter().filter(|t| !t.mute).flat_map(|t| &t.clips).filter(|c| !c.midi.is_empty());
-        let last = clips.map(|c| tempo.to_seconds(c.start + c.length)).fold(0.0, f64::max);
+        let clips = converted.song.tracks.iter().filter(|t| !t.mute).flat_map(|t| &t.clips);
+        let last = clips.flat_map(|c| c.midi.iter().map(|(beat, _)| tempo.to_seconds(c.start + beat))).fold(0.0, f64::max);
         files::host_clips(&mut converted.song, rate, &live.files);
         converted.song.tail = (end - last).max(0.0) + EXPORT_TAIL + 0.1;
         let host = live.host();
@@ -467,6 +466,20 @@ pub extern "C" fn wa_audio_len() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A last clip with nothing at its end, and a song of nothing but a file.
+    #[test]
+    fn an_export_goes_on_to_a_second_past_the_last_placement() {
+        let mut app = App::new(48000.0);
+        app.files().give_sound("a", carve_core::audio_clip::AudioFile { rate: 48000.0, channels: vec![vec![0.5; 96000]] });
+        let notes = r#"<GENERATOR id="g" type="piano"><PATTERNS><PATTERN id="p" lengthBeats="8"><NOTE start="0.25" length="0.25" pitch="60" velocity="100"/></PATTERN></PATTERNS></GENERATOR>"#;
+        let clip = r#"<CLIP id="c" generatorId="g" patternId="p" start="0"/>"#;
+        let audio = r#"<AUDIOCLIP id="x" generatorId="a" file="a" start="10" length="1.5"/>"#;
+        for (clips, seconds) in [(clip.to_string(), 4.0), (audio.into(), 6.5), (format!("{clip}{audio}"), 6.5)] {
+            app.open(&format!(r#"<SONG tempo="120"><GENERATORS>{notes}<GENERATOR id="a" type="audio"/></GENERATORS><PLAYLIST>{clips}</PLAYLIST></SONG>"#)).unwrap();
+            assert_eq!(app.export(48000.0).unwrap().len(), ((seconds + 1.0) * 96000.0) as usize, "{clips}");
+        }
+    }
 
     /// Turning a singer's knob plans every note again, and there is room for only
     /// so many plans. None may go

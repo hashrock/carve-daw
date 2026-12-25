@@ -10,9 +10,10 @@
 </head>
 <body>
 <header>
-  <label class="button"><input id="file" type="file" accept=".carve"><span id="open-label"></span></label>
+  <label class="button"><input id="file" type="file" accept=".carve,.zip"><span id="open-label"></span></label>
   <select id="samples">
     <option value=""></option>
+    <option value="new"></option>
     <option value="upstream.carve">Upstream</option>
     <option value="beyond-dusk.carve">Beyond Dusk</option>
   </select>
@@ -28,6 +29,10 @@
 </header>
 <p id="message" role="alert" hidden></p>
 <details id="problems" hidden><summary id="problems-title"></summary><ul id="problems-list"></ul></details>
+<div id="missing" hidden><span id="missing-text"></span>
+  <label class="button"><input id="give" type="file" multiple><span id="give-label"></span></label>
+  <label class="button"><input id="give-folder" type="file" webkitdirectory><span id="give-folder-label"></span></label>
+</div>
 <main id="playlist" class="surface">
   <canvas></canvas>
   <div class="space"></div>
@@ -37,6 +42,7 @@
   <button id="edit" aria-pressed="false" disabled>Piano Roll</button>
   <button id="generator" aria-pressed="false" disabled>Generator</button>
   <button id="mixer" aria-pressed="false" disabled>Mixer</button>
+  <select id="add-track" disabled></select>
 </nav>
 <section id="generator-panel" class="lower" hidden></section>
 <section id="mixer-panel" class="lower" hidden></section>
@@ -58,5 +64,6 @@
     <input id="lyric" autocomplete="off" hidden>
   </div>
 </section>
+<input id="pick" type="file" hidden>
 </body>
 </html>

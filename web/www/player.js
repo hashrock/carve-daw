@@ -27,7 +27,9 @@ export class Player {
   receive(m) {
     const e = this.engine;
     let ok = true;
-    if (m.type === "open" || m.type === "update") {
+    if (m.type === "forget") e.forgetFiles();
+    else if (m.type === "file") ok = e.giveFile(m.key, m);
+    else if (m.type === "open" || m.type === "update") {
       ok = m.type === "open" ? e.open(m.song) : e.update(m.song);
       if (ok) {
         this.rows = m.rows;

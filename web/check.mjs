@@ -3,7 +3,7 @@
 // song, and exported; the song played by the page's own player and worklet
 // (www/player.js, www/worklet.js) sounds, moves, stops, seeks, loops, ends and
 // goes on through an edit; a file that is no song is refused and leaves the
-// open one as it was.
+// open one as it was; a song plays the files it is given, and only those.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -152,6 +152,53 @@ const file = new DataView(wav(Float32Array.of(0, 1, -1, 0.5), RATE));
 check(file.byteLength === 56 && file.getUint32(24, true) === RATE && file.getUint32(40, true) === 12, "the WAV's header");
 const sample = (i) => (file.getInt8(46 + i * 3) << 16) | file.getUint16(44 + i * 3, true);
 check([0, 1, 2, 3].map(sample).join() === "0,8388607,-8388607,4194304", `the WAV's samples: ${[0, 1, 2, 3].map(sample)}`);
+
+// Files: read, given, played, packed with the song and found again.
+const tone = Float32Array.from({ length: RATE * 2 }, (_, i) => 0.5 * Math.sin((i >> 1) * 0.05));
+const toneFile = new Uint8Array(wav(tone, RATE));
+const heardAs = reader.readSound(toneFile);
+check(heardAs?.rate === RATE && heardAs.channels.length === 2 && heardAs.channels[0].every((v, i) => Math.abs(v - tone[i * 2]) < 1e-6), "a WAV written is not the WAV read");
+check(reader.readSound(encode("no sound at all")) === null, "anything is a sound");
+send({ type: "stop" });
+run(4); // what the songs before leave sounding
+const row1 = (id, type, inside) => `<GENERATOR id="${id}" type="${type}">${inside}<PATTERNS><PATTERN id="p${id}" lengthBeats="4"><NOTE start="0" length="2" pitch="60" velocity="100"/></PATTERN></PATTERNS></GENERATOR>`;
+const clipOf = (id) => `<CLIP id="c${id}" generatorId="${id}" patternId="p${id}" start="0"/>`;
+const used = '<SOUNDS><SOUND file="/of somebody/t.wav"/></SOUNDS>';
+const fileSong = (rows) => encode(`<SONG tempo="120"><GENERATORS>${rows.map((r) => r[0]).join("")}</GENERATORS><PLAYLIST>${rows.map((r) => r[1]).join("")}</PLAYLIST></SONG>`);
+const { Media, wanted } = await import("./www/media.js");
+const media = new Media(() => reader);
+for (const [what, ...song] of [
+  ["a sampler", row1("a", "sampler", used), clipOf("a")],
+  ["a break", row1("a", "break", used + '<SLICES><SLICE start="0"/></SLICES>').replace('pitch="60"', 'pitch="36"'), clipOf("a")],
+  ["an audio clip", '<GENERATOR id="a" type="audio"/>', '<AUDIOCLIP id="x" generatorId="a" file="/of somebody/t.wav" start="0" length="1"/>'],
+]) {
+  const text = fileSong([song]);
+  check(reader.openDocument(text), decode(reader.error()));
+  check(view().rows[0].problems.join() === "files" && [...wanted(view()).keys()].join() === "/of somebody/t.wav", `${what}: does not ask for its file`);
+  media.clear();
+  const found = media.match(view(), [{ path: "x/other.wav", blob: null }, { path: "x/T.wav", blob: new Blob([toneFile]) }]);
+  for (const [key, blob] of found) await media.add(key, blob);
+  // Before the file, and after it, as the page's own player hears it.
+  send({ type: "forget" });
+  send({ type: "open", song: text, rows: [encode("a")], loop: null, end: 4 });
+  settle();
+  send({ type: "play" });
+  check(peak(run(0.3)) === 0, `${what}: sounds without its file`);
+  for (const key of media.held.keys()) send({ type: "file", ...media.message(key) });
+  send({ type: "seek", beat: 0 });
+  send({ type: "update", song: text, rows: [encode("a")], loop: null, end: 4 });
+  check(peak(run(0.4)) > 0.05, `${what}: silent with its file`);
+  send({ type: "stop" });
+  run(0.3);
+  // Standing still, a clip under the playhead must not go on.
+  check(peak(run(0.3)) < 1e-3, `${what}: sounds on when stopped`);
+}
+const { zip, unzip } = await import("./www/zip.js");
+const packed = zip([["曲/曲.carve", reader.packed(encode('{"/of somebody/t.wav":"Media/t.wav"}'))], ["曲/Media/t.wav", toneFile]]);
+const [songBack, toneBack] = await unzip(packed);
+check(songBack.path === "曲/曲.carve" && !decode(await songBack.bytes()).includes("somebody"), "a packed song says where its files were");
+check(Buffer.compare(await toneBack.bytes(), toneFile) === 0, "a packed file is another");
+check(reader.openDocument(await songBack.bytes()) && media.match(view(), []).size === 0 && [...wanted(view()).keys()].join() === "Media/t.wav", "a packed song does not name its file");
 
 console.log(failed ? `${failed} failed` : `OK: ${files.length} songs`);
 process.exit(failed ? 1 : 0);

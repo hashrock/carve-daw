@@ -98,7 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             write!(clips, r#"<AUDIOCLIP id="{id}{i}" generatorId="{id}" {} start="{start}" length="{length}" offset="{offset}"/>"#, file(name)).unwrap();
         }
     };
-    audio("audio", "audio", &[("b.wav", 5.3, 1.1, 0.2), ("a.wav", 0.0, 1.7, 0.0), ("c.aiff", 9.0, 3.0, 0.1), ("a.wav", 1.0, 0.8, 0.5), ("not there.wav", 2.0, 1.0, 0.0)]);
+    audio("audio", "audio", &[("b.wav", 5.3, 1.1, 0.2), ("a.wav", 0.0, 1.7, 0.0), ("c.aiff", 14.0, 3.0, 0.1), ("a.wav", 1.0, 0.8, 0.5), ("not there.wav", 2.0, 1.0, 0.0)]);
     let song = format!(
         r#"<SONG name="Files" tempo="117"><TEMPOS><TEMPO start="6" bpm="140"/></TEMPOS><TIMESIGS><TIMESIG start="0" numerator="3" denominator="4"/></TIMESIGS><GENERATORS>{rows}</GENERATORS><PLAYLIST>{clips}</PLAYLIST></SONG>"#
     );
