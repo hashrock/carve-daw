@@ -120,6 +120,11 @@ public:
     juce::String getText() const  { return state[ids::visualText]; }
     void setText (const juce::String&, juce::UndoManager*);
 
+    // The family a text is drawn in, by name; empty for the usual one. The
+    // device may not have it (see visual/TextFonts.h).
+    juce::String getFont() const  { return state[ids::visualFont]; }
+    void setFont (const juce::String&, juce::UndoManager*);
+
     Align getAlign() const;
     void setAlign (Align, juce::UndoManager*);
 

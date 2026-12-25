@@ -1,4 +1,5 @@
 #include "SongOverlays.h"
+#include "TextFonts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,7 +209,7 @@ namespace
             const bool over = std::exchange (before, note.pitch) <= note.pitch;
 
             const auto x = view.xOf (note.start);
-            const auto words = scene.words.find (note.lyric);
+            const auto words = scene.words.find ({ {}, note.lyric });
 
             if (x < 0.0f || words == scene.words.end())
                 continue;
@@ -221,13 +222,17 @@ namespace
     }
 }
 
-std::shared_ptr<const juce::Path> pathForWords (const juce::String& words)
+std::shared_ptr<const juce::Path> pathForWords (const juce::String& words, const juce::String& font)
 {
     static std::mutex lock;
-    static std::map<juce::String, std::shared_ptr<const juce::Path>> made;
+    static std::map<std::pair<juce::String, juce::String>, std::shared_ptr<const juce::Path>> made;
+
+    // By the font it comes out in, so that one missing is looked for again
+    // once it has been installed.
+    const std::pair key (hasTextFont (font) ? font : juce::String(), words);
     const std::scoped_lock held (lock);
 
-    if (const auto found = made.find (words); found != made.end())
+    if (const auto found = made.find (key); found != made.end())
         return found->second;
 
     // Text being typed leaves a path for every letter on the way.
@@ -235,10 +240,10 @@ std::shared_ptr<const juce::Path> pathForWords (const juce::String& words)
         made.clear();
 
     juce::GlyphArrangement glyphs;
-    glyphs.addLineOfText (juce::Font (juce::FontOptions (wordHeight, juce::Font::bold)), words, 0.0f, 0.0f);
+    glyphs.addLineOfText (makeTextFont (key.first, wordHeight), words, 0.0f, 0.0f);
     auto path = std::make_shared<juce::Path>();
     glyphs.createPath (*path);
-    made[words] = path;
+    made[key] = path;
     return path;
 }
 
@@ -418,7 +423,7 @@ namespace
         // All of it smaller, rather than a long line off the frame's sides.
         for (const auto& line : lines)
         {
-            const auto found = scene.words.find (line);
+            const auto found = scene.words.find ({ look.getFont(), line });
             paths.push_back (found != scene.words.end() ? found->second.get() : nullptr);
 
             if (paths.back() != nullptr && ! paths.back()->isEmpty())

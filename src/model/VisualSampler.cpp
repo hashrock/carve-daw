@@ -254,6 +254,14 @@ void VisualLook::setBeats (int beats, juce::UndoManager* um)
 
 void VisualLook::setText (const juce::String& text, juce::UndoManager* um)  { state.setProperty (ids::visualText, text, um); }
 
+void VisualLook::setFont (const juce::String& name, juce::UndoManager* um)
+{
+    if (name.isEmpty())
+        state.removeProperty (ids::visualFont, um);
+    else
+        state.setProperty (ids::visualFont, name, um);
+}
+
 EffectRound effectRoundAt (const Song& song, double beat, VisualLook::Interval interval)
 {
     // A frame on the beat can come out of the tempo map a hair before it,
