@@ -870,7 +870,7 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         updateShortcutBar();   // the override key only means something while snap is on
     };
 
-    drawToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to add a note, drag to move the view")
+    drawToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to add a note")
                                          : TRANS ("Draw (<drawTool>): click empty grid to add a note"));
     selectToolButton.setTooltip (isTouchUi ? TRANS ("Select: drag across what to select")
                                            : TRANS ("Select (<selectTool>): rubber-band notes, then move or delete them"));

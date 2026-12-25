@@ -7,17 +7,19 @@
 #include <vector>
 
 #include "app/FingerEdit.h"
+#include "app/TouchSettings.h"
 
 using carve::app::gestures::FingerEdit;
 using On = FingerEdit::On;
 using Does = FingerEdit::Does;
+using namespace carve::app::touchsettings;
 
 namespace
 {
 Does dragged (On on, Does otherwise = Does::scroll)
 {
     FingerEdit edit;
-    edit.press (on, otherwise, true);
+    edit.press (on, { otherwise }, true);
     return edit.movedOff();
 }
 
@@ -45,7 +47,7 @@ TEST_CASE ("Held still, what is under the finger goes, and empty grid is a range
     // Gone at once; the finger means nothing more, whatever it does.
     for (const auto on : { On::item, On::selected })
     {
-        edit.press (on, Does::scroll, true);
+        edit.press (on, {}, true);
         CHECK (edit.heldStill (true) == Does::erase);
         CHECK (edit.isDown());
         CHECK (edit.movedOff() == Does::nothing);
@@ -56,15 +58,52 @@ TEST_CASE ("Held still, what is under the finger goes, and empty grid is a range
     // Beside something selected, near enough to drag it: that is not on it.
     for (const auto on : { On::empty, On::selected })
     {
-        edit.press (on, Does::scroll, true);
+        edit.press (on, {}, true);
         CHECK (edit.heldStill (false) == Does::hold);
         CHECK (edit.movedOff() == Does::band);
         edit.lift();
 
-        edit.press (on, Does::scroll, false);
+        edit.press (on, {}, false);
         edit.heldStill (false);
         CHECK (edit.lift() == Does::menu);
     }
+}
+
+TEST_CASE ("Set to ask, something held is as empty grid is: a menu, or a range", "[finger-edit]")
+{
+    FingerEdit edit;
+
+    for (const auto on : { On::item, On::selected })
+    {
+        edit.press (on, { Does::scroll, true }, false);
+        CHECK (edit.heldStill (true) == Does::hold);
+        CHECK (edit.lift() == Does::menu);
+
+        edit.press (on, { Does::scroll, true }, false);
+        edit.heldStill (true);
+        CHECK (edit.movedOff() == Does::band);
+        edit.lift();
+    }
+}
+
+TEST_CASE ("What each setting makes of a drag", "[finger-edit]")
+{
+    const auto finger = [] (PenDrag pen, bool selectTool) { return meaningOf ({ pen }, selectTool, false).drag; };
+    CHECK (finger (PenDrag::view, false) == Does::scroll);
+    CHECK (finger (PenDrag::draw, false) == Does::draw);
+    CHECK (finger (PenDrag::range, false) == Does::band);
+
+    // The select tool picks a range, whatever the pen does.
+    for (const auto pen : { PenDrag::view, PenDrag::draw, PenDrag::range })
+        CHECK (finger (pen, true) == Does::band);
+
+    const auto pencil = [] (PencilDrag drag, bool selectTool) { return meaningOf ({ PenDrag::view, Hold::deletes, drag }, selectTool, true).drag; };
+    CHECK (pencil (PencilDrag::tool, false) == Does::draw);
+    CHECK (pencil (PencilDrag::tool, true) == Does::band);
+    CHECK (pencil (PencilDrag::draw, false) == Does::draw);
+    CHECK (pencil (PencilDrag::draw, true) == Does::draw);
+    CHECK (pencil (PencilDrag::finger, false) == Does::scroll);
+    CHECK (pencil (PencilDrag::finger, true) == Does::band);
 }
 
 TEST_CASE ("A finger that lifts where it was taps", "[finger-edit]")
@@ -73,7 +112,7 @@ TEST_CASE ("A finger that lifts where it was taps", "[finger-edit]")
 
     for (const auto on : { On::empty, On::item, On::selected })
     {
-        edit.press (on, Does::scroll, false);
+        edit.press (on, {}, false);
         CHECK (edit.lift() == Does::tap);
     }
 }
@@ -81,7 +120,7 @@ TEST_CASE ("A finger that lifts where it was taps", "[finger-edit]")
 TEST_CASE ("An edit waits for a second finger, the view does not", "[finger-edit]")
 {
     FingerEdit edit;
-    edit.press (On::selected, Does::scroll, false);
+    edit.press (On::selected, {}, false);
     CHECK (edit.movedOff() == Does::nothing);
     CHECK (! edit.isEditing());
     CHECK (edit.waited() == Does::move);
@@ -89,11 +128,11 @@ TEST_CASE ("An edit waits for a second finger, the view does not", "[finger-edit
     CHECK (edit.lift() == Does::nothing);
 
     // Over before the wait: all of it at once.
-    edit.press (On::selected, Does::scroll, false);
+    edit.press (On::selected, {}, false);
     edit.movedOff();
     CHECK (edit.lift() == Does::move);
 
-    edit.press (On::empty, Does::scroll, false);
+    edit.press (On::empty, {}, false);
     CHECK (edit.movedOff() == Does::scroll);
     CHECK (edit.waited() == Does::nothing);
 }
@@ -108,9 +147,13 @@ TEST_CASE ("Whatever order things come in, nothing is edited that was not picked
         {
             const auto on = *rc::gen::element (On::empty, On::item, On::selected);
             const bool over = on == On::item || (on == On::selected && *rc::gen::arbitrary<bool>());
-            const auto otherwise = *rc::gen::element (Does::scroll, Does::band, Does::draw);
+            const Settings settings { *rc::gen::element (PenDrag::view, PenDrag::draw, PenDrag::range),
+                                      *rc::gen::element (Hold::deletes, Hold::menu),
+                                      *rc::gen::element (PencilDrag::tool, PencilDrag::draw, PencilDrag::finger) };
             const bool pencil = *rc::gen::arbitrary<bool>();
-            edit.press (on, otherwise, pencil);
+            const auto meaning = meaningOf (settings, *rc::gen::arbitrary<bool>(), pencil);
+            const auto otherwise = meaning.drag;
+            edit.press (on, meaning, pencil);
 
             bool held = false, gone = false, alone = pencil, cancelled = false;
             int begun = 0;
@@ -152,7 +195,7 @@ TEST_CASE ("Whatever order things come in, nothing is edited that was not picked
                 {
                     const auto does = edit.heldStill (over);
                     RC_ASSERT (! (cancelled || gone) || does == Does::nothing);
-                    RC_ASSERT (does != Does::erase || (over && begun == 0 && ! held));
+                    RC_ASSERT (does != Does::erase || (over && begun == 0 && ! held && settings.hold == Hold::deletes));
                     held = held || does == Does::hold;
                     gone = gone || does == Does::erase;
                 }

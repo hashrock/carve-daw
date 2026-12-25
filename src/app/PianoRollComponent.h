@@ -316,9 +316,10 @@ public:
     // bar, which has to say what the roll would really do.
     Tool getEffectiveTool (const juce::ModifierKeys& mods) const
     {
-        // A finger picks a range with the pen too, held first.
+        // A finger may pick a range with the pen, and a pencil draw with the
+        // select tool.
         if (fingerDoes != Does::nothing)
-            return fingerDoes == Does::band ? Tool::select : tool;
+            return fingerDoes == Does::band ? Tool::select : fingerDoes == Does::draw ? Tool::draw : tool;
 
         return selection::isSelectToolOverride (mods) ? Tool::select : tool;
     }
@@ -643,6 +644,7 @@ private:
     Edges edgesFor (Does) const override;
     void fingerMenu (const juce::MouseEvent&) override;
     void showGridMenu (double beat, juce::Rectangle<int> screenArea);
+    void showNoteMenu (juce::Rectangle<int> screenArea);
     void tellFinger (const juce::String& news) const  { if (onFingerNews) onFingerNews (news); }
 
     // The note a finger is on: the selected one, where notes lie over each
@@ -657,7 +659,7 @@ private:
     // What the mouse calls under way are, when they are a finger's.
     Does fingerDoes = Does::nothing;
 
-    // The empty cell a finger is held on, outlined.
+    // The note or the empty cell a finger is held on, outlined.
     juce::Rectangle<float> heldCell;
 
     // Drawing along a drag: a note as long as the grid's step in each cell

@@ -43,6 +43,7 @@ namespace
         slider.setSliderStyle (juce::Slider::IncDecButtons);
         slider.setRange (minimum, maximum, interval);
         slider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
+        slider.setViewportIgnoreDragFlag (true);   // a finger dragging it scrolls nothing
         // Wide enough for a bar count with its unit spelled out: a number of
         // bars with no unit beside it is exactly the ambiguity this panel had.
         slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 76, 20);

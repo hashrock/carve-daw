@@ -19,6 +19,7 @@
 #include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "Shortcuts.h"
+#include "TouchSettings.h"
 #include "TouchUi.h"
 #include "UpdateChecker.h"
 
@@ -60,6 +61,7 @@ public:
         // over what tracktion's settings file held the first time.
         settings = std::make_unique<carve::app::AppSettings>();
         shortcuts::attachTo (&settings->getFile());
+        touchsettings::attachTo (&settings->getFile());
 
         // Before any window exists, as the look and feel is: menus and
         // dialogs read the table as they are made (see Localisation.h).
@@ -169,6 +171,7 @@ public:
         devices.reset();      // after everything playing on them
         pluginHost.reset();   // after every hosted plugin
         shortcuts::attachTo (nullptr);
+        touchsettings::attachTo (nullptr);
         settings.reset();     // last: everything above may write a setting as it goes
 
         if (isTouchUi)

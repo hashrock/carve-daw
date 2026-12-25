@@ -11,6 +11,7 @@
 #include "app/ChosenFile.h"
 #include "app/ClipPropertiesPanel.h"
 #include "app/FaderTaper.h"
+#include "app/KnobFlow.h"
 #include "app/LongPress.h"
 #include "app/PlaylistComponent.h"
 #include "app/PlaylistEmptyHint.h"
@@ -1096,4 +1097,130 @@ TEST_CASE ("A clip's chevron is a finger's button on a touch screen, and leaves 
     CHECK (PlaylistComponent::menuButtonWidthFor (56.0f, true) == 28.0f);
     CHECK (PlaylistComponent::menuButtonWidthFor (224.0f, true) == (float) app::touchTarget::minimum);
     CHECK (PlaylistComponent::menuButtonWidthFor (224.0f, false) == 15.0f);
+}
+
+namespace
+{
+struct SomeKnob : app::KnobParameter
+{
+    float getNormalisedValue() const override                    { return value; }
+    void setNormalisedValue (float v) override                   { value = v; }
+    std::optional<float> getNormalisedDefault() const override   { return 0.5f; }
+    bool isBipolar() const override                              { return false; }
+    juce::String getValueText() const override                   { return juce::String (value); }
+
+    float value = 0.5f;
+};
+
+// How far the view a panel scrolls by went, as a finger landed at `at` in it
+// and moved up. JUCE scrolls so for a touch alone, which a machine that tests
+// has none of: here for the mouse too.
+int scrolledBy (juce::Component& panel, juce::Viewport& view, const juce::Component& on, juce::Point<float> at)
+{
+    test::WindowlessComponent window;
+    window.setBounds (panel.getLocalBounds());
+    window.addAndMakeVisible (panel);
+    window.setVisible (true);
+    window.addToDesktop (0);
+    view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
+
+    // Into sight, with room to scroll either way.
+    const auto inContent = view.getViewedComponent()->getLocalPoint (&on, at);
+    view.setViewPosition (0, juce::jmax (0, juce::roundToInt (inContent.y) - view.getHeight() / 2));
+    const auto from = window.getLocalPoint (&on, at);
+    const auto before = view.getViewPositionY();
+
+    const auto touch = [&window] (juce::Point<float> where, juce::ModifierKeys mods)
+    {
+        window.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, where, mods, 0.0f, 0.0f, juce::Time::currentTimeMillis());
+    };
+    touch (from, {});
+    touch (from, juce::ModifierKeys::leftButtonModifier);
+
+    for (int i = 1; i <= 10; ++i)
+        touch (from.translated (0.0f, (before > 0 ? 3.0f : -3.0f) * (float) i), juce::ModifierKeys::leftButtonModifier);
+
+    const auto moved = std::abs (view.getViewPositionY() - before);
+    touch (from, {});
+    window.removeAllChildren();
+    return moved;
+}
+
+void checkSlidersKeepTheView (juce::Component& panel, size_t atLeast)
+{
+    auto& view = *allIn<juce::Viewport> (panel).front();
+    size_t tried = 0;
+
+    for (auto* slider : allIn<juce::Slider> (*view.getViewedComponent()))
+    {
+        if (! slider->isVisible() || slider->getBounds().isEmpty())
+            continue;
+
+        INFO (slider->getTitle() << " " << slider->getBounds().toString());
+        CHECK (scrolledBy (panel, view, *slider, slider->getLocalBounds().toFloat().getCentre()) == 0);
+        ++tried;
+    }
+
+    CHECK (tried >= atLeast);
+}
+}
+
+TEST_CASE ("A knob or a fader under a finger does not scroll the panel it is on", "[finger-scroll]")
+{
+    juce::UndoManager undo;
+    auto song = model::Song::create ("Scrolled");
+
+    SECTION ("a text clip's settings")
+    {
+        auto row = song.addGenerator ("Words", model::Generator::visualTextType, nullptr);
+        const auto clip = song.getPlaylist().addVisualClip (row, {}, 0.0, 4.0, nullptr);
+        model::VisualLook (clip.state).setText ("Carve", nullptr);
+        app::ClipPropertiesPanel panel (undo);
+        panel.setSize (260, 300);
+        panel.setSong (song);
+        panel.setSelection ({ model::PlaylistItem (clip.state) });
+        checkSlidersKeepTheView (panel, 5);
+
+        // Nor does moving the words over the preview; beside the controls, the
+        // panel scrolls as it did.
+        auto& view = *allIn<juce::Viewport> (panel).front();
+        auto& handle = *allIn<app::VisualPlaceHandle> (panel).front();
+        CHECK (scrolledBy (panel, view, handle, handle.getThingArea().getCentre()) == 0);
+        CHECK (scrolledBy (panel, view, *view.getViewedComponent(), { 3.0f, 330.0f }) > 0);
+    }
+
+    SECTION ("a pattern clip's")
+    {
+        auto synth = song.addGenerator ("Synth", model::Generator::synthType, nullptr);
+        const auto clip = song.getPlaylist().addClip (synth, synth.addPattern ("A", 4.0, nullptr), 0.0, nullptr);
+        app::ClipPropertiesPanel panel (undo);
+        panel.setSize (260, 120);
+        panel.setSong (song);
+        panel.setSelection ({ model::PlaylistItem (clip.state) });
+        checkSlidersKeepTheView (panel, 3);
+    }
+
+    SECTION ("a track's strip")
+    {
+        auto synth = song.addGenerator ("Synth", model::Generator::synthType, nullptr);
+        song.addReturn ("Room", nullptr);
+        app::TrackPanel panel (undo);
+        panel.setSize (260, 150);
+        panel.setSong (song);
+        panel.setGenerator (synth.getId());
+        checkSlidersKeepTheView (panel, 3);
+    }
+
+    SECTION ("an SFZ's own knobs")
+    {
+        app::KnobFlow panel ("Controls");
+        std::vector<std::pair<juce::String, std::shared_ptr<app::KnobParameter>>> knobs;
+
+        for (int i = 0; i < 12; ++i)
+            knobs.emplace_back ("Knob", std::make_shared<SomeKnob>());
+
+        panel.setSize (220, 150);
+        panel.setKnobs (knobs);
+        checkSlidersKeepTheView (panel, 12);
+    }
 }

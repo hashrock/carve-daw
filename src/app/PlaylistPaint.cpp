@@ -1114,7 +1114,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
         g.drawRect (band->band, 1.0f);
     }
 
-    // The empty bar a finger is held on.
+    // The clip or the empty bar a finger is held on.
     if (! heldBar.isEmpty())
     {
         g.setColour (palette::strongAccent().withAlpha (0.20f));

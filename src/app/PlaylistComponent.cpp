@@ -108,7 +108,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         addChildComponent (*rackBar);
     }
 
-    paintToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to place the Pattern, drag to move the view")
+    paintToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to place the Pattern")
                                           : TRANS ("Paint (<paintTool>): drag to lay the selected pattern into empty bars"));
     selectToolButton.setTooltip (isTouchUi ? TRANS ("Select: drag across what to select")
                                            : TRANS ("Select (<selectTool>): click and drag clips, or rubber-band empty space"));

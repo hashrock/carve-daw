@@ -8,12 +8,14 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <vector>
 
 #include "ManualGestureClock.h"
 #include "MessagePump.h"
 #include "app/PianoRollComponent.h"
 #include "app/PlaylistComponent.h"
+#include "app/TouchSettings.h"
 #include "app/TouchUi.h"
 
 using namespace carve;
@@ -84,6 +86,13 @@ struct Fingers
     juce::ModifierKeys mods;
     app::TwoFingerScroll::Kind kind = app::TwoFingerScroll::Kind::finger;
     juce::Point<float> pressed[3], onGlass[3];
+};
+
+// Settings > Editing, put back after the test: there is one set of them.
+struct With
+{
+    explicit With (app::touchsettings::Settings settings)  { app::touchsettings::set (settings); }
+    ~With()                                                { app::touchsettings::set ({}); }
 };
 
 struct Roll
@@ -665,6 +674,229 @@ TEST_CASE ("One finger on the playlist's rows", "[two-finger]")
         CHECK (g.starts() == Starts { 24.0 });   // the three it picked, in one step
         g.undo.undo();
         CHECK (g.starts() == Starts { 8.0, 16.0, 20.0, 24.0 });
+    }
+}
+
+TEST_CASE ("Set to draw, a finger's drag with the pen draws, once it is clear there is no second", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    With settings ({ app::touchsettings::PenDrag::draw });
+
+    SECTION ("on the piano roll")
+    {
+        Roll r;
+        const auto view = r.viewport.getViewPosition();
+        r.fingers.down (0, r.at (4.0, 0));
+        r.fingers.move (0, r.at (5.0, 0));
+        CHECK (r.pattern.getNumNotes() == 0);
+        waitFor (late);
+        CHECK (r.pattern.getNumNotes() > 0);
+        r.fingers.move (0, r.at (7.0, 0));
+        CHECK (r.pattern.getNumNotes() >= 4);
+
+        // A late second finger takes it all back.
+        r.fingers.down (1, r.at (9.0, 0));
+        CHECK (r.pattern.getNumNotes() == 0);
+        r.fingers.move (1, r.at (9.0, 4));
+        r.fingers.up (1, r.at (9.0, 4));
+        r.fingers.up (0, r.at (7.0, 0));
+        CHECK (! r.undo.canUndo());
+        r.viewport.setViewPosition (view);
+
+        // Over before the wait: all at once, in one step.
+        r.fingers.down (0, r.at (4.0, 0));
+        r.fingers.move (0, r.at (7.0, 0));
+        r.fingers.up (0, r.at (7.0, 0));
+        CHECK (r.pattern.getNumNotes() >= 4);
+        r.undo.undo();
+        CHECK (r.pattern.getNumNotes() == 0);
+
+        // And the select tool still selects.
+        r.fingers.tap (r.at (4.0, 0));
+        r.roll.setTool (app::PianoRollComponent::Tool::select);
+        r.roll.deselectAll();
+        r.fingers.down (0, r.at (3.0, 0));
+        waitFor (late);
+        r.fingers.move (0, r.at (6.0, 0));
+        r.fingers.up (0, r.at (6.0, 0));
+        CHECK (r.pattern.getNumNotes() == 1);
+        CHECK (r.roll.getNumSelectedNotes() == 1);
+    }
+
+    SECTION ("on the playlist, over what is there")
+    {
+        Grid g ({ 8.0 });
+        g.fingers.down (0, g.at (9.0));   // on a clip that is not selected, which stays
+        waitFor (late);
+        g.fingers.move (0, g.at (13.0));
+        g.fingers.move (0, g.at (17.0));
+        g.fingers.up (0, g.at (17.0));
+        CHECK (g.starts() == std::vector<double> { 8.0, 12.0, 16.0 });
+        g.undo.undo();
+        CHECK (g.starts() == std::vector<double> { 8.0 });
+    }
+}
+
+TEST_CASE ("Set to pick a range, a finger's drag with the pen does, and a tap still draws", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    With settings ({ app::touchsettings::PenDrag::range });
+    Roll r;
+    r.fingers.tap (r.at (1.0, 0));
+    r.fingers.tap (r.at (3.0, 0));
+    CHECK (r.pattern.getNumNotes() == 2);
+    r.roll.deselectAll();
+    const auto view = r.viewport.getViewPosition();
+    r.fingers.down (0, r.at (1.0, 0));
+    waitFor (late);
+    r.fingers.move (0, r.at (5.0, 0));
+    r.fingers.up (0, r.at (5.0, 0));
+    CHECK (r.roll.getNumSelectedNotes() == 2);
+    CHECK (r.viewport.getViewPosition() == view);
+    r.fingers.tap (r.at (8.0, 0));
+    CHECK (r.pattern.getNumNotes() == 3);
+
+    Grid g ({ 8.0, 12.0 });
+    g.fingers.down (0, g.at (9.0));
+    waitFor (late);
+    g.fingers.move (0, g.at (13.0));
+    g.fingers.up (0, g.at (13.0));
+    g.playlist.keyPressed (juce::KeyPress (juce::KeyPress::backspaceKey));
+    CHECK (g.starts().empty());
+}
+
+TEST_CASE ("Set to ask, a long press has a menu of what it is on", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    With settings ({ app::touchsettings::PenDrag::view, app::touchsettings::Hold::menu });
+    std::function<void (int)> answer;
+    std::map<juce::String, int> items;
+
+    const auto show = [&] (const juce::PopupMenu& menu, const juce::PopupMenu::Options&, std::function<void (int)> chosen)
+    {
+        items.clear();
+
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            if (! it.getItem().isSeparator)
+                items[it.getItem().text] = it.getItem().itemID;
+
+        answer = std::move (chosen);
+    };
+
+    const auto deletes = [&] { answer (items.at (TRANS ("Delete"))); };
+
+    SECTION ("on the piano roll")
+    {
+        Roll r;
+        r.roll.showFingerMenu = show;
+        r.fingers.tap (r.at (1.0, 0));
+        r.fingers.tap (r.at (3.0, 0));
+        r.roll.deselectAll();
+        const auto before = r.pattern.state.createCopy();
+
+        r.fingers.down (0, r.at (1.0, 0));
+        waitFor (longEnough);
+        CHECK (items.empty());   // when it lifts
+        r.fingers.up (0, r.at (1.0, 0));
+        CHECK (r.roll.getNumSelectedNotes() == 1);
+        CHECK (r.pattern.state.isEquivalentTo (before));
+        answer (items.at (TRANS ("Duplicate")));
+        CHECK (r.pattern.getNumNotes() == 3);
+        r.undo.undo();
+
+        // One of several selected: for all of them.
+        r.roll.selectAllNotes();
+        r.fingers.down (0, r.at (1.0, 0));
+        waitFor (longEnough);
+        r.fingers.up (0, r.at (1.0, 0));
+        deletes();
+        CHECK (r.pattern.getNumNotes() == 0);
+        r.undo.undo();
+        CHECK (r.pattern.state.isEquivalentTo (before));
+
+        // Dragged on it is a range, and a second finger makes nothing of it.
+        r.roll.deselectAll();
+        items.clear();
+        r.fingers.down (0, r.at (1.0, 0));
+        waitFor (longEnough);
+        r.fingers.move (0, r.at (5.0, 0));
+        r.fingers.up (0, r.at (5.0, 0));
+        CHECK (r.roll.getNumSelectedNotes() == 2);
+        r.roll.deselectAll();
+        r.fingers.down (0, r.at (1.0, 0));
+        waitFor (longEnough);
+        r.fingers.down (1, r.at (4.0, 0));
+        r.fingers.up (1, r.at (4.0, 0));
+        r.fingers.up (0, r.at (1.0, 0));
+        CHECK (r.roll.getNumSelectedNotes() == 0);
+        CHECK (items.empty());
+        CHECK (r.pattern.state.isEquivalentTo (before));
+
+        // Empty grid's is as ever.
+        r.fingers.down (0, r.at (8.0, 0));
+        waitFor (longEnough);
+        r.fingers.up (0, r.at (8.0, 0));
+        CHECK (items.contains (TRANS ("Paste")));
+    }
+
+    SECTION ("on the playlist")
+    {
+        Grid g ({ 8.0, 16.0 });
+        g.playlist.showFingerMenu = show;
+        g.fingers.down (0, g.at (9.0));
+        waitFor (longEnough);
+        g.fingers.up (0, g.at (9.0));
+        CHECK (g.starts() == std::vector<double> { 8.0, 16.0 });
+        juce::String opened;
+        g.playlist.onEditPattern = [&opened] (const juce::String&, const juce::String& id) { opened = id; };
+        answer (items.at (TRANS ("Open in Piano Roll")));
+        CHECK (opened == g.pattern.getId());
+        deletes();
+        CHECK (g.starts() == std::vector<double> { 16.0 });
+        deletes();   // nothing is selected now
+        CHECK (g.starts() == std::vector<double> { 16.0 });
+    }
+}
+
+TEST_CASE ("A pencil set to draw does with the select tool too, and one set to a finger's moves the view", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    using app::touchsettings::PencilDrag;
+    const auto drag = [] (Fingers& fingers, juce::Point<float> from, juce::Point<float> to)
+    {
+        fingers.kind = app::TwoFingerScroll::Kind::pencil;
+        fingers.down (0, from);
+        fingers.move (0, to);
+        fingers.up (0, to);
+    };
+
+    SECTION ("draws")
+    {
+        With settings ({ {}, {}, PencilDrag::draw });
+        Roll r;
+        r.roll.setTool (app::PianoRollComponent::Tool::select);
+        drag (r.fingers, r.at (4.0, 0), r.at (7.0, 0));
+        CHECK (r.pattern.getNumNotes() >= 4);
+
+        Grid g ({});
+        g.playlist.setTool (app::PlaylistComponent::Tool::select);
+        drag (g.fingers, g.at (1.0), g.at (5.0));
+        CHECK (g.starts() == std::vector<double> { 0.0, 4.0 });
+    }
+
+    SECTION ("a finger's")
+    {
+        With settings ({ {}, {}, PencilDrag::finger });
+        Roll r;
+        const auto view = r.viewport.getViewPosition();
+        r.fingers.kind = app::TwoFingerScroll::Kind::pencil;
+        r.fingers.down (0, r.at (6.0, 0));
+        r.fingers.slide (0, { 0.0f, -12.0f });
+        r.fingers.slide (0, { 0.0f, -30.0f });
+        waitFor (200);
+        r.fingers.liftHere (0);
+        CHECK (r.viewport.getViewPosition().y == view.y + 30);
+        CHECK (r.pattern.getNumNotes() == 0);
     }
 }
 

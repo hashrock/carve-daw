@@ -7,7 +7,9 @@
 
 #include "app/EditingSettings.h"
 #include "app/Localisation.h"
+#include "app/PhoneScreen.h"
 #include "app/Shortcuts.h"
+#include "app/TouchSettings.h"
 
 using namespace carve::app;
 using shortcuts::Command;
@@ -93,4 +95,41 @@ TEST_CASE ("A tap on a row's buttons works them", "[shortcuts]")
 
     p.press (*p.remove, 0);
     CHECK_FALSE (shortcuts::keyFor (Command::record).isValid());
+}
+
+TEST_CASE ("The touch screen's page says what a finger does, and puts it back", "[shortcuts]")
+{
+    using namespace carve::app::touchsettings;
+    const Defaults defaults;
+    set ({ PenDrag::draw, Hold::menu, PencilDrag::finger });
+    EditingSettings page (true);
+    const auto shows = [&page] (const char* text)
+    {
+        return find<juce::TextButton> (page, [&] (juce::TextButton& b) { return b.getButtonText() == TRANS (text); }) != nullptr;
+    };
+
+    CHECK (shows ("Draws"));
+    CHECK (shows ("Opens a menu"));
+    CHECK (shows ("Same as a finger"));
+
+    auto* restore = find<juce::TextButton> (page, [] (juce::TextButton& b) { return b.getButtonText() == TRANS ("Restore Defaults"); });
+    REQUIRE (restore != nullptr);
+    restore->onClick();
+    CHECK (current() == Settings());
+    CHECK (shows ("Moves the view"));
+    CHECK (shows ("Deletes it at once"));
+    CHECK (shows ("Follows the tool"));
+
+    // A phone has no pencil to set.
+    const auto pencil = [&page]
+    {
+        return find<juce::TextButton> (page, [] (juce::TextButton& b) { return b.getTitle() == TRANS ("Drag with an Apple Pencil"); })->isVisible();
+    };
+
+    CHECK (pencil());
+    juce::Component phone;
+    phoneWindow() = &phone;
+    page.resized();
+    CHECK_FALSE (pencil());
+    phoneWindow() = nullptr;
 }

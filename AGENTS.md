@@ -15,7 +15,7 @@
 | `src/model` | 上に加えて、該当するプロパティテストを多めに: `RC_PARAMS="max_success=2000" ./run.sh --test "<名前>"` |
 | `src/sync`、undo / 保存まわり | `./run.sh --sync-test`。挙動を変えたら `spec/` の該当モデルも直して `scripts/check-specs.sh`。`spec/document.qnt` を変えたら `python3 scripts/quint-traces.py --spec document` でトレースを作り直す |
 | carve-core の再生の制御 (`player.rs` の `Controller`・`Session`・コマンドの適用・差し替え・ループ・停止) | `cd carve-core && cargo test --release` (`trace_tests` が `spec/transport.qnt` のトレースを本物のプレイヤーで再生する)。挙動を変えたら `spec/transport.qnt` も直して `scripts/check-specs.sh spec/transport.qnt`、`python3 scripts/quint-traces.py --spec transport` と `--spec transport-app` (後のほうは `carve-sync-tests "[quint]"` が `CorePlayback` で再生する) |
-| 指の操作 (`TouchUi.h`、`OneFinger`、`FingerEdit`、`FingerReach`、`FirstFingerWait`、`LongPress`、`VolumeFaderPopup`、Playlist のドラッグの始まりと取り消し) | `carve-sync-tests "[two-finger],[touch-trace],[volume-popup]"` と `carve-tests "[finger-edit]"`。挙動を変えたら `spec/touch.qnt` も直して `scripts/check-specs.sh spec/touch.qnt`、`python3 scripts/quint-traces.py --spec touch` |
+| 指の操作 (`TouchUi.h`、`OneFinger`、`FingerEdit`、`TouchSettings`、`FingerReach`、`FirstFingerWait`、`LongPress`、`VolumeFaderPopup`、Playlist のドラッグの始まりと取り消し) | `carve-sync-tests "[two-finger],[touch-trace],[volume-popup]"` と `carve-tests "[finger-edit]"`。挙動を変えたら `spec/touch.qnt` も直して `scripts/check-specs.sh spec/touch.qnt`、`python3 scripts/quint-traces.py --spec touch` |
 | 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、`carve-core/src/singing`、ミキサー、`src/sync/Core*`) | `./run.sh --render --check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
 | 録音 (`src/sync/AudioRecorder`、`src/sync/Click`、`src/app/AudioRecording`、`AudioInput`) | `carve-sync-tests "[recorder],[recording]"`、`./run.sh --sanitize thread --sync-test "[recorder],[recording]"` (入力と出力とディスクが別のスレッド)。進み方を変えたら `spec/recording.qnt` も直して `scripts/check-specs.sh spec/recording.qnt` |
 | Slate の音 (`carve-core/src/instruments/slate.rs`、`SlatePresets.cpp`) | `./run.sh --render --check-slate-level` (`--check-full` には入っていない) |
@@ -55,10 +55,12 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
 | 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
 | 行のメニューと追加メニューの項目番号は `GeneratorController.cpp` の `MenuItem` に足す。数字を直に書かない (重なると、選んだものと別の操作が動く) | `carve-sync-tests "[generator-menu]"` (行のメニューだけ。番号の重なりと、選んだ楽器になること) |
+| 指の操作の設定は `TouchSettings.h` の `meaningOf` でだけ読む (Playlist やピアノロールに設定ごとの分岐を書かない) | **なし**。どの設定でも崩れてはいけないことは `carve-tests "[finger-edit]"` と `spec/touch.qnt` の `initAny` が全部の組み合わせで見る |
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
 | オーディオスレッドのコールバックの先頭に `CARVE_REALTIME_SCOPE` | 今あるのは `CorePlayback::audioDeviceIOCallbackWithContext`、`AudioInput` の同名の関数、`AudioRecorder` の `input` と `blockPlayed` で、そこには書いてある。新しいコールバックには**なし** (RTSan は nightly だけ) |
 | テストで「何 ms 待ったからタイマーやメッセージが来たはず」としない (遅い CI では来ない) | **なし**。指の待ち時間と長押しは `tests/ManualGestureClock.h` で時計を進め、メッセージは `tests/MessagePump.h`、ほかは起きるまで待つ。`taskpolicy -b` を付けて回すと、遅い機械での失敗が手元で出る |
 | テストを `--shard-count` で分けて並列に回すときは、全部を同じ並び順にする (並び順はプロセスごとの乱数なので、そのままだとどの分割にも入らないテストが出る) | `carve-sync-tests` は `main` が分割のときの乱数の種を揃える。`carve-tests` には**なし** (`--rng-seed 1` を付ける) |
+| 送れるパネルに置く `juce::Slider` には `setViewportIgnoreDragFlag (true)` (ないと、指で動かすとパネルも送られる)。つまみは `RotaryDial` が自分で付ける | 詳細・トラック・SFZ のパネルは `carve-sync-tests "[finger-scroll]"`。新しいパネルには**なし** |
 | 曲が鳴らした音は、鳴らした回数だけ離す (離鍵は `player.rs` の `send_releases` を通す。重なった音符は MIDI の離鍵が 1 つしかない) | carve-core の `release_tests`、`carve-sync-tests "[stuck-note]"` |
 | テストは本物の設定 (`~/Library/Carve DAW`) を読み書きしない | `carve-sync-tests` の `main` が、全部のテストの前に `AppSettings::useFolder` で一時フォルダーに向ける。ほかの入口には**なし** |
 | コードのコメントは英語 | **なし** |

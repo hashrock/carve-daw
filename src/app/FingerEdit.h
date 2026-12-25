@@ -27,8 +27,8 @@ public:
 
     // What that turned out to mean. `scroll` changes the view alone; `tap`,
     // `move`, `band` and `draw` are the editor's to carry out, and so is
-    // `erase`, of what is under a finger held still; `hold` is one held on
-    // empty grid, and `menu` is that finger lifted.
+    // `erase`, of what is under a finger held still; `hold` is one held that
+    // erases nothing, and `menu` is that finger lifted.
     enum class Does { nothing, tap, erase, hold, menu, scroll, move, band, draw };
 
     static constexpr bool isEdit (Does does)
@@ -36,13 +36,20 @@ public:
         return does == Does::move || does == Does::band || does == Does::draw;
     }
 
-    // `otherwise`: what a drag does that starts on nothing selected, which is
-    // the tool's to say -- scroll, band, or for a pencil draw. `alone`: there
-    // is no second finger to wait for.
-    void press (On where, Does otherwise, bool alone)
+    // What the tool and the settings have to say (TouchSettings.h): what a
+    // drag does that starts on nothing selected -- scroll, band or draw --
+    // and whether something held still gets the menu instead of going.
+    struct Meaning
+    {
+        Does drag = Does::scroll;
+        bool holdAsks = false;
+    };
+
+    // `alone`: there is no second finger to wait for.
+    void press (On where, Meaning whatItMeans, bool alone)
     {
         on = where;
-        dragOtherwise = otherwise;
+        meaning = whatItMeans;
         isAlone = alone;
         phase = Phase::pressed;
         doing = Does::nothing;
@@ -84,14 +91,16 @@ public:
 
     // Held still for the length of a long press; `overItem`: on something as
     // it is drawn, which is less than a drag has hold of. What was there is
-    // gone then, and the finger means nothing more until it lifts.
+    // gone then, and the finger means nothing more until it lifts; or it is
+    // as on empty grid, a menu where it lifts and a range where it drags.
     Does heldStill (bool overItem)
     {
         if (phase != Phase::pressed)
             return Does::nothing;
 
-        phase = overItem ? Phase::spent : Phase::held;
-        return overItem ? Does::erase : Does::hold;
+        const bool erases = overItem && ! meaning.holdAsks;
+        phase = erases ? Phase::spent : Phase::held;
+        return erases ? Does::erase : Does::hold;
     }
 
     // An edit lifted before the wait was over has not begun: it is returned
@@ -127,13 +136,14 @@ public:
 private:
     enum class Phase { none, pressed, held, spent, moving };
 
-    Does dragMeaning() const  { return on == On::selected ? Does::move : dragOtherwise; }
+    Does dragMeaning() const  { return on == On::selected ? Does::move : meaning.drag; }
 
     Does started() const  { return isAlone || doing == Does::scroll ? doing : Does::nothing; }
 
     Phase phase = Phase::none;
     On on = On::empty;
-    Does doing = Does::nothing, dragOtherwise = Does::scroll;
+    Meaning meaning;
+    Does doing = Does::nothing;
     bool isAlone = false;
 };
 

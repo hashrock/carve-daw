@@ -6,6 +6,7 @@
 
 #include "Fonts.h"
 #include "Shortcuts.h"
+#include "TouchSettings.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -169,15 +170,18 @@ public:
     // What one finger does on the piano roll's grid and the playlist's rows
     // (FingerEdit.h), in the same words for both; what a double tap does is
     // each one's own.
-    static std::vector<Entry> fingerEntries (bool selecting)
+    static std::vector<Entry> fingerEntries (bool selecting, const touchsettings::Settings& settings = touchsettings::current())
     {
+        using Does = gestures::FingerEdit::Does;
+        const auto [drags, asks] = touchsettings::meaningOf (settings, selecting, false);
         std::vector<Entry> all;
         all.push_back (selecting ? Entry { "tap", "select" } : Entry { "tap", "add or select" });
         all.push_back ({ "drag selected", "move" });
-        all.push_back (selecting ? Entry { "drag", "select a range" } : Entry { "drag", "move the view" });
-        all.push_back ({ "long press", "delete" });
+        all.push_back (drags == Does::band ? Entry { "drag", "select a range" }
+                       : drags == Does::draw ? Entry { "drag", "draw" } : Entry { "drag", "move the view" });
+        all.push_back (asks ? Entry { "long press", "menu" } : Entry { "long press", "delete" });
 
-        if (! selecting)
+        if (drags != Does::band)
             all.push_back ({ "long press and drag", "select a range" });
 
         all.push_back ({ "two-finger tap", "undo" });

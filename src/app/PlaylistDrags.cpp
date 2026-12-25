@@ -770,6 +770,13 @@ void PlaylistComponent::fingerErases (const juce::MouseEvent& press)
 
 void PlaylistComponent::fingerHeld (const juce::MouseEvent& press)
 {
+    if (const auto clip = clipUnderFinger (press.position); clip.isValid())
+    {
+        heldBar = boundsForClip (rowOf (clip), clip).value_or (juce::Rectangle<float>());
+        repaint();
+        return;
+    }
+
     const int row = clipRowAt (press.position.y);
 
     if (row < 0 || row >= song.getNumGenerators())
@@ -791,8 +798,77 @@ void PlaylistComponent::fingerMenu (const juce::MouseEvent& press)
     heldBar = {};
     repaint();
 
-    showGridMenu (clipRowAt (press.position.y), snapToBar (xToBeat (press.position.x)),
-                  juce::Rectangle<int> (1, 1).withPosition (press.getScreenPosition()));
+    const auto area = juce::Rectangle<int> (1, 1).withPosition (press.getScreenPosition());
+
+    // One of several that are selected has the menu of them all.
+    if (const auto clip = clipUnderFinger (press.position); clip.isValid())
+    {
+        selectClip (clip, false);
+        showClipMenu (area);
+        return;
+    }
+
+    showGridMenu (clipRowAt (press.position.y), snapToBar (xToBeat (press.position.x)), area);
+}
+
+void PlaylistComponent::showClipMenu (juce::Rectangle<int> screenArea)
+{
+    enum { openId = 1, choosePatternId, copyId, cutId, duplicateId, deleteId };
+
+    juce::PopupMenu menu;
+
+    if (selectedClips.size() == 1)
+    {
+        const auto& clip = selectedClips.front();
+
+        if (clip.hasType (model::ids::CLIP))
+        {
+            menu.addItem (openId, TRANS ("Open in Piano Roll"));
+            menu.addItem (choosePatternId, TRANS ("Choose Pattern..."));
+            menu.addSeparator();
+        }
+        else if (clip.hasType (model::ids::VISUALCLIP))
+        {
+            menu.addItem (openId, TRANS ("Open in editor"));
+            menu.addSeparator();
+        }
+    }
+
+    menu.addItem (copyId, TRANS ("Copy"));
+    menu.addItem (cutId, TRANS ("Cut"));
+    menu.addItem (duplicateId, TRANS ("Duplicate"));
+    menu.addSeparator();
+    menu.addItem (deleteId, TRANS ("Delete"));
+
+    showFingerMenu (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                    [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        // An undo may have taken the clips while the menu was up.
+        if (safe == nullptr || safe->selectedClips.empty())
+            return;
+
+        switch (result)
+        {
+            case openId:       safe->openSelectedClip(); break;
+            case copyId:       safe->copySelection(); break;
+            case cutId:        safe->cutSelection(); break;
+            case duplicateId:  safe->duplicateSelection(); break;
+            case deleteId:     safe->deleteSelection(); break;
+
+            case choosePatternId:
+            {
+                const auto clip = safe->selectedClips.front();
+
+                if (clip.hasType (model::ids::CLIP))
+                    if (const auto bounds = safe->boundsForClip (safe->rowOf (clip), clip))
+                        safe->showPatternMenu (model::PlaylistClip (clip), *bounds);
+
+                break;
+            }
+
+            default: break;
+        }
+    });
 }
 
 void PlaylistComponent::showGridMenu (int row, double beat, juce::Rectangle<int> screenArea)

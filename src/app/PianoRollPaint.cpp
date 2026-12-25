@@ -214,7 +214,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
         g.drawRect (rubberBand, 1.0f);
     }
 
-    // The empty cell a finger is held on.
+    // The note or the empty cell a finger is held on.
     if (! heldCell.isEmpty())
     {
         g.setColour (noteColour().withAlpha (0.25f));
