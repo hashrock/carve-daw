@@ -99,7 +99,7 @@ public:
         {
             g.setColour (juce::Colour (hintColour));
             g.setFont (uiFont (fonts::normal));
-            g.drawFittedText (isTouchUi ? TRANS ("Drag along a Generator's row to place its Pattern on the Playlist")
+            g.drawFittedText (isTouchUi ? TRANS ("Tap a Generator's row to place its Pattern on the Playlist")
                                         : TRANS ("Drag along a Generator's row to place its Pattern on the Playlist (Paint, B)"),
                               getLocalBounds().reduced (16, 6).withHeight (lineHeight * 2),
                               juce::Justification::centredTop, 2);

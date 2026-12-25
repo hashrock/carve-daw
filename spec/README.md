@@ -318,7 +318,7 @@ python3 scripts/quint-traces.py --spec transport-app
 
 # touch.qnt: 指の順番
 
-Playlist に 2 本までの指が触れたとき、何が始まり、何が取り消されるか、いつ 2 本指のタップ（undo）になるかのモデル。押す・動かす・離す・80 ms の時間切れ・長押し・ポップアップの開閉・指の下の部品が消える・Esc・別の曲を開く・画面の回転を、好きな順に起こす。対応する実装（`FirstFingerWait`、`TwoFingerScroll`、`LongPressAsRightClick`、`VolumeFaderPopup`、`PlaylistComponent` のドラッグ）は、ファイルの冒頭に書いてある。
+Playlist に 2 本までの指が触れたとき、何が始まり、何が取り消されるか、いつ 2 本指のタップ（undo）になるかのモデル。押す・動かす・離す・80 ms の時間切れ・長押し・ポップアップの開閉・指の下の部品が消える・Esc・別の曲を開く・画面の回転を、好きな順に起こす。対応する実装（`OneFinger`、`FirstFingerWait`、`TwoFingerScroll`、`LongPressAsRightClick`、`VolumeFaderPopup`、`PlaylistComponent` のドラッグ）は、ファイルの冒頭に書いてある。
 
 ### 不変条件
 
@@ -333,7 +333,9 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 | `oneStep` | 1 つの操作（ポップアップを開いてから閉じるまで）は、undo 1 回で元に戻る |
 | `noEmptyStep` | 音量のドラッグを取り消したあとに、何もしない undo が残らない |
 | `pressStaysInItsSong` | 押したときの曲と違う曲には、何もしない |
-| `longPressPaintsNothing` | 空いた所の長押しは、曲も undo も押す前のままにする |
+| `holdChangesNothing` | 長押しだけでは、曲も undo も変わらない |
+| `viewMovesNothing` | 画面を動かす指は、曲も undo も変えない |
+| `onlyThePickedMove` | 選んでいないものは、長押しなしには動かない |
 | `dragHasItsFader` | つまみのドラッグ中は、そのフェーダーが出ている |
 
 ### 見つけた不具合
@@ -347,7 +349,8 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 | `touchOthersFirst` | 1 本目がツールバーやフェーダーの上にあるとき（長押しのあとも）、2 本目が Playlist に触れると、直前の編集が取り消される |
 | `touchTimesBeside` | スクロール中に離して置き直した指を止めると、長押しのリングが出る。もう 1 本を離したあとも止めていると、下の Clip が消える |
 | `touchHeldOver` | 押してから曲が替わると、待っていた押下や長押しが新しい曲に効く |
-| `touchPaintsAtOnce` | 空いた所を長押しすると、押した時点で描いた Clip がすぐ消え、undo が 2 回分残る |
+| `touchDragsEdit` | 指での操作を作り直す前。空いた所からなぞると Clip が並び、選んでいない Clip もなぞると動く |
+| `touchHoldClears` | 同じく作り直す前。Clip の長押しが右クリックになり、Clip が消える |
 | `touchScrollUndoes` | （あったことはない版）2 本指が離れたら、いつでも undo する。スクロールのたびに編集が消える |
 | `touchKeepsOff` | つまみのドラッグが Esc や曲の差し替えで切れると、次の 1 回だけ長押しが効かない |
 | `touchHalfBack` | つまみを持ったまま画面を回すと、フェーダーが消えたままドラッグが続き、undo が 2 回に分かれる |
@@ -355,7 +358,7 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 
 585c0ec8 の「描いて音も鳴らす」は、モデルでは「2 本目が来たときに 1 本目の操作が始まっている」こととして見る。
 
-長押しは、空いた場所では描いた Clip を消すので、undo は 2 回分残る（直していない。`oneStep` は長押しで区切る）。
+1 本指が行の上でする事（`OneFinger` と `FingerEdit`）は `one` に、選択は `sel` に持つ。選択は「曲にはじめからある Clip」「置いた直後の Clip」「なし」の 3 つに絞ってある。「描き続ける」のスイッチ、Apple Pencil、右端のつまみ、画面の慣性はモデルにない（`tests/FingerEditTests.cpp` と `tests/TwoFingerTests.cpp`）。
 
 ### C++ へのリプレイ
 

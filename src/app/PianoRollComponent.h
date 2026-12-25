@@ -50,6 +50,7 @@ namespace carve::app
 // selecting never dirties the document or triggers a resync.
 class PianoRollComponent : public juce::Component,
                            public KeepsPressesBack,
+                           private FingerEditor,
                            private juce::ValueTree::Listener,
                            private juce::AsyncUpdater
 {
@@ -57,6 +58,13 @@ public:
     // Two fingers tapped: undo; three: redo. The app's, which has more to do
     // for one than the history does (MainComponent::undoOrRedo).
     std::function<void()> onUndo, onRedo;
+
+    // What a finger is to do next, or that what it did came to nothing: a
+    // line for the window to show for a moment.
+    std::function<void (const juce::String&)> onFingerNews;
+
+    // How the menu of a held finger comes up; a test answers it itself.
+    std::function<void (const juce::PopupMenu&, const juce::PopupMenu::Options&, std::function<void (int)>)> showFingerMenu = showMenuForThisPlatform;
 
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
@@ -300,12 +308,22 @@ public:
     void setTool (Tool newTool);
     Tool getTool() const  { return tool; }
 
+    // The touch build's switch: with it on, one finger dragged puts a note in
+    // every cell of the grid it passes; with it off it moves the view
+    // (FingerEdit.h).
+    void setDrawsAlongDrags (bool shouldDraw);
+    bool drawsAlongDrags() const override  { return drawsAlong; }
+
     // Holding shift is the select tool for as long as it is held, whatever the
     // toolbar says (see SelectionModifiers.h). Every gesture that asks "which
     // tool is this?" asks this instead -- and so does the window's shortcut
     // bar, which has to say what the roll would really do.
     Tool getEffectiveTool (const juce::ModifierKeys& mods) const
     {
+        // A finger's gesture says for itself which of the two it is.
+        if (fingerDoes != Does::nothing)
+            return fingerDoes == Does::band ? Tool::select : Tool::draw;
+
         return selection::isSelectToolOverride (mods) ? Tool::select : tool;
     }
     int getNumSelectedNotes() const  { return (int) selectedNotes.size(); }
@@ -313,6 +331,9 @@ public:
     // Every note of the pattern, which is what Cmd+A asks for.
     void selectAllNotes();
     void deselectAll()  { clearSelection(); }
+
+    // Whether a double click on a note types what it sings.
+    bool takesLyrics() const  { return showsLyrics; }
 
     // What the menu's Transpose moves: the selection, or every note with none
     // selected. No notes where up and down is no pitch, on a drum's rows (the
@@ -617,6 +638,33 @@ private:
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
     bool startsDrawing (const juce::MouseEvent&) const;   // see TwoFingerScroll
+
+    std::optional<Place> fingerIsOn (const juce::MouseEvent&) const override;
+    void setFingerDoes (Does does) override;
+    void fingerHeld (const juce::MouseEvent&) override;
+    void fingerHoldTakenBack() override;
+    void fingerMenu (const juce::MouseEvent&) override;
+    void showNoteMenu (juce::Rectangle<int> screenArea);
+    void showGridMenu (double beat, juce::Rectangle<int> screenArea);
+    void tellFinger (const juce::String& news) const  { if (onFingerNews) onFingerNews (news); }
+
+    // The note a finger is on: the selected one, where notes lie over each
+    // other.
+    std::optional<model::Note> noteUnderFinger (juce::Point<float>) const;
+
+    // What the mouse calls under way are, when they are a finger's.
+    Does fingerDoes = Does::nothing;
+    bool drawsAlong = false;
+
+    // While a finger is held: what was selected before, and the empty cell it
+    // is on, outlined.
+    std::optional<std::vector<juce::ValueTree>> selectionBeforeHold;
+    juce::Rectangle<float> heldCell;
+
+    // Drawing along a drag: a note as long as the grid's step in each cell
+    // passed that has none.
+    void drawNotesAlong (juce::Point<float> from, juce::Point<float> to);
+    juce::Point<float> lastDrawPosition;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
 
@@ -648,6 +696,10 @@ private:
     // it: a click with the draw tool, a double click with the select tool. It
     // is left as draggedNote. The caller opens the transaction.
     void addNoteAt (juce::Point<float>, const juce::ModifierKeys&);
+
+    // The note itself, with what the brushes give a new one, left as
+    // draggedNote and played.
+    void addNote (double start, double length, int pitch);
 
     void eraseAt (juce::Point<float>);
     void eraseAlong (juce::Point<float> from, juce::Point<float> to);
@@ -729,7 +781,7 @@ private:
     std::optional<double> playheadBeat;
     Tool tool = Tool::draw;
 
-    enum class DragMode { none, move, resize, erase, rubberBand, pitch, keyboard };
+    enum class DragMode { none, move, resize, erase, rubberBand, pitch, keyboard, drawAlong };
     DragMode dragMode = DragMode::none;
     std::optional<model::Note> draggedNote;
     double grabOffsetBeats = 0.0;

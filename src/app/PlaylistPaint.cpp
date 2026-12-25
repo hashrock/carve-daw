@@ -1054,6 +1054,15 @@ void PlaylistComponent::paint (juce::Graphics& g)
         g.drawRect (band->band, 1.0f);
     }
 
+    // The empty bar a finger is held on.
+    if (! heldBar.isEmpty())
+    {
+        g.setColour (palette::strongAccent().withAlpha (0.20f));
+        g.fillRoundedRectangle (heldBar, 3.0f);
+        g.setColour (palette::strongAccent());
+        g.drawRoundedRectangle (heldBar, 3.0f, 1.4f);
+    }
+
     // While a pattern clip's edge is dragged, the length being set is the
     // pattern's, and every placement that follows it changes too -- possibly
     // far off screen. Each one in view is outlined, and a tag at the grabbed

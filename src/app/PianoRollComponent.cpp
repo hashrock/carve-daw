@@ -30,6 +30,7 @@ PianoRollComponent::PianoRollComponent (juce::UndoManager& um)
 
     // Two fingers spread or closed zoom about the point between them: apart
     // sideways stretches time, apart up and down makes the rows taller.
+    twoFingerScroll.setEditor (*this);
     twoFingerScroll.startsDrawing = [this] (const juce::MouseEvent& e) { return startsDrawing (e); };
     twoFingerScroll.onTap = [this] (int fingers)
     {
@@ -176,8 +177,36 @@ void PianoRollComponent::setSnapEnabled (bool shouldSnap)
     snapEnabled = shouldSnap;
 }
 
+void PianoRollComponent::setDrawsAlongDrags (bool shouldDraw)
+{
+    if (std::exchange (drawsAlong, shouldDraw) == shouldDraw)
+        return;
+
+    // The pitch tool drags for itself.
+    if (drawsAlong && tool == Tool::pitch)
+        tool = Tool::draw;
+
+    notifyShortcutContext();
+}
+
 void PianoRollComponent::setTool (Tool newTool)
 {
+    // The keys of a keyboard beside a touch screen work its switch. An iPad's
+    // mouse always has the draw tool, and Shift for the other.
+    if (isTouchUi && newTool != Tool::pitch && tool != Tool::pitch)
+    {
+        setDrawsAlongDrags (newTool == Tool::draw);
+        return;
+    }
+
+    if (isTouchUi)
+    {
+        drawsAlong = false;
+
+        if (newTool == Tool::select)
+            newTool = Tool::draw;
+    }
+
     if (tool == newTool)
         return;
 

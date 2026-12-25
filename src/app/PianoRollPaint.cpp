@@ -214,6 +214,15 @@ void PianoRollComponent::paint (juce::Graphics& g)
         g.drawRect (rubberBand, 1.0f);
     }
 
+    // The empty cell a finger is held on.
+    if (! heldCell.isEmpty())
+    {
+        g.setColour (noteColour().withAlpha (0.25f));
+        g.fillRect (heldCell);
+        g.setColour (noteColour());
+        g.drawRect (heldCell, 1.5f);
+    }
+
     // playhead, in the playlist's colour, drawn under the keyboard column so
     // it disappears behind it rather than crossing the key names
     if (playheadBeat && *playheadBeat >= 0.0 && *playheadBeat <= lengthBeats)

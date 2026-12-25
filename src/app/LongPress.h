@@ -4,10 +4,10 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include "AccentColour.h"
 #include "FirstFingerWait.h"
 #include "GestureTimer.h"
 #include "Haptics.h"
+#include "HoldRing.h"
 
 namespace carve::app
 {
@@ -133,68 +133,14 @@ public:
     }
 
 private:
-    static constexpr int holdMs = 500;
+    static constexpr int holdMs = HoldRing::holdMs;
     static constexpr int slopPixels = FirstFingerWait::slopPixels;
     static constexpr int tickMs = 16;
-
-    // The ring stays hidden for the first part of the hold, so a tap -- far
-    // the commoner thing -- never flashes it.
-    static constexpr int ringDelayMs = 150;
-
-    // A ring round the finger that closes as the hold goes on, so a press
-    // says it is about to become something else before it does. Drawn over
-    // everything in the window and deaf to the mouse.
-    struct Ring : juce::Component
-    {
-        Ring()
-        {
-            setInterceptsMouseClicks (false, false);
-            setSize (diameter, diameter);
-        }
-
-        void paint (juce::Graphics& g) override
-        {
-            const auto area = getLocalBounds().toFloat().reduced (3.0f);
-            const auto centre = area.getCentre();
-            const auto radius = area.getWidth() * 0.5f;
-
-            g.setColour (juce::Colours::black.withAlpha (0.35f));
-            g.drawEllipse (area, 5.0f);
-
-            juce::Path arc;
-            arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
-                               0.0f, juce::MathConstants<float>::twoPi * progress, true);
-            g.setColour (palette::accent());
-            g.strokePath (arc, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-
-        static constexpr int diameter = 72;
-        float progress = 0.0f;
-    };
 
     void cancel()
     {
         stopTimer();
-        ring.reset();
-    }
-
-    void updateRing (float progress)
-    {
-        auto* top = target != nullptr ? target->getTopLevelComponent() : nullptr;
-
-        if (top == nullptr)
-            return;
-
-        if (ring == nullptr)
-        {
-            ring = std::make_unique<Ring>();
-            top->addAndMakeVisible (*ring);
-        }
-
-        ring->setCentrePosition (top->getLocalPoint (target.getComponent(), position.toInt()));
-        ring->toFront (false);
-        ring->progress = progress;
-        ring->repaint();
+        ring.hide();
     }
 
     void timerCallback() override
@@ -210,9 +156,7 @@ private:
 
         if (held < holdMs)
         {
-            if (held >= ringDelayMs)
-                updateRing ((float) (held - ringDelayMs) / (float) (holdMs - ringDelayMs));
-
+            ring.update (target.getComponent(), position, held);
             return;
         }
 
@@ -260,7 +204,7 @@ private:
     int source = 0;
     bool sending = false;
     juce::uint32 pressedAt = 0;
-    std::unique_ptr<Ring> ring;
+    HoldRing ring;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LongPressAsRightClick)
 };
