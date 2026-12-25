@@ -335,7 +335,7 @@ TEST_CASE ("A singer with no voicebank has a button for one over its clips", "[t
     // The rack has it too, clear of the pattern's name.
     p.playlist.setRack (true, { { singer.getId(), singer.getPattern (0).getId() } }, 4.0);
     asked.clear();
-    clickOn (p.playlist, onButton.translated (50.0f, -12.0f));
+    clickOn (p.playlist, { onButton.x + 50.0f, (float) p.playlist.headerHeight() + 1.5f * (float) PlaylistComponent::wideRowHeight });
     CHECK (asked.size() == 1);
     p.playlist.setRack (false, {}, 0.0);
 
