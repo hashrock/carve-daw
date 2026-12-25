@@ -132,8 +132,10 @@ void MainComponent::offerUpdate (const updates::Release& release)
                            ? juce::JUCEApplication::getInstance()->getApplicationVersion()
                            : juce::String();
 
-    // showYesNoCancelBox for the same reason as the unsaved-changes question:
-    // its three buttons come back as 1 / 2 / 0 however the box is drawn.
+    // showYesNoCancelBox rather than a MessageBoxOptions alert: its three
+    // buttons come back as documented values (1 / 2 / 0) whether the look and
+    // feel draws the box itself or hands it to the OS, which the generic
+    // showAsync does not promise.
     juce::AlertWindow::showYesNoCancelBox (
         juce::MessageBoxIconType::InfoIcon,
         TRANS ("Carve DAW <version> is available").replace ("<version>", release.version),
