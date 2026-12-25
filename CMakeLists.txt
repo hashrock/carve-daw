@@ -438,6 +438,7 @@ set(CARVE_CORE_SOURCES
     src/visual/MediaCache.cpp
     src/visual/VisualRenderer.h
     src/visual/SongOverlays.h
+    src/visual/TextFonts.h
     src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
     src/visual/LogoEnding.cpp
@@ -448,6 +449,7 @@ set(CARVE_CORE_SOURCES
     src/visual/PortraitPictures.cpp
     src/visual/VideoChoices.cpp
     src/visual/SongOverlays.cpp
+    src/visual/TextFonts.cpp
     src/visual/Spectrum.cpp
     src/model/DemoSong.h
     src/model/DemoSong.cpp
@@ -1217,6 +1219,7 @@ target_sources(carve PRIVATE
     src/app/MainComponentUpdates.cpp
     src/app/CoreSongBench.cpp
     src/app/TransportBar.h
+    src/app/AudioLoadView.h
     src/app/TransportBar.cpp
     src/app/Transport.h
     src/app/AudioInput.h
@@ -1684,6 +1687,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/PortraitPictures.cpp
         src/visual/VideoChoices.cpp
         src/visual/SongOverlays.cpp
+        src/visual/TextFonts.cpp
         src/visual/Spectrum.cpp
         src/base/JapaneseText.cpp
         src/base/ZipReader.cpp
@@ -1884,6 +1888,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        # The CPU load at the top of the window.
+        tests/AudioLoadTests.cpp
         tests/TouchMenuTests.cpp
         tests/PortraitLibraryTests.cpp tests/VideoLogoTests.cpp
         tests/PortraitClipTests.cpp
@@ -2146,6 +2152,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/PortraitPictures.cpp
         src/visual/VideoChoices.cpp
         src/visual/SongOverlays.cpp
+        src/visual/TextFonts.cpp
         src/visual/Spectrum.cpp
         src/base/JapaneseText.cpp
         src/base/ZipReader.cpp

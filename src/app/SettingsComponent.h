@@ -52,8 +52,9 @@ public:
                                         + GeneratorWindowSettings::preferredHeight + 21
                                         + (isTouchUi ? WindowTabsSettings::preferredHeight + 21 : 0)
                                         + (updates::available ? UpdateSettings::preferredHeight + 21 : 0);
-    static constexpr int preferredHeight = 400 + sectionsHeight;
-    static constexpr int minimumHeight = 380 + sectionsHeight;
+    static constexpr int loadToggleHeight = 26;   // under the audio device, and the line under that
+    static constexpr int preferredHeight = 411 + loadToggleHeight + sectionsHeight;
+    static constexpr int minimumHeight = 391 + loadToggleHeight + sectionsHeight;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -74,6 +75,7 @@ private:
     UpdateSettings updateSettings;
     juce::Label audioLabel, midiLabel, midiHintLabel;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;
+    juce::ToggleButton loadToggle;
 
     // One row per physical MIDI input. Held in their own component so the list
     // can scroll when the machine has more of them than there is room for.

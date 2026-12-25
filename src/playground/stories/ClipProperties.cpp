@@ -2,6 +2,7 @@
 // are, and for a picture clip its preview and look.
 
 #include "app/ClipPropertiesPanel.h"
+#include "app/FontList.h"
 #include "app/TouchUi.h"
 #include "playground/Story.h"
 #include "OverlaySong.h"
@@ -103,13 +104,14 @@ namespace
     class OverlayClipHarness : public juce::Component
     {
     public:
-        OverlayClipHarness (const juce::String& type, bool portrait)
+        OverlayClipHarness (const juce::String& type, bool portrait, const juce::String& font)
         {
             demo.song.setVideoShape (portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
 
             auto look = demo.addOverlay (type);
             look.setSourceId (demo.singer.getId(), nullptr);
             look.setText (juce::String::fromUTF8 ("きらきら\nひかる"), nullptr);
+            look.setFont (font, nullptr);
             panel.setSong (demo.song);
             panel.setSelection ({ model::PlaylistItem (look.state) });
             addAndMakeVisible (panel);
@@ -164,9 +166,9 @@ namespace
         return [which, upright] { return std::make_unique<PortraitClipHarness> (which, upright); };
     }
 
-    carve::playground::Factory overlayPanel (const juce::String& type, bool portrait = false)
+    carve::playground::Factory overlayPanel (const juce::String& type, bool portrait = false, const juce::String& font = {})
     {
-        return [type, portrait] { return std::make_unique<OverlayClipHarness> (type, portrait); };
+        return [type, portrait, font] { return std::make_unique<OverlayClipHarness> (type, portrait, font); };
     }
 
     carve::playground::Factory clipPanel (ClipOptions o)
@@ -189,6 +191,9 @@ CARVE_STORY ("Song", "ClipPropertiesPanel")
     story.add ("Piano roll clip, upright", overlayPanel (model::Generator::visualPianoRollType, true));
     story.add ("Spectrum clip", overlayPanel (model::Generator::visualSpectrumType));
     story.add ("Text clip", overlayPanel (model::Generator::visualTextType));
+    story.add ("Text clip, in a font", overlayPanel (model::Generator::visualTextType, false, "Hiragino Mincho ProN"));
+    story.add ("Text clip, its font missing", overlayPanel (model::Generator::visualTextType, false, "Somebody's Hand"));
+    story.add ("Fonts to choose from", [] { return std::make_unique<carve::app::FontList> ("Hiragino Mincho ProN", juce::String::fromUTF8 ("きらきら\nひかる")); });
     story.add ("Colour clip", overlayPanel (model::Generator::visualColourType));
     story.add ("Character clip", portraitPanel (PortraitClipHarness::Which::chosen), 1500);
     story.add ("Character clip, upright", portraitPanel (PortraitClipHarness::Which::chosen, true), 1500);

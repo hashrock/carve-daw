@@ -34,6 +34,7 @@ namespace
         bool modelled = false;   // tracks named as the app names the modelled instruments
         double selectAtZoom = 0.0;   // the first clip selected, at this much of the zoom it opens at
         int width = 362, height = 779;   // an iPhone's 390 x 844 inside the window's margins
+        bool load = false;           // the CPU load under the song's name
     };
 
     class PhoneHarness : public juce::Component
@@ -82,6 +83,8 @@ namespace
 
             bar.setSong (song);
             bar.setPhoneLayout (true);
+            if (o.load)
+                bar.setAudioLoadSource ([] { return AudioLoad { 0.42, 0 }; });
             bar.setPatternMode (o.pattern);
             bar.setDocumentState (juce::String::fromUTF8 ("さくら"), true);
             bar.setPropertiesShown (o.sheet);
@@ -222,6 +225,7 @@ namespace
 CARVE_STORY ("Song", "Phone")
 {
     story.add ("Playlist", phone ({}));
+    story.add ("CPU load", phone ({ .width = 320, .height = 600, .load = true }));
     story.add ("Recording", phone ({ .recording = true }));
     story.add ("Piano Roll", phone ({ .view = PhoneView::pianoRoll }));
     story.add ("Pitch and velocity", phone ({ .view = PhoneView::pianoRoll, .lane = true }));

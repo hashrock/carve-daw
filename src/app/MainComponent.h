@@ -210,6 +210,7 @@ private:
     PhoneView phoneView = PhoneView::playlist;
     bool windowsGoInTabs() const;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;   // the settings file
+    void showAudioLoadIfWanted();
     WindowTabs windowTabs;   // a phone's, or an iPad's set to them; before every window it lists
     void openMixer();
     void openExport();

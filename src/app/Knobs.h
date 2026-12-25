@@ -50,6 +50,10 @@ public:
         setWantsKeyboardFocus (false);
         setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
                              juce::MathConstants<float>::pi * 2.75f, true);
+
+        // A finger turning a knob goes up and down, as one scrolling does:
+        // whatever view the knob is on stays where it is.
+        setViewportIgnoreDragFlag (true);
     }
 
     void setBipolar (bool shouldBeBipolar)

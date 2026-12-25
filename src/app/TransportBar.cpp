@@ -525,6 +525,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     mixerButton.onClick = [this] { if (onOpenMixer) onOpenMixer(); };
     videoButton.onClick = [this] { if (onOpenVideo) onOpenVideo(); };
     addChildComponent (videoButton);
+    addChildComponent (audioLoad);
 
 
     meterClick.onClick = [this] { if (onOpenAnalyzer) onOpenAnalyzer(); };
@@ -574,6 +575,17 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
         strip.addAndMakeVisible (playMode);
 
     startTimerHz (30);
+}
+
+void TransportBar::setAudioLoadSource (AudioLoadSource source)
+{
+    audioLoadSource = std::move (source);
+
+    if (const bool shown = audioLoadSource != nullptr; shown != audioLoad.isVisible())
+    {
+        audioLoad.setVisible (shown);
+        resized();
+    }
 }
 
 void TransportBar::setListeningToReference (bool listening)
@@ -888,6 +900,9 @@ void TransportBar::update()
 
     // The level at the end of the graph, from carve-core's playback.
     masterMeter.update (peakSource, "master");
+
+    if (audioLoadSource != nullptr)
+        audioLoad.update (audioLoadSource());
 }
 
 //==============================================================================
@@ -1017,6 +1032,14 @@ void TransportBar::showWhatFits()
     recordButton.setVisible (! phone || recording || records == Records::audio);
 }
 
+void TransportBar::layOutDocumentLabel (juce::Rectangle<int> area, bool withLoad)
+{
+    if (withLoad)
+        audioLoad.setBounds (area.removeFromBottom (AudioLoadView::preferredHeight).withTrimmedLeft (documentLabel.getBorderSize().getLeft()));
+
+    documentLabel.setBounds (area);
+}
+
 void TransportBar::layOutForPhone()
 {
     // One width for all of them, each symbol the same size in the middle, so
@@ -1041,7 +1064,7 @@ void TransportBar::layOutForPhone()
 
     propertiesButton.setButtonText ({});
     documentPanel = area;
-    documentLabel.setBounds (documentPanel.withTrimmedLeft (20));   // after the unsaved lamp
+    layOutDocumentLabel (documentPanel.withTrimmedLeft (20), audioLoad.isVisible());   // after the unsaved lamp
     repaint();
 }
 
@@ -1077,7 +1100,6 @@ void TransportBar::resized()
         return;
     }
 
-    constexpr int meterWidth = 96;
     constexpr int saveWidth = forTouch (70, 80);
 
     // A finger's targets on a touch screen; a pointer's on the desktop.
@@ -1110,7 +1132,20 @@ void TransportBar::resized()
 
     if (masterMeter.isVisible())
     {
-        masterMeter.setBounds (area.removeFromRight (meterWidth).withSizeKeepingCentre (meterWidth, 14));
+        constexpr int usual = 96, meterHeight = 14;
+        const int meterWidth = audioLoad.isVisible() && ! compact ? juce::jmax (usual, audioLoad.getIdealWidth()) : usual;
+        auto column = area.removeFromRight (meterWidth);
+
+        if (audioLoad.isVisible())
+        {
+            column = column.withSizeKeepingCentre (meterWidth, meterHeight + 2 + AudioLoadView::preferredHeight);
+            audioLoad.setBounds (column.removeFromBottom (AudioLoadView::preferredHeight));
+            masterMeter.setBounds (column.removeFromTop (meterHeight));
+        }
+        else
+        {
+            masterMeter.setBounds (column.withSizeKeepingCentre (meterWidth, meterHeight));
+        }
         area.removeFromRight (6);
     }
 
@@ -1172,7 +1207,7 @@ void TransportBar::resized()
     doc.removeFromLeft (16);   // the unsaved lamp
     saveButton.setBounds (doc.removeFromRight (saveWidth).withSizeKeepingCentre (saveWidth, forTouch (26, 32)));
     doc.removeFromRight (6);
-    documentLabel.setBounds (doc);
+    layOutDocumentLabel (doc, audioLoad.isVisible() && ! masterMeter.isVisible());
 
     repaint();
 }

@@ -174,6 +174,7 @@ protected:
     {
         volumeSlider.setSliderStyle (juce::Slider::LinearVertical);
         volumeSlider.setSliderSnapsToMousePosition (false);   // see ChannelStrip's sends
+        volumeSlider.setViewportIgnoreDragFlag (true);        // the same
         FaderLookAndFeel::setKind (volumeSlider, kind);
         volumeSlider.setRange (0.0, 1.0);
         volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -190,6 +191,7 @@ protected:
     {
         pan.setSliderStyle (juce::Slider::LinearHorizontal);
         pan.setSliderSnapsToMousePosition (false);   // see ChannelStrip's sends
+        pan.setViewportIgnoreDragFlag (true);        // the same
         pan.setRange (-1.0, 1.0);
         pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         pan.setDoubleClickReturnValue (true, 0.0);
@@ -287,6 +289,10 @@ public:
             // sudden +10 dB on the way to fine-tuning it. Every linear slider in the
             // mixer works this way.
             slider.setSliderSnapsToMousePosition (false);
+
+            // Nor does the finger moving one scroll the mixer, or the track's
+            // panel, under it.
+            slider.setViewportIgnoreDragFlag (true);
             slider.setRange (sendOffDb, 6.0);
             slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             slider.setDoubleClickReturnValue (true, sendOffDb);

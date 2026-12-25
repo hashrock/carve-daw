@@ -1,5 +1,6 @@
 #include "SettingsComponent.h"
 #include "AppSettings.h"
+#include "AudioLoadView.h"
 #include "Fonts.h"
 #include "GeneratorSplit.h"
 #include "PhoneScreen.h"
@@ -94,11 +95,17 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& deviceManager, M
         true,     // stereo pairs
         false);   // no "advanced" disclosure -- the buffer size is not advanced
 
+    // The main window listens to the settings file, and shows it at once.
+    loadToggle.setButtonText (TRANS ("Show the CPU load at the top of the window"));
+    loadToggle.setColour (juce::ToggleButton::textColourId, textColour);
+    loadToggle.setToggleState (AppSettings::get().getBoolValue (showAudioLoadSettingKey, false), juce::dontSendNotification);
+    loadToggle.onClick = [this] { AppSettings::get().setValue (showAudioLoadSettingKey, loadToggle.getToggleState()); };
+
     midiViewport.setViewedComponent (&midiList, false);
     midiViewport.setScrollBarsShown (true, false);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &language, &accentSettings, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
+             &language, &accentSettings, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport, &loadToggle })
         addAndMakeVisible (c);
 
     addChildComponent (windowTabsSettings);
@@ -183,10 +190,8 @@ void SettingsComponent::paint (juce::Graphics& g)
 
     g.setColour (juce::Colour (0xff3a3a40));
 
-    // The line above the MIDI half, drawn where resized() puts the label.
-    const auto y = getHeight() - 24 - (midiRows.empty() ? midiRowHeight : (int) midiRows.size() * midiRowHeight)
-                     - 18 - 18 - 20;
-    g.drawHorizontalLine (juce::jmax (0, y), 14.0f, (float) getWidth() - 14.0f);
+    // The line above the MIDI half, where resized() leaves room for it.
+    g.drawHorizontalLine (loadToggle.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 
     // And the one under the language, where resized() leaves room for it.
     g.drawHorizontalLine (language.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
@@ -242,7 +247,8 @@ void SettingsComponent::resized()
     for (size_t i = 0; i < midiRows.size(); ++i)
         midiRows[i].button->setBounds (0, (int) i * midiRowHeight, midiList.getWidth(), midiRowHeight);
 
-    area.removeFromBottom (10);
+    area.removeFromBottom (21);
+    loadToggle.setBounds (area.removeFromBottom (loadToggleHeight));
     audioLabel.setBounds (area.removeFromTop (18));
     area.removeFromTop (4);
     audioSelector->setBounds (area);

@@ -189,7 +189,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onExport = [this] { openExport(); };
     addChildComponent (windowTabs);
-    AppSettings::get().addChangeListener (this);   // Settings > Windows
+    AppSettings::get().addChangeListener (this);   // Settings > Windows, and the CPU load
+    showAudioLoadIfWanted();
     windowTabs.onWindowsChanged = [this]
     {
         windowTabs.setVisible (windowTabs.hasWindows());
@@ -1448,8 +1449,20 @@ bool MainComponent::windowsGoInTabs() const
     return phone || (isTouchUi && AppSettings::get().getBoolValue (windowsInTabsSettingKey, false));
 }
 
+void MainComponent::showAudioLoadIfWanted()
+{
+    AudioLoadSource source;
+
+    if (AppSettings::get().getBoolValue (showAudioLoadSettingKey, false))
+        source = [&manager = devices.getDeviceManager()] { return audioLoadOf (manager); };
+
+    transportBar->setAudioLoadSource (std::move (source));
+}
+
 void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    showAudioLoadIfWanted();
+
     if (windowTabs.isActive() != windowsGoInTabs())
         resized();
 }

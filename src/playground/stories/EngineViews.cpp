@@ -481,6 +481,7 @@ namespace
         bool mastering = false;       // the MASTERING lamp
         bool keyboardOn = false;      // the computer keyboard playing notes
         int width = 1200;
+        AudioLoad load;
     };
 
     // The bar, and the transport strip under it where the playlist's toolbar
@@ -520,6 +521,16 @@ namespace
 
             if (o.meter)
                 bar->setPeakSource (peaksOf (o.levelDb, o.levelDb - 3.0f));
+            if (o.load.proportion > 0.0)
+            {
+                // The overruns come after the first reading: what was there before it does not count.
+                bar->setAudioLoadSource ([load = o.load, first = true]() mutable
+                {
+                    return AudioLoad { load.proportion, std::exchange (first, false) ? 0 : load.overruns };
+                });
+                for (int i = 0; i <= AudioLoadReadout::readingsPerFigure; ++i)
+                    bar->update();
+            }
             bar->getTransport().use (&engine);
             bar->setDocumentState (o.document, o.unsaved);
             bar->setRecords (o.recordAvailable ? app::TransportBar::Records::midi : app::TransportBar::Records::nothing);
@@ -708,6 +719,10 @@ CARVE_STORY ("Song", "TransportBar")
     story.add ("Off the Mac (File word)", transport ({ .fileWord = true }));
     story.add ("Off the Mac, iPad portrait", transport ({ .fileWord = true, .width = 768 }));
     story.add ("Mastering on, keyboard on", transport ({ .meter = true, .mastering = true, .keyboardOn = true }));
+    story.add ("CPU load", transport ({ .meter = true, .load = { 0.23, 0 } }));
+    story.add ("CPU load, dropouts", transport ({ .meter = true, .load = { 1.0, 1 } }));
+    story.add ("CPU load, iPad portrait", transport ({ .meter = true, .width = 768, .load = { 1.0, 1 } }));
+    story.add ("CPU load, narrow", transport ({ .width = 640, .load = { 0.85, 0 } }));
     story.add ("Mastering on, narrow", transport ({ .fileWord = true, .mastering = true, .width = 900 }));
 }
 
