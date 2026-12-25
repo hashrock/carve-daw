@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "MenuLevel.h"
+
 namespace carve::app
 {
 
@@ -67,7 +69,7 @@ namespace menurise
             setAccessible (false);
             setWantsKeyboardFocus (false);
             setInterceptsMouseClicks (false, false);
-            setAlwaysOnTop (true);   // as the menu was, over the windows that float
+            setAlwaysOnTop (true);
             setBounds (menu.getBounds());
 
             if (auto* parent = menu.getParentComponent())
@@ -77,6 +79,7 @@ namespace menurise
                 addToDesktop (juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowIgnoresKeyPresses
                               | juce::ComponentPeer::windowIgnoresMouseClicks);
                 setVisible (true);
+                keepMenuAboveWindows (*this);
             }
         }
 

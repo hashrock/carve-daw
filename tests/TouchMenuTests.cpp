@@ -175,7 +175,6 @@ TEST_CASE ("A tap opens a submenu", "[touch-menu]")
     CHECK_FALSE (shown.result.has_value());
 }
 
-// On JUCE's own timer, as the animator is.
 TEST_CASE ("A menu at the bottom comes up from under the edge, and goes down again", "[touch-menu]")
 {
     struct Look final : juce::LookAndFeel_V4
@@ -183,84 +182,132 @@ TEST_CASE ("A menu at the bottom comes up from under the edge, and goes down aga
         void preparePopupMenuWindow (juce::Component& menu) override  { carve::app::menurise::prepare (menu); }
     };
 
-    const auto runUntil = [] (const std::function<bool()>& done)
+    struct Touch
     {
-        for (int i = 0; i < 1000 && ! done(); ++i)
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
-
-        return done();
+        Touch()   { juce::PopupMenu::setOptimisedForTouch (true); }
+        ~Touch()  { juce::PopupMenu::setOptimisedForTouch (false); }
     };
 
-    juce::ScopedJuceInitialiser_GUI gui;
+    // What came into the window besides the menu, and how far down it went:
+    // written down as it happens, since on a slow machine it can be over
+    // before a test gets to look.
+    struct Seen final : juce::ComponentListener
+    {
+        void componentChildrenChanged (juce::Component& parent) override
+        {
+            for (auto* child : parent.getChildren())
+                if (child != menu && child != picture)
+                {
+                    picture = child;
+                    ++pictures;
+                    child->addComponentListener (this);
+                }
+        }
+
+        void componentMovedOrResized (juce::Component& c, bool, bool) override
+        {
+            if (&c == picture)
+                lowest = juce::jmax (lowest, c.getY());
+        }
+
+        juce::Component::SafePointer<juce::Component> menu, picture;
+        int pictures = 0, lowest = 0;
+    };
+
+    const Touch touch;
     Look look;
+    Seen seen;
     carve::test::WindowlessComponent window;
     window.setBounds (0, 0, 360, 600);
     window.setVisible (true);
     window.addToDesktop (0);
+    auto& animator = juce::Desktop::getInstance().getAnimator();
+    juce::Component::SafePointer<juce::Component> menu;
+    int startedAt = 0;
 
+    // Shown, and all the way up.
     const auto show = [&] (int bottom)
     {
-        juce::PopupMenu menu;
-        menu.setLookAndFeel (&look);
+        juce::PopupMenu items;
+        items.setLookAndFeel (&look);
 
         for (int i = 1; i <= 4; ++i)
-            menu.addItem (i, "Item " + juce::String (i));
+            items.addItem (i, "Item " + juce::String (i));
 
-        menu.showMenuAsync (juce::PopupMenu::Options().withParentComponent (&window).withStandardItemHeight (40)
-                                .withTargetScreenArea ({ 0, bottom - 1, 1, 1 })
-                                .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::upwards),
-                            [] (int) {});
-        return juce::Component::SafePointer (window.getChildComponent (0));
+        items.showMenuAsync (juce::PopupMenu::Options().withParentComponent (&window).withStandardItemHeight (40)
+                                 .withTargetScreenArea ({ 0, bottom - 1, 1, 1 })
+                                 .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::upwards),
+                             [] (int) {});
+        menu = window.getChildComponent (0);
+        startedAt = menu->getY();
+        seen.menu = menu;
+        window.addComponentListener (&seen);
+        animator.cancelAnimation (menu, true);
+
+        // A menu nobody points at closes in an app that is not in front, as a
+        // test is not.
+        window.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, menu->getBounds().getCentre().toFloat(),
+                                            juce::ModifierKeys(), 0.0f, 0.0f, juce::Time::currentTimeMillis());
+        carve::test::deliverMessages();
+        REQUIRE (menu != nullptr);
     };
 
-    SECTION ("at the bottom")
+    const auto goesDown = [&]
     {
-        auto menu = show (600);
-        REQUIRE (menu != nullptr);
-        CHECK (menu->getY() >= 600);
-        REQUIRE (runUntil ([&] { return menu->getBottom() <= 600; }));
-        const auto up = menu->getY();
+        for (int i = 0; i < 1000 && (menu != nullptr || seen.pictures == 0 || seen.picture != nullptr); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
 
-        SECTION ("nothing chosen")
-        {
-            menu->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
-        }
+        CHECK (menu == nullptr);
+        CHECK (seen.pictures == 1);
+        CHECK (seen.picture == nullptr);
+        CHECK (seen.lowest >= 600);
+    };
 
-        SECTION ("chosen from")  { menu->exitModalState (2); }
+    const auto isJustGone = [&]
+    {
+        carve::test::deliverMessages();
+        CHECK (menu == nullptr);
+        CHECK (seen.pictures == 0);
+    };
 
-        SECTION ("a line that shows the next level: that is there instead")
-        {
-            menu->exitModalState (carve::app::menurise::firstStepResult);
-            REQUIRE (runUntil ([&] { return menu == nullptr; }));
-            CHECK (window.getNumChildComponents() == 0);
-            return;
-        }
+    SECTION ("nothing chosen")
+    {
+        show (600);
+        CHECK (startedAt >= 600);
+        CHECK (menu->getBottom() <= 600);
+        menu->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        goesDown();
+    }
 
-        REQUIRE (runUntil ([&] { return menu == nullptr; }));
-        juce::Component::SafePointer picture (window.getChildComponent (0));
-        REQUIRE (picture != nullptr);
-        REQUIRE (runUntil ([&] { return picture == nullptr || picture->getY() > up; }));
-        CHECK (runUntil ([&] { return picture == nullptr; }));
+    SECTION ("chosen from")
+    {
+        show (600);
+        menu->exitModalState (2);
+        goesDown();
+    }
+
+    SECTION ("a line that shows the next level: that is there instead")
+    {
+        show (600);
+        menu->exitModalState (carve::app::menurise::firstStepResult);
+        isJustGone();
     }
 
     SECTION ("elsewhere it is just there")
     {
-        auto menu = show (400);
-        REQUIRE (menu != nullptr);
+        show (400);
+        CHECK (startedAt == menu->getY());
         CHECK (menu->getBottom() <= 400);
         menu->exitModalState (2);
-        REQUIRE (runUntil ([&] { return menu == nullptr; }));
-        CHECK (window.getNumChildComponents() == 0);
+        isJustGone();
     }
 
     SECTION ("nor does it move where the system asks for less of that")
     {
-        const juce::ScopedValueSetter<std::function<bool()>> reduced (carve::app::menurise::motionIsReduced(), [] { return true; }, {});
-        auto menu = show (600);
-        REQUIRE (menu != nullptr);
-        CHECK (menu->getBottom() <= 600);
+        const juce::ScopedValueSetter<std::function<bool()>> reduced (carve::app::menurise::motionIsReduced(), [] { return true; });
+        show (600);
+        CHECK (startedAt == menu->getY());
         menu->exitModalState (2);
-        REQUIRE (runUntil ([&] { return menu == nullptr; }));
-        CHECK (window.getNumChildComponents() == 0);
+        isJustGone();
     }
 }
