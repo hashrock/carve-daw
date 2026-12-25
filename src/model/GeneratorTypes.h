@@ -27,7 +27,7 @@ enum class GeneratorFamily
 // What a visual row's clips show. A picture clip names a file; the others
 // are drawn from what the song holds, on nothing, so whatever is on the rows
 // under them shows through.
-enum class VisualContent { none, pictures, pianoRoll, spectrum, text, colour };
+enum class VisualContent { none, pictures, pianoRoll, spectrum, text, colour, portrait };
 
 // Everything the app asks of a generator type that is not the type itself:
 // what each type can do, declared once, here, rather than worked out from a

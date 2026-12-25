@@ -2,6 +2,8 @@
 
 #include <map>
 
+#include "VisualSampler.h"
+
 namespace carve::model
 {
 
@@ -87,6 +89,10 @@ SongBundle planSongBundle (const Song& song)
         node.removeProperty (ids::file, nullptr);
         node.setProperty (ids::relPath, path, nullptr);
     });
+
+    for (const auto& clip : copy.getPlaylist().getVisualClips())
+        if (const auto portrait = VisualLook (clip.state).getPortrait(); ! portrait.isEmpty())
+            bundle.portraits.addIfNotAlreadyThere (portrait.name + " (" + portrait.fileName + ")");
 
     bundle.songXml = copy.toXmlString();
     return bundle;

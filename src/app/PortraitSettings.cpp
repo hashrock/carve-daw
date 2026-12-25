@@ -106,7 +106,7 @@ private:
     juce::TextEditor text;
 };
 
-PortraitSettings::PortraitSettings (ShortPortrait& p) : portrait (p)
+PortraitSettings::PortraitSettings (const juce::String& portraitId, bool withPlace) : id (portraitId), hasPlace (withPlace)
 {
     const auto style = [this] (juce::Label& label, juce::Colour colour, float height, const juce::String& words)
     {
@@ -131,19 +131,19 @@ PortraitSettings::PortraitSettings (ShortPortrait& p) : portrait (p)
     {
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
         slider->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-        slider->onValueChange = [this] { portrait.setPlace ((float) sizeSlider.getValue(), (float) positionSlider.getValue()); };
+        slider->onValueChange = [this] { portraits->setPlace (id, (float) sizeSlider.getValue(), (float) positionSlider.getValue()); };
         addAndMakeVisible (slider);
     }
 
-    sizeSlider.setRange (visual::ShortVideo::smallestPortrait, visual::ShortVideo::largestPortrait);
-    sizeSlider.setDoubleClickReturnValue (true, visual::ShortVideo::defaultPortraitSize);
+    sizeSlider.setRange (model::VisualLook::smallestPortrait, model::VisualLook::largestPortrait);
+    sizeSlider.setDoubleClickReturnValue (true, model::VisualLook::defaultPortraitSize);
     sizeSlider.setSkewFactorFromMidPoint (0.9);
     positionSlider.setRange (0.0, 1.0);
     positionSlider.setDoubleClickReturnValue (true, 0.5);
 
     creditEditor.setTooltip (TRANS ("Whom to name beside the video, as the character's terms ask. It can be copied once the video is written"));
     creditEditor.setFont (juce::Font (uiFont (fonts::normal)));
-    creditEditor.onTextChange = [this] { portrait.setCredit (creditEditor.getText()); };
+    creditEditor.onTextChange = [this] { portraits->setCredit (id, creditEditor.getText()); };
     creditEditor.onReturnKey = [this] { doneButton.grabKeyboardFocus(); };
     addAndMakeVisible (creditEditor);
 
@@ -166,10 +166,18 @@ PortraitSettings::PortraitSettings (ShortPortrait& p) : portrait (p)
         addAndMakeVisible (*faces[(size_t) i]);
     }
 
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &sizeLabel, &sizeSlider, &positionLabel, &positionSlider })
+        c->setVisible (hasPlace);
+
+    portraits->addListener (this);
+    portraits->want (id);
     refresh();
 }
 
-PortraitSettings::~PortraitSettings() = default;
+PortraitSettings::~PortraitSettings()
+{
+    portraits->removeListener (this);
+}
 
 juce::String PortraitSettings::getFaceName (int face)
 {
@@ -197,28 +205,36 @@ int& PortraitSettings::partOf (visual::PortraitLook& look, int face)
 void PortraitSettings::setFrame (juce::Image image)
 {
     frame = std::move (image);
+    frameIsVideo = true;
     repaint (frameBounds.expanded (2));
 }
 
 void PortraitSettings::refresh()
 {
-    const auto* chosen = portrait.getChosen();
-    const auto* drawing = portrait.getDrawing();
-    const auto picture = portrait.getPicture();
-    const bool ready = chosen != nullptr && drawing != nullptr && picture != nullptr;
+    const auto* chosen = portraits->find (id);
+    const auto* opened = portraits->getOpened (id);
+    const bool ready = chosen != nullptr && opened != nullptr;
 
     for (auto* c : std::initializer_list<juce::Component*> { &sizeSlider, &positionSlider, &creditEditor })
         c->setEnabled (ready);
 
-    notesButton.setEnabled (! portrait.getNotes().empty());
+    notesButton.setEnabled (ready && ! opened->notes.empty());
 
     for (auto& face : faces)
         face->setEnabled (ready);
 
-    if (! ready)
-        return;
+    if (chosen != nullptr)
+        title.setText (chosen->name, juce::dontSendNotification);
 
-    title.setText (chosen->name, juce::dontSendNotification);
+    if (! ready)
+    {
+        noteLabel.setText (portraits->getProblem (id), juce::dontSendNotification);
+        return;
+    }
+
+    const auto* drawing = opened->drawing.get();
+    const auto picture = opened->picture;
+
     sizeSlider.setValue (chosen->size, juce::dontSendNotification);
     positionSlider.setValue (chosen->position, juce::dontSendNotification);
 
@@ -226,12 +242,18 @@ void PortraitSettings::refresh()
         creditEditor.setText (chosen->credit, false);
 
     noteLabel.setText (! chosen->look.hasMouth() ? TRANS ("No mouths were found by their names. Choose a layer for each.")
-                           : portrait.isApproximate() ? TRANS ("Some effects in this drawing are left out, so it may look a little different.")
+                           : opened->approximate ? TRANS ("Some effects in this drawing are left out, so it may look a little different.")
                                                       : juce::String(),
                        juce::dontSendNotification);
 
     if (std::exchange (shown, picture) == picture)
         return;
+
+    if (! frameIsVideo)
+    {
+        frame = picture->at (visual::MouthShape::closed, false);
+        repaint (frameBounds.expanded (2));
+    }
 
     // Around what moves, which is the face; all of the figure when nothing does.
     const juce::Rectangle<int> whole (picture->getWidth(), picture->getHeight());
@@ -260,12 +282,13 @@ void PortraitSettings::refresh()
 
 juce::PopupMenu PortraitSettings::buildLayerMenu (int face) const
 {
-    const auto* chosen = portrait.getChosen();
-    const auto* drawing = portrait.getDrawing();
+    const auto* chosen = portraits->find (id);
+    const auto* opened = portraits->getOpened (id);
 
-    if (chosen == nullptr || drawing == nullptr)
+    if (chosen == nullptr || opened == nullptr)
         return {};
 
+    const auto* drawing = opened->drawing.get();
     const auto& parts = drawing->getParts();
     std::vector<std::vector<int>> inside (parts.size() + 1);   // [0]: at the top
 
@@ -325,29 +348,32 @@ juce::PopupMenu PortraitSettings::buildLayerMenu (int face) const
 
 void PortraitSettings::showLayerMenu (int face)
 {
-    const auto* chosen = portrait.getChosen();
-
-    if (chosen == nullptr)
+    if (portraits->find (id) == nullptr)
         return;
 
     showMenuForThisPlatform (buildLayerMenu (face), juce::PopupMenu::Options().withTargetComponent (*faces[(size_t) face]),
-                             [safe = juce::Component::SafePointer (this), face, id = chosen->id] (int result)
+                             [safe = juce::Component::SafePointer (this), face] (int result)
     {
         if (safe == nullptr || result <= 0)
             return;
 
-        if (const auto* now = safe->portrait.getChosen(); now != nullptr && now->id == id)
+        if (const auto* now = safe->portraits->find (safe->id))
         {
             auto changedLook = now->look;
             partOf (changedLook, face) = result - firstLayerId;
-            safe->portrait.setLook (changedLook);
+            safe->portraits->setLook (safe->id, changedLook);
         }
     });
 }
 
 void PortraitSettings::showNotes()
 {
-    const auto notes = portrait.getNotes();
+    const auto* opened = portraits->getOpened (id);
+
+    if (opened == nullptr)
+        return;
+
+    const auto notes = opened->notes;
 
     if (notes.size() == 1)
     {
@@ -370,7 +396,7 @@ void PortraitSettings::showNotes()
 
 void PortraitSettings::openNote (const zip::Entry& note)
 {
-    const auto* chosen = portrait.getChosen();
+    const auto* chosen = portraits->find (id);
 
     if (chosen == nullptr)
         return;
@@ -417,7 +443,7 @@ void PortraitSettings::paint (juce::Graphics& g)
     if (frame.isValid() && ! frameBounds.isEmpty())
     {
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (frame, frameBounds.toFloat());
+        g.drawImage (frame, frameBounds.toFloat(), juce::RectanglePlacement::centred);
         g.setColour (outlineColour);
         g.drawRect (frameBounds.expanded (1));
     }
@@ -472,6 +498,9 @@ void PortraitSettings::resized()
 
     for (auto [label, slider] : { std::pair (&sizeLabel, &sizeSlider), std::pair (&positionLabel, &positionSlider) })
     {
+        if (! hasPlace)
+            break;
+
         label->setBounds (settings.removeFromTop (14));
         slider->setBounds (settings.removeFromTop (24));
         settings.removeFromTop (2);

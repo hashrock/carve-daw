@@ -1,121 +1,102 @@
 #pragma once
 
-#include <functional>
-#include <memory>
-#include <vector>
-
-#include <juce_events/juce_events.h>
-
-#include "visual/Portrait.h"
+#include "Portraits.h"
+#include "visual/PortraitShelf.h"
 #include "visual/ShortVideo.h"
 
 namespace carve::app
 {
 
-// The characters a short video can have in it: the ones chosen before, kept
-// by the app with what was put right about each, and the one in use now.
-//
-// Each is a folder of its own beside the settings: a copy of the file it came
-// in -- which may have been in another app's folder, or thrown away since --
-// and a .json of the rest. None of it goes into a song, which is handed on
-// where a character's terms may not let the character go.
-//
-// Reading and drawing one takes long enough to be seen, so both are done on a
-// thread of their own. Everything here is called, and calls back, on the
-// message thread.
-class ShortPortrait
+// The one of the app's characters (Portraits) that the export dialog's short
+// video has in it.
+class ShortPortrait final : private Portraits::Listener
 {
 public:
-    struct Kept
-    {
-        juce::String id;
-        juce::File file;
-        visual::PortraitSource source;
-        juce::String name;
-        juce::String credit;     // who to name beside the video, as the user has it
-        visual::PortraitLook look;
-        float size = visual::ShortVideo::defaultPortraitSize, position = 0.5f;
-    };
+    using Kept = Portraits::Kept;
 
-    ShortPortrait();
-    ~ShortPortrait();
+    ShortPortrait()             { portraits->addListener (this); }
+    ~ShortPortrait() override   { portraits->removeListener (this); }
 
-    // Something below has changed.
     std::function<void()> onChange;
-
-    // In words to show, already translated.
     std::function<void (const juce::String&)> onProblem;
 
-    // Brings back the one in use last time. Once; later calls do nothing.
-    void openLast();
+    void openLast()
+    {
+        if (! std::exchange (openedLast, true))
+            if (const auto* usual = portraits->getUsual())
+                choose (juce::String (usual->id));
+    }
 
-    const std::vector<Kept>& getAll() const   { return all; }
-    const Kept* getChosen() const;
-    void choose (const juce::String& id);     // empty for nobody
-    void remove (const juce::String& id);     // its copy as well
+    Portraits& getPortraits()                     { return *portraits; }
+    const std::vector<Kept>& getAll() const       { return portraits->getAll(); }
+    const Kept* getChosen() const                 { return portraits->find (chosenId); }
+    juce::String getChosenId() const              { return chosenId; }
 
-    // What is in a file the user picked. Told on the message thread; not at
-    // all when there is nothing (onProblem says so).
-    void look (const juce::File&, std::function<void (std::vector<visual::PortraitSource>)> found);
+    void choose (const juce::String& id)
+    {
+        chosenId = id;
+        portraits->setUsual (id);
+        portraits->want (id);
+        portraitsChanged();
+    }
 
-    // Keeps a copy and puts it to use. One that is kept already is only
-    // chosen again, as it was left. `done` when it is there to be seen.
-    void add (const juce::File&, const visual::PortraitSource&, std::function<void()> done);
+    void remove (const juce::String& id)          { portraits->remove (id); }
+    void setLook (const visual::PortraitLook& l)  { portraits->setLook (chosenId, l); }
+    void setPlace (float size, float position)    { portraits->setPlace (chosenId, size, position); }
+    void setCredit (const juce::String& credit)   { portraits->setCredit (chosenId, credit); }
+    bool isLoading() const                        { return portraits->isLoading(); }
 
-    void setLook (const visual::PortraitLook&);
-    void setPlace (float size, float position);
-    void setCredit (const juce::String&);
+    void look (const juce::File& file, std::function<void (std::vector<visual::PortraitSource>)> found)
+    {
+        portraits->look (file, std::move (found), onProblem);
+    }
 
-    // While true, what is in use is not there to draw yet.
-    bool isLoading() const                    { return numJobs > 0; }
+    void add (const juce::File& file, const visual::PortraitSource& source, std::function<void()> done)
+    {
+        portraits->add (file, source, [this, done = std::move (done), stillThere = std::weak_ptr<bool> (alive)] (const juce::String& id)
+        {
+            if (stillThere.expired())
+                return;
 
-    // Null while there is none.
-    const visual::PortraitDrawing* getDrawing() const                            { return opened.drawing.get(); }
-    std::shared_ptr<const visual::PortraitPicture> getPicture() const            { return opened.picture; }
-    bool isApproximate() const                                                   { return opened.approximate; }
-    const std::vector<zip::Entry>& getNotes() const                              { return opened.notes; }
+            choose (id);
 
-    // As tall as the video wants it.
-    std::shared_ptr<const visual::PortraitPicture> getPictureForVideo (visual::VideoSize) const;
+            if (done != nullptr)
+                done();
+        }, onProblem);
+    }
 
-    static juce::File getFolder();
+    const visual::PortraitDrawing* getDrawing() const
+    {
+        const auto* opened = portraits->getOpened (chosenId);
+        return opened != nullptr ? opened->drawing.get() : nullptr;
+    }
+
+    std::shared_ptr<const visual::PortraitPicture> getPicture() const
+    {
+        const auto* opened = portraits->getOpened (chosenId);
+        return opened != nullptr ? opened->picture : nullptr;
+    }
+
+    std::shared_ptr<const visual::PortraitPicture> getPictureForVideo (visual::VideoSize size) const
+    {
+        const auto* chosen = getChosen();
+        return chosen != nullptr ? visual::getSharedPortraitShelf().get (chosen->getReference().getKey(), juce::roundToInt (chosen->size * (float) size.height))
+                                 : nullptr;
+    }
+
+    static juce::File getFolder()                 { return Portraits::getFolder(); }
 
 private:
-    struct Opened
+    void portraitsChanged() override
     {
-        std::shared_ptr<const visual::PortraitDrawing> drawing;
-        std::shared_ptr<const visual::PortraitPicture> picture;
-        std::vector<zip::Entry> notes;
-        bool approximate = false;
-    };
+        if (onChange != nullptr)
+            onChange();
+    }
 
-    static std::vector<Kept> readAll();
-    static bool write (const Kept&);
-    static juce::String describe (visual::PortraitDrawing::Problem, const juce::String& fileName);
-    static Opened open (const Kept&, visual::PortraitDrawing::Problem&);
-
-    Kept* findChosen();
-    void openChosen();
-    void changed();
-    void problem (const juce::String&);
-
-    // `work` on the thread; what it returns is called back here, unless this
-    // has gone by then.
-    void run (std::function<std::function<void()>()> work);
-
-    std::vector<Kept> all;
+    juce::SharedResourcePointer<Portraits> portraits;
     juce::String chosenId;
-    Opened opened;
     bool openedLast = false;
-    int numJobs = 0, latest = 0;
-
-    mutable std::shared_ptr<const visual::PortraitPicture> forVideo;
-    mutable int forVideoHeight = 0;
-
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);
-    juce::ThreadPool thread { juce::ThreadPoolOptions{}.withThreadName ("Carve Portrait").withNumberOfThreads (1) };
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShortPortrait)
 };
 
 } // namespace carve::app

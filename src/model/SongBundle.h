@@ -35,6 +35,10 @@ struct SongBundle
     // Files the song names that are not on disk. Their nodes still point at
     // Media/<name>, so a copy dropped in there later is found.
     juce::StringArray missing;
+
+    // The characters its clips show, which stay out of it: their terms seldom
+    // let them be handed on. Whoever opens the song is asked for theirs.
+    juce::StringArray portraits;
 };
 
 SongBundle planSongBundle (const Song&);

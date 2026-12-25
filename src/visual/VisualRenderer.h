@@ -91,10 +91,18 @@ struct VisualScene
     std::vector<model::VisualPart> parts;
     std::map<juce::String, std::shared_ptr<const juce::Path>> words;
 
+    // The characters its layers show, by the clip: those that are ready. The
+    // others are not drawn.
+    std::map<juce::String, std::shared_ptr<const PortraitPicture>> portraits;
+
     // Null for an id the song has no part of.
     const model::VisualPart* findPart (const juce::String& generatorId) const;
 
-    // Adds what a layer's clips draw from the song: its parts, its words.
+    // Who a clip's character sings: the part it names, or the song's singer.
+    const model::VisualPart* findSungPart (const model::VisualLook&) const;
+
+    // Adds what a layer's clips draw from the song: its parts, its words, its
+    // characters.
     void addSongContent (const model::Song&);
 
     // Whether the frame at `seconds` shows a spectrum, and so wants one.
@@ -108,6 +116,11 @@ struct VisualScene
     // is soloed, are not drawn.
     static VisualScene build (const model::Song&, const sync::Audition*);
 };
+
+// Where a character stands: on the bottom of the frame, until it is so tall
+// that its head would leave the frame or go behind the notes. From there on
+// it comes nearer, and its feet go out instead.
+juce::Rectangle<float> getPortraitPlace (float size, float across, const PortraitPicture&, VideoSize);
 
 // What an effect does to a picture at a moment of one of its rounds, in video
 // pixels: apart from the drawing, for a test to read.

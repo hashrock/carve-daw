@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "model/SongModel.h"
+#include "PortraitChooser.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -22,12 +23,16 @@ namespace carve::app
 // starts the engine syncing it, and a modal loop here would sit on the message
 // thread the sync needs. The rest of the app stays usable around it, and the
 // song plays with whatever it could find while the user sorts out the rest.
-class MissingMediaComponent : public juce::Component
+//
+// The characters of its clips too (Portraits), which no song brings along.
+class MissingMediaComponent : public juce::Component,
+                              private Portraits::Listener
 {
 public:
     // onDone fires once nothing is missing any more, or when the user gives
     // up on the rest; the owner closes the window from it.
     MissingMediaComponent (model::Song song, std::function<void()> onDone);
+    ~MissingMediaComponent() override;
 
     // Re-reads the song for what is still missing and rebuilds the rows.
     void refresh();
@@ -48,7 +53,10 @@ private:
         juce::TextButton locateButton { TRANS ("Locate...") };
     };
 
-    void locate (juce::ValueTree node);
+    void portraitsChanged() override  { refreshOrFinish(); }
+    void refreshOrFinish();
+
+    void locate (Row&);
     void searchInFolder();
 
     model::Song song;
@@ -62,6 +70,8 @@ private:
 
     // Kept alive across the async chooser callback, as MainComponent does.
     std::shared_ptr<juce::FileChooser> chooser;
+    juce::SharedResourcePointer<Portraits> portraits;
+    PortraitChooser portraitChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MissingMediaComponent)
 };

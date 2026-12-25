@@ -56,12 +56,7 @@ VisualScene buildShortVideo (const model::Song& liveSong, const ShortVideo& vide
 
 juce::Rectangle<float> getPortraitPlace (const ShortVideo& video, VideoSize size)
 {
-    constexpr float highestHead = 0.36f;
-
-    const auto height = juce::jlimit (ShortVideo::smallestPortrait, ShortVideo::largestPortrait, video.portraitSize) * (float) size.height;
-    const auto width = height * (float) video.portrait->getWidth() / (float) video.portrait->getHeight();
-    const auto top = juce::jmax ((float) size.height - height, highestHead * (float) size.height);
-    return { video.portraitPosition * (float) size.width - width * 0.5f, top, width, height };
+    return getPortraitPlace (video.portraitSize, video.portraitPosition, *video.portrait, size);
 }
 
 std::vector<model::VisualPart> getShortVideoParts (const model::Song& song)

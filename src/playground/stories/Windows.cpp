@@ -6,6 +6,7 @@
 #include "app/BounceProgressWindow.h"
 #include "app/LegalNotices.h"
 #include "app/MissingMediaWindow.h"
+#include "model/VisualSampler.h"
 #include "app/SoundLibraryWindow.h"
 #include "playground/Story.h"
 
@@ -64,7 +65,7 @@ namespace
     class MissingMediaHarness : public juce::Component
     {
     public:
-        explicit MissingMediaHarness (int numMissing)
+        explicit MissingMediaHarness (int numMissing, bool withCharacter = false)
         {
             const juce::File gone ("/Volumes/Old Drive/Samples");
             const char* const names[] = { "kick.wav", "snare.wav", "hat closed.wav", "hat open.wav", "clap.wav",
@@ -76,6 +77,13 @@ namespace
 
             for (int i = 0; i < numMissing; ++i)
                 kit.addSound (gone.getChildFile (names[(size_t) i % std::size (names)]), nullptr);
+
+            if (withCharacter)
+            {
+                auto row = song.addGenerator ("Character", model::Generator::visualPortraitType, nullptr);
+                model::VisualLook (song.getPlaylist().addVisualClip (row, {}, 0.0, 4.0, nullptr).state)
+                    .setPortrait ({ "abc", {}, "Somebody_v1.2.zip", "Somebody" }, nullptr);
+            }
 
             content = std::make_unique<MissingMediaComponent> (song, [] {});
             addAndMakeVisible (*content);
@@ -95,6 +103,7 @@ CARVE_STORY ("Windows", "MissingMedia")
     story.add ("One file", [] { return std::make_unique<MissingMediaHarness> (1); });
     story.add ("Several", [] { return std::make_unique<MissingMediaHarness> (6); });
     story.add ("Many (scrolls)", [] { return std::make_unique<MissingMediaHarness> (12); });
+    story.add ("And a character", [] { return std::make_unique<MissingMediaHarness> (1, true); });
 }
 
 namespace

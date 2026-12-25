@@ -241,7 +241,6 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
 
     styleLabel (videoNoteLabel, dimTextColour, fonts::small);
     videoNoteLabel.setJustificationType (juce::Justification::topLeft);
-    videoNoteLabel.setText (TRANS ("A video (MP4) needs a picture in the song: draw a Flipbook or load a GIF, and it goes on a Video track."), juce::dontSendNotification);
     addPicturesButton.onClick = [this]
     {
         if (onAddPictures)
@@ -351,7 +350,23 @@ void ExportComponent::refreshOptions()
 
     const bool isShort = isShortVideo();
     const bool needsPicture = canEncodeVideo() && ! songHasVideo() && onAddPictures != nullptr && ! isShort;
-    videoNoteLabel.setVisible (needsPicture);
+    auto& portraits = shortPortrait.getPortraits();
+
+    if (isMp4Export() && ! isShort)
+        portraits.wantAllOf (song);
+
+    // The other thing to say of a video, in the same place.
+    juce::StringArray missingPortraits;
+
+    if (isMp4Export() && ! isShort)
+        for (const auto& clip : portraits.findMissing (song))
+            missingPortraits.add (model::VisualLook (clip.state).getPortrait().name);
+
+    videoNoteLabel.setText (missingPortraits.isEmpty() ? TRANS ("A video (MP4) needs a picture in the song: draw a Flipbook or load a GIF, and it goes on a Video track.")
+                                                       : TRANS ("Not in the video, since its file could not be found: <name>")
+                                                             .replace ("<name>", missingPortraits.joinIntoString (", ")),
+                            juce::dontSendNotification);
+    videoNoteLabel.setVisible (needsPicture || ! missingPortraits.isEmpty());
     addPicturesButton.setVisible (needsPicture);
     addPicturesButton.setEnabled (! rendering);
 
@@ -366,7 +381,7 @@ void ExportComponent::refreshOptions()
     }
 
     shareButton.setVisible (hasPhotosAndSharing && lastVideo.existsAsFile() && ! rendering);
-    creditButton.setVisible (isShort && lastCredit.isNotEmpty() && lastVideo.existsAsFile() && ! rendering);
+    creditButton.setVisible (lastCredit.isNotEmpty() && lastVideo.existsAsFile() && ! rendering);
 
     if (isShort)
         shortPortrait.openLast();
@@ -414,7 +429,7 @@ void ExportComponent::refreshOptions()
         c->setEnabled (! rendering);
 
     // A video written now would be without the character still being read.
-    if (isShort && shortPortrait.isLoading())
+    if (isShort ? shortPortrait.isLoading() : mp4 && portraits.isReading (song))
         exportButton.setEnabled (false);
 
     tailButton.setEnabled (! rendering && ! isGameLoopExport());
@@ -533,10 +548,10 @@ visual::VisualScene ExportComponent::buildShortScene() const
 
 void ExportComponent::portraitChanged()
 {
-    refreshOptions();
+    if (portraitSettings != nullptr && shortPortrait.getChosen() == nullptr)
+        showPortraitSettings (false);
 
-    if (portraitSettings != nullptr)
-        portraitSettings->refresh();
+    refreshOptions();
 }
 
 void ExportComponent::showPortraitSettings (bool show)
@@ -550,7 +565,7 @@ void ExportComponent::showPortraitSettings (bool show)
     if (portraitSettings != nullptr)
         return;
 
-    portraitSettings = std::make_unique<PortraitSettings> (shortPortrait);
+    portraitSettings = std::make_unique<PortraitSettings> (shortPortrait.getChosenId(), true);
     portraitSettings->onDone = [this]
     {
         // After the click is over: the button is in what goes.
@@ -1441,7 +1456,8 @@ void ExportComponent::videoFinished()
 
     lastVideo = error.isEmpty() ? file : juce::File();
     const auto* character = isShortVideo() ? shortPortrait.getChosen() : nullptr;
-    lastCredit = character != nullptr ? character->credit.trim() : juce::String();
+    lastCredit = character != nullptr ? character->credit.trim()
+                 : isShortVideo() ? juce::String() : shortPortrait.getPortraits().getCredits (song).joinIntoString ("\n");
     stopVideo (error.isNotEmpty());
 
     if (error.isNotEmpty())

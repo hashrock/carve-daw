@@ -1,5 +1,6 @@
 #include "VisualRenderer.h"
 
+#include "PortraitShelf.h"
 #include "SongOverlays.h"
 
 #include <algorithm>
@@ -113,6 +114,13 @@ namespace
         }
     }
 
+    void drawSinging (juce::Graphics& g, const PortraitPicture& picture, juce::Rectangle<float> place,
+                      const model::VisualPart* part, double beat, double seconds)
+    {
+        const auto mouth = part != nullptr ? part->getMouthAt (beat) : MouthShape::closed;
+        g.drawImage (picture.at (mouth, isBlinkingAt (seconds)), place);
+    }
+
     // What is drawn from the song: moved about its own middle, not the
     // frame's, and faded as one piece where it lies over itself.
     void drawOverlay (juce::Graphics& g, juce::Rectangle<float> area, const VisualScene& scene, model::VisualContent content,
@@ -124,8 +132,25 @@ namespace
         if (opacity <= 0.0f)
             return;
 
-        const juce::Point<float> centre ((float) scene.size.width * 0.5f,
-                                         (float) scene.size.height * hit.look.getPlace (content, scene.getShape()).position);
+        juce::Point<float> centre ((float) scene.size.width * 0.5f,
+                                   (float) scene.size.height * hit.look.getPlace (content, scene.getShape()).position);
+        const PortraitPicture* portrait = nullptr;
+        juce::Rectangle<float> standing;
+
+        if (content == model::VisualContent::portrait)
+        {
+            const auto found = scene.portraits.find (hit.look.state[model::ids::id].toString());
+
+            if (found == scene.portraits.end())
+                return;
+
+            portrait = found->second.get();
+            standing = getPortraitPlace (hit.look.getPortraitSize(), hit.look.getAcross(), *portrait, scene.size);
+
+            // From its feet, which are on the ground.
+            centre = { standing.getCentreX(), juce::jmin (standing.getBottom(), (float) scene.size.height) };
+        }
+
         const bool faded = opacity < 1.0f;
 
         if (faded)
@@ -146,6 +171,9 @@ namespace
                     // Far over the frame, so that no effect shows an edge.
                     g.setColour (juce::Colour (hit.look.getColour()));
                     g.fillRect (juce::Rectangle<float> ((float) scene.size.width, (float) scene.size.height).expanded (4000.0f));
+                    break;
+                case model::VisualContent::portrait:
+                    drawSinging (g, *portrait, standing, scene.findSungPart (hit.look), beat, seconds);
                     break;
                 case model::VisualContent::pictures:
                 case model::VisualContent::none:       break;
@@ -349,11 +377,23 @@ void VisualScene::addSongContent (const model::Song& song)
                 for (const auto& line : juce::StringArray::fromLines (hit.look.getText()))
                     addWords (line);
 
-            if (layer.content != model::VisualContent::pianoRoll)
+            const bool isPortrait = layer.content == model::VisualContent::portrait;
+
+            if (layer.content != model::VisualContent::pianoRoll && ! isPortrait)
                 continue;
 
             if (parts.empty())
                 parts = model::getVisualParts (song);
+
+            if (isPortrait)
+            {
+                const auto height = juce::roundToInt (hit.look.getPortraitSize() * (float) size.height);
+
+                if (auto picture = getSharedPortraitShelf().get (hit.look.getPortrait().getKey(), height))
+                    portraits[hit.look.state[model::ids::id].toString()] = std::move (picture);
+
+                continue;
+            }
 
             // Lyrics are written on a part shown by itself.
             if (const auto* part = findPart (hit.look.getSourceId()); part != nullptr && hit.look.showsLyrics())
@@ -368,6 +408,22 @@ const model::VisualPart* VisualScene::findPart (const juce::String& generatorId)
     const auto found = std::find_if (parts.begin(), parts.end(),
                                      [&] (const model::VisualPart& part) { return part.generatorId == generatorId; });
     return found != parts.end() ? &*found : nullptr;
+}
+
+const model::VisualPart* VisualScene::findSungPart (const model::VisualLook& look) const
+{
+    const auto* chosen = findPart (look.getSourceId());
+    return chosen != nullptr ? chosen : model::findSinger (parts);
+}
+
+juce::Rectangle<float> getPortraitPlace (float portraitSize, float across, const PortraitPicture& picture, VideoSize size)
+{
+    constexpr float highestHead = 0.36f;
+
+    const auto height = juce::jlimit (model::VisualLook::smallestPortrait, model::VisualLook::largestPortrait, portraitSize) * (float) size.height;
+    const auto width = height * (float) picture.getWidth() / (float) picture.getHeight();
+    const auto top = juce::jmax ((float) size.height - height, highestHead * (float) size.height);
+    return { across * (float) size.width - width * 0.5f, top, width, height };
 }
 
 model::Song::VideoShape VisualScene::getShape() const
@@ -420,9 +476,8 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     if (scene.singer)
     {
         const auto* part = scene.findPart (scene.singer->generatorId);
-        const auto mouth = part != nullptr ? part->getMouthAt (beat) : MouthShape::closed;
         const auto scale = area.getWidth() / (float) scene.size.width;
-        g.drawImage (scene.singer->picture->at (mouth, isBlinkingAt (seconds)), scene.singer->place * scale + area.getPosition());
+        drawSinging (g, *scene.singer->picture, scene.singer->place * scale + area.getPosition(), part, beat, seconds);
     }
 
     for (const auto& layer : scene.layers)

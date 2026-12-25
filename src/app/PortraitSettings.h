@@ -5,31 +5,31 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include "ShortPortrait.h"
+#include "Portraits.h"
 
 namespace carve::app
 {
 
-// The page over the export dialog for the character in a short video: how
-// large it is and where it stands, the faces it sings with, whom to credit,
-// and the readme and the terms that came with it.
+// A page for one of the app's characters: the faces it sings with, whom to
+// credit, and the readme and the terms that came with it. The same in every
+// song it is in.
 //
 // The faces are what the page is for. Which layer is which mouth is guessed
 // from the names (visual::guess), so each is shown as it will be seen; one
 // that is wrong is tapped, and another layer chosen for it.
-class PortraitSettings : public juce::Component
+class PortraitSettings : public juce::Component,
+                         private Portraits::Listener
 {
 public:
-    explicit PortraitSettings (ShortPortrait&);
+    // `withPlace`: how large it is and where it stands as well, for the export
+    // dialog's short video, which has no clip to keep them.
+    explicit PortraitSettings (const juce::String& portraitId, bool withPlace = false);
     ~PortraitSettings() override;
 
     std::function<void()> onDone;
 
-    // The video as it is now, which the dialog draws anyway.
+    // The video as it is now, where there is one; the figure alone otherwise.
     void setFrame (juce::Image);
-
-    // After ShortPortrait::onChange.
-    void refresh();
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -41,6 +41,9 @@ public:
     static constexpr int firstLayerId = 2;
 
 private:
+    void portraitsChanged() override  { refresh(); }
+    void refresh();
+
     static constexpr int numFaces = visual::numMouthShapes + 2;   // and the eyes, open and shut
 
     class Face;
@@ -52,8 +55,11 @@ private:
     void showNotes();
     void openNote (const zip::Entry&);
 
-    ShortPortrait& portrait;
+    juce::SharedResourcePointer<Portraits> portraits;
+    const juce::String id;
+    const bool hasPlace;
     juce::Image frame;
+    bool frameIsVideo = false;
     juce::Rectangle<int> frameBounds;
     std::shared_ptr<const visual::PortraitPicture> shown;   // what the faces were drawn from
 

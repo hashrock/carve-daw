@@ -144,6 +144,7 @@ VisualLook::Place VisualLook::defaultPlaceOf (VisualContent content, Song::Video
         case VisualContent::text:       return upright ? Place { 0.2f, 0.06f } : Place { 0.14f, 0.1f };
         case VisualContent::none:
         case VisualContent::colour:
+        case VisualContent::portrait:
         case VisualContent::pictures:   break;
     }
 
@@ -173,6 +174,45 @@ void VisualLook::setAlign (Align a, juce::UndoManager* um)  { storeKey (state, i
 
 VisualLook::Fit VisualLook::getFit() const      { return fromKey (state[ids::visualFit], fitKeys, Fit::whole); }
 void VisualLook::setFit (Fit f, juce::UndoManager* um)      { storeKey (state, ids::visualFit, f, Fit::whole, fitKeys, um); }
+
+VisualLook::Portrait VisualLook::getPortrait() const
+{
+    return { state[ids::portraitHash].toString(), state[ids::portraitPath].toString(), state[ids::portraitFile].toString(),
+             state[ids::portraitName].toString(), (juce::int64) state[ids::portraitBytes] };
+}
+
+void VisualLook::setPortrait (const Portrait& p, juce::UndoManager* um)
+{
+    if (p == getPortrait())
+        return;
+
+    if (p.isEmpty())
+    {
+        for (const auto& id : { ids::portraitHash, ids::portraitPath, ids::portraitFile, ids::portraitName, ids::portraitBytes })
+            state.removeProperty (id, um);
+
+        return;
+    }
+
+    state.setProperty (ids::portraitHash, p.hash, um);
+    state.setProperty (ids::portraitPath, p.path, um);
+    state.setProperty (ids::portraitFile, p.fileName, um);
+    state.setProperty (ids::portraitName, p.name, um);
+    state.setProperty (ids::portraitBytes, p.bytes, um);
+}
+
+float VisualLook::getPortraitSize() const
+{
+    return juce::jlimit (smallestPortrait, largestPortrait, (float) state.getProperty (ids::visualSize, defaultPortraitSize));
+}
+
+void VisualLook::setPortraitSize (float size, juce::UndoManager* um)
+{
+    state.setProperty (ids::visualSize, juce::jlimit (smallestPortrait, largestPortrait, size), um);
+}
+
+float VisualLook::getAcross() const                               { return readUnit (state, ids::visualAcross, 0.5f); }
+void VisualLook::setAcross (float a, juce::UndoManager* um)       { storeUnit (state, ids::visualAcross, a, 0.5f, um); }
 
 void VisualLook::setShowsLyrics (bool shows, juce::UndoManager* um)
 {

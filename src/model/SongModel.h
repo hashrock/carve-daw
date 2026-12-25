@@ -873,6 +873,9 @@ public:
     // The whole frame in one colour, to go behind the rest.
     static constexpr const char* visualColourType = "visual-colour";
 
+    // A drawn character that sings a part's words.
+    static constexpr const char* visualPortraitType = "visual-portrait";
+
     // A hosted plugin, named by its description (getPluginDescription).
     static constexpr const char* pluginType = "plugin";
 

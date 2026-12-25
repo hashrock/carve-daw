@@ -133,6 +133,7 @@ namespace
             add (row (Generator::visualSpectrumType, Family::visual)).visualContent = VisualContent::spectrum;
             add (row (Generator::visualTextType, Family::visual)).visualContent = VisualContent::text;
             add (row (Generator::visualColourType, Family::visual)).visualContent = VisualContent::colour;
+            add (row (Generator::visualPortraitType, Family::visual)).visualContent = VisualContent::portrait;
 
             return t;
         }();

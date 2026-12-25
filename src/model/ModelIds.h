@@ -171,6 +171,12 @@
 // │  │                               visual-colour row is, "ffrrggbb").
 // │  │                               A picture may have visualFit ("fill":
 // │  │                               the frame filled, the rest cut off).
+// │  │                               A visual-portrait's has visualAcross
+// │  │                               (0..1 of the frame's width), and names
+// │  │                               its character without being it:
+// │  │                               portraitHash (the file's SHA-256),
+// │  │                               portraitBytes, portraitPath (in the
+// │  │                               zip), portraitFile, portraitName.
 // │  │                               See VisualClip and VisualLook
 // │  └─ AUDIOCLIP {id, generatorId, file, relPath, start, length, offset}
 // │                                  start is in beats; length and offset are in
@@ -332,6 +338,12 @@ CARVE_DECLARE_ID (visualAlign)
 CARVE_DECLARE_ID (visualLyrics)
 CARVE_DECLARE_ID (visualColour)
 CARVE_DECLARE_ID (visualFit)
+CARVE_DECLARE_ID (visualAcross)
+CARVE_DECLARE_ID (portraitHash)
+CARVE_DECLARE_ID (portraitBytes)
+CARVE_DECLARE_ID (portraitPath)
+CARVE_DECLARE_ID (portraitFile)
+CARVE_DECLARE_ID (portraitName)
 CARVE_DECLARE_ID (opacity)
 CARVE_DECLARE_ID (playMode)
 

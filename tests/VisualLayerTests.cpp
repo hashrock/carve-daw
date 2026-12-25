@@ -172,7 +172,8 @@ TEST_CASE ("A song's first video track makes its video upright, and an older son
 {
     using Shape = Song::VideoShape;
     const auto type = GENERATE (Generator::visualSamplerType, Generator::visualPianoRollType,
-                                Generator::visualSpectrumType, Generator::visualTextType, Generator::visualColourType);
+                                Generator::visualSpectrumType, Generator::visualTextType, Generator::visualColourType,
+                                Generator::visualPortraitType);
     const auto reload = [] (const Song& song)
     {
         auto again = Song::fromXml (song.toXmlString());

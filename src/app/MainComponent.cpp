@@ -455,10 +455,13 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         if (safe != nullptr)
             safe->startupUpdateCheck();
     });
+
+    portraits->addListener (this);
 }
 
 MainComponent::~MainComponent()
 {
+    portraits->removeListener (this);
     AppSettings::get().removeChangeListener (this);
     song.state.removeListener (this);
     transportBar->getTransport().stop();
@@ -685,7 +688,26 @@ void MainComponent::checkForMissingMedia()
     if (currentFile != juce::File())
         song.relinkMissingMedia (currentFile.getParentDirectory(), nullptr);
 
-    if (song.findMissingMedia().empty())
+    // The characters after it, on a thread of their own: only the very same
+    // file is taken without asking.
+    portraits->letGoOfAllBut (song);
+    portraits->findInFolder (song, currentFile != juce::File() ? currentFile.getParentDirectory() : juce::File(), true,
+                             [safe = juce::Component::SafePointer (this), songHandle = song]
+    {
+        if (safe != nullptr && safe->song.state == songHandle.state)
+            safe->showMissingMedia();
+    });
+}
+
+void MainComponent::portraitsChanged()
+{
+    videoChanged();
+    playlist.repaint();
+}
+
+void MainComponent::showMissingMedia()
+{
+    if (song.findMissingMedia().empty() && portraits->findMissing (song).empty())
         return;
 
     auto onClose = [safe = juce::Component::SafePointer (this)]

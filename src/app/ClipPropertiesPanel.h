@@ -44,7 +44,8 @@ namespace carve::app
 // once, which is how a run of cuts is given one look.
 class ClipPropertiesPanel : public juce::Component,
                             private juce::ValueTree::Listener,
-                            private juce::AsyncUpdater
+                            private juce::AsyncUpdater,
+                            private Portraits::Listener
 {
 public:
     explicit ClipPropertiesPanel (juce::UndoManager&);
@@ -75,6 +76,7 @@ private:
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override       { triggerAsyncUpdate(); }
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override               { triggerAsyncUpdate(); }
     void valueTreeParentChanged (juce::ValueTree&) override                             {}
+    void portraitsChanged() override                                                    { triggerAsyncUpdate(); }
     void handleAsyncUpdate() override  { carve::perf::Scope perfProbe ("clipPanel.refresh"); refresh(); }
 
     // Where a beat falls in the song's bars, as a continuous coordinate: bar
@@ -125,6 +127,7 @@ private:
     void relocateAudioFile();
 
     juce::UndoManager& undoManager;
+    juce::SharedResourcePointer<Portraits> portraits;
 
     // Every control sits on `content`, which scrolls when the panel is
     // shorter than they are: a picture clip's preview and controls need

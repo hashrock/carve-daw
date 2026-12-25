@@ -181,11 +181,13 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     addAndMakeVisible (viewport);
 
     song.state.addListener (this);
+    portraits->addListener (this);
     refresh();
 }
 
 ClipPropertiesPanel::~ClipPropertiesPanel()
 {
+    portraits->removeListener (this);
     cancelPendingUpdate();
     song.state.removeListener (this);
 }
@@ -426,6 +428,9 @@ void ClipPropertiesPanel::refreshVisualClip (const std::vector<model::VisualClip
                                           : (overlay ? TRANS ("<n> clips selected") : TRANS ("<n> pictures selected")).replace ("<n>", juce::String ((int) clips.size())),
                         juce::dontSendNotification);
     titleLabel.setTooltip (overlay ? juce::String() : file.getFullPathName());
+
+    if (const auto* kept = portraits->find (model::VisualLook (first.state).getPortrait()))
+        portraits->want (juce::String (kept->id));
 
     // The first one's look; a change goes to all of them.
     visualPanel.setLook (model::VisualLook (first.state), shows, song, { first.getStart(), first.getEnd() });

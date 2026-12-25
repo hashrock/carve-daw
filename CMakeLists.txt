@@ -440,6 +440,7 @@ set(CARVE_CORE_SOURCES
     src/visual/VisualRenderer.cpp
     src/visual/Portrait.cpp
     src/visual/PortraitGuess.cpp
+    src/visual/PortraitShelf.cpp
     src/visual/PortraitLayers.cpp
     src/visual/PortraitPictures.cpp
     src/visual/ShortVideo.cpp
@@ -1226,7 +1227,8 @@ target_sources(carve PRIVATE
     src/app/ExportComponent.h
     src/app/ExportComponent.cpp
     src/app/PortraitSettings.cpp
-    src/app/ShortPortrait.cpp
+    src/app/Portraits.cpp
+    src/app/PortraitChooser.cpp
     src/app/RenderThread.h
     src/app/RenderJob.h
     src/app/RenderJob.cpp
@@ -1649,6 +1651,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/VisualRenderer.cpp
         src/visual/Portrait.cpp
         src/visual/PortraitGuess.cpp
+        src/visual/PortraitShelf.cpp
         src/visual/PortraitLayers.cpp
         src/visual/PortraitPictures.cpp
         src/visual/ShortVideo.cpp
@@ -1849,9 +1852,12 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/PhoneLayoutTests.cpp
         tests/TouchMenuTests.cpp
         tests/ShortVideoTests.cpp
+        tests/PortraitClipTests.cpp
+        src/app/MissingMediaWindow.cpp
         src/app/ExportComponent.cpp
         src/app/PortraitSettings.cpp
-        src/app/ShortPortrait.cpp
+        src/app/Portraits.cpp
+        src/app/PortraitChooser.cpp
         src/app/RenderJob.cpp
         # Every instrument's Inst tab and effect's window at a phone's width.
         tests/NarrowEditorTests.cpp
@@ -2005,7 +2011,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/PhonemeBand.cpp
         src/app/FlipbookEditor.cpp
         src/app/PortraitSettings.cpp
-        src/app/ShortPortrait.cpp
+        src/app/Portraits.cpp
+        src/app/PortraitChooser.cpp
         src/app/MissingMediaWindow.cpp
         src/app/DrumPadGrid.cpp
         src/app/ClipPropertiesPanel.cpp
@@ -2086,6 +2093,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/VisualRenderer.cpp
         src/visual/Portrait.cpp
         src/visual/PortraitGuess.cpp
+        src/visual/PortraitShelf.cpp
         src/visual/PortraitLayers.cpp
         src/visual/PortraitPictures.cpp
         src/visual/ShortVideo.cpp

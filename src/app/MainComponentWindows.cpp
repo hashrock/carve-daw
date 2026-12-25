@@ -247,6 +247,7 @@ const visual::VisualScene& MainComponent::getVisualScene()
     {
         // Pattern mode shows what it plays: the auditioned patterns, looped.
         const auto& audition = liveSync->getAudition();
+        portraits->wantAllOf (song);
         visualScene = visual::VisualScene::build (song, audition ? &*audition : nullptr);
         // Every picture on the playlist stays decoded, shown or not: the
         // clip panel's preview and the clips' thumbnails read them too.

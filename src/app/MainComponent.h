@@ -57,7 +57,8 @@ class MainComponent : public juce::Component,
                       public juce::FileDragAndDropTarget,
                       private juce::Timer,
                       private juce::ValueTree::Listener,
-                      private juce::ChangeListener
+                      private juce::ChangeListener,
+                      private Portraits::Listener
 {
 public:
     explicit MainComponent (AudioDevices& devicesToUse);
@@ -98,6 +99,8 @@ private:
     // After a load: tries the song's own folder for any media it could not
     // find, and lists whatever is still missing for the user to relink.
     void checkForMissingMedia();
+    void showMissingMedia();
+    void portraitsChanged() override;
     void selectionChanged (const juce::String& generatorId, const juce::String& patternId);
 
     // Any edit at all reaches the song tree, so that is one thing that sends
@@ -434,6 +437,7 @@ private:
     std::unique_ptr<GeneratorController> generatorController;
     PlaylistComponent playlist { undoManager };
     juce::Viewport playlistViewport;
+    juce::SharedResourcePointer<Portraits> portraits;
     ClipPropertiesPanel clipProperties { undoManager };
     // In its place while no clip is selected: the selected track's strip.
     TrackPanel trackPanel { undoManager };

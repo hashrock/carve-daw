@@ -12,6 +12,7 @@
 #include "TrackLabel.h"
 #include "VisualClipNames.h"
 #include "model/VisualSampler.h"
+#include "visual/PortraitShelf.h"
 #include "visual/MediaCache.h"
 
 #include <algorithm>
@@ -120,7 +121,9 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
     g.fillRoundedRectangle (r, 3.0f);
 
     const auto file = clip.getFile();
-    const bool present = ! generator.showsPictures() || file.existsAsFile();
+    const auto portrait = model::VisualLook (clip.state).getPortrait();
+    const bool present = generator.showsPictures() ? file.existsAsFile()
+                                                   : portrait.isEmpty() || visual::getSharedPortraitShelf().isKnown (portrait.getKey());
     const auto name = visualClipName (song, generator, clip);
     auto inner = r.reduced (2.0f);
 

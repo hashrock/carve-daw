@@ -196,6 +196,15 @@ namespace
             else if (appfiles::writesIntoDocuments)
                 report = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
 
+            if (written && ! bundle.portraits.isEmpty())
+            {
+                if (report.isEmpty())
+                    report = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
+
+                report << "\n\n" << TRANS ("These characters are not in it. Whoever opens the song needs their files, and is asked for them:")
+                       << "\n\n" << bundle.portraits.joinIntoString ("\n");
+            }
+
             if (report.isNotEmpty())
                 showNativeMessage (written ? juce::MessageBoxIconType::InfoIcon
                                            : juce::MessageBoxIconType::WarningIcon,

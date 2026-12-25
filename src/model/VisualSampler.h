@@ -139,6 +139,31 @@ public:
     Fit getFit() const;
     void setFit (Fit, juce::UndoManager*);
 
+    // The character on a portrait's clip. Only which one it is: a song is
+    // handed on where a character's terms may not let the character go, so
+    // whoever opens it has the file already or is asked for it. The hash is of
+    // the whole file, and `path` the place in it when it is a zip of several.
+    struct Portrait
+    {
+        juce::String hash, path, fileName, name;
+        juce::int64 bytes = 0;
+
+        bool isEmpty() const             { return hash.isEmpty(); }
+        juce::String getKey() const      { return isEmpty() ? juce::String() : hash + "/" + path; }
+        bool operator== (const Portrait&) const = default;
+    };
+
+    Portrait getPortrait() const;
+    void setPortrait (const Portrait&, juce::UndoManager*);
+
+    // Its height, of the frame's -- over 1, it is nearer and cut off below --
+    // and its middle, across the frame.
+    static constexpr float defaultPortraitSize = 0.62f, smallestPortrait = 0.3f, largestPortrait = 2.0f;
+    float getPortraitSize() const;
+    void setPortraitSize (float, juce::UndoManager*);
+    float getAcross() const;
+    void setAcross (float, juce::UndoManager*);
+
     juce::ValueTree state;
 };
 

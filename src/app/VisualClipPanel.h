@@ -11,6 +11,7 @@
 #include "ColourPicker.h"
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "PortraitChooser.h"
 #include "model/VisualSampler.h"
 #include "visual/VisualRenderer.h"
 
@@ -85,6 +86,15 @@ public:
         swatch.onClick = [this] { showColourPicker(); };
         addChildComponent (swatch);
 
+        portraitButton.onClick = [this] { portraitPressed(); };
+        facesButton.onClick = [this] { facesPressed(); };
+        portraitNote.setFont (uiFont (fonts::small));
+        portraitNote.setColour (juce::Label::textColourId, juce::Colour (0xffe0a060));
+        portraitNote.setMinimumHorizontalScale (0.7f);
+        addChildComponent (portraitButton);
+        addChildComponent (facesButton);
+        addChildComponent (portraitNote);
+
         for (int i = 0; i < (int) std::size (beatChoices); ++i)
             beats.box.addItem (beatChoices[i] == 0 ? TRANS ("Auto") : juce::String (beatChoices[i]), i + 1);
 
@@ -105,6 +115,11 @@ public:
         setUpKnob (position, TRANS ("Position"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setPosition (value, um); });
         setUpKnob (size, TRANS ("Size"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setSize (value, um); });
         size.dial.setRange (100.0 * model::VisualLook::minSize, 100.0, 1.0);
+        setUpKnob (across, TRANS ("Position"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAcross (value, um); });
+        across.dial.setDoubleClickReturnValue (true, 50.0);
+        setUpKnob (figure, TRANS ("Size"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setPortraitSize (value, um); });
+        figure.dial.setRange (100.0 * model::VisualLook::smallestPortrait, 100.0 * model::VisualLook::largestPortrait, 1.0);
+        figure.dial.setDoubleClickReturnValue (true, 100.0 * model::VisualLook::defaultPortraitSize);
         setUpKnob (amount, TRANS ("Amount"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
         setUpKnob (opacity, TRANS ("Opacity"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
         amount.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultAmount * 100.0);
@@ -128,6 +143,7 @@ public:
 
         look = newLook;
         content = newContent;
+        liveSong = song;
         buildOverlayPreview (song, clipBeats);
         showControls();
 
@@ -136,7 +152,7 @@ public:
         for (auto* c : { &effect, &interval, &loop, &speed, &fit })
             c->box.setEnabled (has);
 
-        for (auto* k : { &amount, &opacity, &position, &size })
+        for (auto* k : { &amount, &opacity, &position, &size, &across, &figure })
         {
             k->dial.setEnabled (has);
             k->value.setVisible (has);
@@ -152,6 +168,14 @@ public:
         speed.box.setSelectedItemIndex ((int) look->getRate(), juce::dontSendNotification);
         amount.setValue (look->getAmount() * 100.0);
         opacity.setValue (look->getOpacity() * 100.0);
+
+        if (content == model::VisualContent::portrait)
+        {
+            across.setValue (look->getAcross() * 100.0);
+            figure.setValue (look->getPortraitSize() * 100.0);
+            refreshPortrait();
+            return;
+        }
 
         if (isOverlay())
         {
@@ -267,7 +291,17 @@ public:
             area.removeFromTop (6);
         }
 
-        if (hasPlace())
+        if (content == model::VisualContent::portrait)
+        {
+            portraitNote.setBounds (area.removeFromTop (portraitNoteHeight));
+            auto row = area.removeFromTop (swatchHeight);
+            facesButton.setBounds (row.removeFromRight (row.getWidth() * 2 / 5));
+            row.removeFromRight (6);
+            portraitButton.setBounds (row);
+            area.removeFromTop (6);
+            knobRow (across, figure);
+        }
+        else if (hasPlace())
             knobRow (position, size);
 
         comboRow (effect);
@@ -284,7 +318,8 @@ public:
         const auto combos = 2 + (int) combosAbove().size() + (int) combosBelow().size();
         return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (hasPlace() ? 2 : 1)
                  + (content == model::VisualContent::text ? wordsHeight + 6 : 0)
-                 + (content == model::VisualContent::colour ? swatchHeight + 6 : 0);
+                 + (content == model::VisualContent::colour ? swatchHeight + 6 : 0)
+                 + (content == model::VisualContent::portrait ? portraitNoteHeight + swatchHeight + 6 : 0);
     }
 
 private:
@@ -351,6 +386,81 @@ private:
         juce::CallOutBox::launchAsynchronously (std::move (picker), swatch.getScreenBounds(), nullptr);
     }
 
+    // The character of the clip on show, and what there is to say of it.
+    void refreshPortrait()
+    {
+        const auto wanted = look->getPortrait();
+        const auto* kept = portraits->find (wanted);
+        juce::String note;
+
+        if (! wanted.isEmpty() && kept == nullptr)
+            note = TRANS ("<name> (missing)").replace ("<name>", wanted.fileName);
+        else if (kept != nullptr)
+            note = portraits->getProblem (kept->id);
+
+        const bool isReading = kept != nullptr && note.isEmpty() && portraits->getOpened (kept->id) == nullptr;
+        portraitNote.setText (isReading ? TRANS ("Reading the character...") : note, juce::dontSendNotification);
+        portraitNote.setTooltip (note);
+
+        const bool missing = ! wanted.isEmpty() && kept == nullptr;
+        portraitButton.setButtonText (missing ? TRANS ("Locate...") : kept != nullptr ? kept->name : TRANS ("Choose a Character..."));
+        facesButton.setButtonText (missing ? TRANS ("Another...") : TRANS ("Faces..."));
+        facesButton.setEnabled (missing || kept != nullptr);
+    }
+
+    void portraitPressed()
+    {
+        if (! look)
+            return;
+
+        const auto wanted = look->getPortrait();
+
+        if (! wanted.isEmpty() && portraits->find (wanted) == nullptr && liveSong)
+            portraitChooser.locate (portraitButton, *liveSong, wanted);
+        else
+            showPortraitMenu (portraitButton);
+    }
+
+    void facesPressed()
+    {
+        if (! look)
+            return;
+
+        if (const auto* kept = portraits->find (look->getPortrait()))
+            portraitChooser.showSettings (kept->id);
+        else
+            showPortraitMenu (facesButton);
+    }
+
+    void showPortraitMenu (juce::Component& target)
+    {
+        const auto* kept = portraits->find (look->getPortrait());
+        portraitChooser.showMenu (target, kept != nullptr ? kept->id : juce::String(), [this, state = look->state] (const juce::String& id)
+        {
+            // Another clip was selected while its file was being read.
+            if (! look || look->state != state || onEdit == nullptr)
+                return;
+
+            const auto* chosen = portraits->find (id);
+            const auto reference = chosen != nullptr ? chosen->getReference() : model::VisualLook::Portrait();
+            const auto usualSize = chosen != nullptr ? chosen->size : 0.0f, usualAcross = chosen != nullptr ? chosen->position : 0.0f;
+            portraits->setUsual (id);
+
+            onEdit ([reference, usualSize, usualAcross] (model::VisualLook& edited, juce::UndoManager* um)
+            {
+                // Where it was last put, unless this clip has a place for one.
+                if (edited.getPortrait().isEmpty() && ! reference.isEmpty() && ! edited.state.hasProperty (model::ids::visualSize))
+                {
+                    edited.setPortraitSize (usualSize, um);
+                    edited.setAcross (usualAcross, um);
+                }
+
+                edited.setPortrait (reference, um);
+            }, true);
+        });
+    }
+
+    static constexpr int portraitNoteHeight = 18;
     static constexpr int wordsHeight = 66, swatchHeight = forTouch (30, 44);
     static constexpr int beatChoices[] { 0, 2, 4, 8, 16, 32 };   // 0: as suits the frame
 
@@ -377,6 +487,7 @@ private:
             case model::VisualContent::spectrum:   return { &self.style, &self.colour };
             case model::VisualContent::text:       return { &self.align, &self.colour };
             case model::VisualContent::pictures:   return { &self.fit };
+            case model::VisualContent::portrait:   return { &self.part };
             case model::VisualContent::colour:
             case model::VisualContent::none:       break;
         }
@@ -401,12 +512,22 @@ private:
             c->box.setVisible (shows);
         }
 
-        for (auto* k : { &position, &size })
+        const bool isPortrait = content == model::VisualContent::portrait;
+        const auto show = [this] (Knob& k, bool shows)
         {
-            k->label.setVisible (hasPlace());
-            k->dial.setVisible (hasPlace());
-            k->value.setVisible (hasPlace() && look);
-        }
+            k.label.setVisible (shows);
+            k.dial.setVisible (shows);
+            k.value.setVisible (shows && look);
+        };
+
+        for (auto* k : { &position, &size })
+            show (*k, hasPlace() && ! isPortrait);
+
+        for (auto* k : { &across, &figure })
+            show (*k, isPortrait);
+
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &portraitButton, &facesButton, &portraitNote })
+            c->setVisible (isPortrait);
 
         swatch.setVisible (content == model::VisualContent::colour);
 
@@ -432,7 +553,7 @@ private:
         // it is drawn.
         partIds = { juce::String() };
         part.box.clear (juce::dontSendNotification);
-        part.box.addItem (TRANS ("All parts"), 1);
+        part.box.addItem (content == model::VisualContent::portrait ? TRANS ("Whoever sings") : TRANS ("All parts"), 1);
 
         for (const auto& generator : copy.getGenerators())
             if (generator.playsPatterns())
@@ -552,7 +673,12 @@ private:
     juce::Rectangle<int> previewBounds;
     Combo effect, interval, loop, speed, part, beats, style, align, colour, lyrics, fit;
     Swatch swatch;
-    Knob amount, opacity, position, size;
+    Knob amount, opacity, position, size, across, figure;
+    juce::TextButton portraitButton, facesButton;
+    juce::Label portraitNote;
+    std::optional<model::Song> liveSong;
+    juce::SharedResourcePointer<Portraits> portraits;
+    PortraitChooser portraitChooser;
     juce::TextEditor words;
 };
 

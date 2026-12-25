@@ -5,6 +5,7 @@
 #include "app/TouchUi.h"
 #include "playground/Story.h"
 #include "OverlaySong.h"
+#include "PortraitSeed.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -123,6 +124,46 @@ namespace
         ClipPropertiesPanel panel { undo };
     };
 
+    // The same over a character: chosen or not yet, or one of another device.
+    class PortraitClipHarness : public juce::Component
+    {
+    public:
+        enum class Which { none, chosen, missing };
+
+        PortraitClipHarness (Which which, bool upright)
+        {
+            demo.song.setVideoShape (upright ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
+            const auto state = demo.addOverlay (model::Generator::visualPortraitType).state;
+            panel.setSong (demo.song);
+            panel.setSelection ({ model::PlaylistItem (state) });
+            addAndMakeVisible (panel);
+            setSize (app::forTouch (210, 260), 760);
+
+            if (which == Which::missing)
+                model::VisualLook (state).setPortrait ({ "abc", {}, "Somebody_v1.2.zip", "Somebody" }, nullptr);
+
+            if (which == Which::chosen)
+                carve::playground::addPortraitSeed (*portraits, "layers.zip", [safe = juce::Component::SafePointer (this), state] (const juce::String& id)
+                {
+                    if (safe != nullptr)
+                        model::VisualLook (state).setPortrait (safe->portraits->find (id)->getReference(), nullptr);
+                });
+        }
+
+        void resized() override  { panel.setBounds (getLocalBounds()); }
+
+    private:
+        juce::SharedResourcePointer<app::Portraits> portraits;
+        juce::UndoManager undo;
+        carve::playground::OverlaySong demo;
+        ClipPropertiesPanel panel { undo };
+    };
+
+    carve::playground::Factory portraitPanel (PortraitClipHarness::Which which, bool upright = false)
+    {
+        return [which, upright] { return std::make_unique<PortraitClipHarness> (which, upright); };
+    }
+
     carve::playground::Factory overlayPanel (const juce::String& type, bool portrait = false)
     {
         return [type, portrait] { return std::make_unique<OverlayClipHarness> (type, portrait); };
@@ -149,6 +190,10 @@ CARVE_STORY ("Song", "ClipPropertiesPanel")
     story.add ("Spectrum clip", overlayPanel (model::Generator::visualSpectrumType));
     story.add ("Text clip", overlayPanel (model::Generator::visualTextType));
     story.add ("Colour clip", overlayPanel (model::Generator::visualColourType));
+    story.add ("Character clip", portraitPanel (PortraitClipHarness::Which::chosen), 1500);
+    story.add ("Character clip, upright", portraitPanel (PortraitClipHarness::Which::chosen, true), 1500);
+    story.add ("Character clip, none yet", portraitPanel (PortraitClipHarness::Which::none));
+    story.add ("Character clip, missing", portraitPanel (PortraitClipHarness::Which::missing));
     story.add ("Pattern and audio", clipPanel ({ .what = What::mixed }));
     story.add ("Short", clipPanel ({ .what = What::picture, .height = 300 }));
 }

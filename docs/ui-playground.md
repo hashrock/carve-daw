@@ -217,7 +217,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
 | Windows/PhoneAlerts | Unsaved changes / Save song / Two buttons（iPhone の幅でのダイアログ。タッチ版の `build-touch` で見る） |
-| Windows/PortraitSettings | Export dialog / iPhone / Smallest iPhone / iPad / Pictures (YMM4)（ショート動画の立ち絵の設定。絵はファジングの種。`CARVE_PORTRAIT_FILE=<zip か psd>` で本物を映せる） |
+| Windows/PortraitSettings | Window / iPhone / Smallest iPhone / iPad / Pictures (YMM4)（立ち絵の表情とクレジット。絵はファジングの種。`CARVE_PORTRAIT_FILE=<zip か psd>` で本物を映せる） |
 | Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
 | Windows/SettingsPages | General / Editing / General, iPad mini sideways / Editing, iPad mini sideways（タブと 2 ページ。音の出ないデバイスを使う。MIDI 入力の欄にはこの Mac のものが出る。iPad mini の横向きでは「一般」がスクロールする） |
 | Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下のアクセントカラー・Generator ウィンドウの欄。`AccentSettings`、`GeneratorWindowSettings`。色を選ぶと Playground 全体の色が変わる） |

@@ -1,4 +1,5 @@
 #include "GeneratorController.h"
+#include "Portraits.h"
 #include "AppSettings.h"
 #include "ActivityIndicator.h"
 #include "MessageBoxes.h"
@@ -95,6 +96,7 @@ constexpr GeneratorChoice generatorChoices[]
     { 23, NEEDS_TRANS ("Visual"),       "Spectrum",       NEEDS_TRANS ("the mix, as bars or a line"), model::Generator::visualSpectrumType, "Spectrum",   false },
     { 24, NEEDS_TRANS ("Visual"),       "Text",           NEEDS_TRANS ("words over the picture"), model::Generator::visualTextType, "Text",       false },
     { 25, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Solid Colour"), NEEDS_TRANS ("a plain background"), model::Generator::visualColourType, "Colour", false },
+    { 26, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Character"), NEEDS_TRANS ("a drawing that sings the words"), model::Generator::visualPortraitType, "Character", false },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
@@ -390,8 +392,14 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
         if (generator.getVisualContent() != model::VisualContent::colour)
         {
             const auto generators = song.getGenerators();
-            const auto topmost = std::find_if (generators.begin(), generators.end(),
-                                               [] (const model::Generator& g) { return g.isVisual(); });
+            const bool isPortrait = generator.getVisualContent() == model::VisualContent::portrait;
+
+            // A character stands behind the notes and the words.
+            const auto topmost = std::find_if (generators.begin(), generators.end(), [isPortrait] (const model::Generator& g)
+            {
+                return g.isVisual() && (! isPortrait || g.showsPictures() || g.getVisualContent() == model::VisualContent::colour
+                                         || g.getVisualContent() == model::VisualContent::portrait);
+            });
             song.moveGenerator (generator, (int) std::distance (generators.begin(), topmost), &undoManager);
         }
 
@@ -422,6 +430,19 @@ void GeneratorController::addOverlayClip (const model::Generator& generator, dou
 
     if (generator.getVisualContent() == model::VisualContent::text)
         model::VisualLook (clip.state).setText (TRANS ("Text"), &undoManager);
+
+    if (generator.getVisualContent() == model::VisualContent::portrait)
+    {
+        const juce::SharedResourcePointer<Portraits> portraits;
+
+        if (const auto* usual = portraits->getUsual())
+        {
+            model::VisualLook look (clip.state);
+            look.setPortrait (usual->getReference(), &undoManager);
+            look.setPortraitSize (usual->size, &undoManager);
+            look.setAcross (usual->position, &undoManager);
+        }
+    }
 }
 
 void GeneratorController::newOverlayClip (const model::Generator& generator, double startBeat, double lengthBeats)

@@ -9,6 +9,7 @@
 #include "app/PictureFile.h"
 #include "app/AppSettings.h"
 #include "app/PortraitSettings.h"
+#include "app/ShortPortrait.h"
 #include "model/VisualNotes.h"
 #include "visual/ShortVideo.h"
 
@@ -323,7 +324,7 @@ TEST_CASE ("Any layer can be chosen for a face, and the readme read", "[short-vi
         app::ShortPortrait portrait;
         addPortrait (portrait, seed (name));
         REQUIRE (portrait.getDrawing() != nullptr);
-        app::PortraitSettings page (portrait);
+        app::PortraitSettings page (portrait.getChosenId());
         page.setSize (390, 640);
 
         const auto& parts = portrait.getDrawing()->getParts();
@@ -362,7 +363,7 @@ TEST_CASE ("Any layer can be chosen for a face, and the readme read", "[short-vi
             {
                 REQUIRE (button->isEnabled());
 
-                if (portrait.getNotes().size() == 1)
+                if (portrait.getPortraits().getOpened (portrait.getChosenId())->notes.size() == 1)
                 {
                     const auto before = page.getNumChildComponents();
                     button->onClick();

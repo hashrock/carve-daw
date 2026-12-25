@@ -34,20 +34,22 @@ namespace
 MissingMediaComponent::Row::Row (MissingMediaComponent& owner, juce::ValueTree n)
     : node (std::move (n))
 {
-    nameLabel.setText (model::FileRef::getFileName (node), juce::dontSendNotification);
+    const auto portrait = model::VisualLook (node).getPortrait();
+    nameLabel.setText (portrait.isEmpty() ? model::FileRef::getFileName (node) : portrait.fileName, juce::dontSendNotification);
     nameLabel.setFont (uiFont (fonts::normal, juce::Font::bold));
     nameLabel.setColour (juce::Label::textColourId, juce::Colours::white);
 
     // Where the song last saw it: the folder is the clue to where it went.
     const auto file = model::FileRef::getFile (node);
-    pathLabel.setText (file != juce::File() ? file.getParentDirectory().getFullPathName()
+    pathLabel.setText (! portrait.isEmpty() ? TRANS ("Character") + ": " + portrait.name
+                       : file != juce::File() ? file.getParentDirectory().getFullPathName()
                                             : node[model::ids::relPath].toString(),
                        juce::dontSendNotification);
     pathLabel.setFont (uiFont (fonts::small));
     pathLabel.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     pathLabel.setMinimumHorizontalScale (0.5f);
 
-    locateButton.onClick = [&owner, missing = node] { owner.locate (missing); };
+    locateButton.onClick = [this, &owner] { owner.locate (*this); };
 
     addAndMakeVisible (nameLabel);
     addAndMakeVisible (pathLabel);
@@ -93,7 +95,22 @@ MissingMediaComponent::MissingMediaComponent (model::Song s, std::function<void(
     for (auto* c : std::initializer_list<juce::Component*> { &header, &note, &viewport, &searchButton, &ignoreButton })
         addAndMakeVisible (c);
 
+    portraits->addListener (this);
     refresh();
+}
+
+MissingMediaComponent::~MissingMediaComponent()
+{
+    portraits->removeListener (this);
+}
+
+void MissingMediaComponent::refreshOrFinish()
+{
+    refresh();
+
+    // Not while one just found is still being read in.
+    if (rows.empty() && ! portraits->isLoading() && onDone)
+        onDone();
 }
 
 void MissingMediaComponent::refresh()
@@ -101,7 +118,10 @@ void MissingMediaComponent::refresh()
     rows.clear();
     rowHolder.removeAllChildren();
 
-    const auto missing = song.findMissingMedia();
+    auto missing = song.findMissingMedia();
+
+    for (const auto& clip : portraits->findMissing (song))
+        missing.push_back (clip.state);
 
     // Rebuilt rather than kept: a relink through either button can resolve
     // several rows at once (two placements of one file), and the list is
@@ -126,8 +146,16 @@ void MissingMediaComponent::refresh()
     resized();
 }
 
-void MissingMediaComponent::locate (juce::ValueTree node)
+void MissingMediaComponent::locate (Row& row)
 {
+    const auto node = row.node;
+
+    if (const auto portrait = model::VisualLook (node).getPortrait(); ! portrait.isEmpty())
+    {
+        portraitChooser.locate (*this, song, portrait);
+        return;
+    }
+
     const auto name = model::FileRef::getFileName (node);
     const auto extension = name.fromLastOccurrenceOf (".", true, false);
 
@@ -145,10 +173,7 @@ void MissingMediaComponent::locate (juce::ValueTree node)
         // Not undoable: this is the load being finished, not an edit of the
         // song, and the same choice resolveMediaPaths makes.
         model::FileRef::setFile (node, file, nullptr);
-        safe->refresh();
-
-        if (safe->rows.empty() && safe->onDone)
-            safe->onDone();
+        safe->refreshOrFinish();
     });
 }
 
@@ -167,10 +192,8 @@ void MissingMediaComponent::searchInFolder()
         // still missing may turn up here later.
         sandbox::rememberAccess (folder);
         safe->song.relinkMissingMedia (folder, nullptr);
-        safe->refresh();
-
-        if (safe->rows.empty() && safe->onDone)
-            safe->onDone();
+        safe->refreshOrFinish();
+        safe->portraits->findInFolder (safe->song, folder, false, {});
     });
 }
 
