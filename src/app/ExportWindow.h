@@ -69,6 +69,9 @@ public:
         content.setOnAddPictures (std::move (callback));
     }
 
+    // See ExportComponent::onGetVoice.
+    void setOnGetVoice (std::function<void (const juce::String& generatorId)> callback)  { content.onGetVoice = std::move (callback); }
+
     // See ExportComponent::setOnQuickVideo.
     void setOnQuickVideo (std::function<void()> callback)  { content.setOnQuickVideo (std::move (callback)); }
 

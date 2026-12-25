@@ -83,9 +83,9 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
         const bool selectedRow = generator.getId() == selectedGeneratorId;
 
         // Nothing of this generator plays in this mode: say why, quietly.
-        if (! pattern && ! backingButtonBounds (row).isEmpty())
+        if (! pattern && ! rowButtonBounds (row).isEmpty())
         {
-            paintBackingButton (g, row);
+            paintRowButton (g, row);
             continue;
         }
 
@@ -143,6 +143,8 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
             g.strokePath (chevron, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved,
                                                          juce::PathStrokeType::rounded));
         }
+
+        paintRowButton (g, row);
     }
 
     // The playhead goes round the loop.

@@ -120,6 +120,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     };
     generatorController->onOpenSoundLibrary = [this] { openSoundLibrary(); };
     generatorController->onOpenVoiceLibrary = [this] { openVoiceLibrary(); };
+    generatorController->onVoiceUsed = [this] (const juce::String& voicebank, const juce::StringArray& singers) { voiceUsed (voicebank, singers); };
     generatorController->onSetOffset = [this] (const juce::String& generatorId) { editRowOffset (generatorId); };
 
     // Before a generator is copied: the copy is made from the song, and the
@@ -425,6 +426,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     addActivitySources();
 
     playlist.onLoadBacking = [this] (const juce::String& generatorId) { chooseBacking (generatorId); };
+    playlist.onGetVoice = [this] (const juce::String& generatorId) { getVoiceFor (generatorId); };
 
     playlist.onNothingToPaste = [this]
     {
@@ -1472,10 +1474,12 @@ void MainComponent::layOutForPhone()
     phoneRoll->setBounds (places.view);
     detailsPane.setBounds (places.sheet);
     strip.setBounds (places.transport);
-    transientMessage.setArea (places.view);
     updateEmptyHint();
 
     constexpr int size = touchTarget::minimum;
+    // Above the help button, which would cover the end of a message as wide
+    // as a phone. The roll has none.
+    transientMessage.setArea (phoneView == PhoneView::pianoRoll ? places.view : places.view.withTrimmedBottom (size + 12));
     gestureHelpButton.setBounds (places.view.getRight() - size - 12, places.view.getBottom() - size - 12, size, size);
     gestureHelpButton.toFront (false);
     activity.setArea (places.view, touchTarget::minimum + 12);

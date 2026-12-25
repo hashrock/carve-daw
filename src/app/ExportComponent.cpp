@@ -9,7 +9,9 @@
 #include "ChosenFile.h"
 #include "SandboxAccess.h"
 #include "VideoShapeSwitch.h"
+#include "VoicelessSingers.h"
 #include "WindowHost.h"
+#include "MessageBoxes.h"
 #include "Fonts.h"
 #include "sync/CoreRender.h"
 #include "sync/SongPlugins.h"
@@ -195,7 +197,7 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     summaryLabel.setJustificationType (juce::Justification::topLeft);
     styleLabel (statusLabel, dimTextColour, fonts::small);
 
-    exportButton.onClick = [this] { chooseDestinationAndRender(); };
+    exportButton.onClick = [this] { exportPressed(); };
     closeButton.onClick = [this]
     {
         if (isRendering())
@@ -729,6 +731,43 @@ void ExportComponent::updateRangeSummary()
     }
 
     summaryLabel.setText (text, juce::dontSendNotification);
+}
+
+void ExportComponent::exportPressed()
+{
+    if (isRendering())
+        return;
+
+    const auto range = getTimeRange();
+    const sync::TempoMap tempo (song);
+    const auto missing = singersMissingFrom (song, { tempo.beatAt (range.getStart()), tempo.beatAt (range.getEnd()) });
+
+    if (missing.empty())
+    {
+        chooseDestinationAndRender();
+        return;
+    }
+
+    juce::StringArray names;
+    for (const auto& singer : missing)
+        names.add (singer.getName());
+
+    // Asked, not only said in the status line: the file is written without
+    // the song's voice, and that is heard only once it is posted.
+    askWithThreeAnswers (juce::MessageBoxIconType::WarningIcon, TRANS ("No Voice"),
+                         TRANS ("<parts>: no voicebank, so the singing will not be in the file.")
+                             .replace ("<parts>", names.joinIntoString (", ")),
+                         TRANS ("Get a Singer..."), TRANS ("Export Anyway"), TRANS ("Cancel"), this,
+                         [safe = juce::Component::SafePointer (this), singerId = missing.front().getId()] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (result == 1 && safe->onGetVoice != nullptr)
+            safe->onGetVoice (singerId);
+        else if (result == 2)
+            safe->chooseDestinationAndRender();
+    });
 }
 
 void ExportComponent::chooseDestinationAndRender()

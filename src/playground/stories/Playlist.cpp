@@ -184,6 +184,7 @@ namespace
                 song.addGenerator (options.japanese ? juce::String::fromUTF8 ("伴奏") : juce::String ("Backing"), model::Generator::audioType, nullptr);
                 current[singer.getId()] = part.getId();
                 playlist.onLoadBacking = [] (const juce::String&) {};
+                playlist.onGetVoice = [] (const juce::String&) {};
             }
 
             if (options.markers)

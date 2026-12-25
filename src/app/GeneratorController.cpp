@@ -769,6 +769,9 @@ void GeneratorController::addUtauGenerator (const juce::File& folder)
         generator.setVoicebankFolder (folder, &undoManager);
         rememberMedia (MediaKind::voicebank, folder);
         refresh();
+
+        if (onVoiceUsed)
+            onVoiceUsed (voice::Voicebank::readName (folder), {});
     });
 }
 
@@ -1470,7 +1473,18 @@ void GeneratorController::addFromLibrary (MediaKind kind, const juce::File& entr
         // singer's. They stay its targets, so another can be tried after it.
         if (! liveVoiceTargets().empty())
         {
-            showingVoicebankLoad (entry, [this, ids = voiceTargets, entry] { assignVoicebankNow (ids, entry); });
+            showingVoicebankLoad (entry, [this, ids = voiceTargets, entry]
+            {
+                assignVoicebankNow (ids, entry);
+
+                juce::StringArray names;
+                for (const auto& id : ids)
+                    if (const auto singer = song.findGenerator (id); singer && singer->getVoicebankFolder() == entry)
+                        names.add (singer->getName());
+
+                if (onVoiceUsed && ! names.isEmpty())
+                    onVoiceUsed (voice::Voicebank::readName (entry), names);
+            });
             return;
         }
 
