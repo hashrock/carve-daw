@@ -89,6 +89,7 @@ namespace
         bool thenEscape = false;     // ...and Esc pressed while it is held: the drag taken back
         bool expandFirstRow = false; // the first row's automation lane shown
         bool visualRow = false;      // a visual sampler's row under the others, for the flipbook range
+        bool reference = false;      // a reference track under the others
         bool emptyBacking = false;   // a singer with a clip and an audio track with none
         Gesture gesture;             // played in once the playlist is laid out
         bool volumePopup = app::isTouchUi;   // a knob pressed brings up its fader
@@ -167,6 +168,9 @@ namespace
 
             if (options.visualRow)
                 song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+
+            if (options.reference)
+                song.addGenerator ("Reference", model::Generator::referenceType, nullptr);
 
             if (options.emptyBacking)
             {
@@ -431,6 +435,7 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Meters, Pattern mode", playlist ({ .rack = true, .meters = true, .recording = true }));
 
     // The volume knob under a name: at rest at several levels, and held.
+    story.add ("Reference track", playlist ({ .generators = 2, .reference = true }));
     story.add ("Volumes", playlist ({ .levels = true, .visualRow = true }));
     const auto knobIn = [] (int row)
     {

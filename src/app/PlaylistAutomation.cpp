@@ -67,7 +67,7 @@ std::vector<std::pair<PlaylistComponent::RowSwitch, juce::Rectangle<float>>> Pla
     const auto step = box.getWidth() + 4.0f;
 
     if (song.getGenerator (row).isReference())
-        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (step, 0.0f).withWidth (isForFinger() ? box.getWidth() : 36.0f) } };
+        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (step, 0.0f).withWidth (compact ? box.getWidth() : 36.0f) } };
 
     return { { RowSwitch::mute, box }, { RowSwitch::solo, box.translated (step, 0.0f) } };
 }
@@ -287,7 +287,11 @@ juce::Rectangle<float> PlaylistComponent::disclosureTarget (int row) const
 
     // For a finger, all there is between the switches and the volume knob.
     if (isTouchUi)
-        return { labelBandLeft() + 74.0f, rowY (row) + 20.0f, volumeKnobTouchTarget (row).getX() - labelBandLeft() - 74.0f, (float) rowHeight() - 20.0f };
+    {
+        const auto switches = rowSwitches (row);
+        const auto left = switches.empty() ? labelBandLeft() : switches.back().second.getRight() + 2.0f;
+        return { left, rowY (row) + 20.0f, volumeKnobTouchTarget (row).getX() - left, (float) rowHeight() - 20.0f };
+    }
 
     return disclosureBounds (row);
 }
