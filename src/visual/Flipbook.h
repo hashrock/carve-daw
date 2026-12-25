@@ -19,15 +19,30 @@ namespace carve::visual
 // animated GIF that any app can show, with the layers inside it for this
 // one to go on drawing.
 //
-// Small on purpose. The canvas is a quarter of the video's 1280x720 and is
-// drawn into it doubled, pixel for pixel; a pixel is an index into the
+// Small on purpose. The canvas is a quarter of the video, 640x360 or upright
+// 360x640, and is drawn into it doubled, pixel for pixel; a pixel is an index into the
 // palette (0 = nothing), in one byte unless it is the 256th colour; and a
 // layer's frame with nothing on it holds no pixels at all. A cell is shared and never changed in place, so copying the
 // whole flipbook -- an undo step, a pasted frame -- copies no pixels.
 class Flipbook
 {
 public:
-    static constexpr int width = 640, height = 360;
+    // Which way up the canvas is, for as long as the flipbook lives. Files
+    // have always said their size, and both have as many pixels. A build from
+    // before the upright one plays its pictures, and will not open it to edit.
+    enum class Shape { landscape, portrait };
+    static constexpr int longSide = 640, shortSide = 360, numPixels = longSide * shortSide;
+
+    static juce::Rectangle<int> canvasOf (Shape shape)
+    {
+        return shape == Shape::portrait ? juce::Rectangle<int> (shortSide, longSide) : juce::Rectangle<int> (longSide, shortSide);
+    }
+
+    Shape getShape() const                  { return shape; }
+    juce::Rectangle<int> getCanvas() const  { return canvasOf (shape); }
+    int getWidth() const                    { return getCanvas().getWidth(); }
+    int getHeight() const                   { return getCanvas().getHeight(); }
+
     static constexpr int maxLayers = 8;
     static constexpr int maxFrames = 999;
 
@@ -57,7 +72,7 @@ public:
     juce::Colour getColour (Index index) const;
     void setColour (Index index, juce::Colour);
 
-    // width * height indices, a byte each where they all fit one.
+    // numPixels indices, a byte each where they all fit one.
     class Pixels
     {
     public:
@@ -129,11 +144,12 @@ public:
     };
 
     // One layer, one empty frame, the default palette, and no paper.
-    Flipbook();
+    Flipbook() : Flipbook (Shape::landscape) {}
+    explicit Flipbook (Shape);
 
     // The same with a palette of its own, filled up to the smallest there is
     // with the default colours it has not got, and cut at the largest.
-    explicit Flipbook (const Palette&);
+    explicit Flipbook (const Palette&, Shape = Shape::landscape);
 
     int getNumFrames() const   { return numFrames; }
     int getNumLayers() const   { return (int) layers.size(); }
@@ -175,6 +191,11 @@ public:
     std::vector<Index> matchPalette (const Palette& from) const;
     static Cell recoloured (const Cell&, const std::vector<Index>& indices);
 
+    // For a frame from a flipbook of another shape: the whole of it in the
+    // middle of the canvas, made smaller to fit, as the video shows one shape
+    // in the other. Through a cell's own shape it is the cell itself.
+    static Cell refitted (const Cell&, Shape from, Shape to);
+
     // Layers, bottom first.
     bool canAddLayer() const  { return getNumLayers() < maxLayers; }
     void insertLayer (int at);
@@ -200,13 +221,13 @@ public:
         bool contains (int x, int y) const;
 
         // Every pixel of a rectangle, as much of it as is on the canvas.
-        static Selection rectangle (juce::Rectangle<int>);
+        static Selection rectangle (juce::Rectangle<int>, Shape canvas);
 
         // The pixels a loop drawn through `points` (canvas pixels, closed
         // back to the first) goes round, and the pixels it passes over --
         // the line drawn is part of what it takes. Fewer than three points
         // take nothing.
-        static Selection lasso (const std::vector<juce::Point<int>>& points);
+        static Selection lasso (const std::vector<juce::Point<int>>& points, Shape canvas);
 
         // Its edge, in canvas pixels: the lines between a pixel inside and
         // one outside, for the marching ants.
@@ -280,6 +301,7 @@ public:
     static constexpr const char* fileExtension = ".gif";
 
 private:
+    Shape shape = Shape::landscape;
     std::vector<Layer> layers;
     int numFrames = 1;
     Palette colours;

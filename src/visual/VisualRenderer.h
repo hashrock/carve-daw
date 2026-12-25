@@ -10,6 +10,7 @@
 
 #include "model/VisualNotes.h"
 #include "model/VisualSampler.h"
+#include "Flipbook.h"
 #include "MediaCache.h"
 #include "Portrait.h"
 #include "Spectrum.h"
@@ -38,6 +39,9 @@ struct VideoSize
 };
 
 VideoSize getVideoSize (model::Song::VideoShape);
+
+// The canvas of a flipbook made for a song's video.
+Flipbook::Shape getFlipbookShape (model::Song::VideoShape);
 
 // What a frame is drawn from: the song's visual rows, each a layer, read
 // out of a private copy of the song so it can be drawn on any thread while

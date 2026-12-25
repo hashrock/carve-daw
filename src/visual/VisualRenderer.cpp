@@ -271,6 +271,11 @@ Motion motionAt (const model::VisualLook& look, model::EffectRound round, uint32
     return motion;
 }
 
+Flipbook::Shape getFlipbookShape (model::Song::VideoShape shape)
+{
+    return shape == model::Song::VideoShape::portrait ? Flipbook::Shape::portrait : Flipbook::Shape::landscape;
+}
+
 VideoSize getVideoSize (model::Song::VideoShape shape)
 {
     if (shape == model::Song::VideoShape::portrait)

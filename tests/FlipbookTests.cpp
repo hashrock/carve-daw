@@ -3,11 +3,13 @@
 // both read only what is here.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "app/FlipbookToolSizes.h"
 #include "visual/Flipbook.h"
 #include "visual/GifDecoder.h"
 #include "visual/MediaCache.h"
+#include "visual/VisualRenderer.h"
 
 #include <algorithm>
 #include <cstring>
@@ -129,8 +131,8 @@ TEST_CASE ("A fill stops at the edge of what it fills, on its own layer", "[flip
         const auto image = other.render (0);
         int wrong = 0;
 
-        for (int y = 0; y < Flipbook::height; ++y)
-            for (int x = 0; x < Flipbook::width; ++x)
+        for (int y = 0; y < Flipbook::shortSide; ++y)
+            for (int x = 0; x < Flipbook::longSide; ++x)
                 wrong += image.getPixelAt (x, y)
                          != (Flipbook::toneCovers (toned.tone, x, y) ? Flipbook::getDefaultColour (7) : juce::Colours::white);
 
@@ -635,20 +637,20 @@ TEST_CASE ("A flipbook tells builds from before the paper colour what paper it h
 
 TEST_CASE ("A rectangle selection is the pixels of the rectangle on the canvas", "[flipbook]")
 {
-    const auto selection = Flipbook::Selection::rectangle ({ 630, -5, 20, 10 });
+    const auto selection = Flipbook::Selection::rectangle ({ 630, -5, 20, 10 }, Flipbook::Shape::landscape);
     CHECK (selection.area == juce::Rectangle<int> (630, 0, 10, 5));
     CHECK (selection.contains (630, 0));
     CHECK (selection.contains (639, 4));
     CHECK (! selection.contains (629, 0));
     CHECK (! selection.contains (630, 5));
 
-    CHECK (Flipbook::Selection::rectangle ({ 700, 10, 5, 5 }).isEmpty());
+    CHECK (Flipbook::Selection::rectangle ({ 700, 10, 5, 5 }, Flipbook::Shape::landscape).isEmpty());
 }
 
 TEST_CASE ("A lasso takes what it goes round and the line it is drawn with", "[flipbook]")
 {
     // A right-angled triangle, its right angle at the top left.
-    const auto selection = Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 10 }, { 10, 50 } });
+    const auto selection = Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 10 }, { 10, 50 } }, Flipbook::Shape::landscape);
     CHECK (selection.area == juce::Rectangle<int> (10, 10, 41, 41));
     CHECK (selection.contains (20, 20));
     CHECK (selection.contains (10, 10));
@@ -658,7 +660,7 @@ TEST_CASE ("A lasso takes what it goes round and the line it is drawn with", "[f
     CHECK (! selection.contains (49, 49));
 
     // Too few points to go round anything.
-    CHECK (Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 50 } }).isEmpty());
+    CHECK (Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 50 } }, Flipbook::Shape::landscape).isEmpty());
 
     // Its outline is closed: as many edges going one way as the other.
     CHECK (! selection.getOutline().isEmpty());
@@ -673,7 +675,7 @@ TEST_CASE ("A selection is copied, cleared and put down elsewhere", "[flipbook]"
     book.drawLine (0, 0, { 20, 20 }, { 29, 20 }, pen (5, 1));   // a line of ten
     book.drawLine (0, 0, { 100, 100 }, { 100, 100 }, pen (6, 1));   // outside the selection
 
-    const auto selection = Flipbook::Selection::rectangle ({ 15, 15, 20, 10 });
+    const auto selection = Flipbook::Selection::rectangle ({ 15, 15, 20, 10 }, Flipbook::Shape::landscape);
     const auto patch = book.copySelection (0, 0, selection);
     CHECK (patch.area == selection.area);
     CHECK (patch.pixels[(size_t) (5 * 20 + 5)] == 5);   // (20, 20)
@@ -686,7 +688,7 @@ TEST_CASE ("A selection is copied, cleared and put down elsewhere", "[flipbook]"
         CHECK (pixel (book, 0, 100, 100) == Flipbook::getDefaultColour (6));
 
         // Clearing all that was there leaves no pixels at all.
-        book.clearSelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 640, 360 }));
+        book.clearSelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 640, 360 }, Flipbook::Shape::landscape));
         CHECK (book.getLayer (0).cells[0] == nullptr);
     }
 
@@ -702,7 +704,7 @@ TEST_CASE ("A selection is copied, cleared and put down elsewhere", "[flipbook]"
     SECTION ("where the patch is clear, what is under it stays")
     {
         book.drawLine (0, 0, { 15, 15 }, { 34, 15 }, pen (7, 1));
-        const auto over = Flipbook::Selection::rectangle ({ 15, 20, 20, 1 });
+        const auto over = Flipbook::Selection::rectangle ({ 15, 20, 20, 1 }, Flipbook::Shape::landscape);
         book.pastePatch (0, 0, book.copySelection (0, 0, over), { 15, 15, 20, 1 });
         CHECK (pixel (book, 0, 16, 15) == Flipbook::getDefaultColour (7));   // clear in the patch
         CHECK (pixel (book, 0, 22, 15) == Flipbook::getDefaultColour (5));
@@ -724,7 +726,7 @@ TEST_CASE ("A patch is scaled by its nearest pixels, nothing made up", "[flipboo
     book.drawLine (0, 0, { 1, 1 }, { 1, 1 }, pen (2, 1));
     book.drawLine (0, 0, { 1, 0 }, { 1, 0 }, pen (3, 1));
     book.drawLine (0, 0, { 0, 1 }, { 0, 1 }, pen (4, 1));
-    const auto patch = book.copySelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 2, 2 }));
+    const auto patch = book.copySelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 2, 2 }, Flipbook::Shape::landscape));
     REQUIRE (patch.pixels == std::vector<Flipbook::Index> { 1, 3, 4, 2 });
 
     book.insertFrame (1);
@@ -831,7 +833,7 @@ TEST_CASE ("Brush sizes", "[flipbook]")
             painted += p != Flipbook::clear ? 1 : 0;
 
         CHECK (painted == 1);
-        CHECK (cell[(size_t) (100 * Flipbook::width + 100)] == b.colour);
+        CHECK (cell[(size_t) (100 * Flipbook::longSide + 100)] == b.colour);
     }
 }
 
@@ -966,4 +968,99 @@ TEST_CASE ("A picture of a flipbook has its timings only where a speed was chose
     media = carve::visual::decodeMedia (temp.getFile(), 1280, 720);
     REQUIRE (media);
     CHECK (media->delaysSeconds == std::vector<double> { 1.0 / 24.0, 1.0 / 24.0 });
+}
+
+TEST_CASE ("An upright flipbook is drawn, saved and read upright", "[flipbook][upright]")
+{
+    using Shape = Flipbook::Shape;
+    const bool large = GENERATE (false, true);
+    Flipbook::Palette colours;
+
+    for (int i = 0; large && i < Flipbook::maxColours; ++i)
+        colours.push_back (juce::Colour ((juce::uint8) i, (juce::uint8) (255 - i), 40));
+
+    Flipbook book = large ? Flipbook (colours, Shape::portrait) : Flipbook (Shape::portrait);
+    CHECK (book.getCanvas() == juce::Rectangle<int> (360, 640));
+    book.insertFrame (1);
+
+    // Down the right edge to the foot, where a 640 x 360 canvas has nothing,
+    // and a fill held in by the canvas's own edges.
+    Flipbook::Brush brush;
+    brush.size = 1;
+    brush.colour = 2;
+    book.drawLine (0, 0, { 359, 0 }, { 359, 639 }, brush);
+    book.drawLine (0, 0, { 0, 630 }, { 359, 630 }, brush);
+    brush.tool = Flipbook::Tool::fill;
+    brush.colour = 5;
+    book.fill (0, 0, { 100, 635 }, brush);
+
+    const auto check = [] (const juce::Image& image, const Flipbook& from)
+    {
+        REQUIRE (image.getBounds() == juce::Rectangle<int> (360, 640));
+        CHECK (image.getPixelAt (359, 300) == from.getColour (2));
+        CHECK (image.getPixelAt (0, 639) == from.getColour (5));
+        CHECK (image.getPixelAt (358, 631) == from.getColour (5));
+        CHECK (image.getPixelAt (100, 629).isTransparent());
+    };
+    check (book.render (0), book);
+
+    // The GIF any app shows, and the drawing in it.
+    const auto gif = book.toGif (0.1);
+    const auto shown = carve::visual::decodeGif (gif.getData(), gif.getSize(), 1280, 1280);
+    REQUIRE (shown.frames.size() == 2);
+    check (shown.frames[0].convertedToFormat (juce::Image::ARGB), book);
+
+    bool damaged = false;
+    const auto again = Flipbook::fromGif (gif.getData(), gif.getSize(), &damaged);
+    REQUIRE (again);
+    CHECK (! damaged);
+    CHECK (again->getShape() == Shape::portrait);
+    check (again->render (0), *again);
+    CHECK (again->isFrameEmpty (1));
+}
+
+TEST_CASE ("A flipbook is one of two shapes, and across unless asked", "[flipbook][upright]")
+{
+    using Shape = Flipbook::Shape;
+    CHECK (Flipbook().getShape() == Shape::landscape);
+
+    const auto read = [] (const juce::String& size)
+    {
+        return Flipbook::fromArchive (writeArchive ("<FLIPBOOK version=\"1\" " + size + " frames=\"1\"><LAYER/></FLIPBOOK>", {}));
+    };
+    CHECK (read ("width=\"640\" height=\"360\"")->getShape() == Shape::landscape);
+    CHECK (read ("width=\"360\" height=\"640\"")->getShape() == Shape::portrait);
+    CHECK (! read ("width=\"360\" height=\"360\""));
+    CHECK (! read ("width=\"1280\" height=\"180\""));
+    CHECK (! read (""));
+
+    // An upright one is still what the song's video asks for.
+    CHECK (carve::visual::getFlipbookShape (carve::model::Song::VideoShape::portrait) == Shape::portrait);
+    CHECK (carve::visual::getFlipbookShape (carve::model::Song::VideoShape::landscape) == Shape::landscape);
+}
+
+TEST_CASE ("A frame from a flipbook of the other shape is fitted whole", "[flipbook][upright]")
+{
+    using Shape = Flipbook::Shape;
+    Flipbook across;
+    Flipbook::Brush fill;
+    fill.tool = Flipbook::Tool::fill;
+    fill.colour = 4;
+    across.fill (0, 0, { 0, 0 }, fill);
+    const auto cell = across.copyFrame (0).front();
+
+    CHECK (Flipbook::refitted (nullptr, Shape::landscape, Shape::portrait) == nullptr);
+    CHECK (Flipbook::refitted (cell, Shape::landscape, Shape::landscape) == cell);
+
+    Flipbook upright (Shape::portrait);
+    upright.pasteFrame (0, { Flipbook::refitted (cell, Shape::landscape, Shape::portrait) });
+    const auto image = upright.render (0);
+
+    // 360 across, so 202 or 203 tall, in the middle.
+    CHECK (image.getPixelAt (0, 320) == Flipbook::getDefaultColour (4));
+    CHECK (image.getPixelAt (359, 320) == Flipbook::getDefaultColour (4));
+    CHECK (image.getPixelAt (180, 225) == Flipbook::getDefaultColour (4));
+    CHECK (image.getPixelAt (180, 415) == Flipbook::getDefaultColour (4));
+    CHECK (image.getPixelAt (180, 210).isTransparent());
+    CHECK (image.getPixelAt (180, 430).isTransparent());
 }

@@ -84,6 +84,33 @@ namespace
         return book;
     }
 
+    // The same on an upright canvas, the ball going up and down it.
+    Flipbook uprightBall (int frames, bool paper = true)
+    {
+        Flipbook book (Flipbook::Shape::portrait);
+        book.setHasPaper (paper);
+        book.insertLayer (1);
+
+        for (int f = 0; f < frames; ++f)
+        {
+            if (f > 0)
+                book.insertFrame (f);
+
+            book.drawLine (0, f, { 0, 560 }, { 359, 560 }, brush (3, 5));
+            book.fill (0, f, { 180, 600 }, brush (8, 2, Flipbook::Tone::dots25));
+            circle (book, 0, f, { 290, 80 }, 34, brush (6, 5));
+            book.fill (0, f, { 290, 80 }, brush (6, 2, Flipbook::Tone::dots10));
+
+            const auto t = frames > 1 ? (float) f / (float) (frames - 1) : 0.5f;
+            const juce::Point<int> at (70 + juce::roundToInt (t * 220.0f),
+                                       520 - juce::roundToInt (380.0f * (1.0f - std::pow (2.0f * t - 1.0f, 2.0f))));
+            circle (book, 1, f, at, 36, brush (2, 5));
+            book.fill (1, f, at, brush (2, 2, Flipbook::Tone::dots50));
+        }
+
+        return book;
+    }
+
     // As made from a GIF of `count` colours: hues across, light to dark down.
     Flipbook manyColours (int count)
     {
@@ -305,6 +332,34 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
             auto editor = editorFor (bouncingBall (6));
             editor->setSize (w, h);
             editor->setPlaceInSong ([] (const juce::File&) { return juce::String(); });
+            return editor;
+        });
+
+    // An upright canvas in every layout, on its third frame with the onion
+    // skin on both sides, and with the phone's layers up.
+    for (const auto& [name, width, height] : { std::tuple { "Upright canvas", 1000, 640 }, std::tuple { "Upright canvas, phone", 390, 700 },
+                                              std::tuple { "Upright canvas, small phone", 320, 500 },
+                                              std::tuple { "Upright canvas, upright iPad mini", 744, 1040 } })
+        story.add (name, [w = width, h = height]
+        {
+            auto editor = editorFor (uprightBall (12));
+            editor->setSize (w, h);
+            editor->setOnion ({ true, true, true, true });
+            editor->keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+            editor->keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+            return editor;
+        });
+
+    for (const int layers : { 2, 8 })
+        story.add ("Upright canvas, phone, " + juce::String (layers) + " layers", [layers]
+        {
+            auto book = uprightBall (6);
+            while (book.getNumLayers() < layers)
+                book.insertLayer (book.getNumLayers());
+
+            auto editor = editorFor (std::move (book));
+            editor->setSize (390, 700);
+            pressTool (*editor, Icon::layers);
             return editor;
         });
 

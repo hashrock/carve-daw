@@ -203,9 +203,9 @@ namespace
     }
 
     // Where a picture goes on the canvas.
-    juce::Rectangle<int> placeOnCanvas (int w, int h)
+    juce::Rectangle<int> placeOnCanvas (int w, int h, juce::Rectangle<int> canvas)
     {
-        constexpr int cw = Flipbook::width, ch = Flipbook::height;
+        const int cw = canvas.getWidth(), ch = canvas.getHeight();
         int placedWidth, placedHeight;
 
         if (const auto times = juce::jmin (cw / w, ch / h); times >= 1)
@@ -264,7 +264,20 @@ namespace
     }
 } // namespace
 
-std::optional<FlipbookImport> importGif (const void* data, size_t size, const std::function<bool (double)>& onProgress)
+Flipbook::Shape canvasFor (int gifWidth, int gifHeight, Flipbook::Shape wanted)
+{
+    const auto w = (juce::int64) gifWidth, h = (juce::int64) gifHeight;
+
+    if (w * Flipbook::shortSide >= h * Flipbook::longSide)
+        return Flipbook::Shape::landscape;
+
+    if (h * Flipbook::shortSide >= w * Flipbook::longSide)
+        return Flipbook::Shape::portrait;
+
+    return wanted;
+}
+
+std::optional<FlipbookImport> importGif (const void* data, size_t size, const std::function<bool (double)>& onProgress, Flipbook::Shape wanted)
 {
     constexpr size_t numKeys = 1 << 24;
     const auto carryOn = [&onProgress] (double progress) { return ! onProgress || onProgress (progress); };
@@ -344,7 +357,7 @@ std::optional<FlipbookImport> importGif (const void* data, size_t size, const st
         for (const auto key : order)
             palette.push_back (colourOf (key));
 
-    FlipbookImport result { Flipbook (palette), numColours, reduced, numFrames - (int) delays.size() };
+    FlipbookImport result { Flipbook (palette, canvasFor (width, height, wanted)), numColours, reduced, numFrames - (int) delays.size() };
     auto& book = result.book;
 
     const auto timing = timingFor (delays);
@@ -352,7 +365,7 @@ std::optional<FlipbookImport> importGif (const void* data, size_t size, const st
 
     // And again for the pictures. Each colour is looked for in the palette
     // once: the table remembers which it was.
-    const auto placed = placeOnCanvas (width, height);
+    const auto placed = placeOnCanvas (width, height, book.getCanvas());
     std::vector<Index> indexOf (numKeys, Flipbook::clear);
     std::vector<Index> cell;
     Flipbook::Cell last;
@@ -364,7 +377,7 @@ std::optional<FlipbookImport> importGif (const void* data, size_t size, const st
         if (source >= timing.repeats.size())
             return false;
 
-        cell.assign ((size_t) (Flipbook::width * Flipbook::height), Flipbook::clear);
+        cell.assign ((size_t) Flipbook::numPixels, Flipbook::clear);
         bool painted = false;
         const juce::Image::BitmapData pixels (frame.canvas, juce::Image::BitmapData::readOnly);
 
@@ -377,7 +390,7 @@ std::optional<FlipbookImport> importGif (const void* data, size_t size, const st
                     if (index == Flipbook::clear)
                         index = Flipbook::nearestColour (palette, colourOf (*key));
 
-                    cell[(size_t) ((placed.getY() + y) * Flipbook::width + placed.getX() + x)] = index;
+                    cell[(size_t) ((placed.getY() + y) * book.getWidth() + placed.getX() + x)] = index;
                     painted = true;
                 }
 

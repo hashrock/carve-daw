@@ -35,8 +35,8 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
             for (int frame : { 0, 1, last / 2, last - 1, last, last + 1 })
             {
                 const auto image = book->render (frame);
-                CARVE_FUZZ_CHECK (image.getWidth() == visual::Flipbook::width
-                                  && image.getHeight() == visual::Flipbook::height);
+                CARVE_FUZZ_CHECK (image.getWidth() == book->getWidth()
+                                  && image.getHeight() == book->getHeight());
             }
 
             // Opened in the flipbook editor and saved again (a short one:

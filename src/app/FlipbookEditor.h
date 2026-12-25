@@ -305,7 +305,14 @@ private:
     // As tall as there is room for, so eight layers and the paper fit in
     // whatever height the window has: forty pixels while they fit.
     int layerRowHeight() const;
-    static constexpr int thumbWidth = 96, thumbHeight = 54, thumbGap = 6;
+    static constexpr int thumbHeight = 54, thumbGap = 6;
+
+    // An upright frame is 30 across, too little to tap: its cell is wider,
+    // the picture in the middle of it.
+    int thumbWidth() const  { return book.getShape() == Flipbook::Shape::portrait ? 44 : 96; }
+
+    // The canvas in small, as large as fits in the middle of `area`.
+    juce::Rectangle<int> inCanvasShape (juce::Rectangle<int> area) const;
 
     //==============================================================================
     // Tools and brush
@@ -419,7 +426,7 @@ private:
     juce::Point<int> toCanvas (juce::Point<int> pos) const;
 
     // Screen pixels per canvas pixel.
-    float canvasScale() const  { return canvasRect.getWidth() / (float) Flipbook::width; }
+    float canvasScale() const  { return canvasRect.getWidth() / (float) book.getWidth(); }
 
     // Zoom 1 is the canvas as large as fits; pan moves its centre from the
     // view's. It may be pushed partly out of view, never all the way.
@@ -512,7 +519,7 @@ private:
     void selectAll();
     void deselect();
 
-    // Where something copied is from. Its pixels are indices into that
+    // Where something copied is from, and the shape of the canvas there. Its pixels are indices into that
     // flipbook's palette: pasted into another, they take the colours nearest
     // theirs there; in the same one they are what they were, whatever colour
     // that is by now.
@@ -520,12 +527,15 @@ private:
     {
         juce::File file;
         Flipbook::Palette palette;
+        Flipbook::Shape shape = Flipbook::Shape::landscape;
     };
 
     // What each index becomes in this flipbook, or empty for no change.
     std::vector<Flipbook::Index> coloursFrom (const ClipSource&) const;
 
-    // What is copied, and where it sat at what size: a paste puts it there.
+    // What is copied, and where it sat at what size: a paste puts it there,
+    // or in the middle of a canvas of the other shape, where that place may
+    // be off the edge.
     struct SelectionClip
     {
         Flipbook::Patch patch;
@@ -612,7 +622,8 @@ private:
 
     void copyFrame();
 
-    // Pasted over the current frame, as a picture pasted over a selection.
+    // Pasted over the current frame, as a picture pasted over a selection;
+    // from a canvas of the other shape, made smaller to fit.
     void pasteFrame();
 
     void addFrame (int index);

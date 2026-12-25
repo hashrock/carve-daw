@@ -12,6 +12,7 @@
 #include "visual/GifDecoder.h"
 
 using carve::visual::Flipbook;
+using carve::visual::canvasFor;
 using carve::visual::importGif;
 
 namespace
@@ -417,4 +418,32 @@ TEST_CASE ("Pixels from another palette take the nearest colours of this one", "
 
     for (size_t i = 0; i < same.size(); ++i)
         CHECK (same[i] == i);
+}
+
+TEST_CASE ("The canvas for a GIF is the song's, unless the GIF is a frame of the other shape", "[flipbook][upright]")
+{
+    using Shape = Flipbook::Shape;
+
+    for (const auto wanted : { Shape::landscape, Shape::portrait })
+    {
+        CHECK (canvasFor (640, 360, wanted) == Shape::landscape);
+        CHECK (canvasFor (1000, 100, wanted) == Shape::landscape);
+        CHECK (canvasFor (720, 1280, wanted) == Shape::portrait);
+        CHECK (canvasFor (64, 64, wanted) == wanted);
+        CHECK (canvasFor (400, 300, wanted) == wanted);
+        CHECK (canvasFor (300, 400, wanted) == wanted);
+    }
+
+    // And drawn on it, in the middle.
+    Flipbook across;
+    Flipbook::Brush fill;
+    fill.tool = Flipbook::Tool::fill;
+    fill.colour = 4;
+    across.fill (0, 0, { 0, 0 }, fill);
+    across.setPaperColour (juce::Colours::white);
+    const auto plain = juce::MemoryBlock (across.toGif (0.1));
+    const auto made = importGif (plain.getData(), plain.getSize(), {}, Shape::portrait);
+    REQUIRE (made);
+    CHECK (made->book.getShape() == Shape::landscape);
+    CHECK (made->book.render (0).getPixelAt (639, 359) == Flipbook::getDefaultColour (4));
 }

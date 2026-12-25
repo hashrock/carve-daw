@@ -434,7 +434,7 @@ void FlipbookEditor::resized()
     barBounds = area.removeFromBottom (barHeight);
     panelBounds = view.panelOnRight ? area.removeFromRight (panelWidth) : area.removeFromLeft (panelWidth);
 
-    // Canvas: 16:9 in what is left, as large as fits at zoom 1, then
+    // Canvas: its own shape in what is left, as large as fits at zoom 1, then
     // zoomed and panned (see placeCanvas).
     viewBounds = area.reduced (16);
     placeCanvas();
@@ -871,7 +871,7 @@ void FlipbookEditor::layOutCompact()
         // that leaves room for, some of the drawing's height as well.
         const auto rows = book.getNumLayers() + 1;
         const auto heightFor = [rows, this] (int row) { return 2 * margin + layerHeaderHeight() + 4 + rows * row; };
-        const auto beside = area.getHeight() - area.getWidth() * Flipbook::height / Flipbook::width;
+        const auto beside = area.getHeight() - area.getWidth() * book.getHeight() / book.getWidth();
         const auto most = juce::jmax (beside, juce::jmin (heightFor (smallestCompactRow), area.getHeight() - 110));
         layersBounds = area.removeFromBottom (juce::jmin (heightFor (target), most)).reduced (margin);
 
@@ -1462,9 +1462,9 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
         // The layer on this frame, small, over the paper.
         auto thumb = row.withTrimmedLeft (eyeWidth() + 4).removeFromLeft (56).withSizeKeepingCentre (56, juce::jmin (32, row.getHeight() - 8));
 
-        // In its own shape where many layers make the rows low.
-        if (compact)
-            thumb = thumb.withSizeKeepingCentre (juce::jmin (56, thumb.getHeight() * Flipbook::width / Flipbook::height), thumb.getHeight());
+        // In its own shape: upright, or where many layers make the rows low.
+        if (compact || book.getShape() == Flipbook::Shape::portrait)
+            thumb = inCanvasShape (thumb);
 
         paintPaper (g, thumb.toFloat(), 4.0f);
         g.drawImage (getLayerThumbnail (i), thumb.toFloat(), juce::RectanglePlacement::stretchToFit);
@@ -1833,10 +1833,10 @@ juce::Point<int> FlipbookEditor::toCanvas (juce::Point<int> pos) const
 void FlipbookEditor::placeCanvas()
 {
     const auto fitted = juce::RectanglePlacement (juce::RectanglePlacement::centred)
-                            .appliedTo (juce::Rectangle<float> ((float) Flipbook::width, (float) Flipbook::height),
+                            .appliedTo (juce::Rectangle<float> ((float) book.getWidth(), (float) book.getHeight()),
                                         viewBounds.toFloat());
     const auto size = fitted.getWidth() * zoom;
-    const auto w = size, h = size * (float) Flipbook::height / (float) Flipbook::width;
+    const auto w = size, h = size * (float) book.getHeight() / (float) book.getWidth();
     const auto area = viewBounds.toFloat();
     constexpr float keep = 48.0f;
 
@@ -2244,7 +2244,7 @@ void FlipbookEditor::continueSelectionDrag (const juce::MouseEvent& e)
         if (selectTool == SelectTool::rectangle)
             selection = Flipbook::Selection::rectangle (juce::Rectangle<int>::leftTopRightBottom (
                 juce::jmin (at.x, selectStart.x), juce::jmin (at.y, selectStart.y),
-                juce::jmax (at.x, selectStart.x) + 1, juce::jmax (at.y, selectStart.y) + 1));
+                juce::jmax (at.x, selectStart.x) + 1, juce::jmax (at.y, selectStart.y) + 1), book.getShape());
         else if (at != lassoPoints.back())
             lassoPoints.push_back (at);
 
@@ -2306,7 +2306,7 @@ void FlipbookEditor::endSelectionDrag (const juce::MouseEvent& e)
         // A click without a drag selects nothing: it is how a selection is
         // let go.
         if (selectTool == SelectTool::lasso)
-            selection = Flipbook::Selection::lasso (lassoPoints);
+            selection = Flipbook::Selection::lasso (lassoPoints, book.getShape());
         else if (! e.mouseWasDraggedSinceMouseDown())
             selection.reset();
 
@@ -2405,13 +2405,13 @@ void FlipbookEditor::copySelection()
     // What floats is copied as it is now, scaled or not.
     if (floating)
     {
-        selectionClipboard() = SelectionClip { floating->patch, floating->area, { file, book.getPalette() } };
+        selectionClipboard() = SelectionClip { floating->patch, floating->area, { file, book.getPalette(), book.getShape() } };
     }
     else if (selection)
     {
         auto patch = book.copySelection (currentLayer, currentFrame, *selection);
         const auto area = patch.area;
-        selectionClipboard() = SelectionClip { std::move (patch), area, { file, book.getPalette() } };
+        selectionClipboard() = SelectionClip { std::move (patch), area, { file, book.getPalette(), book.getShape() } };
     }
 
     updateSelectionBar();
@@ -2468,6 +2468,9 @@ void FlipbookEditor::pasteSelection()
     pasted.patch = selectionClipboard()->patch;
     pasted.area = selectionClipboard()->area;
 
+    if (selectionClipboard()->source.shape != book.getShape())
+        pasted.area = pasted.area.withCentre (book.getCanvas().getCentre());
+
     if (const auto indices = coloursFrom (selectionClipboard()->source); ! indices.empty())
         for (auto& p : pasted.patch.pixels)
             p = p < indices.size() ? indices[p] : Flipbook::clear;
@@ -2487,7 +2490,7 @@ void FlipbookEditor::selectAll()
     if (selectTool == SelectTool::none)
         setSelectTool (SelectTool::rectangle);
 
-    selection = Flipbook::Selection::rectangle ({ 0, 0, Flipbook::width, Flipbook::height });
+    selection = Flipbook::Selection::rectangle (book.getCanvas(), book.getShape());
     updateSelectionBar();
     repaint (viewBounds);
 }
@@ -2701,7 +2704,7 @@ void FlipbookEditor::updateSelectionBar()
 bool FlipbookEditor::framesOverflow() const
 {
     // The phone's "+" is a button with the others, out of the strip.
-    return book.getNumFrames() * (thumbWidth + thumbGap) + (compact ? -thumbGap : thumbHeight) > framesBounds.getWidth();
+    return book.getNumFrames() * (thumbWidth() + thumbGap) + (compact ? -thumbGap : thumbHeight) > framesBounds.getWidth();
 }
 
 juce::Rectangle<int> FlipbookEditor::frameListBounds() const
@@ -2724,15 +2727,20 @@ juce::Rectangle<int> FlipbookEditor::addFrameBounds() const
     return frameCellBounds (book.getNumFrames()).withWidth (thumbHeight);
 }
 
+juce::Rectangle<int> FlipbookEditor::inCanvasShape (juce::Rectangle<int> area) const
+{
+    return juce::RectanglePlacement (juce::RectanglePlacement::centred).appliedTo (book.getCanvas(), area);
+}
+
 juce::Rectangle<int> FlipbookEditor::frameCellBounds (int index) const
 {
-    return { framesBounds.getX() + index * (thumbWidth + thumbGap) - framesScroll,
-             framesBounds.getCentreY() - thumbHeight / 2, thumbWidth, thumbHeight };
+    return { framesBounds.getX() + index * (thumbWidth() + thumbGap) - framesScroll,
+             framesBounds.getCentreY() - thumbHeight / 2, thumbWidth(), thumbHeight };
 }
 
 int FlipbookEditor::frameSlotAt (int x) const
 {
-    const auto step = thumbWidth + thumbGap;
+    const auto step = thumbWidth() + thumbGap;
     return juce::jlimit (0, book.getNumFrames() - 1, (x - framesBounds.getX() + framesScroll) / step);
 }
 
@@ -2788,7 +2796,7 @@ void FlipbookEditor::setFramesScroll (int scroll)
 {
     // The frames alone: the "+" no longer scrolls with them once they
     // overflow, and while they fit there is nothing to scroll.
-    const auto content = book.getNumFrames() * (thumbWidth + thumbGap) - thumbGap;
+    const auto content = book.getNumFrames() * (thumbWidth() + thumbGap) - thumbGap;
     framesScroll = framesOverflow() ? juce::jlimit (0, juce::jmax (0, content - frameListBounds().getWidth()), scroll)
                                     : 0;
     repaint (framesBounds);
@@ -2835,8 +2843,11 @@ void FlipbookEditor::paintFrames (juce::Graphics& g)
             g.fillRect (cell.translated (2, 6));
         }
 
-        paintPaper (g, cell.toFloat());
-        g.drawImage (getFrameThumbnail (i), cell.toFloat(), juce::RectanglePlacement::stretchToFit);
+        g.setColour (juce::Colour (0xff1e1e22));
+        g.fillRect (cell);
+        const auto picture = inCanvasShape (cell).toFloat();
+        paintPaper (g, picture);
+        g.drawImage (getFrameThumbnail (i), picture, juce::RectanglePlacement::stretchToFit);
 
         const auto number = cell.withTrimmedTop (cell.getHeight() - 14).withWidth (26);
         g.setColour (juce::Colour (0x99000000));
@@ -2865,7 +2876,7 @@ void FlipbookEditor::paintFrames (juce::Graphics& g)
             g.fillRect (l.withWidth (fadeWidth));
         }
 
-        const auto content = book.getNumFrames() * (thumbWidth + thumbGap) - thumbGap;
+        const auto content = book.getNumFrames() * (thumbWidth() + thumbGap) - thumbGap;
 
         if (framesScroll < content - list.getWidth())
         {
@@ -2987,7 +2998,7 @@ void FlipbookEditor::copyFrame()
     // Copied last, so it is what Cmd+V pastes.
     selectionClipboard().reset();
 
-    frameClipboard() = { book.copyFrame (currentFrame), { file, book.getPalette() } };
+    frameClipboard() = { book.copyFrame (currentFrame), { file, book.getPalette(), book.getShape() } };
     repaint (framesBounds);
 }
 
@@ -3001,6 +3012,9 @@ void FlipbookEditor::pasteFrame()
     if (const auto indices = coloursFrom (frameClipboard().source); ! indices.empty())
         for (auto& cell : cells)
             cell = Flipbook::recoloured (cell, indices);
+
+    for (auto& cell : cells)
+        cell = Flipbook::refitted (cell, frameClipboard().source.shape, book.getShape());
 
     pushUndo();
     book.pasteFrame (currentFrame, cells);
@@ -3057,7 +3071,8 @@ const juce::Image& FlipbookEditor::getFrameThumbnail (int frame)
     {
         auto copy = book;
         copy.setHasPaper (false);
-        thumb = copy.render (frame).rescaled (thumbWidth * 2, thumbHeight * 2, juce::Graphics::mediumResamplingQuality);
+        const auto size = inCanvasShape ({ thumbWidth(), thumbHeight });
+        thumb = copy.render (frame).rescaled (size.getWidth() * 2, size.getHeight() * 2, juce::Graphics::mediumResamplingQuality);
     }
 
     return thumb;
@@ -3071,7 +3086,7 @@ juce::Image FlipbookEditor::getLayerThumbnail (int layer) const
     for (int i = 0; i < single.getNumLayers(); ++i)
         single.setLayerVisible (i, i == layer);
 
-    return single.render (currentFrame).rescaled (112, 63, juce::Graphics::mediumResamplingQuality);
+    return single.render (currentFrame).rescaled (book.getWidth() * 7 / 40, book.getHeight() * 7 / 40, juce::Graphics::mediumResamplingQuality);
 }
 
 void FlipbookEditor::setPlaying (bool shouldPlay)
