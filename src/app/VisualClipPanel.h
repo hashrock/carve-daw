@@ -342,34 +342,6 @@ private:
         }
     };
 
-    // A plate of the clip's colour, to press for another.
-    class Swatch final : public juce::Button
-    {
-    public:
-        Swatch() : juce::Button ({}) {}
-
-        void show (juce::Colour newColour)
-        {
-            shown = newColour;
-            repaint();
-        }
-
-        void paintButton (juce::Graphics& g, bool highlighted, bool down) override
-        {
-            const auto plate = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (shown);
-            g.fillRoundedRectangle (plate, 4.0f);
-            g.setColour (juce::Colours::white.withAlpha (highlighted || down ? 0.6f : 0.3f));
-            g.drawRoundedRectangle (plate, 4.0f, 1.0f);
-            g.setColour (shown.getPerceivedBrightness() > 0.55f ? juce::Colours::black : juce::Colours::white);
-            g.setFont (uiFont (fonts::normal));
-            g.drawText (TRANS ("Choose a Colour..."), getLocalBounds(), juce::Justification::centred);
-        }
-
-    private:
-        juce::Colour shown;
-    };
-
     void showColourPicker()
     {
         if (! look)
@@ -672,7 +644,7 @@ private:
 
     juce::Rectangle<int> previewBounds;
     Combo effect, interval, loop, speed, part, beats, style, align, colour, lyrics, fit;
-    Swatch swatch;
+    ColourSwatch swatch;
     Knob amount, opacity, position, size, across, figure;
     juce::TextButton portraitButton, facesButton;
     juce::Label portraitNote;

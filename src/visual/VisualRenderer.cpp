@@ -351,6 +351,11 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
         if (audition == nullptr)
             layer.hits = model::getVisualHits (song, generator);
 
+        if (model::outlastsSong (generator))
+            for (auto& hit : layer.hits)
+                if (hit.endBeat >= song.getLengthBeats() - 1.0e-6)
+                    hit.endBeat += 64.0;
+
         scene.layers.push_back (std::move (layer));
     }
 

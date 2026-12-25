@@ -45,6 +45,8 @@ public:
         content.setSong (std::move (song));
     }
 
+    void chooseVideo()  { content.chooseVideo(); }
+
     void setUndoManager (juce::UndoManager* um)
     {
         content.setUndoManager (um);

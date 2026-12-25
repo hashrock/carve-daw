@@ -57,6 +57,36 @@ void MainComponent::openExport()
     });
 }
 
+void MainComponent::openQuickVideo()
+{
+    if (quickVideoWindow != nullptr)
+    {
+        bringForward (*quickVideoWindow);
+        return;
+    }
+
+    quickVideoWindow = std::make_unique<QuickVideoWindow> (song, undoManager, [safe = juce::Component::SafePointer (this)] (bool wasPut, bool exports)
+    {
+        juce::MessageManager::callAsync ([safe, wasPut, exports]
+        {
+            if (safe == nullptr)
+                return;
+
+            safe->quickVideoWindow.reset();
+
+            // Pictures are seen in Song mode only.
+            if (wasPut && safe->patternMode)
+                safe->transportBar->setPatternMode (false);
+
+            if (exports)
+            {
+                safe->openExport();
+                safe->exportWindow->chooseVideo();
+            }
+        });
+    });
+}
+
 void MainComponent::capturePlayed()
 {
     // Shift-Cmd-R reaches here whether or not the button is lit.

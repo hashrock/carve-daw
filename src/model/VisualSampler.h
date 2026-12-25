@@ -175,6 +175,12 @@ struct VisualHit
     double startBeat = 0.0, endBeat = 0.0;
 };
 
+// Whether a row goes on after the song's last beat, for as long as an export
+// goes on for its reverb: those a quick video made (QuickVideo.h), as nobody
+// wants their video to go black there. (A longer clip would make the song
+// longer.)
+bool outlastsSong (const Generator&);
+
 // Where a song beat is in an effect's rounds. They are counted from each bar
 // line, so a round starts on every bar whatever the time signature: the last
 // of a bar that does not divide evenly (a 7/8 bar in quarters) is cut short.

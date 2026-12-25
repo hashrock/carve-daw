@@ -78,8 +78,9 @@ double getShortVideoPreviewTime (const VisualScene& scene, double startSeconds)
     const auto startBeat = song.beatsFromSeconds (startSeconds);
     auto first = std::numeric_limits<double>::max();
 
-    const auto* only = scene.layers.empty() || scene.layers.front().hits.empty()
-                           ? nullptr : scene.findPart (scene.layers.front().hits.front().look.getSourceId());
+    const auto roll = std::find_if (scene.layers.begin(), scene.layers.end(),
+                                    [] (const auto& layer) { return layer.content == model::VisualContent::pianoRoll && ! layer.hits.empty(); });
+    const auto* only = roll == scene.layers.end() ? nullptr : scene.findPart (roll->hits.front().look.getSourceId());
 
     for (const auto& part : scene.parts)
         if (only != nullptr ? &part == only : part.heard)
