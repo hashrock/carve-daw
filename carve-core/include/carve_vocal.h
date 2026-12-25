@@ -1,13 +1,14 @@
-// The Modelled Voice's sound (carve-core/src/instruments/vocal_model), for
-// carve-daw's VocalModelKernel: the app plans what is sung into events
-// (src/voice/VocalScore.h) and hands them over; the voice and its room are
-// rendered here. Implemented in src/ffi_vocal.rs; keep the two in step.
+// The Modelled Voice (carve-core/src/instruments/vocal_model), for carve-daw:
+// a part's notes planned ahead (src/voice/VocalScore.cpp calls it; the kernel
+// plays them), and, for the app's tests, the voice and its room on their own.
+// Implemented in src/ffi_vocal.rs; keep the two in step.
 //
 // carve_vocal_schedule, carve_vocal_render and the getters are for the audio
 // thread: they neither allocate nor free.
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -60,10 +61,8 @@ double carve_vocal_center (const CarveVocal*);
 bool carve_vocal_is_voiced (const CarveVocal*);
 double carve_vocal_measured_hz (const CarveVocal*);
 
-// The live keys' planning (carve-core/src/instruments/vocal_model/score.rs,
-// VocalScore.cpp's planNote, planRelease, leadTime and pressureFor), for
-// tests/VocalPlannerTests.cpp to hold against the app's own, which plans a
-// pattern's notes. Plain functions of their arguments: no allocation.
+// One note's planning (score.rs), as the live keys are planned, for the app's
+// tests. Plain functions of their arguments: no allocation.
 
 // One mora of a lyric, as carve-daw's voice::vocal::Mora (VocalScore.h)
 // lays it out: sixteen bytes, the bools 0 or 1.
@@ -75,7 +74,7 @@ typedef struct CarveMora
     uint8_t v2, stress, cont;
 } CarveMora;
 
-// VocalScore.h's Expression, SungNote and PlanState, the same layouts.
+// score.rs's Expression, SungNote and PlanState, the same layouts.
 typedef struct CarveVocalExpression
 {
     double scoop, accent;
@@ -102,16 +101,46 @@ typedef struct CarveVocalPlanState
     int8_t hold[4];
 } CarveVocalPlanState;
 
-// planNote into `out` (room for 128, VocalScore.h's EventList::capacity):
+// One note's moves into `out` (room for 128, score.rs's EventList::CAPACITY):
 // how many it wrote. `prev` and `next` may be NULL.
 int carve_vocal_plan_note (const CarveVocalSungNote* note, const CarveVocalSungNote* prev, const CarveVocalSungNote* next,
                            CarveVocalPlanState* state, double center, CarveVocalEvent* out);
-// planRelease into `out` (room for 128): `narrow` -1 for the short form
+// The end of a phrase into `out` (room for 128): `narrow` -1 for the short form
 // (narrow from the last vowel, not quick), else 0 or 1 with `quick`.
 int carve_vocal_plan_release (double te, double dur, double gap_after, CarveVocalPlanState* state, int narrow, int quick,
                               CarveVocalEvent* out);
-double carve_vocal_lead_time (const CarveMora* mora);
 double carve_vocal_pressure_for (int midi, uint8_t vowel, double center, double dyn);
+
+// A whole part planned ahead (part.rs): its notes in singing order, each with
+// the moras it is sung as (two share the note, none is silence). Not on the
+// audio thread.
+typedef struct CarveVocalPartNote
+{
+    double start, length;   // seconds
+    int32_t midi, velocity; // velocity 100: as planned
+    const CarveMora* moras;
+    int mora_count;
+} CarveVocalPartNote;
+
+// VocalScore.h's PhoneSpan, the same layout: kind 0 consonant, 1 vowel, 2 held.
+typedef struct CarveVocalSound
+{
+    uint8_t kind, c, v, v2;
+    double start, end;
+} CarveVocalSound;
+
+typedef struct CarveVocalPart CarveVocalPart;
+
+// `center` is carve_vocal_center's, `strength` the expression's (0: as
+// written), `speed` CarveVocalSungNote's for every note; `describe` for the
+// sounds too. NULL, and why in `err`, if it could not be planned.
+CarveVocalPart* carve_vocal_plan_part (const CarveVocalPartNote* notes, int count, double center, double strength,
+                                       double speed, bool describe, char* err, size_t err_len);
+// A note's events at absolute times on the part's clock, or its sounds: how
+// many, `out` set to the first. They last until the part is freed.
+int carve_vocal_part_events (const CarveVocalPart*, int note, const CarveVocalEvent** out);
+int carve_vocal_part_sounds (const CarveVocalPart*, int note, const CarveVocalSound** out);
+void carve_vocal_part_free (CarveVocalPart*);
 
 #ifdef __cplusplus
 }

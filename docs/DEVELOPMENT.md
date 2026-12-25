@@ -307,10 +307,10 @@ fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
 
 push ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを並列に
 (曲・MIDI・UST・USTX は 10 分、ほかは 3 分。見つけた入力は夜をまたいでキャッシュ。落ちた入力は
-artifact `fuzz-artifacts-<名前>` に残る)、ASan + UBSan の `carve-tests` / `carve-sync-tests`、TSan の
-`carve-sync-tests`、RTSan の demo・全プリセット・note-off の検査、Windows のビルド。
-`carve-sync-tests` だけ macOS で、ほかは Ubuntu (と Windows)。Sanitizer のジョブは `RC_PARAMS` で回数を減らしている。手で回すときは Actions の
-画面から `workflow_dispatch`。
+artifact `fuzz-artifacts-<名前>` に残る)、ASan + UBSan の `carve-tests`、RTSan の demo・全プリセット・
+note-off の検査、Windows のビルド。`carve-sync-tests` (ASan + UBSan と、TSan) だけは macOS のランナーが
+要るので、週 1 回、日曜の未明 (日本時間) の回だけに入れる。ほかは Ubuntu (と Windows)。Sanitizer のジョブは
+`RC_PARAMS` で回数を減らしている。手で回すときは Actions の画面から `workflow_dispatch` (曜日に関係なく全部回る)。
 
 ### Quint の仕様 (`spec/`)
 
@@ -349,7 +349,7 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 | `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-core-export`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
 | `carve-core-bridge.yml` | カーネル・プラグイン・`Core*` を変える PR、手動 | Windows で `carve-render` をビルドし、`--check-core-export` | 5 分前後 |
 | `carve-core.yml` | `carve-core/` を変える PR と main への push、手動 | `cargo test`。Linux と Windows。手動のときだけ macOS も | 3 分前後 |
-| `nightly.yml` | 毎晩 (main)、手動 | fuzz、Sanitizer、`windows.yml` (上の「検査」) | 並列で 20〜40 分。macOS のランナー待ちは別 |
+| `nightly.yml` | 毎晩 (main)、手動。macOS の `carve-sync-tests` は日曜の未明と手動だけ | fuzz、Sanitizer、`windows.yml` (上の「検査」) | 並列で 20〜40 分。macOS のランナー待ちは別 |
 | `windows.yml` | Nightly から、`v*` タグ、手動 | MSVC の Release ビルドと検査、配布物 | 15 分前後 |
 | `macos.yml` | `v*` タグ、手動 (PR では dmg の部分だけ) | `carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`。通ったら署名・公証して dmg を作る | |
 

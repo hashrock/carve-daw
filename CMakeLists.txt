@@ -579,8 +579,6 @@ set(CARVE_CORE_SOURCES
     src/voice/VocalScore.cpp
     src/plugins/VocalModelKernel.h
     src/plugins/VocalModelKernel.cpp
-    src/plugins/VocalModelEngine.h
-    src/plugins/VocalModelEngine.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
     src/plugins/VocalModelSinger.cpp
@@ -592,7 +590,7 @@ set(CARVE_CORE_SOURCES
 # The modelled singer follows the web-voice prototype's JavaScript to rounding
 # (see src/voice/VocalModel.cpp), which needs each multiply and add rounded on
 # its own: no fused multiply-adds, which clang emits by default on arm64.
-set_source_files_properties(src/voice/VocalModel.cpp src/voice/VocalScore.cpp
+set_source_files_properties(src/voice/VocalModel.cpp
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 
 # Shift_JIS, for UTAU voicebanks written by Windows UTAU (src/voice). glibc
@@ -1664,7 +1662,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/plugins/ReferencePlayerKernel.cpp
         src/voice/VocalModel.cpp
         src/voice/VocalScore.cpp
-        src/plugins/VocalModelEngine.cpp
+        tests/VocalModelVoice.cpp
         src/sync/VorbisComments.cpp
         src/sync/SongTempo.cpp
         src/sync/TempoSequence.cpp
@@ -1706,7 +1704,6 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SingerMatchTests.cpp
         tests/SingingLineTests.cpp
         tests/VocalModelTests.cpp
-        tests/VocalPlannerTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp
         tests/GeneratorSplitTests.cpp
@@ -2029,7 +2026,6 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/plugins/BassModelKernel.cpp
         src/plugins/BassModel.cpp
         src/plugins/VocalModelKernel.cpp
-        src/plugins/VocalModelEngine.cpp
         src/voice/VocalModel.cpp
         src/plugins/NoteMonitorKernel.cpp   # the pads' counts (DrumPadGrid)
         # The Wavetable editor's state, with no engine.

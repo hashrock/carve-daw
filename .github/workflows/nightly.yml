@@ -12,10 +12,13 @@ name: Nightly
 # the fuzzing corpus (cached between runs) but not much else.
 #
 # On Ubuntu wherever the thing runs there: a macOS runner is slow to come by
-# and costs ten times the minutes. What is left on the Mac says why.
+# and costs ten times the minutes. What is left on the Mac (sync) says why,
+# and runs one night a week. By hand, everything runs.
 on:
   schedule:
-    - cron: '17 18 * * *'   # 03:17 in Japan
+    # Two lines, so each night starts one run and sync can tell which it is.
+    - cron: '17 18 * * 0-5'   # 03:17 in Japan, Monday to Saturday
+    - cron: '17 18 * * 6'     # and on Sunday, with the macOS jobs (sync's `if`)
   workflow_dispatch:
 
 concurrency:
@@ -124,8 +127,10 @@ jobs:
   # ~25 minutes on a desk.
   #
   # On the Mac: under Xvfb JUCE's X11 windows end the process with an X error
-  # (BadWindow, BadAtom) part way through the suite.
+  # (BadWindow, BadAtom) part way through the suite. Once a week: the runner
+  # may not come at all. The string is the second cron line's, exactly.
   sync:
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '17 18 * * 6' }}
     runs-on: macos-latest
     timeout-minutes: 150
     strategy:
