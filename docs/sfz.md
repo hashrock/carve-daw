@@ -27,10 +27,9 @@ SFZ 音源 (`.sfz` と、それが名前で指すサンプルのフォルダー)
 
 `.sfz` の読み込み (パーサー) は C++ のまま。Rust 版は読まれたものを鳴らすだけ。
 
-C++ 版と Rust 版が同じ音であることは `carve-render --check-rust-ports` (ランダムな音源・ノート・CC・
-差し替えで 1 サンプルずつ比べる) と、`carve-sync-tests "[sfz]"` の native と hosted の書き出しの比較で確かめる。
-`SfzKernel.cpp` は `CARVE_PORTED_KERNEL_SOURCES` に入っていて `-ffp-contract=off` で組む。乱数は
-juce::Random ではなく xorshift32 (両方に同じものを書いた)。
+鳴らすのは Rust 版 (`carve-core/src/instruments/sfz.rs`) だけで、C++ の `SfzKernel` はつまみの表と、
+読んだ音源を `SourceView` にする所を持つ。音は `carve-tests "[sfz]"` と `carve-sync-tests "[sfz]"`、`cargo test` で確かめる。
+`SfzKernel.cpp` は、Rust に渡す数値を計算するので `-ffp-contract=off` で組む (どの OS でも同じ値になる)。乱数は xorshift32。
 
 ## 読むオペコード
 

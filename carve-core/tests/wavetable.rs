@@ -1,6 +1,6 @@
 //! The Wavetable as a song drives it: no allocation while rendering (debug
-//! builds check), the same samples every time, voices that end. Equivalence
-//! with the C++ is reference/wavetable/compare.sh's job.
+//! builds check), the same samples every time, voices that end. How it sounds
+//! (pitch, aliasing, the filter) is tests/WavetableTests.cpp's.
 
 use carve_core::event::{Event, TimedEvent};
 use carve_core::instrument::Instrument;

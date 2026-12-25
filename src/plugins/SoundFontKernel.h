@@ -27,7 +27,7 @@ struct Preset
 // What the Rust port plays from (carve-core's instruments/soundfont, through
 // include/carve_effects.h's CarveFxFont, which this is laid out as): views
 // into what TinySoundFont read, its presets with their regions and its
-// samples as floats. One copy of a font in memory, whichever plays it.
+// samples as floats.
 struct FontView
 {
     const void* presets = nullptr;   // TinySoundFont's tsf_preset array
@@ -37,8 +37,7 @@ struct FontView
 };
 
 // A read file, shared between every player playing it: its samples and
-// presets live in `master`, and each player plays a copy of it that shares
-// them and keeps only its own voices and channel (TinySoundFont's tsf_copy).
+// presets live in `master`, as TinySoundFont read them.
 struct Font
 {
     juce::File file;
@@ -58,34 +57,23 @@ struct Font
 
 // What a player plays: a font and one of its presets, as the message thread
 // resolved them (a preset the font lacks has already fallen back to its
-// first). It carries a copy of the font made ready for the audio thread --
-// voices allocated, channel set -- for a kernel that was playing another
-// font when this one came, since making one there would allocate. A
-// kernel made after it was published makes its own instead, so no two
-// kernels ever play the same copy.
+// first).
 struct Source
 {
     std::shared_ptr<Font> font;   // null: silence
     int bank = 0, program = 0;
-    tsf* synth = nullptr;         // owned; null with no font
 
     // Counts up with every publish. A kernel prepared from one source may
     // still be handed an older one for a block or so (the exchange keeps
     // what it had while a publish is under way), and must not go back to it.
     std::uint64_t serial = 0;
-
-    Source() = default;
-    ~Source();
-    JUCE_DECLARE_NON_COPYABLE (Source)
 };
 
-// Builds a Source for a font and resolved preset at a rate, with its synth
-// ready. Message thread. Null if the font is null or the copy fails.
-std::shared_ptr<const Source> makeSource (std::shared_ptr<Font>, int bank, int program, double sampleRate,
-                                          std::uint64_t serial);
+// A Source for a font (null: silence) and a resolved preset. Message thread.
+std::shared_ptr<const Source> makeSource (std::shared_ptr<Font>, int bank, int program, std::uint64_t serial);
 
-// An SF2 player, as an internal instrument. The synthesis is TinySoundFont's
-// (one header, MIT; see NOTICE.md): sample playback per SF2 region, the
+// An SF2 player, as an internal instrument. The synthesis is carve-core's
+// port of TinySoundFont (MIT; see NOTICE.md), whose own reader reads the file: sample playback per SF2 region, the
 // volume and modulation envelopes, the per-voice low-pass, and the channel
 // side of MIDI -- pitch bend, sustain, volume, pan, expression.
 //
@@ -173,34 +161,6 @@ public:
         std::shared_ptr<const Source> current, next;
         bool fresh = true;
     };
-
-    explicit SoundFontKernel (Shared& s) noexcept : shared (s) {}
-    ~SoundFontKernel();
-
-    // Makes this kernel's own copy of what is published now: a new kernel
-    // starts from fresh voices and a fresh channel, as a new player would.
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    void handleMidi (const juce::MidiMessage&) noexcept;
-    void renderSegment (float* const* channels, int numChannels, int start, int numSamples) noexcept;
-
-    Shared& shared;
-    double sampleRate = 44100.0;
-
-    // What it plays now: its own copy (made in prepare), or a source's ready
-    // copy once a source with another font came.
-    std::shared_ptr<const Source> source;
-    tsf* own = nullptr;
-    tsf* playing = nullptr;
-
-    // One render's worth of output, left then right: TinySoundFont's
-    // "unweaved" layout, which wants the two halves contiguous.
-    juce::HeapBlock<float> scratch;
-    int scratchSamples = 0;
-
-    JUCE_DECLARE_NON_COPYABLE (SoundFontKernel)
 };
 
 } // namespace carve::plugins::soundfont

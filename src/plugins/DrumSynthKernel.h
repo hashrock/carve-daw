@@ -101,7 +101,6 @@ public:
         bool sounding = false;   // a voice is still ringing this drum
     };
 
-
     // Written on the audio thread, read by the editor.
     struct Shared
     {
@@ -109,12 +108,10 @@ public:
         std::array<std::atomic<bool>, numDrums> soundingDrums {};
     };
 
-    explicit DrumSynthKernel (Shared&);
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/
     // instruments/drum_synth.rs numbers them, after every block: each drum's
     // hits in the block, then whether a voice still rings it (1 or 0), in
-    // Drum's order. Read back for --check-rust-ports.
+    // Drum's order.
     static constexpr size_t numMeters = 2 * numDrums;
 
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
@@ -128,86 +125,6 @@ public:
             s.soundingDrums[i].store (meters[(size_t) numDrums + i] >= 0.5f, std::memory_order_relaxed);
         }
     }
-
-    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, numMeters> m {};
-        for (size_t i = 0; i < (size_t) numDrums; ++i)
-        {
-            m[i] = (float) s.hitCounts[i].load (std::memory_order_relaxed);
-            m[(size_t) numDrums + i] = s.soundingDrums[i].load (std::memory_order_relaxed) ? 1.0f : 0.0f;
-        }
-        return m;
-    }
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    // Zavalishin's trapezoidal state-variable filter: stable at any cutoff,
-    // which the hat needs -- its band sits at 10kHz, where the textbook
-    // Chamberlin form has already blown up.
-    struct SVF
-    {
-        void set (double fc, double q, double rate) noexcept
-        {
-            const auto g = std::tan (juce::MathConstants<double>::pi * juce::jmin (fc, rate * 0.49) / rate);
-            k = 1.0 / q;
-            a1 = 1.0 / (1.0 + g * (g + k));
-            a2 = g * a1;
-            a3 = g * a2;
-        }
-
-        void reset() noexcept  { ic1 = ic2 = 0.0; }
-
-        // Returns low/band/high for one sample; the caller picks.
-        void process (double in, double& low, double& band, double& high) noexcept
-        {
-            const auto v3 = in - ic2;
-            const auto v1 = a1 * ic1 + a2 * v3;
-            const auto v2 = ic2 + a2 * ic1 + a3 * v3;
-            ic1 = 2.0 * v1 - ic1;
-            ic2 = 2.0 * v2 - ic2;
-            low = v2;
-            band = v1;
-            high = in - k * v1 - v2;
-        }
-
-        double k = 1.0, a1 = 0.0, a2 = 0.0, a3 = 0.0, ic1 = 0.0, ic2 = 0.0;
-    };
-
-    // One drum circuit. Which drum it is decides what render() does with the
-    // same handful of oscillators, envelopes and filters.
-    struct Voice
-    {
-        Drum drum = Drum::kick;
-        bool active = false;
-        double t = 0.0;                    // seconds since the hit
-        double gain = 1.0;                 // velocity
-        double amp = 0.0, ampCoef = 0.0;   // exponential decay, per sample
-        double pitchEnv = 0.0, pitchCoef = 0.0;
-        double burst = 0.0, burstCoef = 0.0;   // a second, faster decay (noise, click)
-        double decaySeconds = 0.3;
-        double baseFreq = 50.0, sweep = 0.0, drive = 0.0, click = 0.25, snappy = 0.6;
-        std::array<double, 6> phase {};
-        SVF filterA, filterB;
-    };
-
-    // Copies what the voices are doing into the atomics the editor reads.
-    void publishActivity() const noexcept;
-
-    void trigger (Drum, float velocity, std::span<const float> p) noexcept;
-    void render (float* out, int numSamples) noexcept;
-    float renderVoiceSample (Voice&) noexcept;
-
-    double noise() noexcept;
-
-    std::array<Voice, numDrums> voices;
-    static constexpr uint32_t noiseSeed = 0x9e3779b9u;
-    uint32_t noiseState = noiseSeed;
-    double sampleRate = 44100.0;
 };
 
 } // namespace carve::plugins

@@ -16,8 +16,6 @@
 #include "CoreExportCheck.h"
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
-#include "NativeEffectsCheck.h"
-#include "RustPortsCheck.h"
 #include "WavetableAnalysis.h"
 #include "WebGenerators.h"
 #include "VideoExportCheck.h"
@@ -82,18 +80,6 @@ void printUsage()
                  "  carve-render --check-slate-level       play Slate's default, its factory presets and old 4OSC\n"
                  "        patches as --audition-presets does and compare their levels with what v0.34's 4OSC\n"
                  "        played them at; exits with the number more than 0.5 dB off (see tests/PresetAudition.cpp)\n"
-                 "  carve-render --check-rust-ports        play each kernel ported to carve-core through its\n"
-                 "        C++ original and its Rust port and compare them sample for sample; exits with\n"
-                 "        the number of types that differ (see tests/RustPortsCheck.cpp)\n"
-                 "  carve-render --check-native-effects [folder]\n"
-                 "        render the demo, the sample songs and a song automating every built-in effect\n"
-                 "        with carve-core playing the effects itself and through the host as before,\n"
-                 "        and compare them sample for sample; exits with the number that differ. The\n"
-                 "        folder gets that song as native-effects.carve (see tests/NativeEffectsCheck.cpp)\n"
-                 "  carve-render --check-native-instruments [folder]\n"
-                 "        the same for the instruments carve-core plays itself, with a song of each of them\n"
-                 "        automated, then playback with live notes, stops, seeks, a loop and knobs turned;\n"
-                 "        the folder gets that song as native-instruments.carve\n"
                  "  carve-render --check-core-playback [song.carve]\n"
                  "        play the song (or each sample song) with carve-core on the audio device, as\n"
                  "        CARVE_CORE_PLAYBACK does in the app: against its export, handed over again while\n"
@@ -644,8 +630,7 @@ int main (int argc, char* argv[])
                               || args[0] == "--check-signal-path"
                               || args[0] == "--check-reset-sound"
                               || args[0] == "--check-reinitialise"
-                              || args[0] == "--check-slate-level"
-                              || args[0] == "--check-rust-ports"                    ? 1
+                              || args[0] == "--check-slate-level"                   ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
@@ -655,8 +640,6 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-video"                             ? 2
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
-                           : args[0] == "--check-native-effects"                    ? juce::jlimit (1, 2, args.size())
-                           : args[0] == "--check-native-instruments"                ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
 
@@ -718,16 +701,6 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-reinitialise")
         return carve::test::runReinitialiseChecks();
-
-    if (args[0] == "--check-rust-ports")
-        return carve::test::runRustPortChecks();
-
-    if (args[0] == "--check-native-effects")
-        return carve::test::runNativeEffectsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());
-
-    if (args[0] == "--check-native-instruments")
-        return carve::test::runNativeInstrumentsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File())
-             + carve::test::runNativeInstrumentsPlaybackCheck();
 
     if (args[0] == "--check-core-playback")
         return carve::test::runCorePlaybackCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());

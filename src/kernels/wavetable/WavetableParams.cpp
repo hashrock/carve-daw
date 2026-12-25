@@ -358,16 +358,6 @@ std::vector<std::int16_t> loadImportedSamples (const juce::ValueTree& state, int
     return {};
 }
 
-std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc)
-{
-    if (const auto frames = loadImportedFrames (state, osc); ! frames.empty())
-        if (auto table = Table::build (state.getChildWithName (ids::importedTable (osc))["name"].toString(), frames))
-            return table;
-
-    const int index = (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB);
-    return getFactoryTable (juce::jlimit (0, getNumFactoryTables() - 1, index));
-}
-
 juce::String importTable (juce::ValueTree& state, int osc, const juce::File& file, juce::UndoManager* undo)
 {
     juce::AudioFormatManager formats;
@@ -392,16 +382,14 @@ juce::String importTable (juce::ValueTree& state, int osc, const juce::File& fil
         for (int i = 0; i < length; ++i)
             mono[(size_t) i] += buffer.getSample (ch, i) / (float) buffer.getNumChannels();
 
-    const auto frames = framesFromAudio (mono.data(), length);
+    auto frames = framesFromAudio (mono.data(), length);
 
     if (frames.empty())
         return TRANS ("No single cycles found in the file.");
 
-    const auto table = Table::build (file.getFileNameWithoutExtension(), frames);
-
     juce::ValueTree child (ids::importedTable (osc));
     child.setProperty ("name", file.getFileNameWithoutExtension(), nullptr);
-    child.setProperty ("data", encodeFrames (table->raw), nullptr);
+    child.setProperty ("data", encodeFrames (normaliseFrames (std::move (frames))), nullptr);
 
     if (auto existing = state.getChildWithName (ids::importedTable (osc)); existing.isValid())
         state.removeChild (existing, undo);

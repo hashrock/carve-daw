@@ -96,11 +96,6 @@ jobs:
       - name: Smoke test
         run: ./build-linux/carve-render_artefacts/Release/carve-render --demo demo.wav && test -s demo.wav
 
-      # Each Rust port against its C++ kernel (the demo above is already
-      # carve-core's: it is the only engine).
-      - name: carve-core check
-        run: ./build-linux/carve-render_artefacts/Release/carve-render --check-rust-ports
-
       # Every sample song exported as the app does, held to the references kept
       # for it (tests/CoreReferences.h). They were made on a Mac: this is where
       # a sound that depends on the OS shows (1341fa31).

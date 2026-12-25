@@ -68,8 +68,6 @@ public:
         }
     };
 
-    explicit MultibandCompressor (Shared& s) : shared (s)  {}
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/effects/
     // multiband_compressor.rs numbers them.
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
@@ -83,12 +81,6 @@ public:
             most = std::min (most, meters[band]);
         }
         s.reductionDb.store (most, std::memory_order_relaxed);
-    }
-
-    static std::array<float, numBands> meterValues (const Shared& s) noexcept
-    {
-        return { s.bandReductionDb[0].load (std::memory_order_relaxed), s.bandReductionDb[1].load (std::memory_order_relaxed),
-                 s.bandReductionDb[2].load (std::memory_order_relaxed) };
     }
 
     struct PortBridge
@@ -109,18 +101,6 @@ public:
 
         Shared& shared;
     };
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    static constexpr int maxChannels = 2;
-
-    Shared& shared;
-    double sampleRate = 44100.0;
-    GlidingCorners corners;
-    Splitter splitters[maxChannels];
-    float meanSquare[numBands] {};
 };
 
 } // namespace carve::kernels::multiband

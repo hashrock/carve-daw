@@ -123,7 +123,7 @@ src/playground/
 
 この先の音にどうかかるかを見せる 4 つのエフェクト (Foresight) は、ウィンドウの中身を丸ごと見られる:
 `Effects/Compressor window`、`Bus Compressor window`、`Limiter window`、`EQ window`。
-つまみや帯をつかんだ状態、バッジの説明を開いた状態、描き出し中、無音、画面が低くて縮んだ状態がある。曲は作り物、エフェクトは C++ のカーネル。
+つまみや帯をつかんだ状態、バッジの説明を開いた状態、描き出し中、無音、画面が低くて縮んだ状態がある。曲は作り物、エフェクトはアプリと同じ carve-core のもの。
 
 ```sh
 $PG --story "EQ window" --variant "Edge held for Q" --lang ja --snapshot eq-q.png
@@ -189,7 +189,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Controls/ParameterSliderRow | Rows / Narrow |
 | Effects/Ducker | Classic pump (playing) / Synced 1/4, slow swell / Hardcore: hold, steep / Gentle, springs back / No trigger (passes through)（エフェクト画面の上部: トリガー・`DuckerGraph`・スライダー。パラメータはプラグインと同じ範囲のダミー） |
 | Generators/LayoutPage | Drum Synth / Drum Synth, turned / Header controls and bands（配置表 `kernels/plugin/EditorLayout.h` から `app::LayoutPage` が作るパネル。値はストーリーが持つ。[carve-core/docs/web.md](../carve-core/docs/web.md)） |
-| Generators/WavetableEditor | Default / Busy（Wavetable シンセのエディタ全体。エンジンの代わりにカーネルの `devhost::StandaloneWavetable` を渡す。[kernels.md](kernels.md)） |
+| Generators/WavetableEditor | Default / Busy（Wavetable シンセのエディタ全体。エンジンの代わりにカーネルの `StandaloneWavetable` を渡す。[kernels.md](kernels.md)） |
 | Flipbook/FlipbookColourPicker | Palette colour |
 | Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Layer and frame duplicated / Panel on the right / Large window |
 | Flipbook/FlipbookSizePicker | Pen's size / Thickest |
@@ -293,9 +293,9 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 
 Wavetable はこの案 (1)(2) で載った: パラメータ表と状態の形は `src/kernels/wavetable/WavetableParams.h`、
 エディタは `app::WavetableControls`（小さな基底）だけを見て、本番では `WavetablePluginControls`、
-Playground と単体ホストではカーネルの `devhost::StandaloneWavetable` がそれを実装する。フェイクの
+Playground では `StandaloneWavetable` がそれを実装する。フェイクの
 `AutomatableParameter` は使っていない（ノブは `KnobParameter` / `NormalisedKnob`）。ほかの楽器も
-同じ形で移せる。手順は [kernels.md](kernels.md)。
+同じ形で移せる。型の決まりは [kernels.md](kernels.md)。
 
 ## ビルド時間
 

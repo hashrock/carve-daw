@@ -202,7 +202,7 @@ pub extern "C" fn carve_vocal_measured_hz(voice: *const CarveVocal) -> f64 {
 }
 
 // The live keys' planning (instruments/vocal_model/score.rs), for
-// `carve-render --check-rust-ports` to hold against the app's.
+// carve-daw's tests/VocalPlannerTests.cpp to hold against the app's.
 
 /// planNote into `out` (room for 128 events): how many it wrote.
 #[unsafe(no_mangle)]

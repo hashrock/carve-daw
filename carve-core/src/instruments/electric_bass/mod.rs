@@ -9,9 +9,8 @@
 //! table and hands the notes over as MIDI in `Context::midi`, with the
 //! techniques the piano roll marks as SysEx beside them. The switches that are
 //! not parameters come in `Context::inputs`; what the editor reads goes back
-//! through `meters`. The arithmetic is the C++'s, in the same order and the
-//! same precision, so `carve-render --check-rust-ports` finds the two equal
-//! to the bit (the C++ is compiled without fused multiply-add).
+//! through `meters`. The arithmetic keeps the order and the precision
+//! of the C++ it was ported from: songs were made with that sound.
 
 pub mod amp;
 pub mod decoder;

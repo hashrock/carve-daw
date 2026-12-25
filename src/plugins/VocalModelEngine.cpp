@@ -1,17 +1,9 @@
 #include "VocalModelEngine.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstddef>
-
-#include <juce_core/juce_core.h>
 
 #include "carve_vocal.h"
 
-// Compiled with floating-point contraction off (CMakeLists.txt,
-// CARVE_PORTED_KERNEL_SOURCES): the room's arithmetic is what carve-core's
-// port (carve-core/src/instruments/vocal_model/mod.rs) repeats, and a fused
-// multiply-add would round once where the port rounds twice.
 namespace carve::plugins
 {
 
@@ -59,18 +51,10 @@ namespace
     }
 }
 
-VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& options, Backend backend)
+VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& options)
 {
-    if (backend == Backend::rust)
-    {
-        const auto c = toPort (options);
-        port = carve_vocal_new (sampleRate, &c);
-        if (port != nullptr)
-            return;
-    }
-
-    synth = std::make_unique<vocal::Synth> (sampleRate, options);
-    room.prepare (sampleRate);
+    const auto c = toPort (options);
+    port = carve_vocal_new (sampleRate, &c);
 }
 
 VocalModelEngine::~VocalModelEngine()
@@ -78,190 +62,54 @@ VocalModelEngine::~VocalModelEngine()
     carve_vocal_free (port);
 }
 
-// Each call goes to the port when there is one, else to the C++ voice.
-
-void VocalModelEngine::setOption (vocal::Synth::Key key, double value)
+void VocalModelEngine::setOption (vocal::OptionKey key, double value)
 {
-    if (port != nullptr)
-    {
-        carve_vocal_set_option (port, (int) key, value);
-        return;
-    }
-    synth->setOption (key, value);
+    carve_vocal_set_option (port, (int) key, value);
 }
 
 void VocalModelEngine::setVowelPreset (int index)
 {
-    if (port != nullptr)
-    {
-        carve_vocal_set_vowel_preset (port, index);
-        return;
-    }
-    synth->setVowelPreset (index);
+    carve_vocal_set_vowel_preset (port, index);
 }
 
 void VocalModelEngine::schedule (const vocal::Event* events, int count, double offset)
 {
-    if (port != nullptr)
-    {
-        carve_vocal_schedule (port, reinterpret_cast<const CarveVocalEvent*> (events), count, offset);
-        return;
-    }
-    synth->schedule (events, count, offset);
+    carve_vocal_schedule (port, reinterpret_cast<const CarveVocalEvent*> (events), count, offset);
 }
 
 void VocalModelEngine::clear()
 {
-    if (port != nullptr)
-    {
-        carve_vocal_clear (port);
-        return;
-    }
-    synth->clear();
+    carve_vocal_clear (port);
 }
 
 void VocalModelEngine::silence()
 {
-    if (port != nullptr)
-    {
-        carve_vocal_silence (port);
-        return;
-    }
-    synth->silence();
+    carve_vocal_silence (port);
 }
 
 double VocalModelEngine::time() const
 {
-    if (port != nullptr)
-        return carve_vocal_time (port);
-    return synth->time();
+    return carve_vocal_time (port);
 }
 
 double VocalModelEngine::getCenter() const
 {
-    if (port != nullptr)
-        return carve_vocal_center (port);
-    return synth->getCenter();
+    return carve_vocal_center (port);
 }
 
 bool VocalModelEngine::isVoiced() const
 {
-    if (port != nullptr)
-        return carve_vocal_is_voiced (port);
-    return synth->isVoiced();
+    return carve_vocal_is_voiced (port);
 }
 
 double VocalModelEngine::getMeasuredHz() const
 {
-    if (port != nullptr)
-        return carve_vocal_measured_hz (port);
-    return synth->getMeasuredHz();
+    return carve_vocal_measured_hz (port);
 }
 
 void VocalModelEngine::render (float* left, float* right, int numSamples, float wet)
 {
-    if (port != nullptr)
-    {
-        carve_vocal_render (port, left, right, numSamples, wet);
-        return;
-    }
-
-    while (numSamples > 0)
-    {
-        const int n = juce::jmin (numSamples, (int) mono.size());
-        synth->process (mono.data(), n);
-
-        for (int i = 0; i < n; ++i)
-        {
-            left[i] = mono[(size_t) i];
-
-            if (right != nullptr)
-                right[i] = mono[(size_t) i];
-        }
-
-        room.process (mono.data(), left, right, n, wet);
-
-        left += n;
-
-        if (right != nullptr)
-            right += n;
-
-        numSamples -= n;
-    }
-}
-
-//==============================================================================
-// The room
-
-void VocalModelEngine::Room::prepare (double rate)
-{
-    // Mutually prime-ish lengths, 30-75ms; decaying 60dB in about 2.3s, as
-    // the prototype's impulse response (a 0.33s time constant) does.
-    constexpr double lengthsMs[numLines] = { 29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.1, 73.3 };
-    constexpr double rt60 = 2.3;
-
-    for (int i = 0; i < numLines; ++i)
-    {
-        const auto length = juce::jmax (1, (int) std::lround (lengthsMs[i] * 0.001 * rate));
-        lines[(size_t) i].assign ((size_t) length, 0.0f);
-        positions[(size_t) i] = 0;
-        feedback[(size_t) i] = (float) std::pow (10.0, -3.0 * (double) length / (rt60 * rate));
-        damp[(size_t) i] = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * 6000.0 / rate));
-        state[(size_t) i] = 0.0f;
-    }
-}
-
-void VocalModelEngine::Room::process (const float* in, float* left, float* right, int n, float wet)
-{
-    if (lines[0].empty())
-        return;
-
-    // The energy the loop adds up to, taken back out: an impulse leaves the
-    // room about as loud as it went in.
-    float g2 = 0.0f;
-
-    for (auto g : feedback)
-        g2 += g * g;
-
-    const float norm = std::sqrt (juce::jmax (0.0f, 1.0f - g2 / (float) numLines)) * 1.4142f;
-    const float inGain = 1.0f / std::sqrt ((float) numLines);
-
-    for (int i = 0; i < n; ++i)
-    {
-        std::array<float, numLines> out {};
-        float sum = 0.0f;
-
-        for (size_t k = 0; k < (size_t) numLines; ++k)
-        {
-            out[k] = lines[k][(size_t) positions[k]];
-            sum += out[k];
-        }
-
-        float l = 0.0f, r = 0.0f;
-
-        for (size_t k = 0; k < (size_t) numLines; ++k)
-        {
-            (k % 2 == 0 ? l : r) += out[k];
-
-            // Householder mixing, a loss for the decay, a low-pass for the air.
-            const auto mixed = (out[k] - 2.0f / (float) numLines * sum) * feedback[k];
-            state[k] += (mixed - state[k]) * damp[k];
-            lines[k][(size_t) positions[k]] = state[k] + in[i] * inGain;
-
-            if (++positions[k] >= (int) lines[k].size())
-                positions[k] = 0;
-        }
-
-        if (wet > 0.0f)
-        {
-            left[i] += l * norm * wet;
-
-            if (right != nullptr)
-                right[i] += r * norm * wet;
-            else
-                left[i] += r * norm * wet;
-        }
-    }
+    carve_vocal_render (port, left, right, numSamples, wet);
 }
 
 } // namespace carve::plugins

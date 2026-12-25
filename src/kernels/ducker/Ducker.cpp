@@ -129,28 +129,4 @@ double Ducker::secondsSinceTrigger (const Shared::TriggerList* triggers, const P
     return -1.0;
 }
 
-//==============================================================================
-Ducker::Ducker (Shared& s) : shared (s), live (s.current())
-{
-}
-
-void Ducker::prepare (const ProcessSpec& spec)
-{
-    processor.reset (spec.sampleRate);
-}
-
-void Ducker::process (const ProcessBlock& block) noexcept
-{
-    shared.refresh (live);
-
-    const auto settings = settingsFor (block.parameters);
-    const auto numChannels = juce::jmin (2, block.numChannels);
-
-    const auto gain = processor.process (settings, live.get(), block.playing, block.time,
-                                         block.channels, numChannels, block.numSamples);
-
-    shared.currentGain.store ((float) gain, std::memory_order_relaxed);
-    shared.sinceTrigger.store (secondsSinceTrigger (live.get(), block, processor.sampleRate), std::memory_order_relaxed);
-}
-
 } // namespace carve::kernels::ducker

@@ -299,7 +299,7 @@ namespace
     std::unique_ptr<DynamicsPreviewGraph> dynamics (std::shared_ptr<TableValues> values, Feed feed, Held held = Held::none)
     {
         auto graph = std::make_unique<DynamicsPreviewGraph> ([values] { return values->values; }, std::move (feed),
-                                                             std::make_unique<plugins::KernelPreviewer<K, reduction>>());
+                                                             std::make_unique<plugins::KernelPreviewer<kernels::Ported<K>, reduction>>());
         graph->showHover (held);
         return graph;
     }
@@ -439,7 +439,7 @@ namespace
         settings.feed = feed;
 
         auto graph = std::make_unique<EqualiserGraph> (std::move (settings));
-        graph->setSpectrogram (std::make_unique<SpectrogramPreview> (feed, std::make_unique<plugins::KernelPreviewer<Equaliser>>()));
+        graph->setSpectrogram (std::make_unique<SpectrogramPreview> (feed, std::make_unique<plugins::KernelPreviewer<kernels::Ported<Equaliser>>>()));
         graph->showHover (held);
         WindowBody::Pictures pictures;
         pictures.push_back (previewed (std::move (graph), EqualiserGraph::preferredHeight, feed, EffectPreviewKind::spectrum));
@@ -526,7 +526,7 @@ namespace
     public:
         BandsOverSpectrogram (std::shared_ptr<TableValues> v, Feed feed)
             : values (std::move (v)),
-              spectrogram (std::move (feed), std::make_unique<plugins::KernelPreviewer<kernels::multiband::MultibandCompressor>>())
+              spectrogram (std::move (feed), std::make_unique<plugins::KernelPreviewer<kernels::Ported<kernels::multiband::MultibandCompressor>>>())
         {
             spectrogram.update (values->values);
         }

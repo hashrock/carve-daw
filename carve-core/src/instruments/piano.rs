@@ -1,5 +1,5 @@
 //! The Modelled Piano, carve-daw's physically modelled acoustic piano
-//! (src/plugins/PianoModel.cpp and PianoKernel.cpp), ported line for line:
+//! (src/plugins/PianoKernel.cpp keeps its parameter table):
 //! a nonlinear felt hammer, the unison strings as digital waveguides
 //! (stiffness as an allpass cascade, loss as a one-pole lowpass), the bridge
 //! they all share, the soundboard (low modes plus a short FDN, the hammer's
@@ -10,11 +10,29 @@
 //! carve-daw's kernels::RustPort), as Slate is: the app keeps the parameter
 //! table and hands the notes over as MIDI in `Context::midi`. What the editor
 //! reads (the keys held, the pedal, how many keys sound) goes back through
-//! `meters`. The arithmetic is the C++'s, in the same order and the same
-//! precision, so `carve-render --check-rust-ports` finds the two equal to the
-//! bit (the C++ is compiled without fused multiply-add). Where the C++ takes
-//! the sine and cosine of one value, clang computes both with one sincos
-//! call; `libm::sin_cos_f64` makes the same call here.
+//! `meters`. The arithmetic keeps the order and the precision of the C++ it
+//! was ported from: songs were made with that sound. Where the C++ took the
+//! sine and cosine of one value, clang computed both with one sincos call;
+//! `libm::sin_cos_f64` makes the same call here.
+//!
+//! Implementation comparison with Modartt/Pianoteq patent US7915515B2,
+//! independent claims 1 and 24 (reviewed 2026-12-08):
+//! https://patents.google.com/patent/US7915515B2/en#C1
+//! Those claims describe presynthesis of each partial's frequency and
+//! exponential-damping coefficients from string and soundboard physical
+//! parameters, followed by realtime sound generation using those coefficients.
+//! Here, design_dispersion/design_key design delay lengths and waveguide
+//! filters; target partial frequencies are used to fit dispersion, not passed
+//! to a per-partial oscillator bank. Voice's stepping and hammer evolve the
+//! travelling waves and nonlinear hammer contact sample by sample.
+//! `prepare` builds the soundboard's fixed resonators and short FDN separately
+//! from the string design, without deriving joint string/soundboard modal
+//! coefficients. In `process`, strings share a bridge junction, but the
+//! soundboard output is not fed back into the strings; the Board knob scales
+//! its output mix rather than recalculating the coupled system's modes.
+//! These are architectural distinctions, not a legal non-infringement opinion:
+//! waveguide filters also determine modal frequencies and damping implicitly.
+//! Revisit this comparison if the synthesis architecture changes.
 
 use std::sync::{Arc, Mutex};
 

@@ -194,11 +194,6 @@ public:
             s.currentSwitch.store ((int) meters[0], std::memory_order_relaxed);
     }
 
-    static std::array<float, 1> meterValues (const Shared& s) noexcept
-    {
-        return { (float) s.currentSwitch.load (std::memory_order_relaxed) };
-    }
-
     // What the port is handed besides notes (kernels::RustPort): the
     // source's view, when another is published, as SoundFontKernel's bridge
     // hands its font. The bridge holds the source while the port reads it.
@@ -250,98 +245,9 @@ public:
         bool fresh = true;
     };
 
-    explicit SfzKernel (Shared& s) noexcept : shared (s) {}
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
     // The most voices that sound at once; a note past it takes the voice
     // furthest into its release, or else the oldest.
     static constexpr int maxVoices = 96;
-
-private:
-    enum class Stage { delay, attack, hold, decay, sustain, release, done };
-
-    struct Voice
-    {
-        const RegionView* region = nullptr;
-        int note = -1;            // -1 for a release trigger's, which no note-off ends
-        int key = 0, velocity = 0;   // what started it
-        std::uint32_t age = 0;
-        double position = 0.0, baseStep = 1.0, step = 1.0;
-        std::int64_t end = 0;      // one past the last frame played
-        std::int64_t loopStart = 0, loopEnd = 0;   // loopEnd 0: no loop
-        bool loops = false, oneShot = false, sustained = false;
-        float gainLeft = 0.0f, gainRight = 0.0f, width = 1.0f;
-        // Where the four above that a control moves are headed, and the
-        // samples left to get there (rampLeft 0: they are there).
-        double toBaseStep = 1.0, baseStepRate = 0.0, bendFactor = 1.0;
-        float toLeft = 0.0f, toRight = 0.0f, toWidth = 1.0f;
-        float leftRate = 0.0f, rightRate = 0.0f, widthRate = 0.0f;
-        int rampLeft = 0;
-        // The envelope as the controllers had it when the note began.
-        float delay = 0.0f, attack = 0.0f, hold = 0.0f, decay = 0.0f, release = 0.0f;
-        Stage stage = Stage::done;
-        float level = 0.0f, rate = 0.0f;   // envelope level and its step a sample
-        int stageLeft = 0;                 // samples left in a timed stage
-        float sustainLevel = 1.0f;
-
-        bool active() const noexcept  { return stage != Stage::done; }
-    };
-
-    void takeSource() noexcept;
-    void handleMidi (const juce::MidiMessage&) noexcept;
-    void noteOn (int note, int velocity) noexcept;
-    void noteOff (int note) noexcept;
-    void startRegions (int note, int velocity, bool release) noexcept;
-    bool meetsConditions (const RegionView&, int note, int velocity) const noexcept;
-    void startVoice (const RegionView&, int note, int velocity, bool releaseTrigger) noexcept;
-    void release (Voice&) noexcept;
-    void cut (Voice&, float seconds) noexcept;
-    void enterStage (Voice&, Stage) noexcept;
-    void updatePitch (Voice&) const noexcept;
-    float modulated (const RegionView&, ModTarget, float base) const noexcept;
-    void aim (Voice&) const noexcept;
-    void retarget (Voice&) noexcept;
-    void advanceRamp (Voice&) const noexcept;
-    void setController (int cc, float value) noexcept;
-    void applyParameters (std::span<const float>) noexcept;
-    int samplesFor (float seconds) const noexcept;
-    void render (float* left, float* right, int numSamples) noexcept;
-    void renderVoice (Voice&, float* left, float* right, int numSamples) noexcept;
-    void advanceEnvelope (Voice&) noexcept;
-    float nextRandom() noexcept;
-
-    Shared& shared;
-    std::shared_ptr<const Source> source;
-    const SourceView* view = nullptr;
-    std::array<Voice, maxVoices> voices {};
-
-    double sampleRate = 44100.0;
-    std::uint32_t nextAge = 1;
-    float levelGain = 1.0f;
-
-    // The parameters as last read; a controller's `unset` until it is set.
-    float attackAdded = 0.0f, releaseAmount = 0.0f, velocityAmount = 1.0f, tuneCents = 0.0f;
-    std::array<float, 128> controllerParameters {};
-
-    // The channel: held keys (with each one's velocity, for its release
-    // trigger), the sustain pedal, the controllers, the bend.
-    std::array<bool, 128> held {};
-    int numHeld = 0;
-    std::array<int, 128> heldVelocity {};
-    std::array<std::uint32_t, 128> roundRobin {}, releaseRobin {};
-    std::array<float, 128> controllers {};
-    bool pedal = false;
-    float bend = 0.0f;   // the wheel, as a fraction of its range: -1 to 1
-    int currentSwitch = -1, previousNote = -1;
-
-    // The random draw (lorand / hirand): a xorshift, so the port draws the
-    // same numbers.
-    std::uint32_t randomState = 0x5f2u;
-
-    // One block's worth of output, left then right.
-    std::vector<float> scratch;
 };
 
 } // namespace carve::kernels::sfz

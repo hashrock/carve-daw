@@ -1,6 +1,8 @@
-// The Wavetable synth's sound (src/kernels/wavetable/WavetableDsp), free of the engine:
-// the tables and their band-limited ladders, the aliasing a high note leaves,
-// pitch, unison width, the filter, voice handling, and what it costs.
+// The Wavetable synth as the app plays it: carve-core's (rust::Engine), its
+// settings handed over by the app -- the factory tables, the aliasing a high
+// note leaves, pitch, unison width, the filter, voice handling, and what it
+// costs -- and what the app itself does with the state (WavetableParams.h)
+// and with audio cut into a table (WavetableDsp.h).
 //
 // The aliasing check is the one that matters most for how it sounds: a saw
 // at 2.6 kHz is where a naive oscillator falls apart, and what folds back
@@ -16,8 +18,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <juce_dsp/juce_dsp.h>
 
+#include "kernels/wavetable/RustWavetableEngine.h"
 #include "kernels/wavetable/WavetableDsp.h"
-#include "kernels/wavetable/WavetableEngine.h"
 #include "kernels/wavetable/WavetableParams.h"
 
 using namespace carve::kernels::wt;
@@ -48,11 +50,25 @@ namespace
         }
     };
 
+    std::shared_ptr<const rust::RustTable> factoryTable (int index)
+    {
+        juce::ValueTree state ("PLUGIN");
+        state.setProperty (ids::oscTable (0), index, nullptr);
+        return rust::loadTable (state, 0).synth;
+    }
+
+    // carve-core's synth, by note and velocity.
+    struct Synth : rust::Engine
+    {
+        void noteOn (int note, float velocity)  { handle (juce::MidiMessage::noteOn (1, note, velocity)); }
+        void noteOff (int note)                 { handle (juce::MidiMessage::noteOff (1, note)); }
+    };
+
     void render (Synth& s, Stereo& out, int from, int to)
     {
         // In blocks, the way a host calls it.
         for (int i = from; i < to; i += 512)
-            s.process (out.l.data() + i, out.r.data() + i, std::min (512, to - i));
+            s.render (out.l.data() + i, out.r.data() + i, std::min (512, to - i));
     }
 
     // Init sound: osc A on the saw of Basic Shapes, everything else off.
@@ -94,63 +110,6 @@ namespace
     double dB (double powerRatio)  { return 10.0 * std::log10 (std::max (1.0e-30, powerRatio)); }
 } // namespace
 
-TEST_CASE ("Wavetable: a table's ladder reproduces a sine and band-limits a saw", "[wavetable]")
-{
-    std::vector<float> sine ((size_t) frameSize);
-
-    for (int i = 0; i < frameSize; ++i)
-        sine[(size_t) i] = (float) std::sin (2.0 * juce::MathConstants<double>::pi * i / frameSize);
-
-    const auto table = Table::build ("sine", sine);
-    REQUIRE (table->numFrames == 1);
-
-    for (int level = 0; level < numLevels; ++level)
-    {
-        const float* t = table->get (0, level);
-        double error = 0.0;
-
-        for (int i = -1; i < frameSize + 3; ++i)
-            error = std::max (error, (double) std::abs (t[i] - sine[(size_t) ((i + frameSize) % frameSize)]));
-
-        CHECK (error < 1.0e-4);
-    }
-
-    // A naive saw keeps every harmonic; the top level keeps one.
-    std::vector<float> saw ((size_t) frameSize);
-
-    for (int i = 0; i < frameSize; ++i)
-        saw[(size_t) i] = 2.0f * (float) i / frameSize - 1.0f;
-
-    const auto sawTable = Table::build ("saw", saw);
-    const float* top = sawTable->get (0, numLevels - 1);
-    double error = 0.0;
-
-    for (int i = 0; i < frameSize; ++i)
-    {
-        const double expected = -std::sin (2.0 * juce::MathConstants<double>::pi * i / frameSize) * (2.0 / juce::MathConstants<double>::pi);
-        error = std::max (error, std::abs (top[i] - expected));
-    }
-
-    CHECK (error < 0.02);
-}
-
-TEST_CASE ("Wavetable: the level read keeps every harmonic under the limit", "[wavetable]")
-{
-    const double limit = std::max (0.5 * fs, fs - 18000.0);
-
-    for (double hz = 10.0; hz < 20000.0; hz *= 1.07)
-    {
-        const int level = levelForIncrement (hz / fs, fs);
-        const double top = (double) (512 >> level) * hz;
-
-        if (level < numLevels - 1)
-            CHECK (top <= limit);
-
-        if (level > 0)
-            CHECK ((double) (512 >> (level - 1)) * hz > limit);   // and no more cut than that
-    }
-}
-
 TEST_CASE ("Wavetable: every factory table builds", "[wavetable]")
 {
     REQUIRE (getNumFactoryTables() == 64);
@@ -158,8 +117,12 @@ TEST_CASE ("Wavetable: every factory table builds", "[wavetable]")
 
     for (int i = 0; i < getNumFactoryTables(); ++i)
     {
-        const auto table = getFactoryTable (i);
+        juce::ValueTree state ("PLUGIN");
+        state.setProperty (ids::oscTable (0), i, nullptr);
+        const auto table = rust::loadTable (state, 0).view;   // which keeps carve-core's table alive by itself
         REQUIRE (table != nullptr);
+        CHECK (table->name == getFactoryTableName (i));
+        CHECK (getFactoryTableCategory (i).isNotEmpty());
         CHECK (table->numFrames >= 1);
         names.insert (getFactoryTableName (i));
 
@@ -184,7 +147,7 @@ TEST_CASE ("Wavetable: a high saw leaves almost nothing aliased below 16 kHz", "
 {
     Synth synth;
     synth.prepare (fs);
-    const auto table = getFactoryTable (0);
+    const auto table = factoryTable (0);
     synth.setTables (table.get(), nullptr);
     synth.setSettings (sawSettings());
 
@@ -224,7 +187,7 @@ TEST_CASE ("Wavetable: notes sound at their pitch", "[wavetable]")
 {
     Synth synth;
     synth.prepare (fs);
-    const auto table = getFactoryTable (0);
+    const auto table = factoryTable (0);
     synth.setTables (table.get(), nullptr);
     auto settings = sawSettings();
     settings.osc[0].position = 0.0f;   // the sine
@@ -265,7 +228,7 @@ TEST_CASE ("Wavetable: unison spreads wide, and Width 0 keeps it mono", "[waveta
     {
         Synth synth;
         synth.prepare (fs);
-        const auto table = getFactoryTable (0);
+        const auto table = factoryTable (0);
         synth.setTables (table.get(), nullptr);
         auto settings = sawSettings();
         settings.osc[0].voices = 7;
@@ -300,7 +263,7 @@ TEST_CASE ("Wavetable: the low pass takes the top off", "[wavetable]")
     {
         Synth synth;
         synth.prepare (fs);
-        const auto table = getFactoryTable (0);
+        const auto table = factoryTable (0);
         synth.setTables (table.get(), nullptr);
         auto settings = sawSettings();
         settings.filter = type;
@@ -325,7 +288,7 @@ TEST_CASE ("Wavetable: released notes end, and the voice count follows", "[wavet
 {
     Synth synth;
     synth.prepare (fs);
-    const auto table = getFactoryTable (5);
+    const auto table = factoryTable (5);
     synth.setTables (table.get(), table.get());
     auto settings = sawSettings();
     settings.osc[1].on = true;
@@ -360,7 +323,7 @@ TEST_CASE ("Wavetable: mono and legato keep one voice; polyphony is a ceiling", 
 {
     Synth synth;
     synth.prepare (fs);
-    const auto table = getFactoryTable (0);
+    const auto table = factoryTable (0);
     synth.setTables (table.get(), nullptr);
     auto settings = sawSettings();
     settings.polyphony = 1;
@@ -393,13 +356,12 @@ TEST_CASE ("Wavetable: mono and legato keep one voice; polyphony is a ceiling", 
     CHECK (synth.getVoiceCount() == 4);
 }
 
-// Every order and the pedal are tried on the Rust port (carve-core's
-// wavetable/engine.rs).
+// Every order and the pedal are tried in carve-core (wavetable/engine.rs).
 TEST_CASE ("Wavetable: a note let go after Polyphony was turned does not come back", "[wavetable]")
 {
     Synth synth;
     synth.prepare (fs);
-    const auto table = getFactoryTable (0);
+    const auto table = factoryTable (0);
     synth.setTables (table.get(), nullptr);
     auto mono = sawSettings(), poly = sawSettings();
     mono.polyphony = 1;
@@ -481,7 +443,7 @@ TEST_CASE ("Wavetable: what a thick patch costs", "[wavetable][!benchmark]")
 {
     Synth synth;
     synth.prepare (fs);
-    const auto a = getFactoryTable (0), b = getFactoryTable (14);
+    const auto a = factoryTable (0), b = factoryTable (14);
     synth.setTables (a.get(), b.get());
 
     auto settings = sawSettings();
@@ -513,8 +475,8 @@ TEST_CASE ("Wavetable: what a thick patch costs", "[wavetable][!benchmark]")
 }
 
 //==============================================================================
-// The kernel around the synth (WavetableParams.h, WavetableEngine.h): what the
-// plugin, the dev hosts and the renderer all read the state through.
+// The kernel around the synth (WavetableParams.h): what the
+// plugin and the renderer both read the state through.
 
 TEST_CASE ("Wavetable: an empty state reads as the defaults", "[wavetable]")
 {
@@ -561,9 +523,9 @@ TEST_CASE ("Wavetable: the state's values reach the synth's settings", "[wavetab
 
 TEST_CASE ("Wavetable: the engine holds notes under the sustain pedal", "[wavetable]")
 {
-    Engine engine;
+    rust::Engine engine;
     engine.prepare (fs);
-    const auto table = getFactoryTable (0);
+    const auto table = factoryTable (0);
     engine.setTables (table.get(), nullptr);
 
     auto settings = sawSettings();
@@ -590,17 +552,17 @@ TEST_CASE ("Wavetable: the engine writes its block, mono as the two sides mixed"
 {
     auto run = [] (bool stereo)
     {
-        Engine engine;
+        rust::Engine engine;
         engine.prepare (fs);
-        const auto table = getFactoryTable (0);
+        const auto table = factoryTable (0);
         engine.setTables (table.get(), nullptr);
         engine.setSettings (sawSettings());
 
         // Garbage in the buffer: render writes, it does not add.
         std::vector<float> l (2000, 7.0f), r (2000, 7.0f);
-        juce::MidiBuffer midi;
-        midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 500);
-        engine.render (l.data(), stereo ? r.data() : nullptr, (int) l.size(), midi);
+        engine.render (l.data(), stereo ? r.data() : nullptr, 500);
+        engine.handle (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100));
+        engine.render (l.data() + 500, stereo ? r.data() + 500 : nullptr, (int) l.size() - 500);
         return std::make_pair (l, r);
     };
 
@@ -616,35 +578,4 @@ TEST_CASE ("Wavetable: the engine writes its block, mono as the two sides mixed"
         worst = std::max (worst, (double) std::abs (ml[i] - 0.5f * (sl[i] + sr[i])));
 
     CHECK (worst < 1.0e-6);
-}
-
-#include "kernels/wavetable/RustWavetableEngine.h"
-
-// With carve-core playing, the editor draws views of its tables instead of
-// tables of its own: they must show what the C++ table would, and keep
-// carve-core's table alive by themselves. Not bit for bit: the C++ recipes
-// are built with FMA contraction here and carve-core's are not, which moves
-// the last bits (carve-core matches a -ffp-contract=off build exactly).
-TEST_CASE ("Wavetable: views of carve-core's tables show the C++ tables' frames", "[wavetable]")
-{
-    for (int i = 0; i < getNumFactoryTables(); ++i)
-    {
-        juce::ValueTree state ("PLUGIN");
-        state.setProperty (ids::oscTable (0), i, nullptr);
-
-        auto view = rust::loadTable (state, 0).view;   // the Rust table is held by the view alone
-        const auto cpp = getFactoryTable (i);
-
-        INFO (cpp->name);
-        REQUIRE (view != nullptr);
-        CHECK (view->name == cpp->name);
-        REQUIRE (view->numFrames == cpp->numFrames);
-        CHECK (! view->canPlay());
-        float worst = 0.0f;
-
-        for (size_t k = 0; k < cpp->raw.size(); ++k)
-            worst = std::max (worst, std::abs (view->raw[k] - cpp->raw[k]));
-
-        CHECK (worst < 1.0e-4f);   // -80 dB: nothing a drawing can show
-    }
 }

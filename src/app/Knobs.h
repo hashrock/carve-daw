@@ -371,7 +371,7 @@ private:
 // A value a knob edits through 0..1, owning its own taper and value text:
 // what a plugin parameter looks like to its editor, with the engine left
 // out. KnobPanel.h has the one over a plugins::Parameter; a host
-// without the engine (src/devhost) brings its own.
+// without the engine (src/playground) brings its own.
 //
 // Every call is from the message thread. Once isAvailable() says false (the
 // plugin was deleted under an open editor) the knob calls nothing else.

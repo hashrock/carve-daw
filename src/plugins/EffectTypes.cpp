@@ -36,7 +36,7 @@ namespace
     // A meter's reading, from the Shared kept for the effect's model id. Zero
     // or less, as the window's meter takes it: the limiters publish how much
     // they take off as a positive number, the compressors as a negative one.
-    template <kernels::PluginKernel K, auto member>
+    template <kernels::KernelDescription K, auto member>
     std::function<float()> reductionOf (const juce::String& key)
     {
         return [shared = LiveShared::obtain<K> (key)] { return -std::abs ((shared.get()->*member).load (std::memory_order_relaxed)); };

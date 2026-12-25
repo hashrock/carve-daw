@@ -23,10 +23,7 @@
 //! `effects::SnippetView`s (KernelEffect::set_snippets): before a block, the
 //! snippets its triggers name that are ready, and the recording if it has a
 //! note-on. A voice keeps the view while it plays; after the block the host
-//! asks which it still reads (KernelEffect::held) and keeps those alive, as
-//! the C++ kernel's `playing` counts do. Sample for sample the same as the
-//! C++ (`carve-render --check-rust-ports`), whose source is built without
-//! fused multiply-adds.
+//! asks which it still reads (KernelEffect::held) and keeps those alive.
 //!
 //! Played natively (native.rs), nobody hands the snippets over: the host
 //! binds its singer's table once (`KernelEffect::bind_snippets`, a

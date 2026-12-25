@@ -690,8 +690,8 @@ mod tests {
 
     /// uniform_real_distribution<float>(4 - 1323, 1323) on
     /// std::default_random_engine(1), as a libc++ build prints them: the
-    /// first block's spread. (--check-rust-ports cannot see these: the
-    /// spectra they would twist are silent then.)
+    /// first block's spread. (Rendering cannot show these: the spectra
+    /// they would twist are silent then.)
     #[test]
     fn uniform_matches_libcxx() {
         let mut r = MinstdRand::new(1);

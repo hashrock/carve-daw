@@ -1,14 +1,12 @@
 // An SFZ generator through the whole way a song is heard: the model's file,
-// the sync's load, carve-core playing the player (natively, from the load it
-// is lent, and hosted, through the port), and the export. The
+// the sync's load, carve-core playing the player from the load it is lent,
+// and the export. The
 // instrument is written here: a sine sample at middle C and a quieter copy
 // behind a keyswitch.
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <bit>
 #include <cmath>
-#include <cstdint>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -140,45 +138,6 @@ TEST_CASE ("An SFZ generator plays its samples at the note's pitch, and its keys
     CHECK (plugins::LoadReport::obtain (key)->error.isEmpty());
 }
 
-TEST_CASE ("An SFZ generator plays the same to the bit natively and hosted", "[sync][sfz]")
-{
-    Instrument instrument;
-
-    auto song = model::Song::create ("SFZ both ways");
-    auto generator = song.addGenerator ("Sine", model::Generator::sfzType, nullptr);
-    generator.setSfzFile (instrument.sfz, nullptr);
-    auto pattern = generator.createPattern (nullptr, 8.0);
-    pattern.addNote (0.0, 1.0, 48, 127, nullptr);
-    pattern.addNote (0.5, 1.5, 55, 90, nullptr);
-    pattern.addNote (2.0, 0.25, 26, 100, nullptr);
-    pattern.addNote (3.0, 1.0, 60, 64, nullptr);
-    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
-    sync::storeMadeUpPluginStates (song);
-
-    auto render = [&song] (bool native)
-    {
-        plugins::setNativeInstruments (native);
-        juce::String error;
-        auto out = sync::renderWithCore (song, sampleRate, 3.0, error);
-        plugins::setNativeInstruments (true);
-        INFO (error.toStdString());
-        REQUIRE (out.has_value());
-        return std::move (out->audio);
-    };
-
-    const auto native = render (true), hosted = render (false);
-    REQUIRE (native.getNumChannels() == hosted.getNumChannels());
-    REQUIRE (native.getNumSamples() == hosted.getNumSamples());
-    CHECK (native.getMagnitude (0, native.getNumSamples()) > 0.3f);
-
-    int differing = 0;
-    for (int ch = 0; ch < native.getNumChannels(); ++ch)
-        for (int i = 0; i < native.getNumSamples(); ++i)
-            if (std::bit_cast<std::uint32_t> (native.getSample (ch, i)) != std::bit_cast<std::uint32_t> (hosted.getSample (ch, i)))
-                ++differing;
-    CHECK (differing == 0);
-}
-
 TEST_CASE ("An SFZ generator whose file is missing plays silence and says why", "[sync][sfz]")
 {
     auto song = model::Song::create ("Missing");
@@ -222,31 +181,17 @@ TEST_CASE ("An SFZ instrument's own controls are set, automated and offered by n
     auto knobs = generator.getInternalState (plugins::SfzPlugin::xmlTypeName);
     REQUIRE (knobs.isValid());
 
-    auto render = [&song] (bool native)
+    auto render = [&song]
     {
-        plugins::setNativeInstruments (native);
         juce::String error;
         auto out = sync::renderWithCore (song, sampleRate, 2.0, error);
-        plugins::setNativeInstruments (true);
         INFO (error.toStdString());
         REQUIRE (out.has_value());
         return std::move (out->audio);
     };
-    auto sameBothWays = [&render]
-    {
-        auto native = render (true);   // not const: moved out, not copied
-        const auto hosted = render (false);
-        int differing = 0;
-        for (int ch = 0; ch < native.getNumChannels(); ++ch)
-            for (int i = 0; i < native.getNumSamples(); ++i)
-                if (std::bit_cast<std::uint32_t> (native.getSample (ch, i)) != std::bit_cast<std::uint32_t> (hosted.getSample (ch, i)))
-                    ++differing;
-        CHECK (differing == 0);
-        return native;
-    };
 
     // Untouched: where the instrument starts them, in tune and full up.
-    const auto asWritten = sameBothWays();
+    const auto asWritten = render();
     CHECK (std::abs (crossings (asWritten, 0.05) - 52) <= 2);
     const auto full = peakOver (asWritten, 0.05, 0.4);
     CHECK (full > 0.3f);
@@ -257,7 +202,7 @@ TEST_CASE ("An SFZ instrument's own controls are set, automated and offered by n
     lane.addPoint (0.0, 127.0f, nullptr);
     lane.addPoint (1.5, 127.0f, nullptr);
     lane.addPoint (1.9, 12.7f, nullptr);
-    const auto moved = sameBothWays();
+    const auto moved = render();
     CHECK (std::abs (crossings (moved, 0.05) - 105) <= 3);
     CHECK (std::abs (peakOver (moved, 0.05, 0.4) - full) < 0.01f);
     CHECK (std::abs (peakOver (moved, 1.1, 1.4) - full * 0.1f) < 0.01f);

@@ -1,9 +1,9 @@
-// The Wavetable synth's editor, over a synth of the playground's own: the
-// kernel without the engine (src/devhost/StandaloneWavetable), so the editor
-// shows here as it does in the app, tables and all. It plays nothing.
+// The Wavetable synth's editor, over a state of the playground's own
+// (playground/StandaloneWavetable.h), so the editor shows here as it does in
+// the app, tables and all. It plays nothing.
 
 #include "app/WavetableEditor.h"
-#include "devhost/StandaloneWavetable.h"
+#include "playground/StandaloneWavetable.h"
 #include "playground/Story.h"
 
 using namespace carve;
@@ -12,11 +12,11 @@ namespace
 {
     namespace wt = kernels::wt;
 
-    playground::Factory editor (std::function<void (devhost::StandaloneWavetable&)> setUp = {})
+    playground::Factory editor (std::function<void (playground::StandaloneWavetable&)> setUp = {})
     {
         return [setUp]
         {
-            auto owner = std::make_unique<playground::Owning<devhost::StandaloneWavetable>>();
+            auto owner = std::make_unique<playground::Owning<playground::StandaloneWavetable>>();
 
             if (setUp)
                 setUp (owner->owned);
@@ -33,7 +33,7 @@ CARVE_STORY ("Generators", "WavetableEditor")
 
     // Both oscillators on, B on a many-framed table, the sub, a filter, and
     // the matrix in use: most of what the editor draws, at once.
-    story.add ("Busy", editor ([] (devhost::StandaloneWavetable& s)
+    story.add ("Busy", editor ([] (playground::StandaloneWavetable& s)
     {
         auto& state = s.getState();
         state.setProperty (wt::ids::oscOn (1), true, nullptr);

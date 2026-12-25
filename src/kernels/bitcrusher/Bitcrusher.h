@@ -28,17 +28,6 @@ public:
 
     // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
     static const layout::EditorLayout editorLayout;
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    // The sample-and-hold. The phase is shared by both channels so a stereo
-    // signal is decimated at the same instants on either side. It starts at 1
-    // so the very first sample is taken rather than holding zero.
-    double holdPhase = 1.0;
-    float held[2] {};
-    double sampleRate = 44100.0;
 };
 
 } // namespace carve::kernels::bitcrusher

@@ -26,15 +26,6 @@ public:
     enum Parameter { depthMs, speedHz, width, mix };
     static const std::array<ParameterInfo, 4> parameters;
     static const layout::EditorLayout editorLayout;
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    double sampleRate = 44100.0;
-    std::vector<float> lines[2];
-    int writeAt = 0;
-    double phase = 0.0;   // of the left side's sweep, in cycles
 };
 
 } // namespace carve::kernels::effects

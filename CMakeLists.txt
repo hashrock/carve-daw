@@ -282,30 +282,14 @@ if(CARVE_IOS)
     unset(CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
-# TinySoundFont: the SF2 player behind the SoundFont generator. One header,
+# TinySoundFont: the SF2 reader behind the SoundFont generator (carve-core plays
+# what it read). One header,
 # MIT, and no CMakeLists of its own, so making it available only fetches it;
 # its implementation is compiled into SoundFontKernel.cpp alone.
 FetchContent_Declare(tinysoundfont
     GIT_REPOSITORY https://github.com/schellingb/TinySoundFont.git
     GIT_TAG        853a0a171759f1ddba0de1442133a75912bbeffa)
 FetchContent_MakeAvailable(tinysoundfont)
-
-# Signalsmith Stretch: the phase vocoder behind the Pitch Shifter (MIT, as is
-# the signalsmith-linear it fetches for its FFT). Header-only. Not SoundTouch:
-# SoundTouch is LGPL, and a statically linked App Store binary cannot offer
-# the relinking the LGPL asks for.
-#
-# signalsmith-linear is declared here, ahead of the stretcher that would
-# otherwise fetch it itself: that pins it by commit, and it puts
-# signalsmith-linear_SOURCE_DIR in this scope, where the include path below
-# needs it.
-FetchContent_Declare(signalsmith-linear
-    GIT_REPOSITORY https://github.com/Signalsmith-Audio/linear.git
-    GIT_TAG        de55e6a50ffcf6f8f43f649692d94691c7025151)   # 0.6.4
-FetchContent_Declare(signalsmith-stretch
-    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
-    GIT_TAG        a670068d9aeb64913331d5cc29337b19a457a7df)   # 1.4.0
-FetchContent_MakeAvailable(signalsmith-linear signalsmith-stretch)
 
 # ASIO on Windows: the drivers audio interfaces come with, for the latency
 # WASAPI cannot reach. JUCE's ASIO device type needs three headers from
@@ -327,15 +311,12 @@ endif()
 
 # The generators' kernels (src/kernels): their sound, their state's layout
 # and their MIDI handling, with neither the engine nor a GUI. A plugin in
-# carve-core hosts one as a plugins::CorePlugin; the dev hosts (src/devhost) run one
-# on its own. Built as a library of their own, carve-kernels, below.
+# carve-core hosts one as a plugins::CorePlugin. Built as a library of their own, carve-kernels, below.
 set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableDsp.h
     src/kernels/wavetable/WavetableDsp.cpp
     src/kernels/wavetable/WavetableParams.h
     src/kernels/wavetable/WavetableParams.cpp
-    src/kernels/wavetable/WavetableEngine.h
-    src/kernels/wavetable/WavetableEngine.cpp
     src/kernels/wavetable/WavetableKernel.h
     src/kernels/wavetable/WavetableKernel.cpp
     src/kernels/plugin/PluginKernel.h
@@ -357,7 +338,6 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/effects/Reverb.h
     src/kernels/effects/Reverb.cpp
     # Our own effects (stage 2, item 8).
-    src/kernels/fx/InstrumentFx.cpp
     src/kernels/fx/InstrumentFx.h
     src/kernels/distortion/Distortion.h
     src/kernels/distortion/Distortion.cpp
@@ -375,7 +355,6 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/overtop/Overtop.cpp
     src/kernels/multiband/BandText.h
     src/kernels/multiband/Crossover.h
-    src/kernels/multiband/Crossover.cpp
     src/kernels/multiband/MultibandCompressor.h
     src/kernels/multiband/MultibandCompressor.cpp
     src/kernels/multiband/MultibandLimiter.h
@@ -545,7 +524,6 @@ set(CARVE_CORE_SOURCES
     src/plugins/ElectricBassPlugin.h
     src/plugins/ElectricBassPlugin.cpp
     src/plugins/PianoModel.h
-    src/plugins/PianoModel.cpp
     src/plugins/PianoKernel.h
     src/plugins/PianoKernel.cpp
     src/plugins/PianoPlugin.h
@@ -832,10 +810,8 @@ target_compile_definitions(carve-kernel-juce INTERFACE
 
 add_library(carve-kernels STATIC ${CARVE_KERNEL_SOURCES})
 target_include_directories(carve-kernels SYSTEM PRIVATE
-    $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_INCLUDE_DIRECTORIES>
-    # The Pitch Shifter's stretcher (kernels/pitchshifter), header-only.
-    ${signalsmith-stretch_SOURCE_DIR}/include
-    ${signalsmith-linear_SOURCE_DIR}/include)
+    $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_INCLUDE_DIRECTORIES>)
+
 target_compile_definitions(carve-kernels PRIVATE
     $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_COMPILE_DEFINITIONS>)
 # What includes a kernel does so as "kernels/<name>/...", from src.
@@ -991,55 +967,11 @@ unset(_rust_sources)
 unset(_rust_lib_name)
 unset(_rust_link)
 
-# The kernels ported to carve-core (kernels/plugin/RustPort.h): compiled
-# without fused multiply-adds in every build, so the C++ reference is the same
-# to the bit as the Rust port the app plays (clang fuses a*b+c by default on
-# arm64; Rust never does). carve-render --check-rust-ports compares the two.
-# A port adds its .cpp here.
-set(CARVE_PORTED_KERNEL_SOURCES
-    src/kernels/bitcrusher/Bitcrusher.cpp
-    src/kernels/effects/Filter.cpp
-    # Tone.
-    src/kernels/distortion/Distortion.cpp
-    src/kernels/saturation/Saturation.cpp
-    src/kernels/overtop/Overtop.cpp
-    src/kernels/stereoimager/StereoImager.cpp
-    # Time and modulation.
-    src/kernels/delay/Delay.cpp
-    src/kernels/effects/Chorus.cpp
-    src/kernels/effects/Phaser.cpp
-    src/kernels/effects/Reverb.cpp
-    src/kernels/pitchshifter/PitchShifter.cpp
-    # Dynamics and EQ.
-    src/kernels/buscompressor/BusCompressor.cpp
-    src/kernels/fx/InstrumentFx.cpp
-    src/kernels/compressor/Compressor.cpp
-    src/kernels/ducker/Ducker.cpp
-    src/kernels/effects/Equaliser.cpp
-    src/kernels/limiter/Limiter.cpp
-    src/kernels/multiband/Crossover.cpp
-    src/kernels/multiband/MultibandCompressor.cpp
-    src/kernels/multiband/MultibandLimiter.cpp
-    # Instruments.
-    src/kernels/slate/Slate.cpp
-    src/kernels/sampler/Sampler.cpp
-    src/kernels/breakslicer/BreakSlicer.cpp
-    src/kernels/sfz/SfzKernel.cpp
-    src/plugins/DrumSynthKernel.cpp
-    src/plugins/GabberKickKernel.cpp
-    src/plugins/GabberKickDsp.cpp
-    src/plugins/BassDecoder.cpp
-    src/plugins/ElectricBassKernel.cpp
-    src/plugins/ElectricBassTables.cpp
-    src/plugins/PianoModel.cpp
-    src/plugins/PianoKernel.cpp
-    src/plugins/BassModel.cpp
-    src/plugins/BassModelKernel.cpp
-    src/plugins/AcousticDrumsKernel.cpp
-    src/plugins/SoundFontKernel.cpp
-    src/plugins/UtauKernel.cpp
-    src/plugins/VocalModelEngine.cpp)
-set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
+# What works out numbers carve-core plays from: an SF2's envelopes as it is
+# read, an SFZ's regions laid out, the Kick Designer's curves. Without fused
+# multiply-adds (clang makes them by default on arm64), so a song sounds the
+# same to the bit whichever machine reads it.
+set_source_files_properties(src/kernels/sfz/SfzKernel.cpp src/plugins/SoundFontKernel.cpp src/plugins/GabberKickDsp.cpp
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 
 # The model, sync and plugin sources: everything the three engine targets
@@ -1052,9 +984,7 @@ target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so
 # the headers' own warnings stay out of a build with JUCE's flags on.
 target_include_directories(carve-core SYSTEM PUBLIC
-    ${tinysoundfont_SOURCE_DIR}
-    ${signalsmith-stretch_SOURCE_DIR}/include
-    ${signalsmith-linear_SOURCE_DIR}/include)
+    ${tinysoundfont_SOURCE_DIR})
 target_link_libraries(carve-core
     PUBLIC
         carve-engine
@@ -1599,7 +1529,7 @@ juce_add_console_app(carve-render
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/SignalPathChecks.cpp
     tests/ReinitialiseCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/CoreReferences.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/WavetableAnalysis.cpp
-    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/RustPortsCheck.cpp tests/NativeEffectsCheck.cpp
+    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/InstrumentStressSong.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -1614,7 +1544,6 @@ carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
 carve_precompile_engine(carve-render)
 endif()
-
 
 # --- Tests ---
 #
@@ -1719,13 +1648,14 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VoiceSynth.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
-        src/plugins/PianoModel.cpp
         src/plugins/BassModel.cpp
+        src/plugins/BassModelKernel.cpp
         src/plugins/NoteMonitorKernel.cpp
         src/plugins/MasterAnalyzerKernel.cpp
         src/plugins/ReferencePlayerKernel.cpp
         src/voice/VocalModel.cpp
         src/voice/VocalScore.cpp
+        src/plugins/VocalModelEngine.cpp
         src/sync/VorbisComments.cpp
         src/sync/SongTempo.cpp
         src/sync/TempoSequence.cpp
@@ -1742,7 +1672,6 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
         tests/EffectChainTests.cpp
-        tests/PianoTests.cpp
         tests/WavetableTests.cpp
         tests/BassModelTests.cpp
         tests/CaptureProperties.cpp
@@ -1768,6 +1697,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SingerMatchTests.cpp
         tests/SingingLineTests.cpp
         tests/VocalModelTests.cpp
+        tests/VocalPlannerTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp
         tests/GeneratorSplitTests.cpp
@@ -1933,7 +1863,6 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_link_libraries(carve-sync-tests PRIVATE Catch2::Catch2 rapidcheck)
 endif()
 
-
 # --- UI playground ---
 #
 # The app's components one at a time, with made-up data, in a window of their
@@ -2051,15 +1980,14 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/plugins/ElectricBassTables.cpp
         src/plugins/AcousticDrumsTables.cpp
         src/plugins/PianoKernel.cpp
-        src/plugins/PianoModel.cpp
         src/plugins/BassModelKernel.cpp
         src/plugins/BassModel.cpp
         src/plugins/VocalModelKernel.cpp
         src/plugins/VocalModelEngine.cpp
         src/voice/VocalModel.cpp
         src/plugins/NoteMonitorKernel.cpp   # the pads' counts (DrumPadGrid)
-        # The Wavetable editor's synth: the kernel's, with no engine.
-        src/devhost/StandaloneWavetable.cpp
+        # The Wavetable editor's state, with no engine.
+        src/playground/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
         src/model/SongLoad.cpp
@@ -2137,39 +2065,6 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         juce::juce_recommended_warning_flags)
     carve_link_iconv(carve-playground)
     carve_strict_warnings(carve-playground)
-
-    # --- Dev host: the Wavetable synth on its own ---
-    #
-    # Its editor and kernel in a window, playing through the audio device
-    # from a MIDI keyboard or the one on screen: for the sound and the editor
-    # without the engine or the rest of the app (docs/kernels.md). Built as
-    # the playground is (its JUCE library, no optimiser on our sources, JUCE's
-    # headers precompiled), so an edit to the editor or the kernel is a
-    # rebuild in seconds.
-    #
-    #   cmake --build build --target carve-wavetable-host --parallel 8
-    juce_add_gui_app(carve-wavetable-host
-        PRODUCT_NAME "carve-wavetable-host"
-        BUNDLE_ID    "com.hashrock.carve.wavetable-host"
-        COMPANY_NAME "hashrock"
-        MICROPHONE_PERMISSION_ENABLED FALSE)
-    target_sources(carve-wavetable-host PRIVATE
-        src/devhost/WavetableHostMain.cpp
-        src/devhost/StandaloneWavetable.cpp
-        src/app/WavetableEditor.cpp)
-    target_include_directories(carve-wavetable-host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_compile_options(carve-wavetable-host PRIVATE
-        $<IF:$<CXX_COMPILER_ID:MSVC>,/Od,-O0>)
-    target_precompile_headers(carve-wavetable-host PRIVATE
-        <juce_gui_basics/juce_gui_basics.h>
-        <juce_audio_utils/juce_audio_utils.h>)
-    # The kernels first: GNU ld takes from a static library only what is
-    # already wanted, and here only the kernels want JUCE's FFT.
-    target_link_libraries(carve-wavetable-host PRIVATE
-        carve-kernels
-        carve-playground-juce
-        juce::juce_recommended_warning_flags)
-    carve_strict_warnings(carve-wavetable-host)
 endif()
 
 # carve-core playing a VST3 / AU instrument hosted by JUCE (src/devhost/
@@ -2195,7 +2090,6 @@ if(APPLE AND NOT CARVE_IOS)
         carve-core-rust-lib)
 endif()
 
-
 # carve-lab: a playground for seeing what a mix knob does without listening
 # (src/app/lab/LabComponent.h). A song rendered once keeping its tracks' dry
 # signals, then re-rendered from them at every knob turn.
@@ -2212,7 +2106,6 @@ if(NOT CARVE_IOS)
     carve_configure_target(carve-lab)
     carve_precompile_engine(carve-lab)
 endif()
-
 
 # --- Fuzzing ---
 #

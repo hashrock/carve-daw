@@ -9,9 +9,9 @@
 //! peak-normalising needs the whole kick in hand. So this allocates freely;
 //! the instrument calls it from construction / `prepare`, never `render`.
 //!
-//! Written in the C++'s order of operations so the two give the same samples
-//! (`carve-render --check-rust-ports`, against GabberKickDsp.cpp built with
-//! -ffp-contract=off). The app renders its kicks with this (ffi_gabber).
+//! The app renders its kicks with this (ffi_gabber); its editor draws the
+//! curves with GabberKickDsp.cpp's helpers. The operations keep the order of
+//! the C++ they were ported from: songs were made with that sound.
 //! `cmin`/`cmax` are `std::min`/`std::max`, not `f64::min`/`max`, which pick
 //! differently for NaN and signed zeros.
 

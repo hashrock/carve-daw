@@ -4,9 +4,7 @@
 #include <array>
 #include <atomic>
 #include <span>
-#include <vector>
 
-#include "../limiter/Limiter.h"
 #include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 #include "Crossover.h"
@@ -63,13 +61,6 @@ public:
         }
     };
 
-    explicit MultibandLimiter (Shared&);
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-    double latencySamples() const noexcept  { return 2 * lookaheadSamples; }
-
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         if (meters.size() < (size_t) numStages)
@@ -82,14 +73,6 @@ public:
                 most = std::max (most, meters[stage]);
         }
         s.gainReductionDb.store (most + meters[(size_t) numBands], std::memory_order_relaxed);
-    }
-
-    static std::array<float, numStages> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, numStages> values {};
-        for (size_t stage = 0; stage < values.size(); ++stage)
-            values[stage] = s.stageReductionDb[stage].load (std::memory_order_relaxed);
-        return values;
     }
 
     struct PortBridge
@@ -108,31 +91,8 @@ public:
         Shared& shared;
     };
 
-private:
-    static constexpr int maxChannels = 2;
-
-    // One limiter: its look ahead, its gain, and the sound it delays.
-    struct Stage
-    {
-        void prepare (int lookahead);
-
-        // Takes a sample of each side and gives back the pair from a look
-        // ahead earlier, turned down (or, not `limiting`, only delayed).
-        void process (float& left, float& right, float ceiling, float attack, float release, bool limiting) noexcept;
-
-        std::vector<float> delay[maxChannels];
-        int position = 0;
-        limiter::Limiter::MinWindow window;
-        float gain = 1.0f, lowest = 1.0f;
-    };
-
-    Shared& shared;
-    double sampleRate = 44100.0;
-    int lookaheadSamples = 1;
-    float attackCoefficient = 1.0f;
-    GlidingCorners corners;
-    Splitter splitters[maxChannels];
-    Stage stages[numStages];
+    // It delays what passes through, by what the port says (RustPort).
+    static constexpr bool reportsLatency = true;
 };
 
 } // namespace carve::kernels::multiband

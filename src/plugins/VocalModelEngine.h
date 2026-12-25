@@ -1,9 +1,5 @@
 #pragma once
 
-#include <array>
-#include <memory>
-#include <vector>
-
 #include "voice/VocalModel.h"
 
 struct CarveVocal;
@@ -12,24 +8,19 @@ namespace carve::plugins
 {
 
 // What VocalModelKernel sings with: the modelled voice and the small room it
-// sings in. The app plays carve-core's port of the two
-// (carve-core/src/instruments/vocal_model, through carve_vocal.h); the C++
-// original (src/voice/VocalModel.h and the Room below) stays for
-// `carve-render --check-rust-ports`, which renders the same notes through
-// both and wants them sample for sample the same. What is sung -- the events
-// -- is planned by the kernel either way.
+// sings in, both carve-core's (carve-core/src/instruments/vocal_model,
+// through carve_vocal.h). What is sung -- the events -- is planned by the
+// kernel.
 class VocalModelEngine
 {
 public:
-    enum class Backend { rust, cpp };
-
-    // What the app plays: the port.
-    static constexpr Backend defaultBackend = Backend::rust;
-
-    VocalModelEngine (double sampleRate, const voice::vocal::Options&, Backend);
+    VocalModelEngine (double sampleRate, const voice::vocal::Options&);
     ~VocalModelEngine();
 
-    void setOption (voice::vocal::Synth::Key, double value);
+    VocalModelEngine (const VocalModelEngine&) = delete;
+    VocalModelEngine& operator= (const VocalModelEngine&) = delete;
+
+    void setOption (voice::vocal::OptionKey, double value);
     void setVowelPreset (int index);
     void schedule (const voice::vocal::Event* events, int count, double offset = 0.0);
     void clear();
@@ -45,25 +36,7 @@ public:
     double getMeasuredHz() const;
 
 private:
-    // The room: a small feedback delay network, in place of the prototype's
-    // convolution with decaying noise (1.8s, a 0.33s time constant).
-    struct Room
-    {
-        void prepare (double rate);
-        void process (const float* in, float* left, float* right, int n, float wet);
-
-        static constexpr int numLines = 8;
-        std::array<std::vector<float>, numLines> lines;
-        std::array<int, numLines> positions {};
-        std::array<float, numLines> feedback {}, damp {};
-        std::array<float, numLines> state {};
-    };
-
-    std::unique_ptr<voice::vocal::Synth> synth;   // Backend::cpp
-    Room room;
-    std::array<float, 512> mono {};
-
-    CarveVocal* port = nullptr;                    // Backend::rust
+    CarveVocal* port = nullptr;
 };
 
 } // namespace carve::plugins

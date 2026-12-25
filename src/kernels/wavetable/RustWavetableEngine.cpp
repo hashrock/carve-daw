@@ -88,8 +88,6 @@ LoadedTable loadTable (const juce::ValueTree& state, int osc)
     LoadedTable loaded;
     juce::String name;
 
-    // The frames as stored, not wt::Table::raw: that is already normalised,
-    // and normalising it a second time would not give the same bits.
     if (const auto frames = loadImportedFrames (state, osc); ! frames.empty())
     {
         loaded.synth = share (carve_wt_table_from_frames (frames.data(), frames.size()));

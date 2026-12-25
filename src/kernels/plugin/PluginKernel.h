@@ -224,13 +224,22 @@ using SharedType = typename SharedOf<K>::type;
 template <typename K>
 constexpr bool hasShared = ! std::is_same_v<SharedType<K>, NoShared>;
 
+// What a plugin says of itself: its name and its parameters. What the
+// targets, the song's state and the editors need of it, and all there is of a
+// kernel whose sound is carve-core's (RustPort.h makes a PluginKernel of it).
 template <typename K>
-concept PluginKernel = (hasShared<K> ? std::constructible_from<K, SharedType<K>&> : std::default_initializable<K>)
-    && requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
+concept KernelDescription = requires
 {
     { K::info } -> std::convertible_to<PluginInfo>;
-    { K::parameters[0] } -> std::convertible_to<ParameterInfo>;
+    { K::parameters } -> std::convertible_to<std::span<const ParameterInfo>>;
     std::tuple_size<std::remove_cvref_t<decltype (K::parameters)>>::value;
+};
+
+template <typename K>
+concept PluginKernel = KernelDescription<K>
+    && (hasShared<K> ? std::constructible_from<K, SharedType<K>&> : std::default_initializable<K>)
+    && requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
+{
     kernel.prepare (spec);
     { kernel.process (block) } noexcept;
 };

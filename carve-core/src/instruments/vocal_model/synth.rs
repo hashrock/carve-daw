@@ -1,10 +1,8 @@
 //! The physically modelled singing voice: lungs -> vocal folds -> throat,
-//! mouth and nose, a step at a time. A line-by-line port of carve-daw's
-//! src/voice/VocalModel.cpp (itself a port of the web-voice prototype's
-//! voice-core.js): the same arithmetic in the same order, doubles
-//! throughout, the same xorshift noise, so the two agree sample for sample
-//! (`carve-render --check-rust-ports`). VocalModel.cpp says what each part
-//! models; the comments here only mark where the two must stay in step.
+//! mouth and nose, a step at a time. Ported line by line from
+//! carve-daw's C++, itself a port of the web-voice prototype's voice-core.js:
+//! the same arithmetic in the same order, doubles throughout, the same
+//! xorshift noise.
 //!
 //! The folds are a two-mass model (Steinecke & Herzel 1995) in the air the
 //! lungs push through them; the tract is a Kelly-Lochbaum tube of 44

@@ -2,11 +2,8 @@
 
 #include <array>
 #include <atomic>
-#include <bit>
 #include <cmath>
 #include <complex>
-#include <memory>
-#include <vector>
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -17,8 +14,9 @@ namespace carve::kernels::fx
 // drum kit, an amp (drive and a three-band EQ) for the bass. Each is off by
 // default, so an instrument as it comes still plays the recording as it was.
 //
-// The static functions are the same maths the audio path uses, for the
-// editors to draw their curves from: what a graph shows is what is applied.
+// The sound is carve-core's (carve-core/src/effects/bus_compressor.rs and
+// instruments/electric_bass); this is what the editors draw their curves
+// from, the same maths.
 
 //==============================================================================
 // What a stage has been doing lately, for an editor to draw as it scrolls:
@@ -88,32 +86,6 @@ public:
         return inputDb + (1.0f / ratio - 1.0f) * x * x / (2.0f * kneeDb);
     }
 
-    void prepare (double sampleRate)
-    {
-        fs = sampleRate;
-        envelopeDb = 0.0f;
-    }
-
-    void process (float* samples, int numSamples, const Settings& s, LevelHistory* history)
-    {
-        float* channels[] { samples };
-        process (channels, 1, numSamples, s, history);
-    }
-
-    // Any number of channels, linked: the loudest of them drives one gain
-    // for all, so a stereo image does not lean when one side peaks.
-    //
-    // Out of line (InstrumentFx.cpp), compiled without fused multiply-adds:
-    // the Bus Compressor's carve-core port matches it to the bit, and an
-    // inline copy could be the one a TU with contraction made.
-    void process (float* const* channels, int numChannels, int numSamples, const Settings& s, LevelHistory* history);
-
-    float getReductionDb() const noexcept  { return lastReductionDb.load (std::memory_order_relaxed); }
-
-private:
-    double fs = 44100.0;
-    float envelopeDb = 0.0f;
-    std::atomic<float> lastReductionDb { 0.0f };
 };
 
 //==============================================================================
@@ -182,12 +154,6 @@ public:
              + magnitudeDb (highShelf (fs, trebleHz, s.trebleDb), hz, fs);
     }
 
-    // Out of line (InstrumentFx.cpp), compiled without fused multiply-adds:
-    // the Electric Bass's carve-core port (src/instruments/electric_bass)
-    // plays the same amp, to the bit.
-    void prepare (double sampleRate, int maxBlock);
-    void process (float* samples, int numSamples, const Settings& s);
-
 private:
     static Coefficients shelf (double fs, double hz, double db, bool low)
     {
@@ -203,67 +169,6 @@ private:
         const auto a2 = (A + 1.0) - s * (A - 1.0) * cw - sq;
         return { b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0 };
     }
-
-    struct Biquad
-    {
-        Coefficients c { 1.0, 0.0, 0.0, 0.0, 0.0 };
-        double z1 = 0.0, z2 = 0.0;
-
-        void process (float* x, int n)
-        {
-            for (int i = 0; i < n; ++i)
-            {
-                const double in = x[i];
-                const double out = c[0] * in + z1;
-                z1 = c[1] * in - c[3] * out + z2;
-                z2 = c[2] * in - c[4] * out;
-                x[i] = (float) out;
-            }
-        }
-    };
-
-    void updateFilters (const Settings& s)
-    {
-        const auto same = [] (float a, float b) { return std::abs (a - b) < 1.0e-6f; };
-
-        if (same (s.bassDb, lastSettings.bassDb) && same (s.midDb, lastSettings.midDb)
-             && same (s.midHz, lastSettings.midHz) && same (s.trebleDb, lastSettings.trebleDb))
-            return;
-
-        filters[0].c = lowShelf (fs, bassHz, s.bassDb);
-        filters[1].c = peak (fs, s.midHz, s.midDb);
-        filters[2].c = highShelf (fs, trebleHz, s.trebleDb);
-        lastSettings = s;
-    }
-
-    // Twice the rate and back through polyphase IIR halfbands: what
-    // juce::dsp::Oversampling (2x, filterHalfBandPolyphaseIIR, maximum
-    // quality) did here, written out so the port can be the same arithmetic.
-    // The allpass coefficients are the ones JUCE's FilterDesign gives for
-    // those settings (transition 0.05 and -90dB up, 0.06 and -75dB down), as
-    // bits. Like Saturation's HalfBand2x, the state is never snapped to zero
-    // (JUCE did that on Intel only).
-    static constexpr std::array<float, 7> upCoefficients {
-        std::bit_cast<float> (0x3d3b4d70u), std::bit_cast<float> (0x3eaa3d96u), std::bit_cast<float> (0x3f29c79cu),
-        std::bit_cast<float> (0x3f6f112du), std::bit_cast<float> (0x3e2c1f24u), std::bit_cast<float> (0x3f0125fau),
-        std::bit_cast<float> (0x3f4dc495u) };
-    static constexpr std::array<float, 6> downCoefficients {
-        std::bit_cast<float> (0x3d5e1332u), std::bit_cast<float> (0x3ec42406u), std::bit_cast<float> (0x3f3fac2du),
-        std::bit_cast<float> (0x3e498568u), std::bit_cast<float> (0x3f12b911u), std::bit_cast<float> (0x3f6a0f27u) };
-
-    void up (const float* x, int n) noexcept;
-    void down (float* x, int n) noexcept;
-
-    double fs = 44100.0;
-    int blockLimit = 512;
-    std::vector<float> inner;   // 2 * blockLimit at the inner rate
-    std::array<float, upCoefficients.size()> upState {};
-    std::array<float, downCoefficients.size()> downState {};
-    float downDelay = 0.0f;
-    std::vector<float> dry;
-    std::array<Biquad, 3> filters;
-    Settings lastSettings;
-    juce::SmoothedValue<float> level, driveSmoothed;
 };
 
 } // namespace carve::kernels::fx

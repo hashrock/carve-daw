@@ -26,17 +26,6 @@ public:
     enum Parameter { depth, rate, feedback };
     static const std::array<ParameterInfo, 3> parameters;
     static const layout::EditorLayout editorLayout;
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    static constexpr int numStages = 6;
-
-    double sampleRate = 44100.0;
-    double phase = 0.0;   // of the left side's sweep, in cycles
-    float state[2][numStages] {};
-    float last[2] {};     // each side's chain output, fed back
 };
 
 } // namespace carve::kernels::effects

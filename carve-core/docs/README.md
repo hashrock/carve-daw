@@ -14,17 +14,18 @@ src/instrument.rs    楽器の trait (prepare / render)。te::Plugin の代わ�
 src/mixer.rs         トラックの音量とパン、マスター
 src/wav.rs           32bit float WAV
 src/instruments/     wavetable / drumSynth / gabberKick / testTone
-reference/           carve-daw の C++ をそのままビルドして同じ入力で鳴らし、サンプル単位で比べる仕組み
 songs/               デモ曲 (all-demo.json は全楽器)
 ```
 
 ```sh
 cargo run --release --bin carve-core-render songs/all-demo.json out.wav
 cargo test
-reference/wavetable/compare.sh       # 66 ケース
 ```
 
-Drum Synth と Kick Designer の C++ との突き合わせは、carve-daw の `carve-render --check-rust-ports` に移った (下の「Drum Synth と Kick Designer を Rust に移す」)。
+**以下の記録に出てくる C++ との突き合わせは、もう無い。** 移し終えて音が落ち着いたので、2026-12-25 に C++ の参照カーネルと、
+`carve-render` の `--check-rust-ports`、`--check-native-effects`、`--check-native-instruments`、`reference/` を消した。C++ だけが確かめていたことは
+`cargo test` に移した (`tests/models.rs` ほか)。いまの音の守りは `cargo test`、`--check-core-export` の参照値、変更の前と後の WAV の比較。
+歌い手の計画 (`score.rs` と `VocalScore.cpp`) は両方が使われているので、`tests/VocalPlannerTests.cpp` が今も比べる。
 
 ### Web で試す
 

@@ -13,14 +13,14 @@ namespace
     constexpr juce::uint8 triggerHeader[] = { 0x7d, 0x43, 0x56 };   // non-commercial id, "CV"
 
     // The order of Applied::values.
-    constexpr vocal::Synth::Key optionKeys[] = {
-        vocal::Synth::Key::tractLength, vocal::Synth::Key::fold, vocal::Synth::Key::resonance,
-        vocal::Synth::Key::breath, vocal::Synth::Key::press, vocal::Synth::Key::registerMix,
-        vocal::Synth::Key::throat, vocal::Synth::Key::twang, vocal::Synth::Key::nasal,
-        vocal::Synth::Key::clarity, vocal::Synth::Key::vibrato, vocal::Synth::Key::vibratoRate,
-        vocal::Synth::Key::drift, vocal::Synth::Key::brightness, vocal::Synth::Key::body,
-        vocal::Synth::Key::ring, vocal::Synth::Key::air, vocal::Synth::Key::volume,
-        vocal::Synth::Key::pharynx, vocal::Synth::Key::jitter, vocal::Synth::Key::shimmer
+    constexpr vocal::OptionKey optionKeys[] = {
+        vocal::OptionKey::tractLength, vocal::OptionKey::fold, vocal::OptionKey::resonance,
+        vocal::OptionKey::breath, vocal::OptionKey::press, vocal::OptionKey::registerMix,
+        vocal::OptionKey::throat, vocal::OptionKey::twang, vocal::OptionKey::nasal,
+        vocal::OptionKey::clarity, vocal::OptionKey::vibrato, vocal::OptionKey::vibratoRate,
+        vocal::OptionKey::drift, vocal::OptionKey::brightness, vocal::OptionKey::body,
+        vocal::OptionKey::ring, vocal::OptionKey::air, vocal::OptionKey::volume,
+        vocal::OptionKey::pharynx, vocal::OptionKey::jitter, vocal::OptionKey::shimmer
     };
 
     std::array<double, 21> optionValues (const vocal::Options& o)
@@ -65,7 +65,7 @@ const std::array<kernels::ParameterInfo, 25> VocalModelKernel::parameters {{
     { "nasal", "nasal", "Nasality", 0.0f, 1.0f, 0.0f, 1.0f, (float) start().nasal, percent, percentValue },
     { "clarity", "clarity", "Vowel Clarity", 0.6f, 1.3f, 0.0f, 1.0f, (float) start().clarity, times, plain },
     { "vowelPreset", "vowelPreset", "Vowel Shapes", 0.0f, (float) (vocal::numVowelPresets - 1), 1.0f, 1.0f, 0.0f,
-      [] (float v) { return juce::String (vocal::getVowelPreset (juce::roundToInt (v)).name); },
+      [] (float v) { return juce::String (vocal::getVowelPresetName (juce::roundToInt (v))); },
       [] (const juce::String& s) { return s.trim().equalsIgnoreCase ("standard") ? 1.0f : 0.0f; } },
     { "vibrato", "vibrato", "Vibrato", 0.0f, 2.5f, 0.0f, 1.0f, (float) start().vibrato, times, plain },
     { "vibratoRate", "vibratoRate", "Vibrato Rate", 3.0f, 8.0f, 0.0f, 1.0f, (float) start().vibratoRate,
@@ -353,7 +353,7 @@ void VocalModelKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     const auto o = makeOptions (spec.parameters);
-    synth = std::make_unique<VocalModelEngine> (sampleRate, o, backend);
+    synth = std::make_unique<VocalModelEngine> (sampleRate, o);
     applied.values = optionValues (o);
     applied.vowelPreset = o.vowelPreset;
 }

@@ -164,6 +164,12 @@ foreach(_carve_fuzz IN LISTS CARVE_FUZZ_TARGETS)
     endif()
 endforeach()
 
+# The SFZ target plays what it read, with carve-core's player.
+target_link_libraries(carve-fuzz-sfz-replay PRIVATE carve-core-rust-lib)
+if(CARVE_HAVE_LIBFUZZER)
+    target_link_libraries(carve-fuzz-sfz PRIVATE carve-core-rust-lib)
+endif()
+
 unset(_carve_first)
 unset(_carve_rest)
 unset(_carve_source)

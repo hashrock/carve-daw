@@ -12,6 +12,8 @@
 
 #include "ModelAssertions.h"
 #include "model/SongModel.h"
+#include "kernels/ducker/Ducker.h"
+#include "kernels/plugin/RustPort.h"
 #include "plugins/DuckerDsp.h"
 
 using namespace carve::model;
@@ -179,9 +181,28 @@ std::vector<float> gainsFor (const ducker::Settings& s, const std::vector<ducker
     std::vector<float> left ((size_t) numSamples, 1.0f), right ((size_t) numSamples, 1.0f);
     float* channels[] { left.data(), right.data() };
 
-    ducker::Processor processor;
-    processor.reset (rate);
-    processor.process (s, triggers, playing, start, channels, 2, numSamples);
+    using K = carve::kernels::ducker::Ducker;
+    std::vector<float> parameters (K::parameters.size());
+    parameters[K::depth] = (float) (s.depth * 100.0);
+    parameters[K::attack] = (float) s.attackMs;
+    parameters[K::hold] = (float) s.holdMs;
+    parameters[K::release] = (float) s.releaseMs;
+    parameters[K::sync] = (float) s.sync;
+    parameters[K::curve] = (float) s.curve;
+
+    carve::kernels::Instance<carve::kernels::Ported<K>> instance;
+    if (triggers != nullptr)
+        instance.getShared().setTriggers (*triggers);
+    instance.prepare ({ rate, numSamples });
+
+    carve::kernels::ProcessBlock block;
+    block.channels = channels;
+    block.numChannels = 2;
+    block.numSamples = numSamples;
+    block.parameters = parameters;
+    block.playing = playing;
+    block.time = start;
+    instance.process (block);
 
     REQUIRE (left == right);
     return left;

@@ -1,5 +1,5 @@
 //! An 808-style drum machine: a port of carve-daw's `DrumSynthKernel`
-//! (src/plugins/DrumSynthKernel.{h,cpp}), meant to render the same samples.
+//! (src/plugins/DrumSynthKernel.{h,cpp}, which keeps the parameter table).
 //! The app plays it as a ported kernel (`KernelEffect`, through
 //! kernels::Ported<DrumSynthKernel>); carve-core's own song renderer and the
 //! web playground play the same voices as an `Instrument`.
@@ -14,12 +14,9 @@
 //!   36 kick   37 rim   38/40 snare   39 clap   41/43 low tom   42/44 closed hat
 //!   45/47 mid tom   46 open hat   48/50 high tom   56 cowbell
 //!
-//! Matching the C++ sample for sample is the point, so the arithmetic is
-//! written in the C++'s order with its types: `f64` voices, `f32` settings
-//! (they are `CachedValue<float>` there), and an `f32` level-to-gain. Rust
-//! never fuses a multiply and an add; the C++ only matches it when built with
-//! `-ffp-contract=off` (CMakeLists.txt's CARVE_PORTED_KERNEL_SOURCES).
-//! `carve-render --check-rust-ports` plays both and compares them.
+//! The arithmetic keeps the order and the types of the C++ it was ported from
+//! (`f64` voices, `f32` settings, an `f32` level-to-gain): songs were made with
+//! that sound.
 
 use serde::Deserialize;
 

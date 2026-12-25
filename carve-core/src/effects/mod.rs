@@ -1,19 +1,17 @@
 //! carve-daw's built-in effects, ported from its C++ kernels (src/kernels/)
-//! one at a time. Each is the same arithmetic as the kernel it replaces, so
-//! the app plays the port (through ffi_effects) and
-//! the web playground can play the very same code.
+//! one at a time. The app plays them through ffi_effects, and the web
+//! playground plays the very same code.
 //!
-//! A port takes the kernel's parameters as the kernel does: one f32 per
+//! A port takes its parameters as a kernel does: one f32 per
 //! parameter, in the order of the C++ table (`K::parameters`), every block.
 //! The table itself (ids, ranges, names) stays in the C++ for now and reaches
 //! the web through `carve-render --dump-web-generators`.
 //!
-//! Bit-identity with the C++ needs the C++ compiled without fused
-//! multiply-add (-ffp-contract=off, which CMakeLists.txt sets on every ported
-//! kernel's source) and the same libm calls in the same precision: f32 where
-//! the C++ calls the float overloads (powf, log2f, roundf), f64 where it calls
-//! the double ones. `carve-render --check-rust-ports` renders both and
-//! compares them sample for sample.
+//! The arithmetic keeps the order and the precision of the C++ it was ported
+//! from (f32 where that called powf, log2f or roundf, f64 where it called the
+//! double ones): songs were made with that sound. The C++ itself is gone; what
+//! it keeps of a kernel is the table, the editor's layout and what its window
+//! reads.
 
 pub mod bitcrusher;
 pub mod filter;

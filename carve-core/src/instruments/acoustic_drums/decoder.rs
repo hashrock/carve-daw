@@ -1,9 +1,7 @@
-//! The acoustic kit's sound engine: src/plugins/CtdDecoder.h (the
-//! web-acoustic-drum prototype's decoder) ported line for line, so a hit
-//! renders the same samples as the C++ does (the C++ is compiled without
-//! fused multiply-add). The order of every sum and product follows the C++,
-//! which is why some expressions keep their parentheses as C++ would group
-//! them.
+//! The acoustic kit's sound engine: the web-acoustic-drum prototype's decoder,
+//! ported line for line by way of carve-daw's C++. The order of every sum and
+//! product follows it, which is why some expressions keep their parentheses as
+//! C++ would group them.
 //!
 //! A hit is three parts put back together as it plays: the recording's
 //! first few milliseconds as PCM (the transient), the drum's resonant modes

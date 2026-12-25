@@ -59,20 +59,4 @@ fx::BusCompressor::Settings BusCompressor::settingsFor (std::span<const float> p
     return s;
 }
 
-void BusCompressor::prepare (const ProcessSpec& spec)
-{
-    compressor.prepare (spec.sampleRate);
-}
-
-void BusCompressor::process (const ProcessBlock& block) noexcept
-{
-    const int numChannels = juce::jmin (2, block.numChannels);
-
-    if (numChannels == 0)
-        return;
-
-    compressor.process (block.channels, numChannels, block.numSamples, settingsFor (block.parameters), &shared.history);
-    shared.reductionDb.store (compressor.getReductionDb(), std::memory_order_relaxed);
-}
-
 } // namespace carve::kernels::buscompressor

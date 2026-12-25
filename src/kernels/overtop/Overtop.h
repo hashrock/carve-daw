@@ -67,12 +67,9 @@ public:
         std::atomic<float> bandGainDb[numBands] { 0.0f, 0.0f, 0.0f };
     };
 
-    explicit Overtop (Shared& s) : shared (s)  {}
-
     // What carve-core's port hands back after a block (the band levels, then
     // the gains the curve gives them, in dB) into the Shared the editor
-    // reads (kernels/plugin/RustPort.h). And the same values read back, for
-    // --check-rust-ports to compare.
+    // reads (kernels/plugin/RustPort.h).
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         for (size_t band = 0; band < (size_t) numBands && numBands + band < meters.size(); ++band)
@@ -81,79 +78,6 @@ public:
             s.bandGainDb[band].store (meters[numBands + band], std::memory_order_relaxed);
         }
     }
-
-    static std::array<float, 2 * numBands> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, 2 * numBands> values {};
-        for (size_t band = 0; band < (size_t) numBands; ++band)
-        {
-            values[band] = s.bandLevelDb[band].load (std::memory_order_relaxed);
-            values[numBands + band] = s.bandGainDb[band].load (std::memory_order_relaxed);
-        }
-        return values;
-    }
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    static constexpr int maxChannels = 2;
-
-    // The state a band's dynamics carry between blocks. The envelope moves
-    // every sample so a transient is caught; the gain it implies is worked out
-    // at a slower rate and slewed, which is what keeps the log and the
-    // exponential off the per-sample path and the gain free of steps.
-    struct BandDynamics
-    {
-
-        float envelope = 0.0f;
-
-        // A second detector that rises the instant the band does, used for
-        // one thing: to take the boost away. Upward compression decides how
-        // far to lift a quiet signal, and the attack-shaped envelope above is
-        // still reporting "quiet" for a few milliseconds after a transient has
-        // arrived -- which is how an upward compressor ends up amplifying the
-        // very thing it should be getting out of the way of. Downward
-        // compression still works from the slow one, so Attack keeps meaning
-        // what the panel says it means.
-        float fastEnvelope = 0.0f;
-
-        float gain = 1.0f, targetGain = 1.0f;
-    };
-
-    // Recomputed once a block from the parameters.
-    struct BlockSettings
-    {
-        multiband::Corners corners;
-        float attackCoefficient = 1.0f, releaseCoefficient = 1.0f, gainSlew = 1.0f;
-        float thresholdDb = -30.0f, downwardSlope = 0.05f, upwardSlope = 0.25f;
-        float maxUpwardDb = 30.0f;
-        std::array<float, numBands> bandGain { 1.0f, 1.0f, 1.0f };
-        float depth = 0.25f, outputGain = 1.0f;
-    };
-
-    BlockSettings readSettings (std::span<const float> parameters);
-
-    // The two-sided curve: what to do with a band sitting at this level.
-    // `instantLevelDb` is the same band as it is *right now*, which is what
-    // decides whether a boost is still allowed.
-    float gainForLevel (float levelDb, float instantLevelDb, const BlockSettings&) const noexcept;
-
-    // The crossover corners follow the knobs rather than jumping to them: a
-    // biquad handed brand new coefficients mid-note clicks, and these are the
-    // only coefficients here that a user can move.
-    Shared& shared;
-
-    // The crossover corners follow the knobs rather than jumping to them: a
-    // biquad handed brand new coefficients mid-note clicks, and these are the
-    // only coefficients here that a user can move. They start where the knobs
-    // are, at the first block.
-    double smoothedLowMidHz = 90.0, smoothedMidHighHz = 2500.0;
-    bool started = false;
-    double currentSampleRate = 44100.0;
-
-    multiband::Splitter splitters[maxChannels];
-    BandDynamics dynamics[numBands];
 };
 
 } // namespace carve::kernels::overtop

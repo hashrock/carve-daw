@@ -978,7 +978,7 @@ bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, i
 
     // As SoundFontPlugin::setSource: the font read once per file, and a
     // preset it lacks falling back to its first.
-    player->setAtRate ([file, bank, program] (soundfont::SoundFontKernel::Shared& shared, double sampleRate)
+    player->setAtRate ([file, bank, program] (soundfont::SoundFontKernel::Shared& shared, double)
     {
         auto font = file == juce::File() || ! file.existsAsFile() ? nullptr : soundfont::Font::load (file);
         auto playBank = bank, playProgram = program;
@@ -989,10 +989,7 @@ bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, i
             playBank = font->presets.front().bank;
             playProgram = font->presets.front().program;
         }
-        auto source = soundfont::makeSource (font, playBank, playProgram, sampleRate, 1);
-        if (source == nullptr)
-            source = soundfont::makeSource (nullptr, 0, 0, 44100.0, 1);
-        shared.source.publish (std::move (source));
+        shared.source.publish (soundfont::makeSource (std::move (font), playBank, playProgram, 1));
     });
     return true;
 }

@@ -493,6 +493,10 @@ pub fn factory_table_name(index: usize) -> Option<&'static str> {
     RECIPES.get(index).map(|r| r.0)
 }
 
+pub fn factory_table_category(index: usize) -> Option<&'static str> {
+    RECIPES.get(index).map(|r| r.1)
+}
+
 pub fn factory_table_index(name: &str) -> Option<usize> {
     RECIPES.iter().position(|r| r.0 == name)
 }

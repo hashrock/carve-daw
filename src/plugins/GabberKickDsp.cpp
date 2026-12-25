@@ -10,9 +10,6 @@ namespace carve::plugins::gabber
 namespace
 {
     constexpr double pi = 3.14159265358979323846;
-    constexpr int oversampling = 4;
-    constexpr int lutHalfSize = 2048;
-    constexpr int lutSize = lutHalfSize * 2 + 1;
 
     // Non-finite input lands on the bottom of the range: a NaN must not get
     // past any clamp, or one bad sample would poison the whole render.
@@ -21,31 +18,14 @@ namespace
         // std::max (lo, std::min (hi, x)), spelled out by value (the same
         // comparisons, so the same sign of zero). Through std::min and
         // std::max, which return references, MSVC 14.52's optimiser
-        // dereferenced a double as a pointer here (--check-rust-ports
-        // crashed on Windows with a random patch).
+        // dereferenced a double as a pointer here (a crash on Windows with
+        // a random patch).
         const auto x = std::isfinite (v) ? v : lo;
         const auto below = x < hi ? x : hi;
         return lo < below ? below : lo;
     }
 
     double db (double v)  { return std::pow (10.0, v / 20.0); }
-
-    double sign (double x)  { return x > 0.0 ? 1.0 : x < 0.0 ? -1.0 : 0.0; }
-
-    // Where a driven sample lands on the curve's -1..1 span. A hard clamp here
-    // would pin everything loud to the curve's end points.
-    double applyDomain (double x, bool fold)
-    {
-        if (fold)
-        {
-            const auto u = std::fmod (std::fmod (x + 1.0, 4.0) + 4.0, 4.0);
-            return u <= 2.0 ? u - 1.0 : 3.0 - u;
-        }
-
-        // Unity around zero, then approaching the edge without reaching it.
-        return std::abs (x) <= 0.75 ? x
-                                    : sign (x) * (0.75 + 0.25 * std::tanh ((std::abs (x) - 0.75) * 4.0));
-    }
 
     std::array<double, 5> getPeakingCoefficients (double freq, double gain, double q, double rate)
     {
@@ -57,167 +37,6 @@ namespace
 
         return { (1.0 + alpha * a) / a0, -2.0 * c / a0, (1.0 - alpha * a) / a0,
                  -2.0 * c / a0, (1.0 - alpha / a) / a0 };
-    }
-
-    // A 257-tap Blackman-windowed sinc with its cutoff at 0.45 of the output
-    // rate, whatever that rate is.
-    const std::vector<double>& getDecimationFilter()
-    {
-        static const auto filter = []
-        {
-            constexpr int length = 257;
-            constexpr double cutoff = 0.1125;
-
-            std::vector<double> h ((size_t) length);
-            const auto mid = (length - 1) / 2;
-            double sum = 0.0;
-
-            for (int i = 0; i < length; ++i)
-            {
-                const auto x = (double) (i - mid);
-                const auto phase = 2.0 * pi * i / (length - 1);
-
-                h[(size_t) i] = (x == 0.0 ? 2.0 * cutoff : std::sin (2.0 * pi * cutoff * x) / (pi * x))
-                                * (0.42 - 0.5 * std::cos (phase) + 0.08 * std::cos (2.0 * phase));
-                sum += h[(size_t) i];
-            }
-
-            for (auto& tap : h)
-                tap /= sum;
-
-            return h;
-        }();
-
-        return filter;
-    }
-
-    std::vector<float> decimate (const std::vector<double>& input)
-    {
-        const auto& filter = getDecimationFilter();
-        const auto mid = (int) (filter.size() - 1) / 2;
-        const auto inputSize = (int) input.size();
-
-        std::vector<float> out ((size_t) ((inputSize + oversampling - 1) / oversampling));
-
-        for (int i = 0; i < (int) out.size(); ++i)
-        {
-            double sum = 0.0;
-
-            for (int j = 0; j < (int) filter.size(); ++j)
-                if (const auto k = i * oversampling + j - mid; k >= 0 && k < inputSize)
-                    sum += input[(size_t) k] * filter[(size_t) j];
-
-            out[(size_t) i] = (float) sum;
-        }
-
-        return out;
-    }
-
-    void synthesiseSource (const Patch& p, std::vector<double>& data, double sr, double duration)
-    {
-        const auto base = clamp (p.base, 25.0, 120.0);
-        const auto sweep = clamp (p.sweep, 0.0, 700.0);
-        const auto pitchDecay = clamp (p.pitchDecay, 0.002, 0.1);
-        const auto attack = std::max (1.0 / sr, clamp (p.attack, 0.0, 0.01));
-        const auto clickLevel = clamp (p.click, 0.0, 1.0);
-        const auto noiseLevel = clamp (p.noise, 0.0, 1.0);
-
-        double phase = 0.0, previousNoise = 0.0;
-        std::uint32_t seed = 0x12345678u;
-
-        for (size_t i = 0; i < data.size(); ++i)
-        {
-            const auto t = (double) i / sr;
-
-            // Integrated, so the sweep has no phase jumps in it.
-            phase += 2.0 * pi * (base + sweep * std::exp (-t / pitchDecay)) / sr;
-
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            const auto noise = (double) seed / 2147483648.0 - 1.0;
-            const auto high = noise - previousNoise;
-            previousNoise = noise;
-
-            const auto end = std::min (1.0, (duration - t) / 0.015);
-            const auto env = std::sin (std::min (1.0, t / attack) * pi / 2.0)
-                              * std::exp (-5.0 * t / duration) * end * end;
-            const auto click = std::sin (2.0 * pi * 2400.0 * t) * std::exp (-t / 0.0018) * std::min (1.0, t / 0.0002);
-
-            data[i] = std::sin (phase) * env
-                       + clickLevel * click
-                       + noiseLevel * high * 2.0 * std::exp (-t / 0.022) * std::min (1.0, t / 0.0004) * end;
-        }
-    }
-
-    void applyStage (const Stage& stage, std::vector<double>& data, double sr)
-    {
-        const auto drive = db (clamp (stage.drive, -12.0, 36.0));
-        const auto mix = clamp (stage.mix, 0.0, 1.0);
-        const auto gain = db (clamp (stage.output, -24.0, 12.0));
-        const auto fold = stage.shape == Shape::wavefold;
-
-        const auto logStart = std::log (clamp (stage.startFreq, 20.0, 18000.0));
-        const auto logEnd = std::log (clamp (stage.endFreq, 20.0, 18000.0));
-        const auto gainStart = clamp (stage.startGain, -24.0, 24.0);
-        const auto gainEnd = clamp (stage.endGain, -24.0, 24.0);
-
-        const auto points = stage.points.size() >= 2 ? stage.points : getShapePoints (Shape::linear);
-
-        std::vector<double> lut ((size_t) lutSize);
-
-        for (int i = 0; i < lutSize; ++i)
-            lut[(size_t) i] = evaluateCurve (points, (double) i / lutHalfSize - 1.0);
-
-        double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
-        const auto last = std::max<size_t> (1, data.size() - 1);
-
-        for (size_t i = 0; i < data.size(); ++i)
-        {
-            const auto u = (double) i / (double) last;
-            const auto s = u * u * (3.0 - 2.0 * u);
-            const auto c = getPeakingCoefficients (std::exp (logStart * (1.0 - s) + logEnd * s),
-                                                   gainStart * (1.0 - s) + gainEnd * s, stage.q, sr);
-            const auto x = data[i];
-            auto y = c[0] * x + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2;
-
-            // A filter swept this hard can be pushed unstable, and a non-finite
-            // state would stay non-finite for the rest of the kick.
-            if (! std::isfinite (y))
-                y = 0.0;
-
-            x2 = x1;
-            x1 = x;
-            y2 = y1;
-            y1 = y;
-
-            auto position = (applyDomain (y * drive, fold) + 1.0) * lutHalfSize;
-
-            if (! std::isfinite (position))
-                position = (double) lutHalfSize;
-
-            const auto k = std::clamp ((int) std::floor (position), 0, lutSize - 2);
-            const auto wet = lut[(size_t) k] + (lut[(size_t) k + 1] - lut[(size_t) k]) * (position - k);
-
-            data[i] = clamp ((y * (1.0 - mix) + wet * mix) * gain, -32.0, 32.0);
-        }
-    }
-
-    void removeDcAndFadeEdges (std::vector<double>& data, double sr)
-    {
-        const auto r = std::exp (-2.0 * pi * 15.0 / sr);
-        const auto n = (double) data.size();
-        double lastX = 0.0, lastY = 0.0;
-
-        for (size_t i = 0; i < data.size(); ++i)
-        {
-            const auto x = data[i];
-            const auto y = x - lastX + r * lastY;
-            lastX = x;
-            lastY = y;
-            data[i] = y * std::min (1.0, (double) i / (sr * 0.0005))
-                        * std::min (1.0, (n - 1.0 - (double) i) / (sr * 0.008));
-        }
     }
 } // namespace
 
@@ -442,42 +261,6 @@ double getEqResponseDb (double frequency, double centre, double gainDb, double q
     };
 
     return 10.0 * std::log10 (magnitude (c[0], c[1], c[2]) / magnitude (1.0, c[3], c[4]));
-}
-
-Render render (const Patch& p, double outputRate)
-{
-    const auto sr = outputRate * oversampling;
-    const auto duration = clamp (p.duration, 0.2, 1.2);
-
-    std::vector<double> data ((size_t) std::ceil (duration * sr));
-
-    synthesiseSource (p, data, sr, duration);
-
-    for (const auto& stage : p.stages)
-        if (stage.enabled)
-            applyStage (stage, data, sr);
-
-    removeDcAndFadeEdges (data, sr);
-
-    Render result;
-    result.samples = decimate (data);
-
-    double peak = 0.0;
-
-    for (auto sample : result.samples)
-        peak = std::max (peak, (double) std::abs (sample));
-
-    const auto gain = (p.normalize && peak > 1.0e-10 ? db (-1.0) / peak : 1.0) * db (clamp (p.gain, -24.0, 12.0));
-    const auto requestedPeak = peak * gain;
-    const auto ceiling = db (-0.1);
-    const auto safety = requestedPeak > ceiling ? ceiling / requestedPeak : 1.0;
-
-    for (auto& sample : result.samples)
-        sample = (float) clamp (sample * gain * safety, -1.0, 1.0);
-
-    result.peak = requestedPeak;
-    result.limited = safety < 1.0;
-    return result;
 }
 
 //==============================================================================

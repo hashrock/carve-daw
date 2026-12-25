@@ -6,9 +6,9 @@
 #include <functional>
 #include <vector>
 
-// The Ducker's arithmetic, with nothing of the engine in it, so that the
-// tests and the effect window's drawing use the very functions the plugin
-// runs (see Ducker.h beside it, and plugins/DuckerPlugin.h).
+// The Ducker's arithmetic, for the effect window's drawing and the song
+// previews; carve-core/src/effects/ducker.rs is the same arithmetic playing,
+// which tests/DuckerTests.cpp holds against gainAt.
 //
 // A ducker here is not a sidechain compressor. It never listens to the kick:
 // it is handed the times the kick's notes start, and at every sample it works
@@ -166,59 +166,5 @@ inline double gainAt (const Settings& s, const std::vector<Trigger>& triggers, d
 {
     return gainAt (s, triggers, t, lastTriggerAtOrBefore (triggers, t));
 }
-
-// The per-sample side, kept across blocks. Only the smoothing lives here: a
-// one-pole of half a millisecond that takes the edge off the two steps the
-// shape can have -- the transport starting or stopping (the gain goes to or
-// from unity), and an attack set near zero.
-struct Processor
-{
-    double sampleRate = 44100.0;
-    double current = 1.0;
-
-    void reset (double rate)
-    {
-        sampleRate = rate > 0.0 ? rate : 44100.0;
-        current = 1.0;
-    }
-
-    double smoothingCoefficient() const
-    {
-        return 1.0 - std::exp (-1.0 / (0.0005 * sampleRate));
-    }
-
-    // Applies the ducking to numSamples samples starting at blockStart
-    // seconds of edit time. Not playing (or no triggers) heads for unity.
-    // Returns the last gain, for a meter.
-    double process (const Settings& s, const std::vector<Trigger>* triggers, bool playing,
-                    double blockStart, float* const* channels, int numChannels, int numSamples)
-    {
-        const auto coefficient = smoothingCoefficient();
-        const bool active = playing && triggers != nullptr && ! triggers->empty() && s.depth > 0.0;
-        int index = active ? lastTriggerAtOrBefore (*triggers, blockStart) : -1;
-
-        for (int i = 0; i < numSamples; ++i)
-        {
-            double target = 1.0;
-
-            if (active)
-            {
-                const auto t = blockStart + (double) i / sampleRate;
-
-                while (index + 1 < (int) triggers->size() && (*triggers)[(size_t) index + 1].time <= t)
-                    ++index;
-
-                target = gainAt (s, *triggers, t, index);
-            }
-
-            current += (target - current) * coefficient;
-
-            for (int c = 0; c < numChannels; ++c)
-                channels[c][i] *= (float) current;
-        }
-
-        return current;
-    }
-};
 
 } // namespace carve::kernels::ducker

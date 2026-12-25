@@ -131,8 +131,6 @@ public:
         std::atomic<double> playingSeconds { 0.0 };
     };
 
-    explicit BreakSlicer (Shared& s) noexcept : shared (s) {}
-
     // For the port (kernels/plugin/RustPort.h). What it reports after a
     // block is the editor's playhead: the slice sounding (or -1) and how far
     // into the loop it is, in seconds; nothing after a block without a loop,
@@ -145,14 +143,6 @@ public:
             return;
         s.playingSlice.store ((int) meters[0], std::memory_order_relaxed);
         s.playingSeconds.store ((double) meters[1], std::memory_order_relaxed);
-    }
-
-    // The same, read back for --check-rust-ports: the seconds as the port
-    // can carry them, a float.
-    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
-    {
-        return { (float) s.playingSlice.load (std::memory_order_relaxed),
-                 (float) s.playingSeconds.load (std::memory_order_relaxed) };
     }
 
     // What the port is handed besides MIDI: the loop, when another Program
@@ -207,71 +197,6 @@ public:
         LoopView view;
         bool pending = false, fresh = true;
     };
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    struct Voice
-    {
-        bool active = false;
-        int note = -1;
-        int slice = -1;
-        Mode mode = Mode::forward;
-        double position = 0.0;   // file frames
-        double start = 0.0;      // file frames: this slice's cut
-        double end = 0.0;        // file frames: the next cut
-        double elapsed = 0.0;    // output samples since the note-on
-        double duration = 0.0;   // output samples the note lasts, when a trigger said
-        double buzzFrom = 0.0, buzzTo = 0.0;   // restarts a second, at the start and the end
-        double cycle = 0.0;      // output samples into the current restart
-        double tuneRate = 1.0;   // the note's tune, as a playback speed
-        float gain = 1.0f;
-        float envelope = 0.0f;
-        float envelopeStep = 0.0f;   // per output sample; negative while fading out
-
-        // Fading in or sustaining, rather than fading out. Zero is held: the
-        // step drops to it when the attack is done, so "> 0" would be true
-        // only for the first half millisecond of a note.
-        bool isHeld() const  { return envelopeStep >= 0.0f; }
-    };
-
-    // A trigger read before its note-on: the two are written at the same
-    // beat but can arrive in either order, a few samples apart, so whichever
-    // comes second finds the first. Only good for a moment -- a trigger is
-    // for a note at its own beat, never a later one.
-    struct PendingTrigger
-    {
-        bool set = false;
-        Mode mode = Mode::forward;
-        double seconds = 0.0;
-        double buzzFrom = 0.0, buzzTo = 0.0;
-        int tune = 0;
-        double age = 0.0;   // output samples since it arrived
-    };
-
-    void handleMidi (const juce::MidiMessage&) noexcept;
-    void handleTrigger (const juce::MidiMessage&) noexcept;
-    void applyMode (Voice&, const PendingTrigger&) noexcept;
-    void startSlice (int note, float velocity) noexcept;
-    void releaseNote (int note) noexcept;
-    void releaseAll() noexcept;
-    void renderSegment (float* left, float* right, int numSamples) noexcept;
-
-    Shared& shared;
-
-    // Held for as long as a block reads it: the exchange keeps every program
-    // it replaced until nobody else holds one, so letting go here never frees.
-    std::shared_ptr<const Program> program;
-
-    double sampleRate = 44100.0;
-    float attackStep = 1.0f, releaseStep = 1.0f;
-
-    // One sounding, the rest fading out from being choked. More than two
-    // because a roll at 1/64 can choke faster than a fade finishes.
-    std::array<Voice, 4> voices {};
-    std::array<PendingTrigger, 128> pending {};
-    bool anyPending = false;
 };
 
 } // namespace carve::kernels::breakslicer

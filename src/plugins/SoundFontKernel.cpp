@@ -13,9 +13,9 @@
 // TinySoundFont's pow calls, with a power of two written out as exp2.
 // clang and rustc (both LLVM) rewrite pow (2, x) into exp2 by themselves,
 // MSVC and GCC call pow, and the two differ in the last bit now and then
-// (Windows' --check-rust-ports caught it); written out, every compiler calls
-// what carve-core's port does. A power of ten stays a pow of a constant 10,
-// which LLVM turns into exp10 exactly where it does for the port.
+// (Windows caught it). Reading a font works out its envelopes' times with
+// them, which carve-core plays; written out, a font reads the same whichever
+// compiler built the app.
 namespace
 {
     double tsfPow (double base, double exponent)
@@ -80,22 +80,6 @@ namespace carve::plugins::soundfont
 
 namespace
 {
-    // Polyphony per player. Fixed and allocated up front, because a voice
-    // TinySoundFont has to make on a note-on is a realloc on the audio thread;
-    // with a ceiling, a note past it steals the voice furthest into its
-    // release instead. A held chord under a sustain pedal with a layered
-    // preset (two regions a key) is the case this has to cover.
-    constexpr int maxVoices = 128;
-
-    // Unity. Fonts already leave room for chords in their own sample levels
-    // (a GM font has to play sixteen channels at once), and the generator's
-    // fader and the master limiter are where the rest of the headroom is.
-    constexpr float outputGainDb = 0.0f;
-
-    // The channel this player is. A generator is one instrument, so all of
-    // its MIDI lands on one channel whatever channel it came in on.
-    constexpr int channel = 0;
-
     // TinySoundFont's stream interface, over a JUCE stream, so a path with
     // characters fopen would choke on (or a Windows wide path) still opens.
     struct StreamAdapter
@@ -113,44 +97,14 @@ namespace
         }
     };
 
-    // Guards the cache and every tsf_copy / tsf_close. A font's sharing count
-    // is a plain int inside TinySoundFont, so copying and closing must never
-    // race -- in practice all of it happens on the message thread, and this
-    // is what makes "in practice" not matter. Recursive because releasing a
-    // Font closes its master, which takes the lock, and a Font can be
-    // released while the cache is being swept with the lock held.
+    // Guards the cache. In practice all of it happens on the message thread,
+    // and this is what makes "in practice" not matter. Recursive because
+    // releasing a Font closes its master, which takes the lock, and a Font
+    // can be released while the cache is being swept with the lock held.
     std::recursive_mutex& fontMutex()
     {
         static std::recursive_mutex m;
         return m;
-    }
-
-    // A copy of the font's master with this player's voices and channel,
-    // ready to play: everything that allocates happens here, before the
-    // audio thread can see it (the voices, and the channel, which the first
-    // channel call creates). Message thread; null if the copy fails.
-    tsf* makeSynth (const Font& font, int bank, int program, double sampleRate)
-    {
-        tsf* synth = nullptr;
-
-        {
-            const std::lock_guard<std::recursive_mutex> lock (fontMutex());
-            synth = tsf_copy (font.master);
-        }
-
-        if (synth == nullptr)
-            return nullptr;
-
-        tsf_set_max_voices (synth, maxVoices);
-        tsf_set_output (synth, TSF_STEREO_UNWEAVED, juce::roundToInt (sampleRate), outputGainDb);
-        tsf_channel_set_bank_preset (synth, channel, bank, program);
-        return synth;
-    }
-
-    void closeSynth (tsf* synth)
-    {
-        const std::lock_guard<std::recursive_mutex> lock (fontMutex());
-        tsf_close (synth);
     }
 
     // The Rust port reads TinySoundFont's presets and regions as they lie
@@ -203,7 +157,8 @@ namespace
 
 Font::~Font()
 {
-    closeSynth (master);
+    const std::lock_guard<std::recursive_mutex> lock (fontMutex());
+    tsf_close (master);
 }
 
 // The file's font, read now or shared from whoever read it already. A
@@ -266,23 +221,9 @@ std::shared_ptr<Font> Font::load (const juce::File& file)
     return font;
 }
 
-Source::~Source()
-{
-    closeSynth (synth);
-}
-
-std::shared_ptr<const Source> makeSource (std::shared_ptr<Font> font, int bank, int program, double sampleRate,
-                                          std::uint64_t serial)
+std::shared_ptr<const Source> makeSource (std::shared_ptr<Font> font, int bank, int program, std::uint64_t serial)
 {
     auto source = std::make_shared<Source>();
-
-    if (font != nullptr)
-    {
-        source->synth = makeSynth (*font, bank, program, sampleRate);
-
-        if (source->synth == nullptr)
-            return nullptr;
-    }
 
     source->font = std::move (font);
     source->bank = bank;
@@ -297,135 +238,5 @@ const std::array<kernels::ParameterInfo, 0> SoundFontKernel::parameters {};
 const kernels::layout::EditorLayout SoundFontKernel::editorLayout {
     .pluginType = info.xmlTypeName, .helpPage = "soundfont", .parameters = parameters, .items = {}
 };
-
-SoundFontKernel::~SoundFontKernel()
-{
-    closeSynth (own);
-}
-
-void SoundFontKernel::prepare (const kernels::ProcessSpec& spec)
-{
-    sampleRate = spec.sampleRate;
-
-    // Room for a whole block; a longer one is rendered in pieces.
-    scratchSamples = juce::jmax (spec.maxBlockSize, 512);
-    scratch.allocate ((size_t) scratchSamples * 2, true);
-
-    // What is published now, with a copy of its own: the source's ready copy
-    // is for the kernel that was playing when it came.
-    source = shared.source.get();
-
-    if (source != nullptr && source->font != nullptr)
-        own = makeSynth (*source->font, source->bank, source->program, sampleRate);
-
-    playing = own;
-}
-
-void SoundFontKernel::handleMidi (const juce::MidiMessage& m) noexcept
-{
-    auto* f = playing;
-
-    if (m.isNoteOn())
-        tsf_channel_note_on (f, channel, m.getNoteNumber(), m.getFloatVelocity());
-    else if (m.isNoteOff())
-        tsf_channel_note_off (f, channel, m.getNoteNumber());
-    else if (m.isAllSoundOff())
-        tsf_channel_sounds_off_all (f, channel);
-    else if (m.isAllNotesOff())
-        tsf_channel_note_off_all (f, channel);
-    else if (m.isPitchWheel())
-        tsf_channel_set_pitchwheel (f, channel, m.getPitchWheelValue());
-    else if (m.isController())
-    {
-        // Bank select is left out: which preset plays is the model's to say,
-        // and a stray CC 0 from a keyboard would otherwise switch it under
-        // the user without the generator window knowing. Program changes are
-        // ignored for the same reason.
-        const int cc = m.getControllerNumber();
-
-        if (cc != 0 && cc != 32)
-            tsf_channel_midi_control (f, channel, cc, m.getControllerValue());
-    }
-}
-
-void SoundFontKernel::renderSegment (float* const* channels, int numChannels, int start, int numSamples) noexcept
-{
-    while (numSamples > 0)
-    {
-        const int chunk = juce::jmin (numSamples, scratchSamples);
-
-        // Left in the first `chunk` floats, right in the next `chunk`.
-        tsf_render_float (playing, scratch.get(), chunk, 0);
-
-        juce::FloatVectorOperations::copy (channels[0] + start, scratch.get(), chunk);
-
-        if (numChannels > 1)
-            juce::FloatVectorOperations::copy (channels[1] + start, scratch.get() + chunk, chunk);
-        else
-            juce::FloatVectorOperations::add (channels[0] + start, scratch.get() + chunk, chunk);
-
-        start += chunk;
-        numSamples -= chunk;
-    }
-}
-
-void SoundFontKernel::process (const kernels::ProcessBlock& block) noexcept
-{
-    for (int c = 0; c < block.numChannels; ++c)
-        juce::FloatVectorOperations::clear (block.channels[c], block.numSamples);
-
-    if (block.numChannels <= 0)
-        return;
-
-    // A new font or preset from the message thread. The same font changes
-    // only the channel's preset, and what sounds goes on; another font
-    // plays from the copy that came with it, at this kernel's rate (neither
-    // call allocates). The source let go of here is not the last copy: the
-    // exchange keeps it until nobody else holds one.
-    if (const auto& latest = shared.source.pickUpShared();
-        latest != nullptr && (source == nullptr || latest->serial > source->serial))
-    {
-        if (source != nullptr && latest->font != nullptr && latest->font == source->font && playing != nullptr)
-        {
-            tsf_channel_set_bank_preset (playing, channel, latest->bank, latest->program);
-        }
-        else
-        {
-            playing = latest->synth;
-
-            if (playing != nullptr)
-                tsf_set_output (playing, TSF_STEREO_UNWEAVED, juce::roundToInt (sampleRate), outputGainDb);
-        }
-
-        source = latest;
-    }
-
-    if (playing == nullptr || scratchSamples == 0)
-        return;
-
-    if (block.allNotesOff)
-        tsf_channel_sounds_off_all (playing, channel);
-
-    // Up to each event, then the event, so a note lands on its own sample
-    // rather than at the head of the block. Timestamps are seconds from the
-    // start of the block.
-    int pos = 0;
-
-    for (const auto& m : block.midi)
-    {
-        const int at = juce::jlimit (0, block.numSamples, juce::roundToInt (m.getTimeStamp() * sampleRate));
-
-        if (at > pos)
-        {
-            renderSegment (block.channels, block.numChannels, pos, at - pos);
-            pos = at;
-        }
-
-        handleMidi (m);
-    }
-
-    if (pos < block.numSamples)
-        renderSegment (block.channels, block.numChannels, pos, block.numSamples - pos);
-}
 
 } // namespace carve::plugins::soundfont

@@ -7,14 +7,6 @@ namespace carve::kernels::multiband
 
 namespace
 {
-    // As the insert Compressor's (kernels/compressor).
-    constexpr float kneeDb = 4.0f;
-
-    float coefficient (float ms, double sampleRate) noexcept
-    {
-        return (float) std::exp (-1.0 / (juce::jmax (0.01, (double) ms) * 0.001 * sampleRate));
-    }
-
     juce::String ratioText (float v)  { return juce::String (v, v < 10.0f ? 2 : 1) + " : 1"; }
 
     juce::String msText (float v)  { return juce::String (v, 1) + " ms"; }
@@ -91,98 +83,5 @@ namespace
 const layout::EditorLayout MultibandCompressor::editorLayout {
     .pluginType = info.xmlTypeName, .helpPage = "multiband-compressor", .parameters = parameters, .items = multibandCompressorItems
 };
-
-void MultibandCompressor::prepare (const ProcessSpec& spec)
-{
-    sampleRate = spec.sampleRate;
-    publishMeters (shared, std::array<float, numBands> {});
-}
-
-void MultibandCompressor::process (const ProcessBlock& block) noexcept
-{
-    const auto numAudio = juce::jmin (maxChannels, block.numChannels);
-    if (numAudio < 1)
-        return;
-
-    const auto* trigger = shared.useSidechain.load (std::memory_order_relaxed) && block.numChannels > 2
-                              ? block.channels[2] : nullptr;
-    const auto listenTo = shared.listenTo.load (std::memory_order_relaxed);
-
-    const auto p = block.parameters;
-    const auto split = corners.next (p[lowMidHz], p[midHighHz], block.numSamples, sampleRate);
-    const auto sidechainGain = dbToGain (p[sidechainDb]);
-    const auto sidechainPower = sidechainGain * sidechainGain;
-    const auto output = dbToGain (p[outputDb]);
-
-    struct Band
-    {
-        float threshold, slope, rise, fall, gain, kneePower;
-        bool hearsSidechain, heard, dry;
-        float most;
-    };
-    Band bands[numBands];
-    for (int i = 0; i < numBands; ++i)
-    {
-        const auto value = [&p, i] (BandParameter which) { return p[(size_t) parameterOf (i, which)]; };
-        auto& b = bands[i];
-        b.threshold = value (thresholdDb);
-        b.slope = 1.0f - 1.0f / juce::jmax (1.0f, value (ratio));   // dB off per dB over
-        b.rise = coefficient (value (attackMs), sampleRate);
-        b.fall = coefficient (value (releaseMs), sampleRate);
-        b.gain = dbToGain (value (gainDb));
-        // Where the knee begins: under it nothing is taken off, and most of
-        // the time that saves the log and the power a gain costs.
-        b.kneePower = std::pow (10.0f, (b.threshold - 0.5f * kneeDb) * 0.1f);
-        b.hearsSidechain = trigger != nullptr && value (sidechainOn) >= 0.5f;
-        b.heard = listenTo <= 0 || (listenTo - 1) % numBands == i;
-        b.dry = listenTo > numBands;
-        b.most = 0.0f;
-    }
-
-    for (int i = 0; i < block.numSamples; ++i)
-    {
-        std::array<double, numBands> split1 {}, split2 {};
-        split1 = splitters[0].split (split, (double) block.channels[0][i]);
-        if (numAudio > 1)
-            split2 = splitters[1].split (split, (double) block.channels[1][i]);
-
-        const auto triggerPower = trigger != nullptr ? trigger[i] * trigger[i] * sidechainPower : 0.0f;
-        double left = 0.0, right = 0.0;
-
-        for (int k = 0; k < numBands; ++k)
-        {
-            auto& b = bands[k];
-            const auto l = (float) split1[(size_t) k], r = (float) split2[(size_t) k];
-
-            // Stereo-linked: one detector for both sides.
-            const auto power = b.hearsSidechain ? triggerPower : juce::jmax (l * l, r * r);
-            auto& mean = meanSquare[k];
-            mean = power + (power > mean ? b.rise : b.fall) * (mean - power);
-
-            auto gain = 1.0f;
-            if (mean > b.kneePower)
-            {
-                const auto over = 10.0f * std::log10 (mean) - b.threshold;
-                const auto intoKnee = over + 0.5f * kneeDb;
-                const auto reduction = over >= 0.5f * kneeDb ? b.slope * over
-                                                             : b.slope * (intoKnee * intoKnee) / (2.0f * kneeDb);
-                b.most = juce::jmax (b.most, reduction);
-                gain = dbToGain (-reduction);
-            }
-
-            if (! b.heard)
-                continue;
-            const auto applied = (double) (b.dry ? 1.0f : gain * b.gain);
-            left += split1[(size_t) k] * applied;
-            right += split2[(size_t) k] * applied;
-        }
-
-        block.channels[0][i] = (float) (left * (double) output);
-        if (numAudio > 1)
-            block.channels[1][i] = (float) (right * (double) output);
-    }
-
-    publishMeters (shared, std::array<float, numBands> { -bands[0].most, -bands[1].most, -bands[2].most });
-}
 
 } // namespace carve::kernels::multiband

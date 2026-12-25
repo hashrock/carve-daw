@@ -17,8 +17,8 @@
 namespace carve::plugins
 {
 
-// The Modelled Voice's sound: the physically modelled voice of
-// src/voice/VocalModel.h, run live, a sample at a time. What it sings comes
+// The Modelled Voice's sound: carve-core's physically modelled voice
+// (VocalModelEngine), run live, a sample at a time. What it sings comes
 // two ways. A part's notes are planned ahead on the message thread
 // (VocalModelPlugin), each into a Plan under an id; a trigger in the clip -- a
 // SysEx carrying the id -- copies the plan into the voice's queue. Live keys
@@ -32,8 +32,7 @@ namespace carve::plugins
 // carve-core plays the Modelled Voice natively with its own port of this
 // kernel (carve-core/src/instruments/vocal_model/kernel.rs, and score.rs for
 // the live keys' planning), reading the same Shared through nativeTable. This
-// one is what the host's path plays (CARVE_HOSTED_INSTRUMENTS=1) and what
-// `carve-render --check-rust-ports` holds the port against.
+// one is what the host's path plays (CARVE_HOSTED_INSTRUMENTS=1).
 class VocalModelKernel
 {
 public:
@@ -158,10 +157,6 @@ public:
 
     explicit VocalModelKernel (Shared& s) : shared (s) {}
 
-    // `backend`: what renders the voice -- the port the app plays, or the C++
-    // original `carve-render --check-rust-ports` compares it with.
-    VocalModelKernel (Shared& s, VocalModelEngine::Backend b) : shared (s), backend (b) {}
-
     void prepare (const kernels::ProcessSpec&);
     void process (const kernels::ProcessBlock&) noexcept;
 
@@ -177,7 +172,6 @@ private:
     void halt();
 
     double sampleRate = 44100.0;
-    VocalModelEngine::Backend backend = VocalModelEngine::defaultBackend;
     std::unique_ptr<VocalModelEngine> synth;
 
     struct Applied

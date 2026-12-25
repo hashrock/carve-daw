@@ -9,7 +9,7 @@
 //! - settings.rs: a song's JSON to the synth's settings
 //! - port.rs: carve-daw's WavetableKernel, played natively (native.rs)
 //!
-//! Matches the C++ sample for sample: see reference/wavetable/.
+//! A port of what was the C++ synth, sample for sample when it was made.
 
 pub mod engine;
 pub mod fft;

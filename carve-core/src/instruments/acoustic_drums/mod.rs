@@ -12,10 +12,9 @@
 //! MIDI in `Context::midi`. The drums' own knobs (seven per pad) are not
 //! parameters but plain properties of the plugin; they come in
 //! `Context::inputs`, with the compressor's switch after them. What the
-//! editor reads goes back through `meters`. The arithmetic is the C++'s, in
-//! the same order and the same precision, so `carve-render --check-rust-ports`
-//! finds the two equal to the bit (the C++ is compiled without fused
-//! multiply-add).
+//! editor reads goes back through `meters`. The arithmetic keeps
+//! the order and the precision of the C++ it was ported from: songs were made
+//! with that sound.
 
 pub mod decoder;
 

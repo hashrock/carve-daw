@@ -1,11 +1,9 @@
 //! The Wavetable synth's sound: oscillators (with warps and unison), sub and
 //! noise, filter, envelopes, LFOs and the modulation matrix, voices with
-//! polyphony / mono / legato / glide. Port of the second half of carve-daw's
-//! src/kernels/wavetable/WavetableDsp.cpp (`Synth`).
+//! polyphony / mono / legato / glide.
 //!
-//! Kept to the C++'s float types and order of operations, so that with the
-//! C++ compiled without FMA contraction the two render the same bits. Where
-//! the C++ relies on `std::max` / `jlimit` semantics, util.rs has them.
+//! Kept to the float types and order of operations of the C++ it was ported
+//! from: songs were made with that sound. Where the C++ relied on `std::max` / `jlimit` semantics, util.rs has them.
 
 use std::sync::Arc;
 

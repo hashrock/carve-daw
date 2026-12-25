@@ -5,18 +5,6 @@ namespace carve::kernels::compressor
 
 namespace
 {
-    // Around the threshold the ratio comes in over this many dB rather than
-    // at once.
-    constexpr float kneeDb = 4.0f;
-
-    // Below this the detector hears silence.
-    constexpr float floorPower = 1.0e-12f;
-
-    float coefficient (float ms, double sampleRate) noexcept
-    {
-        return (float) std::exp (-1.0 / (juce::jmax (0.01, (double) ms) * 0.001 * sampleRate));
-    }
-
     juce::String dbText (float db)  { return juce::String (db, 1) + " dB"; }
 
     float dbValue (const juce::String& s)  { return s.getFloatValue(); }
@@ -68,67 +56,5 @@ namespace
 const layout::EditorLayout Compressor::editorLayout {
     .pluginType = info.xmlTypeName, .helpPage = "compressor", .parameters = parameters, .items = compressorItems
 };
-
-void Compressor::prepare (const ProcessSpec& spec)
-{
-    sampleRate = spec.sampleRate;
-    shared.reductionDb.store (0.0f, std::memory_order_relaxed);
-}
-
-void Compressor::process (const ProcessBlock& block) noexcept
-{
-    const auto numAudio = juce::jmin (2, block.numChannels);
-    if (numAudio < 1)
-        return;
-
-    const auto* trigger = shared.useSidechain.load (std::memory_order_relaxed) && block.numChannels > 2
-                              ? block.channels[2] : nullptr;
-
-    const auto thresholdDb = gainToDb (juce::jlimit (0.01f, 1.0f, block.parameters[threshold]));
-    const auto slope = 1.0f - juce::jlimit (0.0f, 0.95f, block.parameters[ratio]);   // dB off per dB over
-    const auto rise = coefficient (block.parameters[attack], sampleRate);
-    const auto fall = coefficient (block.parameters[release], sampleRate);
-    const auto makeup = dbToGain (block.parameters[outputGain]);
-    const auto detectorPower = juce::square (dbToGain (block.parameters[detectorGain]));
-
-    float most = 0.0f;
-
-    for (int i = 0; i < block.numSamples; ++i)
-    {
-        float power = 0.0f;
-
-        if (trigger != nullptr)
-        {
-            power = trigger[i] * trigger[i];
-        }
-        else
-        {
-            for (int channel = 0; channel < numAudio; ++channel)
-                power = juce::jmax (power, block.channels[channel][i] * block.channels[channel][i]);
-        }
-
-        power *= detectorPower;
-        const auto k = power > meanSquare ? rise : fall;
-        meanSquare = power + k * (meanSquare - power);
-
-        // The gain computer, with the knee: none below it, the full slope
-        // above it, a parabola joining the two across it.
-        const auto over = 10.0f * std::log10 (juce::jmax (floorPower, meanSquare)) - thresholdDb;
-        float reduction = 0.0f;
-
-        if (over >= 0.5f * kneeDb)
-            reduction = slope * over;
-        else if (over > -0.5f * kneeDb)
-            reduction = slope * juce::square (over + 0.5f * kneeDb) / (2.0f * kneeDb);
-
-        most = juce::jmax (most, reduction);
-        const auto gain = dbToGain (-reduction) * makeup;
-
-        for (int channel = 0; channel < numAudio; ++channel)
-            block.channels[channel][i] *= gain;
-    }
-
-    shared.reductionDb.store (-most, std::memory_order_relaxed);
-}
 
 } // namespace carve::kernels::compressor

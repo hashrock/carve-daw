@@ -1,4 +1,5 @@
-// Slate and the sampler (src/kernels/slate, src/kernels/sampler), as kernels:
+// Slate and the sampler (src/kernels/slate, src/kernels/sampler), as the
+// kernels the app plays (kernels::Ported, carve-core's sound):
 // offline and deterministic, so checked here rather than through the engine.
 // The 4OSC patches they took over from are checked moving across too
 // (model/LegacyInstruments), and so are Modelled Drums kits.
@@ -8,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "kernels/plugin/RustPort.h"
 #include "kernels/sampler/Sampler.h"
 #include "kernels/slate/Slate.h"
 #include "model/LegacyInstruments.h"
@@ -75,7 +77,7 @@ namespace
 TEST_CASE ("Slate sounds while a note is held and goes quiet after it", "[slate]")
 {
     using S = kernels::slate::Slate;
-    kernels::Instance<S> slate;
+    kernels::Instance<kernels::Ported<S>> slate;
     slate.prepare ({ rate, blockSize });
 
     auto p = defaults<S>();
@@ -101,7 +103,7 @@ TEST_CASE ("Slate's unison stack is as loud as one voice", "[slate]")
     p[S::ampAttack] = 0.001f;
     p[S::ampSustain] = 100.0f;
 
-    kernels::Instance<S> one, seven;
+    kernels::Instance<kernels::Ported<S>> one, seven;
     one.prepare ({ rate, blockSize });
     seven.prepare ({ rate, blockSize });
 
@@ -126,7 +128,7 @@ TEST_CASE ("Slate's unison stack is as loud as one voice", "[slate]")
 TEST_CASE ("mono Slate goes back to the key still held", "[slate]")
 {
     using S = kernels::slate::Slate;
-    kernels::Instance<S> slate;
+    kernels::Instance<kernels::Ported<S>> slate;
     slate.prepare ({ rate, blockSize });
 
     auto p = defaults<S>();
@@ -147,8 +149,8 @@ TEST_CASE ("mono Slate goes back to the key still held", "[slate]")
     CHECK (peak (out, 50 * blockSize) == 0.0f);
 }
 
-// Every combination of modes, orders and the pedal is tried on the Rust port,
-// which --check-rust-ports holds to this kernel (carve-core's slate.rs).
+// Every combination of modes, orders and the pedal is tried in carve-core's
+// slate.rs.
 TEST_CASE ("a chord held while Slate's voice mode is turned ends with its keys", "[slate]")
 {
     using S = kernels::slate::Slate;
@@ -158,7 +160,7 @@ TEST_CASE ("a chord held while Slate's voice mode is turned ends with its keys",
             for (const bool pedal : { false, true })
             {
                 CAPTURE (from, to, pedal);
-                kernels::Instance<S> slate;
+                kernels::Instance<kernels::Ported<S>> slate;
                 slate.prepare ({ rate, blockSize });
 
                 auto p = defaults<S>();
@@ -189,7 +191,7 @@ TEST_CASE ("a chord held while Slate's voice mode is turned ends with its keys",
 TEST_CASE ("the sampler plays a published sound at its root and repitched", "[sampler]")
 {
     using K = kernels::sampler::Sampler;
-    kernels::Instance<K> sampler;
+    kernels::Instance<kernels::Ported<K>> sampler;
     sampler.prepare ({ rate, blockSize });
 
     auto audio = std::make_shared<kernels::sampler::AudioData>();

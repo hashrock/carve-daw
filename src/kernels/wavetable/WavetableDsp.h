@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -9,92 +8,53 @@
 
 #include <juce_core/juce_core.h>
 
-// The Wavetable synth's sound, free of the engine so the tests can render it
-// on their own: tables, oscillators, filter, envelopes, LFOs and the
-// modulation matrix. WavetableParams.h says what its state is and
-// WavetableEngine.h drives it from MIDI; carve-core hosts that as a
-// plugins::CorePlugin.
+// The Wavetable synth as the app describes it: a table to draw, the factory
+// tables' names, audio cut into a table's frames, and the synth's settings.
+// WavetableParams.h says what its state is. The sound is carve-core's
+// (carve-core/src/instruments/wavetable; rust::Engine in
+// RustWavetableEngine.h plays it), and the settings, the enums' numbers
+// among them, are laid out as it takes them (carve_wavetable.h).
 //
-// A table is up to 256 single-cycle frames of 2048 samples. Each frame is kept
-// as a ladder of band-limited copies, an octave apart (512 harmonics, 256,
-// ... 1), and an oscillator reads the copy whose top harmonic stays below
-// the alias limit at the pitch it is playing. Reading is cubic, and the
-// position between two frames is a crossfade, so a sweep through the table is
-// smooth. The limit lets harmonics past Nyquist only as far as they fold back
-// above 18 kHz: a little more top end than a strict cut, and nothing audible
-// folds into the band.
+// A table is up to 256 single-cycle frames of 2048 samples.
 namespace carve::kernels::wt
 {
 
 constexpr int frameSize = 2048;
-constexpr int numLevels = 10;     // level k keeps harmonics 1 .. (512 >> k)
 constexpr int maxFrames = 256;
 constexpr int maxUnison = 16;
 constexpr int maxPolyphony = 16;
 constexpr int numModSlots = 8;
 
 //==============================================================================
-class Table
+// A table's frames, kept by carve-core and shown here for the editor to draw.
+struct Table
 {
-public:
-    // `frames` holds numFrames * frameSize samples. DC is removed and the
-    // whole table is scaled to a peak of 1 (one gain for every frame, so a
-    // quiet frame stays quiet).
-    static std::shared_ptr<const Table> build (const juce::String& name, const std::vector<float>& frames);
-
-    // A table that only shows frames kept by `owner`, which it holds on to:
-    // name, numFrames and raw, and no band-limited copies, so nothing can
-    // play it. What the editor draws when the synth's own tables live
-    // elsewhere (carve-core's), so a table is
-    // not built and kept twice.
+    // Shows frames kept by `owner`, which it holds on to.
     static std::shared_ptr<const Table> view (const juce::String& name, int numFrames, const float* frames,
                                               std::shared_ptr<const void> owner);
 
-    Table() = default;
-    Table (const Table&) = delete;              // raw may point into ownedRaw
-    Table& operator= (const Table&) = delete;
-
     juce::String name;
     int numFrames = 0;
-
-    // The frames as they were given, normalised: for drawing and saving.
-    // The table's own, or a view's borrowed ones.
-    std::span<const float> raw;
-
-    bool canPlay() const noexcept  { return ! mips.empty(); }
-
-    // One band-limited copy of a frame. Readable from index -1 to frameSize + 2.
-    const float* get (int frame, int level) const noexcept
-    {
-        return mips.data() + ((size_t) frame * numLevels + (size_t) level) * stride + 1;
-    }
-
-    static constexpr int stride = frameSize + 4;
-
-private:
-    std::vector<float> ownedRaw, mips;
+    std::span<const float> raw;   // numFrames * frameSize samples, normalised
     std::shared_ptr<const void> owner;
 };
 
-// The level to read at, for a phase increment in cycles per sample.
-int levelForIncrement (double increment, double sampleRate) noexcept;
-
 //==============================================================================
-// The factory tables: computed, so they cost nothing to ship. Built on first
-// use and shared between every synth that has one selected.
+// The factory tables, by number: a song refers to one so.
 int getNumFactoryTables();
 juce::String getFactoryTableName (int index);
 juce::String getFactoryTableCategory (int index);
-std::shared_ptr<const Table> getFactoryTable (int index);
-
-// The sub oscillator's: sine, triangle, saw, square, one frame each.
-std::shared_ptr<const Table> getBasicShapes();
 
 // An imported sound as frames: a run of single cycles (Serum's 2048, or the
 // 256 of WaveEdit and the like, found by where the cycles join up), or one
 // cycle of any length, resampled. At most maxFrames come back, evenly
 // picked from a longer run.
 std::vector<float> framesFromAudio (const float* samples, int length);
+
+// DC off each frame and the whole table scaled to a peak of 1 (one gain for
+// every frame, so a quiet frame stays quiet), as carve-core plays it: how an
+// imported table is saved. One to maxFrames frames come back.
+std::vector<float> normaliseFrames (std::vector<float> frames);
 
 //==============================================================================
 enum class Warp { off, sync, bend, pwm, mirror, fm, feedback, fold };
@@ -187,67 +147,6 @@ struct Settings
     float bendRange = 2.0f;    // semitones
     float velocity = 0.5f;     // how much velocity changes the level, 0..1
     float volume = 0.5f;       // linear, applied by the plugin
-};
-
-//==============================================================================
-// Not thread-safe: one audio thread drives it. Tables are borrowed; whoever
-// sets them keeps them alive until the next call that replaces them.
-class Synth
-{
-public:
-    Synth();
-    ~Synth();
-
-    void prepare (double sampleRate);
-
-    void setTables (const Table* a, const Table* b) noexcept
-    {
-        // A view (Table::view) has frames to draw but nothing to play.
-        jassert ((a == nullptr || a->canPlay()) && (b == nullptr || b->canPlay()));
-        tables = { a, b };
-    }
-    void setSettings (const Settings&) noexcept;
-
-    void noteOn (int note, float velocity);
-    void noteOff (int note);
-    void allNotesOff();
-    void setPitchBend (float minusOneToOne) noexcept   { pitchBend = minusOneToOne; }
-    void setModWheel (float zeroToOne) noexcept        { modWheel = zeroToOne; }
-
-    // Adds to both outputs.
-    void process (float* left, float* right, int numSamples);
-
-    int getVoiceCount() const noexcept  { return voiceCount.load (std::memory_order_relaxed); }
-
-    // Where the newest sounding note reads each table, after modulation; -1
-    // with nothing sounding. Any thread.
-    float getLivePosition (int osc) const noexcept  { return livePosition[(size_t) (osc & 1)].load (std::memory_order_relaxed); }
-
-    struct Voice;
-
-private:
-    Voice* startVoice (int note, float velocity);
-    void keepNewest() noexcept;
-    void renderVoice (Voice&, float* left, float* right, int numSamples);
-
-    double sampleRate = 44100.0;
-    Settings settings;
-    std::array<const Table*, 2> tables { nullptr, nullptr };
-    std::shared_ptr<const Table> basicShapes;
-
-    std::vector<std::unique_ptr<Voice>> voices;
-    // In the order pressed: what mono goes back to. Kept with many voices
-    // too, for a turn of Polyphony with keys down.
-    std::vector<int> heldNotes;
-    std::uint64_t noteCounter = 0;
-    static constexpr std::uint32_t randomSeed = 0x9e3779b9u;
-    std::uint32_t randomState = randomSeed;
-    float lastPitch = -1.0f;
-    float pitchBend = 0.0f, modWheel = 0.0f;
-    std::array<double, 2> freeLfoPhase { 0.0, 0.0 };
-
-    std::atomic<int> voiceCount { 0 };
-    std::array<std::atomic<float>, 2> livePosition;
 };
 
 } // namespace carve::kernels::wt

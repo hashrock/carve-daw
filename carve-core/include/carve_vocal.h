@@ -62,8 +62,8 @@ double carve_vocal_measured_hz (const CarveVocal*);
 
 // The live keys' planning (carve-core/src/instruments/vocal_model/score.rs,
 // VocalScore.cpp's planNote, planRelease, leadTime and pressureFor), for
-// `carve-render --check-rust-ports` to hold against the app's own. Plain
-// functions of their arguments: no allocation.
+// tests/VocalPlannerTests.cpp to hold against the app's own, which plans a
+// pattern's notes. Plain functions of their arguments: no allocation.
 
 // One mora of a lyric, as carve-daw's voice::vocal::Mora (VocalScore.h)
 // lays it out: sixteen bytes, the bools 0 or 1.

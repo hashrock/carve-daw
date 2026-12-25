@@ -104,7 +104,7 @@ private:
 // table, and the Shared the sync keeps for the plugin's model id (meters,
 // keys held, a string's motion), which the target holds while it lives.
 // With no model id (the playground) the Shared is the target's own.
-template <kernels::PluginKernel K>
+template <kernels::KernelDescription K>
 class KernelTarget : public PluginTarget
 {
 public:

@@ -69,13 +69,6 @@ public:
         std::vector<std::shared_ptr<const TriggerList>> retained;
     };
 
-    // Starts with the triggers already handed over: made off the audio
-    // thread, where taking the lock is no trouble.
-    explicit Ducker (Shared&);
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
     // How long before the block's end the last kick note was, for the
     // window; negative when there was none or the transport was stopped.
     static double secondsSinceTrigger (const Shared::TriggerList* triggers, const ProcessBlock&, double sampleRate) noexcept;
@@ -84,8 +77,7 @@ public:
     // it: the gain, into the window's dot, and the time since the last kick,
     // for its playhead on the curve -- the window's only way to hear of
     // either when carve-core plays the Ducker natively. (Through the port,
-    // PortBridge::after stores the time again afterwards, as a double.) Read
-    // back for --check-rust-ports.
+    // PortBridge::after stores the time again afterwards, as a double.)
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         if (! meters.empty())
@@ -94,14 +86,9 @@ public:
             s.sinceTrigger.store (meters[1], std::memory_order_relaxed);
     }
 
-    static std::array<double, 2> meterValues (const Shared& s) noexcept
-    {
-        return { s.currentGain.load (std::memory_order_relaxed), s.sinceTrigger.load (std::memory_order_relaxed) };
-    }
-
     // The kick notes in as events, pairs of a time and the seconds a beat
     // lasts (Trigger's two doubles); and how long ago the last one was, which
-    // the C++ side works out from them as process() does.
+    // the C++ side works out from them.
     struct PortBridge
     {
         static constexpr size_t numInputs = 0;
@@ -128,11 +115,6 @@ public:
         std::shared_ptr<const Shared::TriggerList> live;   // audio thread only
         double sampleRate = 44100.0;
     };
-
-private:
-    Shared& shared;
-    std::shared_ptr<const Shared::TriggerList> live;   // audio thread only
-    Processor processor;
 };
 
 } // namespace carve::kernels::ducker

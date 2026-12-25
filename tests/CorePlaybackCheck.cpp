@@ -33,7 +33,7 @@
 #include "sync/SongPlugins.h"
 #include "sync/TempoMap.h"
 #include "ManualAudioDevice.h"
-#include "NativeEffectsCheck.h"
+#include "InstrumentStressSong.h"
 
 namespace carve::test
 {
@@ -1006,7 +1006,7 @@ namespace
     // knobs and switches turned (and a sampler's sound, a pad's keys, an
     // SF2 preset, the breaks' loops and the singers' lyrics changed, the
     // UTAU singer's notes synthesised as it plays, the modelled singers'
-    // planned anew and their live lyric replaced), all sound as the host's kernels did, to the bit;
+    // planned anew and their live lyric replaced), all sound;
     // the knobs are heard from their block on; the windows' meters move; and
     // a drum kit's pads light.
     int checkNativeInstruments (ManualAudioDevices& rig)
@@ -1020,7 +1020,7 @@ namespace
         std::cout << "The native instruments while they play\n";
 
         using G = model::Generator;
-        const auto song = buildNativeInstrumentsStressSong();
+        const auto song = buildInstrumentStressSong();
         const int blocks = (int) std::ceil (6.0 * sampleRate / blockSize);
         const int turnAt = 140;
         const auto idOf = [&song] (const char* type) { return generatorOf (song, type).getId(); };
@@ -1112,24 +1112,14 @@ namespace
             };
         };
 
-        auto pass = [&] (bool native, bool knobs)
-        {
-            plugins::setNativeInstruments (native);
-            auto out = play (rig, song, blocks, driven (knobs), true, true, true);
-            plugins::setNativeInstruments (true);
-            return out;
-        };
-        const auto native = pass (true, true);
-        const auto hosted = pass (false, true);
-        const auto untouched = pass (true, false);
+        const auto turned = play (rig, song, blocks, driven (true), true, true, true);
+        const auto untouched = play (rig, song, blocks, driven (false), true, true, true);
         const int length = blocks * blockSize;
-        const auto apart = largestDifference (native.audio, hosted.audio, 0, length);
-        const auto peak = native.audio.getMagnitude (0, length);
-        check ("played natively, they sound as the host's kernels (" + juce::String (toDb (apart), 1) + " dBFS apart; peak "
-                   + juce::String (toDb (peak), 1) + " dBFS, " + juce::String (native.reloads) + " reloads)",
-               native.error.isEmpty() && hosted.error.isEmpty() && apart == 0.0f && peak > 1.0e-3f);
-        const auto before = largestDifference (native.audio, untouched.audio, 0, turnAt * blockSize);
-        const auto after = largestDifference (native.audio, untouched.audio, turnAt * blockSize, length);
+        const auto peak = turned.audio.getMagnitude (0, length);
+        check ("they sound (peak " + juce::String (toDb (peak), 1) + " dBFS, " + juce::String (turned.reloads) + " reloads)",
+               turned.error.isEmpty() && peak > 1.0e-3f);
+        const auto before = largestDifference (turned.audio, untouched.audio, 0, turnAt * blockSize);
+        const auto after = largestDifference (turned.audio, untouched.audio, turnAt * blockSize, length);
         check ("knobs and switches turned while they play are heard from there on (" + juce::String (toDb (after), 1)
                    + " dBFS apart after, " + juce::String (toDb (before), 1) + " before)",
                untouched.error.isEmpty() && before == 0.0f && after > 1.0e-3f);
@@ -1238,7 +1228,7 @@ namespace
         std::cout << "The sound reset with notes stuck\n";
 
         using G = model::Generator;
-        auto all = buildNativeInstrumentsStressSong (false);
+        auto all = buildInstrumentStressSong (false);
         const auto synth = appleUnit ("Synths/aumu,dls ,appl");
         const auto reverb = appleUnit ("Effects/aufx,mrev,appl");
         auto addHosted = [&] (const char* name, const char* type, bool withReverb)
@@ -1388,14 +1378,6 @@ int runResetSoundCheck()
 {
     ManualAudioDevices rig (sampleRate, blockSize);
     const int failures = checkResetSound (rig);
-    std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
-    return failures;
-}
-
-int runNativeInstrumentsPlaybackCheck()
-{
-    ManualAudioDevices rig (sampleRate, blockSize);
-    const int failures = checkNativeInstruments (rig);
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }

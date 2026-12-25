@@ -11,14 +11,10 @@
 
 #include "WavetableDsp.h"
 
-// The Wavetable synth from carve-core (Rust, carve-core/), with the
-// interface of wt::Engine: what WavetableKernel plays. carve-core's port is
-// bit-exact with the C++ built without FMA contraction (its
-// reference/wavetable/).
-//
-// The parameters, state, presets and editor stay the C++ kernel's; only the
-// sound comes from Rust. The plugin turns the state into wt::Settings as
-// before, and this hands them over as a plain struct.
+// The Wavetable synth from carve-core (Rust, carve-core/): what
+// WavetableKernel plays. The parameters, state, presets and editor are the
+// C++ kernel's; only the sound comes from Rust. The plugin turns the state
+// into wt::Settings, and this hands them over as a plain struct.
 namespace carve::kernels::wt::rust
 {
 
@@ -27,8 +23,8 @@ namespace carve::kernels::wt::rust
 // (kernels::Exchange sees to it).
 using RustTable = CarveWtTable;
 
-// The table the state says the osc plays, built by carve-core from the same
-// source the C++ loadTable uses (the imported frames, or the factory index),
+// The table the state says the osc plays, built by carve-core from the
+// imported frames or the factory index,
 // and a wt::Table viewing its frames for the editor to draw. Only carve-core
 // builds anything: the view borrows the frames and keeps the table alive.
 // Message thread: building a table takes a while.
@@ -69,7 +65,7 @@ public:
     // mixed into the left.
     void render (float* left, float* right, int numSamples) noexcept;
 
-    // Any thread: copies the audio thread keeps, as wt::Synth does, since
+    // Any thread: copies the audio thread keeps, since
     // carve-core's synth is not to be read while it renders.
     int getVoiceCount() const noexcept              { return voiceCount.load (std::memory_order_relaxed); }
     float getLivePosition (int osc) const noexcept  { return livePosition[(size_t) (osc & 1)].load (std::memory_order_relaxed); }

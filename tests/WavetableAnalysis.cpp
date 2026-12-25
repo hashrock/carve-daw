@@ -8,7 +8,9 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "kernels/wavetable/RustWavetableEngine.h"
 #include "kernels/wavetable/WavetableDsp.h"
+#include "kernels/wavetable/WavetableParams.h"
 
 namespace carve::test
 {
@@ -20,6 +22,9 @@ namespace
     constexpr double fs = 48000.0;
     constexpr int note = 48;   // C3
     constexpr int numPoints = 65;
+    // What the oscillator keeps of a table at C3: the most of 512, 256... whose
+    // top stays under 30 kHz (carve-core's level_for_increment).
+    constexpr int harmonics = 128;
     const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0);
 
     // A-weighting, as a gain.
@@ -53,16 +58,17 @@ namespace
         juce::StringArray flags;
     };
 
-    // The waveform the oscillator reads at C3, Position p.
-    std::vector<float> frameAt (const wt::Table& table, int level, double p)
+    // The table at Position p, whole: measure() takes only the harmonics the
+    // oscillator reads at C3.
+    std::vector<float> frameAt (const wt::Table& table, double p)
     {
         const double x = p * (table.numFrames - 1);
         const int a = juce::jlimit (0, table.numFrames - 1, (int) x);
         const int b = std::min (a + 1, table.numFrames - 1);
         const auto t = (float) (x - a);
         std::vector<float> out ((size_t) wt::frameSize);
-        const float* fa = table.get (a, level);
-        const float* fb = table.get (b, level);
+        const float* fa = table.raw.data() + (size_t) a * wt::frameSize;
+        const float* fb = table.raw.data() + (size_t) b * wt::frameSize;
 
         for (int i = 0; i < wt::frameSize; ++i)
             out[(size_t) i] = fa[i] + (fb[i] - fa[i]) * t;
@@ -70,17 +76,7 @@ namespace
         return out;
     }
 
-    double rmsOf (const std::vector<float>& x)
-    {
-        double sum = 0.0;
-
-        for (auto v : x)
-            sum += (double) v * v;
-
-        return std::sqrt (sum / (double) x.size());
-    }
-
-    Point measure (const std::vector<float>& wave, int harmonics)
+    Point measure (const std::vector<float>& wave)
     {
         juce::dsp::FFT fft (11);
         std::vector<float> buffer (2 * (size_t) wt::frameSize, 0.0f);
@@ -102,10 +98,17 @@ namespace
             weighted += hp * std::pow (aWeight (h * f0), 2.0);
         }
 
-        p.rms = rmsOf (wave);
+        p.rms = std::sqrt (power);
         p.loudnessDb = toDb (weighted);
         p.brightness = power > 0.0 ? std::log2 (centroid / power) : 0.0;
         return p;
+    }
+
+    wt::rust::LoadedTable factoryTable (int index)
+    {
+        juce::ValueTree state ("PLUGIN");
+        state.setProperty (wt::ids::oscTable (0), index, nullptr);
+        return wt::rust::loadTable (state, 0);
     }
 
     Analysis analyse (int index)
@@ -117,13 +120,11 @@ namespace
         a.slug = juce::String (index + 1).paddedLeft ('0', 2) + "-"
                  + a.name.toLowerCase().replaceCharacters (" :&", "--n").retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789-");
 
-        const auto table = wt::getFactoryTable (index);
+        const auto table = factoryTable (index).view;
         a.frames = table->numFrames;
-        const int level = wt::levelForIncrement (f0 / fs, fs);
-        const int harmonics = 512 >> level;
 
         for (int i = 0; i < numPoints; ++i)
-            a.points.push_back (measure (frameAt (*table, level, (double) i / (numPoints - 1)), harmonics));
+            a.points.push_back (measure (frameAt (*table, (double) i / (numPoints - 1))));
 
         // The spectrum's change from one point to the next: the RMS of the
         // per-harmonic level change in dB, low harmonics counting more (1/h),
@@ -155,11 +156,11 @@ namespace
         // Crossfading two frames halfway: how far the level falls under theirs.
         for (int f = 0; f + 1 < table->numFrames; ++f)
         {
-            const auto fa = frameAt (*table, level, (double) f / (table->numFrames - 1));
-            const auto fb = frameAt (*table, level, (double) (f + 1) / (table->numFrames - 1));
-            const auto mid = frameAt (*table, level, (f + 0.5) / (table->numFrames - 1));
-            const double expected = 0.5 * (rmsOf (fa) + rmsOf (fb));
-            a.dips.push_back (expected > 1.0e-9 ? 20.0 * std::log10 (std::max (1.0e-9, rmsOf (mid)) / expected) : 0.0);
+            const auto fa = frameAt (*table, (double) f / (table->numFrames - 1));
+            const auto fb = frameAt (*table, (double) (f + 1) / (table->numFrames - 1));
+            const auto mid = frameAt (*table, (f + 0.5) / (table->numFrames - 1));
+            const double expected = 0.5 * (measure (fa).rms + measure (fb).rms);
+            a.dips.push_back (expected > 1.0e-9 ? 20.0 * std::log10 (std::max (1.0e-9, measure (mid).rms) / expected) : 0.0);
         }
 
         // Summaries.
@@ -276,24 +277,20 @@ namespace
 
     // Renders in small blocks, letting `update` move the settings before each.
     template <typename Update>
-    void render (wt::Synth& synth, std::vector<float>& l, std::vector<float>& r, Update&& update)
+    void render (wt::rust::Engine& synth, std::vector<float>& l, std::vector<float>& r, Update&& update)
     {
         constexpr int block = 64;
 
         for (int start = 0; start < (int) l.size(); start += block)
         {
             update (start);
-            synth.process (l.data() + start, r.data() + start, std::min (block, (int) l.size() - start));
+            synth.render (l.data() + start, r.data() + start, std::min (block, (int) l.size() - start));
         }
-
-        for (auto* channel : { &l, &r })
-            for (auto& x : *channel)
-                x *= 0.5f;   // the plugin's default volume
     }
 
-    bool renderSweep (const wt::Table& table, const juce::File& file)
+    bool renderSweep (const wt::rust::RustTable& table, const juce::File& file)
     {
-        wt::Synth synth;
+        wt::rust::Engine synth;
         synth.prepare (fs);
         synth.setTables (&table, nullptr);
         auto settings = plainSettings();
@@ -301,7 +298,7 @@ namespace
 
         const int length = (int) (8.6 * fs), sweep = (int) (7.5 * fs), release = (int) (8.0 * fs);
         std::vector<float> l ((size_t) length), r ((size_t) length);
-        synth.noteOn (note, 0.8f);
+        synth.handle (juce::MidiMessage::noteOn (1, note, 0.8f));
 
         render (synth, l, r, [&] (int at)
         {
@@ -309,15 +306,15 @@ namespace
             synth.setSettings (settings);
 
             if (at >= release && at < release + 64)
-                synth.noteOff (note);
+                synth.handle (juce::MidiMessage::noteOff (1, note));
         });
 
         return writeWav (file, l, r);
     }
 
-    bool renderVelocities (const wt::Table& table, const juce::File& file)
+    bool renderVelocities (const wt::rust::RustTable& table, const juce::File& file)
     {
-        wt::Synth synth;
+        wt::rust::Engine synth;
         synth.prepare (fs);
         synth.setTables (&table, nullptr);
         auto settings = plainSettings();
@@ -334,9 +331,9 @@ namespace
             const int i = at / hit, within = at % hit;
 
             if (i < 8 && within < 64)
-                synth.noteOn (note, (float) velocities[i] / 127.0f);
+                synth.handle (juce::MidiMessage::noteOn (1, note, (juce::uint8) velocities[i]));
             else if (i < 8 && within >= gate && within < gate + 64)
-                synth.noteOff (note);
+                synth.handle (juce::MidiMessage::noteOff (1, note));
         });
 
         return writeWav (file, l, r);
@@ -445,7 +442,7 @@ int runWavetableAnalysis (const juce::File& folder)
     for (int i = 0; i < wt::getNumFactoryTables(); ++i)
     {
         auto a = analyse (i);
-        const auto table = wt::getFactoryTable (i);
+        const auto table = factoryTable (i).synth;
 
         if (! renderSweep (*table, folder.getChildFile (a.slug + "-sweep.wav"))
              || ! renderVelocities (*table, folder.getChildFile (a.slug + "-velocity.wav")))

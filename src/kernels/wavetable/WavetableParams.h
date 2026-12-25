@@ -13,7 +13,7 @@
 // ranges and value text), the plain choices (tables, warp modes, filter type,
 // matrix routings...) and the imported tables, as a juce::ValueTree holds
 // them. The same tree is a song's plugin state, a factory preset, and what
-// the stand-alone host (src/devhost) loads and saves, so a sound made in one
+// the playground's (src/playground) shows, so a sound made in one
 // plays the same in the others.
 //
 // Free of the engine and of the GUI: carve-core reads it from the PLUGIN
@@ -125,12 +125,8 @@ Settings makeSettings (const ParamValues&, const Choices&, double bpm);
 // holding its frames, so the song does not depend on the file; otherwise the
 // osc plays a factory table by number.
 
-// The table the state says the osc plays.
-std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc);
-
-// The frames of the osc's imported table as the state keeps them (before
-// Table::build normalises them), or none if it plays a factory table. For a
-// synth that builds its own copy of the table (carve-core's).
+// The frames of the osc's imported table as the state keeps them, or none if
+// it plays a factory table. (rust::loadTable has carve-core build the table.)
 std::vector<float> loadImportedFrames (const juce::ValueTree& state, int osc);
 
 // The same frames as the 16-bit samples the state keeps them as (each frame

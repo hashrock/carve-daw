@@ -15,8 +15,8 @@ namespace carve::kernels::effects
 //
 // A band at 0 dB is left out of the signal path rather than run as a filter
 // that does nothing, so an EQ with nothing turned up passes its input through
-// to the bit. responseDb gives the curve the four bands make, from the same
-// coefficients process() runs, for the window's graph.
+// to the bit. responseDb gives the curve the four bands make, from the
+// formulas carve-core's equaliser.rs runs, for the window's graph.
 //
 // The ids, properties, ranges and defaults are the ones tracktion's EQ used,
 // so a song keeps its settings and its automation; the sound is our own.
@@ -83,8 +83,6 @@ public:
         std::atomic<float> bandReductionDb[numBands] { 0.0f, 0.0f, 0.0f, 0.0f };
     };
 
-    explicit Equaliser (Shared& s) : shared (s)  {}
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/effects/
     // equaliser.rs numbers them.
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
@@ -92,14 +90,6 @@ public:
         if (meters.size() >= (size_t) numBands)
             for (size_t band = 0; band < (size_t) numBands; ++band)
                 s.bandReductionDb[band].store (meters[band], std::memory_order_relaxed);
-    }
-
-    static std::array<float, numBands> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, numBands> values {};
-        for (size_t band = 0; band < (size_t) numBands; ++band)
-            values[band] = s.bandReductionDb[band].load (std::memory_order_relaxed);
-        return values;
     }
 
     struct PortBridge
@@ -117,9 +107,6 @@ public:
         Shared& shared;
     };
 
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
     // The four bands' gain at hz, in dB, for these parameter values.
     static float responseDb (std::span<const float> values, double sampleRate, float hz) noexcept;
 
@@ -131,29 +118,6 @@ public:
         float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
         bool active = false;
     };
-
-private:
-    void duck (int band, const ProcessBlock&, const float* trigger) noexcept;
-
-    Shared& shared;
-    double sampleRate = 44100.0;
-    std::array<float, 12> designedFor {};
-    bool designed = false;
-    Coefficients bands[numBands];
-    float z1[numBands][2] {}, z2[numBands][2] {};
-
-    // A band's ducking: the detector's filter, its envelope, the
-    // peak of the sound it is hearing and the lowest since, and the loudest
-    // there has lately been (powers),
-    // how far down the band is (dB, zero or more), and the filter that takes
-    // it there, a channel each.
-    struct Duck
-    {
-        bool running = false;
-        double heard1[2] {}, heard2[2] {}, envelope = 0.0, peak = 0.0, lowest = 0.0, loudest = 0.0, reduction = 0.0;
-        double s1[2] {}, s2[2] {};
-    };
-    Duck ducks[numBands];
 };
 
 } // namespace carve::kernels::effects

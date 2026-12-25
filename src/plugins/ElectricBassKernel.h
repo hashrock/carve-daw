@@ -93,13 +93,10 @@ public:
         std::atomic<std::uint32_t> noteCount { 0 };
     };
 
-    explicit ElectricBassKernel (Shared&);
-    ~ElectricBassKernel();
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/instruments/
     // electric_bass numbers them. Out: after a block with notes started, the
     // last one, its velocity and how many (none reported otherwise, and the
-    // Shared keeps what it had); read back for --check-rust-ports. In: the
+    // Shared keeps what it had). In: the
     // switches, as numbers.
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
@@ -109,12 +106,6 @@ public:
         s.lastNote.store ((int) meters[0], std::memory_order_relaxed);
         s.lastVelocity.store (meters[1], std::memory_order_relaxed);
         s.noteCount.fetch_add ((std::uint32_t) meters[2], std::memory_order_relaxed);
-    }
-
-    static std::array<float, 3> meterValues (const Shared& s) noexcept
-    {
-        return { (float) s.lastNote.load (std::memory_order_relaxed), s.lastVelocity.load (std::memory_order_relaxed),
-                 (float) s.noteCount.load (std::memory_order_relaxed) };
     }
 
     struct PortBridge
@@ -137,59 +128,6 @@ public:
 
         Shared& shared;
     };
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    struct PlayVoice;
-
-    // 0 none, else 1 + Technique: what a trigger asked of a note.
-    struct Mark { int technique = 0; double slideSeconds = 0.0; };   // technique 0: none
-
-    Technique getTechnique() const noexcept  { return (Technique) shared.technique.load (std::memory_order_relaxed); }
-    bool isMono() const noexcept             { return shared.mono.load (std::memory_order_relaxed); }
-    bool isFretless() const noexcept         { return shared.fretless.load (std::memory_order_relaxed); }
-    bass::Options makeOptions() const        { return makeOptions (params); }
-    double getTuneSemitones() const          { return params[tune] / 100.0; }
-
-    void noteOn (int note, float velocity, Mark);
-    void readTrigger (const juce::MidiMessage&, int samplePosition);
-    Mark takeTrigger (int note, int samplePosition);
-    void slideOff (const juce::MidiMessage&);
-    void noteOff (int note);
-    PlayVoice* pluck (int note, float velocity);
-    PlayVoice* legato (PlayVoice& from, int note, Technique, double slideSeconds = 0.0);
-    PlayVoice* allocate (std::initializer_list<const PlayVoice*> keep = {});
-    PlayVoice* sounding (PlayVoice*);
-    void crossfade (PlayVoice& from, PlayVoice& to, double seconds);
-    void release (PlayVoice&, double seconds);
-    void kill (PlayVoice&);
-    void killAll();
-    void render (float* out, int numSamples);
-
-    double sampleRate = 44100.0;
-    fx::BassAmp amp;
-
-    // Set for the block being processed.
-    std::span<const float> params;
-
-    std::vector<std::unique_ptr<PlayVoice>> voices;
-    bass::Spec spec;
-    PlayVoice* lead = nullptr;
-    std::array<int, 128> held {};      // held notes, oldest first
-
-    // Triggers waiting for their note-on, by note: the technique (0 none)
-    // and where it came, in samples from the start of this block (negative
-    // for an earlier block). A SysEx and its note-on share a timestamp, and
-    // which of the two comes first is not promised.
-    struct PendingTrigger { int technique = 0; int position = 0; double slideSeconds = 0.0; };
-    std::array<PendingTrigger, 128> triggers {};
-    int numHeld = 0;
-    std::uint64_t age = 0;
-    std::vector<float> scratch;
 };
 
 } // namespace carve::plugins

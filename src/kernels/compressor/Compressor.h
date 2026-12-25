@@ -43,20 +43,13 @@ public:
         std::atomic<float> reductionDb { 0.0f };
     };
 
-    explicit Compressor (Shared& s) : shared (s)  {}
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/effects/
     // compressor.rs numbers them: the reduction it reports into the meter,
-    // and read back for --check-rust-ports; the sidechain switch in.
+    // and the sidechain switch in.
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         if (! meters.empty())
             s.reductionDb.store (meters[0], std::memory_order_relaxed);
-    }
-
-    static std::array<float, 1> meterValues (const Shared& s) noexcept
-    {
-        return { s.reductionDb.load (std::memory_order_relaxed) };
     }
 
     struct PortBridge
@@ -76,14 +69,6 @@ public:
 
         Shared& shared;
     };
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;
-    double sampleRate = 44100.0;
-    float meanSquare = 0.0f;
 };
 
 } // namespace carve::kernels::compressor

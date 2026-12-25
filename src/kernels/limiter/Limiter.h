@@ -50,28 +50,15 @@ public:
         std::atomic<float> gainReductionDb { 0.0f };
     };
 
-    explicit Limiter (Shared&);
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-    double latencySamples() const noexcept  { return lookaheadSamples; }
-
     // For the port (kernels/plugin/RustPort.h): the reduction it reports, as
-    // carve-core/src/effects/limiter.rs numbers it, into the meter; and read
-    // back for --check-rust-ports.
+    // carve-core/src/effects/limiter.rs numbers it, into the meter.
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         if (! meters.empty())
             s.gainReductionDb.store (meters[0], std::memory_order_relaxed);
     }
 
-    static std::array<float, 1> meterValues (const Shared& s) noexcept
-    {
-        return { s.gainReductionDb.load (std::memory_order_relaxed) };
-    }
-
-    // A new kernel starts the meter at zero, as the constructor does.
+    // A new kernel starts the meter at zero.
     struct PortBridge
     {
         static constexpr size_t numInputs = 0;
@@ -83,45 +70,8 @@ public:
         void after (const ProcessBlock&) noexcept {}
     };
 
-    // The running minimum of the target gain over the lookahead window. A
-    // plain scan would be O(window) a sample; keeping the deque monotonic
-    // makes it O(1) amortised, which is what lets the window be long enough
-    // to matter.
-    struct MinWindow
-    {
-        void resize (int windowLength);
-
-        // Pushes the newest value and returns the minimum over the window.
-        float push (float value) noexcept;
-
-        std::vector<float> values;   // ring of candidates, oldest first
-        std::vector<int> indices;    // their positions in the sample count
-        int head = 0, tail = 0;      // deque bounds into the rings above
-        int position = 0;            // samples pushed so far
-        int length = 1;
-    };
-
-private:
-    static constexpr int maxChannels = 2;
-
-    // Two milliseconds: long enough to get out of the way of a snare
-    // transient, short enough that the latency it costs the master is
-    // inaudible and the engine's compensation is trivial.
-    static constexpr double lookaheadSeconds = 0.002;
-
-    // How fast the gain may fall once the window has decided it should. A
-    // fraction of the lookahead, so it arrives before the peak does and still
-    // reads as a slope rather than a step.
-    static constexpr double attackSeconds = 0.0004;
-
-    Shared& shared;
-    double sampleRate = 44100.0;
-    int lookaheadSamples = 1;
-    float attackCoefficient = 1.0f;
-    float currentGain = 1.0f;
-    juce::AudioBuffer<float> delayBuffer;
-    int delayWritePos = 0;
-    MinWindow minWindow;
+    // It delays what passes through, by what the port says (RustPort).
+    static constexpr bool reportsLatency = true;
 };
 
 } // namespace carve::kernels::limiter

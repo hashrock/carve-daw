@@ -50,13 +50,10 @@ public:
     // table.
     static const kernels::layout::EditorLayout editorLayout;
 
-    explicit BassModelKernel (Shared& s) : shared (s) {}
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/
     // instruments/bass_model.rs numbers them, after every block: for each
     // string, its stopped fret, the note held on it (-1 for none) and its
-    // shape at 32 points (ints exact in a float). Read back for
-    // --check-rust-ports.
+    // shape at 32 points (ints exact in a float).
     static constexpr size_t metersPerString = 2 + 32;
     static constexpr size_t numMeters = bassmodel::numStrings * metersPerString;
 
@@ -76,44 +73,6 @@ public:
                 string.shape[k].store (m[2 + k], std::memory_order_relaxed);
         }
     }
-
-    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, numMeters> m {};
-
-        for (size_t si = 0; si < (size_t) bassmodel::numStrings; ++si)
-        {
-            const auto& string = s.strings[si];
-            auto* out = m.data() + si * metersPerString;
-            out[0] = (float) string.fret.load (std::memory_order_relaxed);
-            out[1] = (float) string.held.load (std::memory_order_relaxed);
-
-            for (size_t k = 0; k < string.shape.size(); ++k)
-                out[2 + k] = string.shape[k].load (std::memory_order_relaxed);
-        }
-
-        return m;
-    }
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    static bassmodel::Options optionsFrom (std::span<const float>);
-    void startNote (int note, float velocity);
-    void endNote (int note);
-    void show() const noexcept;
-
-    bassmodel::Bass model;
-    double sampleRate = 44100.0;
-
-    // The keys down, in the order they went down, and when.
-    struct Key { int note = 0; float velocity = 0.0f; std::int64_t at = 0; };
-    std::array<Key, 16> keys {};
-    int numKeys = 0;
-    std::int64_t samplePosition = 0;
 };
 
 } // namespace carve::plugins

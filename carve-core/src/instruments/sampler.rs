@@ -6,9 +6,7 @@
 //!
 //! The sounds are the host's: it reads the files and hands them over as
 //! `effects::Sound`s (KernelEffect::set_sounds), pointers into audio it keeps
-//! alive, the way the C++ kernel takes them from its Shared. Sample for sample
-//! the same as the C++ (`carve-render --check-rust-ports`), whose source is
-//! built without fused multiply-adds.
+//! alive, as C++ keeps them in the kernel's Shared.
 //!
 //! Played natively (native.rs), the song's patch lists the sounds (`build`)
 //! and the host lends each file's audio as it decoded it (hosted.rs's

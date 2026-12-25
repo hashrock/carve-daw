@@ -1,5 +1,5 @@
 //! The Modelled Bass, carve-daw's physically modelled electric bass
-//! (src/plugins/BassModel.cpp and BassModelKernel.cpp), ported line for line:
+//! (src/plugins/BassModelKernel.cpp keeps its parameter table):
 //! four strings as digital waveguides, one per polarisation (stiffness as an
 //! allpass cascade, loss as a one-pole lowpass, the vertical one buzzing on
 //! the frets past the stopped one), the right hand that plays them, the
@@ -11,11 +11,10 @@
 //! carve-daw's kernels::RustPort), as Slate and the Piano are: the app keeps
 //! the parameter table and hands the notes over as MIDI in `Context::midi`.
 //! What the editor draws (each string's fret, the note held on it and its
-//! shape) goes back through `meters`. The arithmetic is the C++'s, in the
-//! same order and the same precision, so `carve-render --check-rust-ports`
-//! finds the two equal to the bit (the C++ is compiled without fused
-//! multiply-add). Where the C++ takes the sine and cosine of one value, clang
-//! computes both with one sincos call; `libm::sin_cos_f64` makes the same call
+//! shape) goes back through `meters`. The arithmetic keeps the
+//! order and the precision of the C++ it was ported from: songs were made with
+//! that sound. Where the C++ took the sine and cosine of one value, clang
+//! computed both with one sincos call; `libm::sin_cos_f64` makes the same call
 //! here.
 
 use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};

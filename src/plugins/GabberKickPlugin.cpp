@@ -71,7 +71,8 @@ std::vector<std::pair<juce::Identifier, juce::var>> GabberKickPlugin::patchPrope
              { stagesId, gabber::stagesToJson (patch.stages) } };
 }
 
-gabber::Render GabberKickPlugin::renderWithCore (const gabber::Patch& patch, double rate)
+std::shared_ptr<const GabberKickPlugin::RenderedKick> GabberKickPlugin::renderKick (const gabber::Patch& patch, double rate,
+                                                                                    std::uint64_t revision)
 {
     // The points go over as they are: the same two doubles.
     static_assert (std::is_standard_layout_v<gabber::Point> && sizeof (gabber::Point) == sizeof (CarveGabberPoint)
@@ -92,27 +93,15 @@ gabber::Render GabberKickPlugin::renderWithCore (const gabber::Patch& patch, dou
                                .noise = patch.noise, .stages = stages.data(), .num_stages = stages.size(),
                                .gain = patch.gain, .normalize = patch.normalize };
 
-    gabber::Render result;
-    result.samples.resize (carve_gabber_kick_frames (&p, rate));
-    const auto frames = carve_gabber_render (&p, rate, result.samples.data(), result.samples.size(),
-                                             &result.peak, &result.limited);
-    // As counted, unless the render failed: then nothing to play.
-    if (frames != result.samples.size())
-        result.samples.clear();
-    return result;
-}
-
-std::shared_ptr<const GabberKickPlugin::RenderedKick> GabberKickPlugin::renderKick (const gabber::Patch& patch, double rate,
-                                                                                    std::uint64_t revision)
-{
-    auto result = renderWithCore (patch, rate);
-
     auto kick = std::make_shared<RenderedKick>();
-    kick->samples = std::move (result.samples);
     kick->sampleRate = rate;
-    kick->peak = result.peak;
-    kick->limited = result.limited;
     kick->revision = revision;
+    kick->samples.resize (carve_gabber_kick_frames (&p, rate));
+    const auto frames = carve_gabber_render (&p, rate, kick->samples.data(), kick->samples.size(),
+                                             &kick->peak, &kick->limited);
+    // As counted, unless the render failed: then nothing to play.
+    if (frames != kick->samples.size())
+        kick->samples.clear();
     return kick;
 }
 

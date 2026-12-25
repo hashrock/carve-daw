@@ -1,6 +1,6 @@
 // An SFZ instrument (.sfz), as plugins/SfzPlugin reads one: the text parsed
 // (with the input's second half, after a "\0\0", as the file it #includes),
-// then played -- every region given a short made-up sample -- through notes
+// then played by carve-core's player -- every region given a short made-up sample -- through notes
 // across the keyboard, switch keys, the sustain pedal and the bend.
 //
 // What comes out is held to the reader's ranges (keys and velocities inside
@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "FuzzSupport.h"
+#include "kernels/plugin/RustPort.h"
 #include "kernels/sfz/SfzKernel.h"
 
 using namespace carve;
@@ -57,7 +58,7 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
     source->serial = 1;
     source->index();
 
-    kernels::Instance<kernels::sfz::SfzKernel> player;
+    kernels::Instance<kernels::Ported<kernels::sfz::SfzKernel>> player;
     player.getShared().source.publish (source);
     player.prepare ({ 44100.0, 128 });
 

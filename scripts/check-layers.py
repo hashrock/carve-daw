@@ -6,7 +6,7 @@
 The layers, bottom up (docs/DEVELOPMENT.md, "レイヤ構成"):
 
   base        src/base       juce_core only (PerfProbe, FileWrite)
-  kernels     src/kernels    the generators' sound, state and MIDI: no engine, no GUI
+  kernels     src/kernels    the generators' and effects' parameters and state: no engine, no GUI
   voice       src/voice      the singers' DSP and text: leaves
   visual      src/visual     pictures, flipbooks, GIFs: a leaf
   model       src/model      the song document (may use voice and visual)
@@ -15,7 +15,7 @@ The layers, bottom up (docs/DEVELOPMENT.md, "レイヤ構成"):
   export      src/export     the video encoders (visual, and the audio formats)
   engine      src/*.h|.cpp   AppSetup.h and the headless renderer
   app         src/app        the GUI
-  devhost     src/devhost    a kernel and its editor on their own (stand-alone host, renderer)
+  devhost     src/devhost    an experiment: carve-core playing a VST3 / AU (CoreHostProbe)
   playground  src/playground the UI playground
 
 A file may include its own layer and the ones its row allows below. It fails
@@ -45,8 +45,6 @@ ALLOWED = {
     "export":     {"base", "visual", "export"},
     "engine":     {"base", "voice", "visual", "kernels", "model", "plugins", "sync", "export", "engine"},
     "app":        {"base", "voice", "visual", "kernels", "model", "plugins", "sync", "export", "engine", "app"},
-    # The app's editors are what it shows. A dev host links no carve-core, so
-    # an editor that reaches the engine fails there at link time.
     "devhost":    {"base", "kernels", "app", "devhost"},
     "playground": {"base", "voice", "visual", "kernels", "model", "plugins", "sync", "export", "engine", "app",
                    "devhost", "playground"},
@@ -67,8 +65,7 @@ EXCEPTIONS = {
     **{("src/RenderMain.cpp", f"tests/{name}"): "V5: the renderer's --check-* modes live in tests/"
        for name in ["SignalPathChecks.h", "ReinitialiseCheck.h", "WavetableAnalysis.h",
                     "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h",
-                    "EnglishSinging.h", "CorePlaybackCheck.h", "CoreExportCheck.h", "WebGenerators.h", "RustPortsCheck.h",
-                    "NativeEffectsCheck.h"]},
+                    "EnglishSinging.h", "CorePlaybackCheck.h", "CoreExportCheck.h", "WebGenerators.h"]},
 }
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^">]+)[">]')

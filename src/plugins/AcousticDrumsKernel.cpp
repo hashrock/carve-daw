@@ -32,11 +32,6 @@ namespace carve::plugins
 
 namespace
 {
-    constexpr int maxVoices = 32;
-    constexpr double chokeSeconds = 0.04;   // an open hat closed by the next hat
-    constexpr double stealSeconds = 0.01;   // a voice taken for a new hit
-    constexpr double masterGain = 0.7;      // the prototype's master, which its balance assumes
-
     using Group = AcousticDrumsKernel::Group;
 
     const std::array<AcousticDrumsKernel::Pad, AcousticDrumsKernel::numPads> pads {{
@@ -125,14 +120,6 @@ namespace
         return nullptr;
     }
 
-    const ctd::Instrument* findInstrument (const ctd::Kit& kit, const char* id)
-    {
-        if (auto* alias = findAlias (kit, id))
-            return kit.find (alias->of);
-
-        return kit.find (id);
-    }
-
     std::array<std::int8_t, 128> makeNoteMap()
     {
         std::array<std::int8_t, 128> map;
@@ -151,73 +138,6 @@ namespace
     // first to ask, and the first call's guard takes a mutex.
     const std::array<std::int8_t, 128> noteMap = makeNoteMap();
 } // namespace
-
-//==============================================================================
-// Runs the kit at its own rate and hands the host its rate: the voices fill a
-// FIFO at 48kHz, a Lagrange interpolator drains it. Pass-through when the two
-// agree, which is the usual case.
-struct AcousticDrumsKernel::Bridge
-{
-    static constexpr int chunkSize = 256;
-
-    void prepare (double source, double host)
-    {
-        ratio = source / host;
-        passThrough = std::abs (ratio - 1.0) < 1.0e-9;
-        fifo.assign ((size_t) std::ceil (chunkSize * ratio) + 16, 0.0f);
-        available = 0;
-        interpolator.reset();
-    }
-
-    template <typename Generate>
-    void process (float* out, int numOut, Generate&& generate)
-    {
-        if (passThrough)
-        {
-            generate (out, numOut);
-            return;
-        }
-
-        // In pieces no larger than the FIFO was sized for.
-        while (numOut > 0)
-        {
-            const int chunk = juce::jmin (numOut, chunkSize);
-            const int needed = (int) std::ceil (chunk * ratio) + 2;
-
-            if (available < needed)
-            {
-                generate (fifo.data() + available, needed - available);
-                available = needed;
-            }
-
-            const int used = interpolator.process (ratio, fifo.data(), out, chunk);
-            std::move (fifo.begin() + used, fifo.begin() + available, fifo.begin());
-            available -= used;
-
-            out += chunk;
-            numOut -= chunk;
-        }
-    }
-
-    double ratio = 1.0;
-    bool passThrough = true;
-    std::vector<float> fifo;
-    int available = 0;
-    juce::LagrangeInterpolator interpolator;
-};
-
-//==============================================================================
-struct AcousticDrumsKernel::Slot
-{
-    ctd::HitVoice voice;
-    bool active = false;
-    int pad = -1;
-    bool choke = false;        // in the hats' choke group
-    double gain = 1.0;
-    double fade = 1.0, fadeStep = 0.0;   // fadeStep 0: not fading
-    std::uint64_t age = 0;
-    std::array<float, ctd::HitVoice::BLOCK> scratch {};
-};
 
 //==============================================================================
 const std::array<AcousticDrumsKernel::Pad, AcousticDrumsKernel::numPads>& AcousticDrumsKernel::getPads()
@@ -275,25 +195,6 @@ const ctd::Kit* AcousticDrumsKernel::getKit()
     return loadKit();
 }
 
-AcousticDrumsKernel::AcousticDrumsKernel (Shared& s) : shared (s)
-{
-    // Voices are made, and their working memory reserved, here rather than on
-    // the audio thread: after reserve() a hit allocates nothing.
-    if (auto* kit = loadKit())
-    {
-        for (int i = 0; i < maxVoices; ++i)
-        {
-            auto slot = std::make_unique<Slot>();
-            slot->voice.reserve (*kit);
-            slots.push_back (std::move (slot));
-        }
-    }
-
-    bridge = std::make_unique<Bridge>();
-}
-
-AcousticDrumsKernel::~AcousticDrumsKernel() = default;
-
 fx::BusCompressor::Settings AcousticDrumsKernel::makeCompressorSettings (std::span<const float> p)
 {
     fx::BusCompressor::Settings s;
@@ -330,217 +231,6 @@ ctd::RenderOptions AcousticDrumsKernel::makeRenderOptions (int pad, const PadVal
             opts = ctd::withAlias (*alias, opts);
 
     return opts;
-}
-
-//==============================================================================
-void AcousticDrumsKernel::prepare (const kernels::ProcessSpec& spec)
-{
-    sampleRate = spec.sampleRate;
-    const auto* kit = loadKit();
-    bridge->prepare (kit != nullptr ? kit->fs : sampleRate, sampleRate);
-    compressor.prepare (sampleRate);
-    shared.reductionDb.store (0.0f, std::memory_order_relaxed);
-}
-
-void AcousticDrumsKernel::killAll()
-{
-    for (auto& slot : slots)
-        slot->active = false;
-}
-
-void AcousticDrumsKernel::trigger (int pad, float velocity, bool fullQuality)
-{
-    const auto* kit = loadKit();
-    const auto* inst = kit != nullptr ? findInstrument (*kit, pads[(size_t) pad].id) : nullptr;
-
-    if (inst == nullptr || inst->layers.empty() || slots.empty())
-        return;
-
-    shared.hitCounts[(size_t) pad].fetch_add (1, std::memory_order_relaxed);
-
-    const float level = shared.values[(size_t) pad][(size_t) P::level].load (std::memory_order_relaxed);
-
-    if (level <= paramSpecs[(size_t) P::level].minimum + 0.01f)
-        return;
-
-    // Velocity picks a layer, and a gain that runs continuously across the
-    // layers: each layer's average level at its centre, interpolated in
-    // between, so a velocity ramp is a smooth crescendo rather than steps.
-    const auto vel = juce::jlimit (1.0, 127.0, (double) velocity * 127.0);
-    const int L = (int) inst->layers.size();
-    const int li = juce::jmin (L - 1, (int) std::floor (vel / 128.0 * L));
-
-    auto layerLevel = [inst] (int i)
-    {
-        double sum = 0.0;
-        for (const auto& h : inst->layers[(size_t) i])
-            sum += h.lvl;
-        return sum / (double) inst->layers[(size_t) i].size();
-    };
-
-    const auto centre = [L] (int i) { return (i + 0.5) / L * 127.0; };
-    const double posInLayers = vel / 127.0 * L - 0.5;
-    double target;
-
-    if (posInLayers <= 0.0)
-        target = layerLevel (0) * juce::jmax (0.15, vel / centre (0));
-    else if (posInLayers >= L - 1)
-        target = layerLevel (L - 1) * (1.0 + 0.25 * (posInLayers - (L - 1)));
-    else
-    {
-        const int i = (int) std::floor (posInLayers);
-        const double f = posInLayers - i;
-        target = std::exp (std::log (layerLevel (i)) * (1.0 - f) + std::log (layerLevel (i + 1)) * f);
-    }
-
-    const auto& hits = inst->layers[(size_t) li];
-    const auto& hit = hits[(size_t) (roundRobin[(size_t) pad]++ % hits.size())];
-
-    // The hats choke each other.
-    const bool choke = ! inst->choke.empty();
-
-    if (choke)
-        for (auto& slot : slots)
-            if (slot->active && slot->choke && slot->fadeStep == 0.0)
-                slot->fadeStep = 1.0 / (chokeSeconds * kit->fs);
-
-    // A free voice, or the oldest one, faded out quickly.
-    Slot* free = nullptr;
-
-    for (auto& slot : slots)
-        if (! slot->active)
-        {
-            free = slot.get();
-            break;
-        }
-
-    if (free == nullptr)
-    {
-        Slot* oldest = nullptr;
-
-        for (auto& slot : slots)
-            if (slot->fadeStep == 0.0 && (oldest == nullptr || slot->age < oldest->age))
-                oldest = slot.get();
-
-        if (oldest != nullptr)
-            oldest->fadeStep = 1.0 / (stealSeconds * kit->fs);
-
-        // Take whichever is closest to silent.
-        free = slots.front().get();
-
-        for (auto& slot : slots)
-            if (slot->fade < free->fade)
-                free = slot.get();
-    }
-
-    auto opts = makeRenderOptions (pad, shared.values);
-    opts.quality = fullQuality ? ctd::Quality::Full : ctd::Quality::Mid;
-
-    // A different noise every hit, but the same sequence on every export.
-    opts.seed = 1u + (++noteSeed) * 2654435761u;
-
-    free->voice.start (*kit, *inst, hit, opts);
-    free->active = true;
-    free->pad = pad;
-    free->choke = choke;
-    free->gain = target / hit.lvl * pads[(size_t) pad].mix * masterGain * juce::Decibels::decibelsToGain ((double) level);
-    free->fade = 1.0;
-    free->fadeStep = 0.0;
-    free->age = ++age;
-}
-
-void AcousticDrumsKernel::renderVoices (float* out, int numSamples)
-{
-    juce::FloatVectorOperations::clear (out, numSamples);
-
-    for (auto& slotPtr : slots)
-    {
-        auto& slot = *slotPtr;
-
-        if (! slot.active)
-            continue;
-
-        for (int done = 0; done < numSamples && slot.active;)
-        {
-            const int count = juce::jmin (numSamples - done, ctd::HitVoice::BLOCK);
-            const int written = slot.voice.render (slot.scratch.data(), count);
-
-            for (int i = 0; i < written; ++i)
-            {
-                out[done + i] += (float) (slot.scratch[(size_t) i] * slot.gain * slot.fade);
-
-                if (slot.fadeStep > 0.0)
-                {
-                    slot.fade -= slot.fadeStep;
-
-                    if (slot.fade <= 0.0)
-                    {
-                        slot.active = false;
-                        break;
-                    }
-                }
-            }
-
-            done += written;
-
-            if (written < count || slot.voice.done())
-                slot.active = false;
-        }
-    }
-}
-
-void AcousticDrumsKernel::process (const kernels::ProcessBlock& block) noexcept
-{
-    if (block.numChannels == 0)
-        return;
-
-    for (int ch = 0; ch < block.numChannels; ++ch)
-        std::fill_n (block.channels[ch], block.numSamples, 0.0f);
-
-    if (block.allNotesOff)
-        killAll();
-
-    auto* out = block.channels[0];
-    int pos = 0;
-
-    auto generate = [this] (float* dst, int count) { renderVoices (dst, count); };
-
-    {
-        for (const auto& m : block.midi)
-        {
-            if (! m.isNoteOn())
-                continue;
-
-            const int pad = getPadForNote (m.getNoteNumber());
-
-            if (pad < 0)
-                continue;
-
-            // Seconds from the start of the block, as the host hands every
-            // instrument its MIDI.
-            const int at = juce::jlimit (0, block.numSamples, juce::roundToInt (m.getTimeStamp() * sampleRate));
-
-            if (at > pos)
-            {
-                bridge->process (out + pos, at - pos, generate);
-                pos = at;
-            }
-
-            trigger (pad, m.getFloatVelocity(), block.rendering);
-        }
-    }
-
-    if (pos < block.numSamples)
-        bridge->process (out + pos, block.numSamples - pos, generate);
-
-    if (shared.compressorOn.load (std::memory_order_relaxed))
-    {
-        compressor.process (out, block.numSamples, makeCompressorSettings (block.parameters), &shared.compressorHistory);
-        shared.reductionDb.store (compressor.getReductionDb(), std::memory_order_relaxed);
-    }
-
-    if (block.numChannels > 1)
-        std::copy_n (out, block.numSamples, block.channels[1]);
 }
 
 } // namespace carve::plugins

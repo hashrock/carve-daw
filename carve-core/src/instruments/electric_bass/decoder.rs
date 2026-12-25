@@ -14,8 +14,8 @@
 //!
 //! Real-time use: `Spec::reserve` and `Voice::reserve` once, off the audio
 //! thread. After that `make_spec`, `Voice::start` and `Voice::render`
-//! allocate nothing. The arithmetic is the C++'s, in the same order and the
-//! same precision (the C++ is built without fused multiply-add).
+//! allocate nothing. The arithmetic keeps the order and the precision of
+//! the C++ it was ported from.
 
 use serde_json::Value;
 

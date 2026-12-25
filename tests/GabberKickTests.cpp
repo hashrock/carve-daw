@@ -1,5 +1,6 @@
-// The Gabber Kick's synthesis (src/plugins/GabberKickDsp). Offline and
-// deterministic, so it is checked here rather than through the engine.
+// The Kick Designer's drive stages kept as JSON in the song
+// (src/plugins/GabberKickDsp). How a patch sounds is carve-core's
+// (carve-core/src/instruments/gabber_kick) and tested there.
 
 #include <cmath>
 
@@ -8,112 +9,6 @@
 #include "plugins/GabberKickDsp.h"
 
 using namespace carve::plugins::gabber;
-
-namespace
-{
-    double peakOf (const std::vector<float>& samples)
-    {
-        double peak = 0.0;
-
-        for (auto s : samples)
-            peak = std::max (peak, (double) std::abs (s));
-
-        return peak;
-    }
-
-    bool allFinite (const std::vector<float>& samples)
-    {
-        for (auto s : samples)
-            if (! std::isfinite (s))
-                return false;
-
-        return true;
-    }
-}
-
-TEST_CASE ("every factory preset renders audible finite audio at its ceiling", "[gabber]")
-{
-    for (int i = 0; i < numFactoryPresets; ++i)
-    {
-        const auto result = render (getFactoryPreset (i), 44100.0);
-
-        CHECK (allFinite (result.samples));
-        CHECK (std::abs (peakOf (result.samples) - std::pow (10.0, -1.0 / 20.0)) < 1.0e-3);
-        CHECK_FALSE (result.limited);
-    }
-}
-
-TEST_CASE ("the same patch renders the same samples", "[gabber]")
-{
-    const auto patch = getFactoryPreset (2);
-    CHECK (render (patch, 48000.0).samples == render (patch, 48000.0).samples);
-}
-
-TEST_CASE ("the kick's length follows the output rate", "[gabber]")
-{
-    auto patch = getFactoryPreset (0);
-    patch.duration = 0.5;
-
-    CHECK (render (patch, 44100.0).samples.size() == 22050);
-    CHECK (render (patch, 96000.0).samples.size() == 48000);
-}
-
-TEST_CASE ("a bypassed stage is the same as no stage", "[gabber]")
-{
-    auto bypassed = getFactoryPreset (0);
-    auto removed = bypassed;
-
-    bypassed.stages[1].enabled = false;
-    removed.stages.erase (removed.stages.begin() + 1);
-
-    CHECK (render (bypassed, 44100.0).samples == render (removed, 44100.0).samples);
-}
-
-TEST_CASE ("stage order changes the sound", "[gabber]")
-{
-    auto patch = getFactoryPreset (1);
-    const auto before = render (patch, 44100.0).samples;
-
-    std::swap (patch.stages[0], patch.stages[1]);
-    CHECK (render (patch, 44100.0).samples != before);
-}
-
-TEST_CASE ("extreme settings stay finite and under the ceiling", "[gabber]")
-{
-    auto patch = getFactoryPreset (3);
-    patch.gain = 12.0;
-
-    for (auto& stage : patch.stages)
-    {
-        stage.startGain = 24.0;
-        stage.endGain = -24.0;
-        stage.startFreq = 20.0;
-        stage.endFreq = 18000.0;
-        stage.q = 10.0;
-        stage.drive = 36.0;
-        stage.output = 12.0;
-    }
-
-    const auto result = render (patch, 44100.0);
-
-    CHECK (result.limited);
-    CHECK (allFinite (result.samples));
-    CHECK (peakOf (result.samples) <= std::pow (10.0, -0.1 / 20.0) + 1.0e-6);
-}
-
-TEST_CASE ("garbage in a patch is clamped, not rendered", "[gabber]")
-{
-    auto patch = getFactoryPreset (0);
-    patch.base = std::nan ("");
-    patch.duration = 1000.0;
-    patch.stages[0].points.clear();
-    patch.stages[0].drive = std::numeric_limits<double>::infinity();
-
-    const auto result = render (patch, 44100.0);
-
-    CHECK (result.samples.size() == 52920);   // 1.2 s, the longest a kick is
-    CHECK (allFinite (result.samples));
-}
 
 TEST_CASE ("stages survive being stored as JSON", "[gabber]")
 {

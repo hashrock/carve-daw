@@ -15,10 +15,7 @@
 //!
 //! The loop and its cuts are the host's: it reads the file and hands them
 //! over as an `effects::LoopView` (KernelEffect::set_loop), pointers into
-//! audio it keeps alive, the way the C++ kernel takes its Program from its
-//! Shared. How fast the loop plays (to fit the song's tempo) comes with it.
-//! Sample for sample the same as the C++ (`carve-render --check-rust-ports`),
-//! whose source is built without fused multiply-adds.
+//! audio it keeps alive, as C++ keeps its Program in the kernel's Shared. How fast the loop plays (to fit the song's tempo) comes with it.
 //!
 //! Played natively (native.rs), the song's patch names the file, its cuts in
 //! seconds and how many of the song's beats the loop is to last (`build`);

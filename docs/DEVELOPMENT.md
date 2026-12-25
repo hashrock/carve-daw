@@ -143,19 +143,13 @@ auto colour  = juce::Colour (LIVE (0xff333333));
 - **仕組み**: 呼び出し箇所ごとの static がファイル名と行で登録され、そのファイルの `LIVE(` を順に数える
   (コメント・文字列・`#` の行は飛ばす)。監視は `src/app/LiveTweaksWatcher.h` のタイマーが 300 ms ごとに
   ファイルの更新時刻を見て、変わっていれば読み直し、全ウィンドウに `resized()` と `repaint()` をかける。
-  アプリと Playground のウィンドウで動く (Playground の `--snapshot` と devhost では動かない)。
+  アプリと Playground のウィンドウで動く (Playground の `--snapshot` では動かない)。
   本体は `src/base/LiveTweaks.h`、テストは `tests/LiveTweaksTests.cpp`。
 
 ## ジェネレーターを単体で開発する (カーネル)
 
-ジェネレーターの音・状態・MIDI 処理を `src/kernels/<名前>/` に切り出したものは、エンジンなしで
-エディタごと鳴らせる (いまは Wavetable)。詳細と、ほかのジェネレーターを移す手順は [kernels.md](kernels.md)。
-
-```sh
-cmake --build build --target carve-wavetable-host --parallel 10     # エディタ + 鍵盤で鳴らす単体アプリ
-```
-
-これも CI と `./run.sh --check-full` でビルドだけ確かめている。
+ジェネレーターとエフェクトの説明 (パラメーターの表、状態の形) は `src/kernels/<名前>/` にあり、音は carve-core が
+鳴らす。Wavetable はエディタごと UI Playground で動かせる (`WavetableEditor`)。詳細は [kernels.md](kernels.md)。
 
 ## テスト
 
@@ -191,7 +185,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --audition-presets <フォルダ> [絞り込み] [--compare <前のフォルダ>] [--state <ファイル>...]`（`tests/PresetAudition.cpp`）。内蔵音源のファクトリープリセットを 1 つずつ、役割に合うフレーズ (キットはビート、ベースはライン、鍵盤は和音とメロディ、歌声は歌詞つきの旋律) で WAV に書き出し、ピーク・最大 400ms の RMS・200Hz 以下の割合・レンダー時間 (実時間比) を表にする。フォルダには `presets.md`、`presets.json`、全行にプレーヤーの付いた `index.html` が入る。読み込んだプリセットが自分自身と認識されるかも見る。終了コードは無音・クリップ・認識漏れの数。プリセットを足したり音源の音量を変えたりしたら回す。
   - `--compare <前のフォルダ>`: 前の実行と比べ、プリセットごとに「バイト単位で同じ / 変わった (差の最大値と、ピーク・RMS・低域の差) / 新しい / なくなった」を出す。`index.html` は前後のプレーヤーを並べ、「変わったものだけ」に絞れる。DSP やプリセットを直す前に一度書き出しておき、直したあとに `--compare` で回すと、音が変わったものだけが分かる。
   - ファクトリープリセットは `src/plugins/presets/<楽器>Presets.cpp` に楽器ごとに分かれている (1 つを直すと再ビルドはそのファイルだけ、約 2 秒)。適用と認識の仕組みは `src/plugins/FactoryPresets.cpp`。
-  - `--state <ファイル>`: ファクトリープリセットの代わりに、曲から抜いた `<PLUGIN type="...">` 要素や `.carvepreset` を同じフレーズ・同じ測り方で鳴らす (何度でも指定できる)。Wavetable の単体ホスト (`carve-wavetable-host`) の Save もこの形。古い曲の `type="4osc"` は、曲を読むときと同じく Slate に移し替えて鳴らす。
+  - `--state <ファイル>`: ファクトリープリセットの代わりに、曲から抜いた `<PLUGIN type="...">` 要素や `.carvepreset` を同じフレーズ・同じ測り方で鳴らす (何度でも指定できる)。古い曲の `type="4osc"` は、曲を読むときと同じく Slate に移し替えて鳴らす。
 - `carve-render --check-slate-level`（`tests/PresetAudition.cpp`）。Slate の既定の音・ファクトリープリセット全部・古い曲の 4OSC の音を `--audition-presets` と同じフレーズで 32 回ずつ鳴らし、平均の音量が v0.34 の 4OSC と 0.5 dB 以内かを見る。4OSC はノートごとに発振器の位相を乱数で決めていたので、ユニゾンや和音のプリセットは 1 回ごとに最大 4 dB ほど揺れる。参照値は v0.34.1 で 32 回鳴らした平均 (取り方はソースのコメント)。マスターフェーダーの既定値が 0.34 のあとで -3 dB から 0 dB に変わったので、その 3 dB を足して比べる。終了コードは外れた数。Slate の DSP を触ったら回す。
 - `carve-render --check-utau-resynthesis <音源フォルダ>`（`tests/UtauResynthesis.cpp`）。2 句 12 ノートの歌を実際の UTAU 音源で、アプリと同じく編集のたびに carve-core に渡す曲を作り直して (`tests/SongPreparer.h`) 歌わせ、ノートごとの値・歌詞・声のつまみ・描いたピッチ・Undo を 1 つずつ変えて、合成し直したノート数が「その編集で変わりうるノート」と一致するかを見る。続けてレーンのドラッグとピッチのペンを 60 Hz で再生し、送った数・合成した数・未着手で捨てた数・ワーカーの CPU 時間を出す。480 ノートのパートで、1 回の同期で全ノートをなめる処理 (どのノートを合成し直すか決める) のメッセージスレッドでの時間も出す。終了コードは想定外の件数。合成のキー (`UtauPlugin::prepare`) や間引き (`flushQueued`) を触ったら回す。
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
@@ -352,8 +346,8 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 | `test.yml` / `carve-tests` (Ubuntu) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルなどの検査、`carve-tests`、`carve-playground` のビルド | 数分。ccache が冷えていると 10 分前後 |
 | `fuzz-replay.yml` (Ubuntu) | `fuzz/`・`patches/` と、読み込みのコードのある所 (`src/model`・`src/voice`・`src/visual`・`src/kernels/sfz`) を変える PR と main への push、手動 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
 | `specs.yml` (Ubuntu) | `spec/`・`scripts/check-specs.sh`・`mise.toml` を変える PR と main への push、手動 | `scripts/check-specs.sh` | 2〜5 分 |
-| `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-rust-ports`、`--check-core-export`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
-| `carve-core-bridge.yml` | カーネル・プラグイン・`Core*` を変える PR、手動 | Windows で `carve-render` をビルドし、`--check-rust-ports` と `--check-core-export` | 5 分前後 |
+| `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-core-export`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
+| `carve-core-bridge.yml` | カーネル・プラグイン・`Core*` を変える PR、手動 | Windows で `carve-render` をビルドし、`--check-core-export` | 5 分前後 |
 | `carve-core.yml` | `carve-core/` を変える PR と main への push、手動 | `cargo test`。Linux と Windows。手動のときだけ macOS も | 3 分前後 |
 | `nightly.yml` | 毎晩 (main)、手動 | fuzz、Sanitizer、`windows.yml` (上の「検査」) | 並列で 20〜40 分。macOS のランナー待ちは別 |
 | `windows.yml` | Nightly から、`v*` タグ、手動 | MSVC の Release ビルドと検査、配布物 | 15 分前後 |
@@ -564,7 +558,7 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 | `export` | 動画エンコーダ (`VideoEncoder*`, `FfmpegVideoPlan`) | `base`, `visual` |
 | `src/` 直下 | `AppSetup.h`、`RenderMain.cpp` | 上記すべて |
 | `app` | GUI | 下のすべて |
-| `devhost` | カーネルとそのエディタを単体で動かす開発用ツール ([kernels.md](kernels.md)) | `base`, `kernels`, `app` (ただしエンジンに届かないヘッダだけ。届けばリンクで落ちる) |
+| `devhost` | carve-core に VST3 / AU を鳴らさせる実験用のホスト (`CoreHostProbe.cpp`) | `base`, `kernels`, `app` |
 | `playground` | UI Playground | 下のすべて |
 
 `base`・`kernels`・`voice`・`visual`・`model`・`export` は juce_gui と juce_audio_processors を `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。

@@ -314,18 +314,6 @@ public:
     // For the port: it reports nothing for an editor.
     static void publishMeters (Shared&, std::span<const float>) noexcept {}
 
-    explicit UtauKernel (Shared& s) : shared (s) {}
-
-    // A kernel let go of (a reset, a new rate) lets go of the snippets its
-    // voices were reading, so the plugin can free them.
-    ~UtauKernel();
-
-    UtauKernel (const UtauKernel&) = delete;
-    UtauKernel& operator= (const UtauKernel&) = delete;
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
     // The trigger SysEx: plays snippet `id`, starting skipSec into it -- for
     // a note whose lead-in would start before its clip does.
     static juce::MidiMessage createTrigger (int id, double skipSec);
@@ -333,51 +321,6 @@ public:
 
     // CC 11's step as the gain it stands for.
     static float gainForExpressionStep (int step) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    struct Voice
-    {
-        Snippet* snippet = nullptr;                          // a sung note, or
-        std::shared_ptr<const voice::RawSample> raw;         // the live-note recording
-        double position = 0.0, step = 1.0;   // position below 0: still waiting to start
-        std::uint64_t startedAt = 0;         // order the sung notes started in
-        int note = -1;                       // live notes only, for their note-off
-        float gain = 1.0f;
-        int releaseLeft = -1;                // counting down a fade-out; -1 while held
-        int releaseLength = 1;
-        bool active = false;
-    };
-
-    void startSnippet (int id, double skipSec) noexcept;
-
-    // How long to hold back a note's sound, in host samples, so that it comes
-    // in on the same phase as the sound it crossfades with: each note is
-    // synthesised on its own, and two waves half a period apart cancel
-    // where they overlap -- a dip in the level at the join. UTAU's wavtool
-    // has its crossfade optimisation and OpenUtau's convergence for this; the
-    // delay is at most one period of the voice, a few ms. 0 when nothing is
-    // sounding to join.
-    int alignmentDelay (const Snippet& next, double nextPosition, double nextStep) const noexcept;
-
-    void startLiveNote (int note, float velocity) noexcept;
-    void releaseLiveNote (int note) noexcept;
-    void stopAll (int fadeSamples) noexcept;
-    // A stop or a seek (kernels::isHalt): the sung notes fade, live ones play on.
-    void halt (int fadeSamples) noexcept;
-    void renderVoices (float* left, float* right, int numSamples) noexcept;
-    void finish (Voice&) noexcept;
-
-    // The dynamics (Pattern::Controller::singDynamics), as CC 11 brings
-    // them: a gain on everything the singer sings, eased towards over a few
-    // ms so the curve's steps do not click.
-    void applyExpression (float* const* channels, int numChannels, int numSamples) noexcept;
-
-    double sampleRate = 44100.0;
-    float expressionTarget = 1.0f, expressionGain = 1.0f;
-    std::uint64_t voicesStarted = 0;
-    std::array<Voice, 32> voices;
 };
 
 } // namespace carve::plugins

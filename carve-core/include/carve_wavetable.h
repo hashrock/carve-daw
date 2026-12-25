@@ -1,6 +1,6 @@
 // carve-core's Wavetable synth on its own, for a host with its own sequencer
 // and parameters (carve-daw's WavetablePlugin). Implemented in
-// src/ffi_wavetable.rs; keep the two in step. Mirrors carve-daw's wt::Engine.
+// src/ffi_wavetable.rs; keep the two in step.
 //
 // Threading: an engine is driven by one thread at a time. The functions
 // marked "audio thread" neither allocate nor free; the rest may.
@@ -77,9 +77,11 @@ size_t carve_wt_settings_size (void);
 
 // Tables. Not on the audio thread.
 int carve_wt_num_factory_tables (void);
+// UTF-8, never freed; empty if out of range.
+const char* carve_wt_factory_table_name (int index);
+const char* carve_wt_factory_table_category (int index);
 const CarveWtTable* carve_wt_table_factory (int index);   // null if out of range
-// num_samples of 2048-sample single-cycle frames; DC removed and normalised
-// as wt::Table::build does. Null with fewer than 2048.
+// num_samples of 2048-sample single-cycle frames; DC removed and normalised. Null with fewer than 2048.
 const CarveWtTable* carve_wt_table_from_frames (const float* frames, size_t num_samples);
 void carve_wt_table_release (const CarveWtTable*);
 

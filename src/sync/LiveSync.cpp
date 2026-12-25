@@ -86,7 +86,7 @@ namespace
         LiveShared::addObject (key, made);
     }
 
-    // What a rate-dependent fill was last made from, per key, so a sync that
+    // What a fill was last made from, per key, so a sync that
     // changed nothing of it makes nothing again.
     struct KickMade
     {
@@ -100,7 +100,6 @@ namespace
         juce::String path;
         juce::Time stamp;
         int bank = 0, program = 0;
-        double rate = 0.0;
     };
 
     std::map<juce::String, KickMade>& kicksMade()
@@ -134,18 +133,18 @@ namespace
     // The font read once per file (Font::load shares it), a preset it lacks
     // falling back to its first, and a file that is not there playing
     // nothing.
-    void fillSoundFont (const juce::String& key, const model::Generator& generator, double sampleRate)
+    void fillSoundFont (const juce::String& key, const model::Generator& generator)
     {
         const auto file = generator.getSoundFontFile();
         const FontMade wanted { file.getFullPathName(), file.getLastModificationTime(),
-                                generator.getSoundFontBank(), generator.getSoundFontProgram(), sampleRate };
+                                generator.getSoundFontBank(), generator.getSoundFontProgram() };
         auto shared = LiveShared::obtain<plugins::soundfont::SoundFontKernel> (key);
         const auto current = shared->source.get();
         if (auto found = fontsMade().find (key); found != fontsMade().end() && current != nullptr)
         {
             const auto& m = found->second;
             if (m.path == wanted.path && m.stamp == wanted.stamp && m.bank == wanted.bank
-                 && m.program == wanted.program && juce::exactlyEqual (m.rate, wanted.rate))
+                 && m.program == wanted.program)
                 return;
         }
         fontsMade()[key] = wanted;
@@ -170,13 +169,7 @@ namespace
         }
 
         const auto serial = (current != nullptr ? current->serial : 0) + 1;
-        auto source = plugins::soundfont::makeSource (font, bank, program, sampleRate, serial);
-        if (source == nullptr)
-        {
-            error = "Out of memory loading " + file.getFileName();
-            source = plugins::soundfont::makeSource (nullptr, 0, 0, 44100.0, serial);
-        }
-        shared->source.publish (std::move (source));
+        shared->source.publish (plugins::soundfont::makeSource (std::move (font), bank, program, serial));
     }
 } // namespace
 
@@ -269,7 +262,7 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
         }
         else if (type == plugins::SoundFontPlugin::xmlTypeName && sampleRate > 0.0)
         {
-            fillSoundFont (key, generator, sampleRate);
+            fillSoundFont (key, generator);
             keys.insert (key);
         }
         else if (type == plugins::SfzPlugin::xmlTypeName)

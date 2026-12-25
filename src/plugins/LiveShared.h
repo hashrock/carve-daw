@@ -46,7 +46,7 @@ public:
 
     // The Shared of `key`'s plugin, made now if it has none (or one of
     // another type: the generator's instrument was changed).
-    template <kernels::PluginKernel K>
+    template <kernels::KernelDescription K>
     static std::shared_ptr<kernels::SharedType<K>> obtain (const juce::String& key)
     {
         using Shared = kernels::SharedType<K>;
@@ -60,7 +60,7 @@ public:
     }
 
     // `key`'s Shared, or null: none, or one of another type.
-    template <kernels::PluginKernel K>
+    template <kernels::KernelDescription K>
     static std::shared_ptr<kernels::SharedType<K>> find (const juce::String& key)
     {
         const std::lock_guard<std::mutex> lock (mutex());

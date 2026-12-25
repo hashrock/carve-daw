@@ -25,8 +25,8 @@ namespace wt = kernels::wt;
 //
 // It edits the synth through WavetableControls, so it knows nothing of the
 // engine: in the app that is the plugin in the song
-// (WavetablePluginControls.h), in the stand-alone host (src/devhost) and the
-// UI playground a synth of their own. So it is an InstrumentEditor, which
+// (WavetablePluginControls.h), in the UI playground
+// (StandaloneWavetable) a synth of its own. So it is an InstrumentEditor, which
 // knows nothing of the engine either, rather than an InstrumentEditorBase.
 class WavetableEditor : public InstrumentEditor,
                         private juce::Timer

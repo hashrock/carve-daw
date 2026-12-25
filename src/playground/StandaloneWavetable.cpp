@@ -1,6 +1,8 @@
 #include "StandaloneWavetable.h"
 
-namespace carve::devhost
+#include "kernels/wavetable/RustWavetableEngine.h"
+
+namespace carve::playground
 {
 
 namespace
@@ -56,7 +58,7 @@ namespace
             wt::selectFactoryTable (synth.getState(), osc, index, nullptr);
         }
 
-        float getLivePosition (int osc) const override  { return synth.getLivePosition (osc); }
+        float getLivePosition (int osc) const override  { juce::ignoreUnused (osc); return -1.0f; }
 
     private:
         StandaloneWavetable& synth;
@@ -73,24 +75,11 @@ StandaloneWavetable::StandaloneWavetable()
 
     reloadTable (0);
     reloadTable (1);
-    publishSettings();
-    liveValues = pendingValues;
-    liveChoices = pendingChoices;
 }
 
 StandaloneWavetable::~StandaloneWavetable()
 {
     state.removeListener (this);
-}
-
-void StandaloneWavetable::loadState (const juce::ValueTree& other)
-{
-    state.copyPropertiesAndChildrenFrom (other, nullptr);
-    state.setProperty ("type", "carveWavetable", nullptr);
-
-    reloadTable (0);
-    reloadTable (1);
-    publishSettings();
 }
 
 std::unique_ptr<app::WavetableControls> StandaloneWavetable::createControls()
@@ -119,8 +108,6 @@ void StandaloneWavetable::valueTreePropertyChanged (juce::ValueTree& v, const ju
     for (int o = 0; o < 2; ++o)
         if (id == wt::ids::oscTable (o))
             reloadTable (o);
-
-    publishSettings();
 }
 
 void StandaloneWavetable::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child)
@@ -139,56 +126,9 @@ void StandaloneWavetable::valueTreeChildRemoved (juce::ValueTree& parent, juce::
                 reloadTable (o);
 }
 
-void StandaloneWavetable::valueTreeRedirected (juce::ValueTree&)
-{
-    reloadTable (0);
-    reloadTable (1);
-    publishSettings();
-}
-
 void StandaloneWavetable::reloadTable (int osc)
 {
-    auto table = wt::loadTable (state, osc);
-
-    if (table != tables.get (osc))
-        tables.publish (osc, std::move (table));
+    tables[(size_t) osc] = wt::rust::loadTable (state, osc).view;
 }
 
-void StandaloneWavetable::publishSettings()
-{
-    const auto values = wt::readParamValues (state);
-    const auto choices = wt::readChoices (state);
-
-    const juce::SpinLock::ScopedLockType sl (settingsLock);
-    pendingValues = values;
-    pendingChoices = choices;
-}
-
-//==============================================================================
-void StandaloneWavetable::prepare (double sampleRate)
-{
-    engine.prepare (sampleRate);
-    tables.pickUpNow();
-}
-
-void StandaloneWavetable::process (float* left, float* right, int numSamples, const juce::MidiBuffer& midi)
-{
-    const juce::ScopedNoDenormals noDenormals;
-
-    {
-        const juce::SpinLock::ScopedTryLockType sl (settingsLock);
-
-        if (sl.isLocked())
-        {
-            liveValues = pendingValues;
-            liveChoices = pendingChoices;
-        }
-    }
-
-    const auto [a, b] = tables.pickUp();
-    engine.setTables (a, b);
-    engine.setSettings (wt::makeSettings (liveValues, liveChoices, bpm));
-    engine.render (left, right, numSamples, midi);
-}
-
-} // namespace carve::devhost
+} // namespace carve::playground

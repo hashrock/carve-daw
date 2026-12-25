@@ -49,53 +49,6 @@ public:
     // where the Time knob decides instead.
     static const char* getSyncDivisionName (int index);
     static double getSyncDivisionBeats (int index);
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    // A circular buffer read at a fractional position. The interpolation is
-    // Catmull-Rom rather than linear: the LFO moves the read position every
-    // sample, and linear interpolation there is a low pass whose corner moves
-    // with it -- audible as a whistle riding the wobble.
-    struct Line
-    {
-        void resize (int numSamples);
-        void write (float x) noexcept;
-        float read (double delaySamples) const noexcept;
-
-        std::vector<float> buffer;
-        int writePos = 0;
-    };
-
-    // One-pole pair, in the feedback loop. Not a steep filter on purpose:
-    // this is the tone of the repeats, and a gentle slope is what lets the
-    // tail fade in colour rather than step.
-    struct OnePole
-    {
-        float lowPass (float x) noexcept   { z += a * (x - z); return z; }
-        float highPass (float x) noexcept  { z += a * (x - z); return x - z; }
-
-        float a = 1.0f, z = 0.0f;
-    };
-
-    static constexpr int maxChannels = 2;
-
-    // Long enough for two beats at 30bpm (four seconds), which is as slow as
-    // the longest division can get before the Time knob's own two-second
-    // ceiling is the shorter limit anyway.
-    static constexpr double maxDelaySeconds = 4.0;
-
-    // Where the delay time is going, and where it is now: the second follows
-    // the first a sample at a time, which is what bends the pitch of a repeat
-    // when the time changes rather than clicking.
-    double currentDelayL = 0.0, currentDelayR = 0.0;
-    double delaySlew = 0.0;
-    double sampleRate = 44100.0;
-    double lfoPhase = 0.0;
-
-    Line lines[maxChannels];
-    OnePole lowCutFilter[maxChannels], highCutFilter[maxChannels];
 };
 
 } // namespace carve::kernels::delay

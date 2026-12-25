@@ -7,14 +7,6 @@ namespace
 {
     constexpr float minBits = 1.0f, maxBits = 16.0f;
     constexpr float minRateHz = 200.0f, maxRateHz = 48000.0f;
-
-    // Quantise onto a grid of 2^(bits-1) steps either side of zero. A real
-    // bit count makes the step size continuous; at one bit the signal is
-    // just its sign, a square wave of whatever came in.
-    float quantise (float x, float stepsPerUnit) noexcept
-    {
-        return std::round (juce::jlimit (-1.0f, 1.0f, x) * stepsPerUnit) / stepsPerUnit;
-    }
 } // namespace
 
 // The ids, properties, ranges and defaults are the ones songs already hold.
@@ -60,44 +52,5 @@ namespace
 const layout::EditorLayout Bitcrusher::editorLayout {
     .pluginType = info.xmlTypeName, .helpPage = "bitcrusher", .parameters = parameters, .items = bitcrusherItems
 };
-
-void Bitcrusher::prepare (const ProcessSpec& spec)
-{
-    sampleRate = spec.sampleRate;
-}
-
-void Bitcrusher::process (const ProcessBlock& block) noexcept
-{
-    const auto bitDepth = juce::jlimit (minBits, maxBits, block.parameters[bits]);
-    const auto stepsPerUnit = std::pow (2.0f, bitDepth - 1.0f);
-    const auto wet = block.parameters[mix];
-    const auto outGain = dbToGain (block.parameters[outputDb]);
-
-    // How far through one held sample each output sample moves. At or above
-    // the host rate that is a full step every sample: no decimation at all.
-    const auto increment = juce::jlimit (0.0, 1.0, (double) block.parameters[rateHz] / sampleRate);
-
-    const auto numChannels = juce::jmin (2, block.numChannels);
-
-    for (int i = 0; i < block.numSamples; ++i)
-    {
-        holdPhase += increment;
-        const auto takeSample = holdPhase >= 1.0;
-
-        if (takeSample)
-            holdPhase -= std::floor (holdPhase);
-
-        for (int channel = 0; channel < numChannels; ++channel)
-        {
-            auto& sample = block.channels[channel][i];
-            const auto dry = sample;
-
-            if (takeSample)
-                held[channel] = quantise (dry, stepsPerUnit);
-
-            sample = (dry * (1.0f - wet) + held[channel] * wet) * outGain;
-        }
-    }
-}
 
 } // namespace carve::kernels::bitcrusher

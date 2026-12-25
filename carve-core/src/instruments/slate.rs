@@ -7,9 +7,8 @@
 //! It is played as a ported kernel (effects::PORTS, through ffi_effects and
 //! carve-daw's kernels::RustPort), not through `instruments::create`: the
 //! app keeps Slate's parameter table, and hands the notes over as MIDI in
-//! `Context::midi`. The arithmetic is the C++'s, in the same order and the
-//! same precision, so `carve-render --check-rust-ports` finds the two equal
-//! to the bit (the C++ is compiled without fused multiply-add).
+//! `Context::midi`. The arithmetic keeps the order and the precision
+//! of the C++ it was ported from: songs were made with that sound.
 
 use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, jmax, jmin, round_to_int};
 

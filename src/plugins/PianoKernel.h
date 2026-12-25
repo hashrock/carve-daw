@@ -40,12 +40,10 @@ public:
         std::atomic<std::uint64_t> keysDown[2] {};   // a bit per note, the low and high 64
     };
 
-    explicit PianoKernel (Shared& s) : shared (s) {}
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/instruments/
     // piano.rs numbers them, after every block: how many keys sound, whether
     // the pedal is down, then the 128 keys held as eight numbers of 16 bits
-    // (exact in a float), the lowest first. Read back for --check-rust-ports.
+    // (exact in a float), the lowest first.
     static constexpr size_t numMeters = 10;
 
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
@@ -64,35 +62,6 @@ public:
             s.keysDown[w].store (word, std::memory_order_relaxed);
         }
     }
-
-    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, numMeters> m {};
-        m[0] = (float) s.voiceCount.load (std::memory_order_relaxed);
-        m[1] = s.pedalDown.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
-
-        for (size_t w = 0; w < 2; ++w)
-        {
-            const auto word = s.keysDown[w].load (std::memory_order_relaxed);
-            for (size_t j = 0; j < 4; ++j)
-                m[2 + w * 4 + j] = (float) ((word >> (16 * j)) & 0xffff);
-        }
-
-        return m;
-    }
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    void allOff() noexcept;
-
-    piano::Piano model;
-    double sampleRate = 44100.0;
-    bool midiPedal = false;
-    bool pedalDown = false;
 };
 
 } // namespace carve::plugins

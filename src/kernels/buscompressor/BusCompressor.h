@@ -32,13 +32,10 @@ public:
 
     static fx::BusCompressor::Settings settingsFor (std::span<const float> parameters) noexcept;
 
-    explicit BusCompressor (Shared& s) : shared (s)  {}
-
     // For the port (kernels/plugin/RustPort.h): the reduction and the input
     // peak it reports, as carve-core/src/effects/bus_compressor.rs numbers
-    // them, into the meter and the window's history as process() keeps them
-    // (none after a block with no audio, which process() leaves out). And
-    // read back for --check-rust-ports: the meter and the history's head.
+    // them, into the meter and the window's history (none after a block with
+    // no audio).
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         if (meters.size() < 2)
@@ -47,20 +44,6 @@ public:
         s.history.push (juce::Decibels::gainToDecibels (meters[1], -100.0f), meters[0]);
         s.reductionDb.store (meters[0], std::memory_order_relaxed);
     }
-
-    static std::array<float, 4> meterValues (const Shared& s) noexcept
-    {
-        const auto latest = s.history.get (0);
-        return { s.reductionDb.load (std::memory_order_relaxed), latest.inputDb, latest.reductionDb,
-                 (float) s.history.getWriteIndex() };
-    }
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;
-    fx::BusCompressor compressor;
 };
 
 } // namespace carve::kernels::buscompressor

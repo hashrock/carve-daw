@@ -1,5 +1,6 @@
-// The modelled singer (src/voice/VocalModel, VocalScore): the main checks of
-// the web-voice prototype's tools/selftest.mjs, on the port. The folds have to
+// The modelled singer: the app's plans (src/voice/VocalScore) sung by
+// carve-core's voice (plugins::VocalModelEngine), put to the main checks of
+// the web-voice prototype's tools/selftest.mjs. The folds have to
 // start by themselves and land on the pitch, a voiceless stop has to close to
 // silence, the voice has to stop when the song does, and nothing may blow up.
 // Offline and deterministic (the noise is a seeded xorshift), so here rather
@@ -13,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "TestDictionary.h"
+#include "plugins/VocalModelEngine.h"
 #include "voice/VocalModel.h"
 #include "voice/VocalScore.h"
 
@@ -92,18 +94,63 @@ namespace
         return notes;
     }
 
+    // The voice, dry and mono, with the body moved directly as the
+    // prototype's selftest does.
+    struct Voice : carve::plugins::VocalModelEngine
+    {
+        explicit Voice (const Options& options = {}) : VocalModelEngine (fs, options) {}
+
+        void process (float* out, int n)  { render (out, nullptr, n, 0.0f); }
+
+        void add (Event::Kind kind, int target, double value, double duration)
+        {
+            Event e;
+            e.t = time();
+            e.kind = kind;
+            e.target = (std::uint8_t) target;
+            e.value = value;
+            e.duration = duration;
+            schedule (&e, 1);
+        }
+
+        void hold (Vowel v, char name, int midi)
+        {
+            add (Event::vowel, v, midi, 0.01);
+            add (Event::ramp, pitch, midi, 0.0);
+            add (Event::ramp, ps, pressureFor (midi, name, getCenter()), 0.07);
+        }
+    };
+
+    double hertz (int midi)  { return 440.0 * std::exp2 ((midi - 69) / 12.0); }
+
     struct Sung
     {
         std::vector<float> out;
         std::vector<bool> voiced;           // every 5ms
-        std::vector<double> fricative;      // every 5ms
+        std::vector<bool> hissing;          // every 5ms: noise loud at the top, which no vowel is
     };
+
+    // Whether a stretch is mostly its top octaves: a differentiated noise is
+    // as loud as the noise, a differentiated vowel much quieter (measured
+    // here: a vowel up to 0.10 of it, a し 0.21 and more).
+    bool hisses (const std::vector<float>& x, size_t from, size_t to)
+    {
+        double whole = 0, top = 0;
+
+        for (size_t i = std::max (from, (size_t) 1); i < to; ++i)
+        {
+            whole += (double) x[i] * x[i];
+            top += ((double) x[i] - x[i - 1]) * ((double) x[i] - x[i - 1]);
+        }
+
+        return whole / (double) (to - from) > 1.0e-6 && top > 0.15 * whole;
+    }
 
     Sung sing (const std::string& score, double bpm = 60, Options options = {})
     {
         options.vibrato = 0;
         options.drift = 0;
-        Synth synth (fs, options);
+        Voice synth (options);
         double length = 0;
         const auto notes = parseScore (score, bpm, length);
         const auto events = planScore (notes, start, synth.getCenter());
@@ -117,7 +164,7 @@ namespace
         {
             synth.process (result.out.data() + i, (int) std::min (hop, result.out.size() - i));
             result.voiced.push_back (synth.isVoiced());
-            result.fricative.push_back (synth.getFricationAmp());
+            result.hissing.push_back (hisses (result.out, i, std::min (i + hop, result.out.size())));
         }
 
         return result;
@@ -133,18 +180,16 @@ namespace
         options.vibrato = 0;
         options.jitter = 0;
         options.shimmer = 0;
-        Synth synth (fs, options);
-        synth.setVowel (v, 0.01, midi);
-        synth.set (pitch, midi);
+        Voice synth (options);
         static const char names[] = { 'a', 'i', 'u', 'e', 'o' };
-        synth.ramp (ps, pressureFor (midi, names[v], synth.getCenter()), 0.07);
+        synth.hold (v, names[v], midi);
         std::vector<float> out ((size_t) (fs * 0.9));
         synth.process (out.data(), (int) out.size());
 
         if (levelDb != nullptr)
             *levelDb = dB (power (out, 0.6, 0.9));
 
-        return synth.isVoiced() ? std::abs (1200.0 * std::log2 (synth.getMeasuredHz() / synth.getTargetHz())) : 999.0;
+        return synth.isVoiced() ? std::abs (1200.0 * std::log2 (synth.getMeasuredHz() / hertz (midi))) : 999.0;
     }
 
     std::string read (const std::string& lyric)
@@ -228,10 +273,8 @@ TEST_CASE ("jitter shakes the periods by about the knob's percent, and leaves th
     options.drift = 0;
     options.vibrato = 0;
     options.jitter = 0.8;
-    Synth synth (fs, options);
-    synth.setVowel (va, 0.01, 69);
-    synth.set (pitch, 69);
-    synth.ramp (ps, pressureFor (69, 'a', synth.getCenter()), 0.07);
+    Voice synth (options);
+    synth.hold (va, 'a', 69);
 
     std::vector<double> periods;
     double last = 0;
@@ -345,12 +388,13 @@ TEST_CASE ("a voiceless stop closes to silence, a nasal hums, a fricative hisses
     }
 
     const auto sa = consonant ("\xe3\x81\x95", low, middle);   // さ
-    double hiss = 0;
+    int hissing = 0;
 
     for (size_t i = (size_t) ((start + 0.8) / 0.005); i < (size_t) ((start + 1.0) / 0.005); ++i)
-        hiss = std::max (hiss, sa.fricative[i]);
+        hissing += sa.hissing[i] ? 1 : 0;
 
-    CHECK (hiss > 2.0);
+    INFO ("hisses for " << hissing * 5 << " ms");
+    CHECK (hissing > 6);
 }
 
 TEST_CASE ("a small tsu lengthens the fricative after it", "[voice]")
@@ -361,12 +405,12 @@ TEST_CASE ("a small tsu lengthens the fricative after it", "[voice]")
         int ms = 0;
         bool started = false;
 
-        for (size_t i = 0; i < sung.fricative.size(); ++i)
+        for (size_t i = 0; i < sung.hissing.size(); ++i)
         {
             const double t = (double) (i + 1) * 0.005;
             started = started || sung.voiced[i];
 
-            if (started && t <= start + 1.6 && sung.fricative[i] > 2)
+            if (started && t <= start + 1.6 && sung.hissing[i])
                 ms += 5;
         }
 
@@ -381,7 +425,7 @@ TEST_CASE ("a small tsu lengthens the fricative after it", "[voice]")
 
 TEST_CASE ("a held key sings, and letting go of it stops the voice", "[voice]")
 {
-    Synth synth (fs, getCharacter (defaultCharacter).toOptions());
+    Voice synth (getCharacter (defaultCharacter).toOptions());
     PlanState state;
     EventList events;
 
@@ -410,7 +454,7 @@ TEST_CASE ("a held key sings, and letting go of it stops the voice", "[voice]")
 
 TEST_CASE ("silence stops a song part way through", "[voice]")
 {
-    Synth synth (fs);
+    Voice synth;
     double length = 0;
     const auto notes = parseScore ("\xe3\x81\x82:A4:4", 60, length);
     const auto events = planScore (notes, 0.2, synth.getCenter());
@@ -421,7 +465,6 @@ TEST_CASE ("silence stops a song part way through", "[voice]")
     REQUIRE (synth.isVoiced());
 
     synth.silence();
-    CHECK (synth.numQueued() == 0);
     synth.process (out.data(), (int) out.size());
     CHECK_FALSE (synth.isVoiced());
     CHECK (dB (power (out, 1.0, 1.5)) < -50.0);
@@ -581,7 +624,7 @@ TEST_CASE ("an English part sings through, a word shared out over + notes", "[vo
     }
 
     const auto options = getCharacter (defaultCharacter).toOptions();
-    Synth synth (fs, options);
+    Voice synth (options);
     const auto planned = planPart (part, synth.getCenter(), 1.0, 1.0, true);
     REQUIRE (planned.size() == part.size());
 

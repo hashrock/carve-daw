@@ -81,12 +81,6 @@ jobs:
         shell: bash
         run: build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
 
-      # Each effect ported to Rust against its C++ kernel, sample for sample.
-      # MSVC is where contraction and libm differ from the Mac.
-      - name: Rust ports match their C++ kernels
-        shell: bash
-        run: build/carve-render_artefacts/Release/carve-render.exe --check-rust-ports
-
       # Every sample song exported as the app does, held to the references
       # kept for it (tests/CoreReferences.h). MSVC differs
       # from the Mac in the last bits; the loudness compared does not.

@@ -181,14 +181,6 @@ typedef struct CarveFxSfz {
 // allocation. A type without one ignores it.
 void carve_fx_set_sfz (CarveFx*, const CarveFxSfz* sfz);
 
-// An SF2 file read by carve-core's own reader (the web page has no
-// TinySoundFont), for --check-rust-ports to hold against TinySoundFont's:
-// null if it is not one. carve_sf2_view's pointers live as long as the font.
-typedef struct CarveSf2 CarveSf2;
-CarveSf2* carve_sf2_parse (const unsigned char* bytes, size_t length);
-CarveFxFont carve_sf2_view (const CarveSf2*);
-void carve_sf2_free (CarveSf2*);
-
 // The break slicer's loop (kernels::breakslicer::LoopView): its audio as
 // two channels of `frames` samples at `sample_rate` (the left again for a
 // mono file), the cuts in the file's own frames, in order, and how fast it

@@ -51,8 +51,6 @@ public:
         kernels::Exchange<RenderedKick> kicks;
     };
 
-    explicit GabberKickKernel (Shared& s) : shared (s) {}
-
     // A rendered kick as the port (kernels/plugin/RustPort.h) is handed it:
     // carve_effects.h's CarveFxKick, the same layout (RustPort checks it).
     // `handle` is the kick itself, which the port reports back while a voice
@@ -141,25 +139,6 @@ public:
         KickView view;
         bool pending = false, fresh = true;
     };
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    struct Voice
-    {
-        std::shared_ptr<const RenderedKick> kick;
-        double position = 0.0, increment = 1.0, gain = 1.0;
-        double fade = 1.0, fadeStep = 0.0;    // fadeStep 0: not fading out
-    };
-
-    void trigger (int note, float velocity, const std::shared_ptr<const RenderedKick>& live) noexcept;
-    void renderVoices (float* out, int numSamples) noexcept;
-
-    double sampleRate = 44100.0;
-    std::array<Voice, 2> voices;
 };
 
 } // namespace carve::plugins

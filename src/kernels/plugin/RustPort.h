@@ -19,13 +19,8 @@ namespace carve::kernels
 // It is RustPort<K>: K's description (its info and parameter table, so
 // songs, automation and the editor are unchanged) with the processing done by
 // the Rust port of K, through carve_effects.h. The web playground runs the
-// same Rust, so the app and the page sound the same. K itself, the C++ the
-// port was made from, stays as the reference the port is checked against.
-//
-// The two are the same to the bit: K's source is built without fused
-// multiply-adds (CMakeLists.txt, CARVE_PORTED_KERNEL_SOURCES), and
-// `carve-render --check-rust-ports` plays both through the same input and
-// automation and compares them sample for sample.
+// same Rust, so the app and the page sound the same. K has no processing of
+// its own: there is one implementation of each sound, the Rust one.
 //
 // What crosses between the host and a port besides audio and parameters:
 //
@@ -44,15 +39,14 @@ namespace carve::kernels
 //        live-note recording (handSnippets, carve_fx_set_snippets); for the
 //        Kick Designer, its newest kick (changedKick, carve_fx_set_kick)
 //   out  the meters the port reports after a block (carve_fx_meters), which
-//        K::publishMeters writes into the Shared where K would have; and
-//        K::meterValues reads back for --check-rust-ports; for the UTAU
-//        singer and the Kick Designer, which snippets or kicks its voices
+//        K::publishMeters writes into the Shared; for the UTAU singer and
+//        the Kick Designer, which snippets or kicks its voices
 //        still read (carve_fx_held, heldAfter), which the bridge keeps alive
 //
 // K::PortBridge, when there is one, is made from the Shared and has
 //
 //   static constexpr size_t numInputs;               // floats in
-//   void prepare (const ProcessSpec&);               // as K::prepare would
+//   void prepare (const ProcessSpec&);
 //   void before (const ProcessBlock&, std::span<float> inputs,
 //                std::span<const double>& events) noexcept;
 //   void after (const ProcessBlock&) noexcept;       // the Shared's rest
@@ -62,9 +56,9 @@ namespace carve::kernels
 // (how long ago the Ducker's last kick was). The port's own numbering of
 // inputs and meters is in its file in carve-core/src/effects.
 
-// The shell's description of a kernel: K's own for a C++ kernel, the
-// original's for a port (whose enums and helpers, settingsFor and such, stay
-// on the C++ class).
+// The shell's description of a kernel: K's own for a C++ kernel, and for a
+// port the class it is made from (which has the enums and helpers,
+// settingsFor and such).
 template <typename K>
 struct DescriptionOfT
 {
@@ -112,7 +106,7 @@ public:
     static constexpr PluginInfo info = K::info;
     static constexpr const auto& parameters = K::parameters;
 
-    // The C++ kernel this plays the port of (for --check-rust-ports).
+    // The description this plays (DescriptionOf).
     using Original = K;
 
     // K's Shared, if it has one, so the plugin and its editor read the same
@@ -146,7 +140,7 @@ public:
 
         // A sampler's sounds, when they changed: views into audio the
         // kernel's Shared keeps alive until a later set replaces them (the
-        // port stops what plays of audio a new set lacks, as K does).
+        // port stops what plays of audio a new set lacks).
         if constexpr (requires { bridge.changedSounds(); })
             if (const auto sounds = bridge.changedSounds())
             {
@@ -158,7 +152,7 @@ public:
 
         // An SF2 player's font and preset, when its source changed: views
         // into a font the kernel's Shared keeps alive while the bridge holds
-        // the source (it plays a new one as K does).
+        // the source.
         if constexpr (requires { Bridge::handsFont; })
             bridge.changedFont ([this] (const auto* font, int bank, int program)
             {
@@ -181,7 +175,7 @@ public:
 
         // The break slicer's loop, when another was published: a view into
         // the Program the bridge holds until it hands the next (a loop of
-        // other audio stops what was sounding, as K does).
+        // other audio stops what was sounding).
         if constexpr (requires { Bridge::handsLoop; })
             bridge.changedLoop ([this] (const auto* source)
             {
@@ -264,7 +258,7 @@ public:
 
     // The port's delay, for a kernel that reports one.
     double latencySamples() const noexcept
-        requires requires (const K& k) { k.latencySamples(); }
+        requires (requires { requires K::reportsLatency; })
     {
         return carve_fx_latency (fx);
     }
@@ -277,12 +271,11 @@ public:
         return K::midiTranspose (p);
     }
 
-    // K's tail, for a K that has one (Instance asks a kernel for it). A
-    // constant of the type, so a fresh K answers it.
+    // K's tail, for a K that has one (Instance asks a kernel for it).
     double tailSeconds() const noexcept
-        requires requires (const K& k) { k.tailSeconds(); }
+        requires requires { K::tail; }
     {
-        return K().tailSeconds();
+        return K::tail;
     }
 
 private:

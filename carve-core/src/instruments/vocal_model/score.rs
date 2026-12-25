@@ -6,9 +6,8 @@
 //! reaches carve-core is the moras (a live lyric) and the finished events
 //! (a part's notes, planned ahead).
 //!
-//! Expression by expression as the C++, which is compiled without fused
-//! multiply-adds, so the events agree to the bit (`carve-render
-//! --check-rust-ports`, "vocal planners"). Nothing here allocates.
+//! Expression by expression as the C++, so the events agree to the bit
+//! (carve-daw's tests/VocalPlannerTests.cpp). Nothing here allocates.
 
 use super::synth::{ABD, AIR, C_LAB, Event, GAIN, KIND_CLOSE, KIND_OPEN, KIND_RAMP, KIND_VOWEL, PITCH, PS, VELUM, VIB};
 

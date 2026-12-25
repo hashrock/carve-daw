@@ -226,8 +226,8 @@ const NativePlugin* nativeEffect (const juce::String& xmlTypeName);
 
 // On by default; off (or CARVE_HOSTED_EFFECTS=1 in the environment) plays
 // every built-in effect through the host as before, its kernel called per
-// block: what --check-native-effects compares against. Before a song is
-// made for carve-core.
+// block, for telling a fault in the one from a fault in the other. Before a
+// song is made for carve-core.
 void setNativeEffects (bool on);
 
 // The same for instruments: the type's, or null for one carve-core does not

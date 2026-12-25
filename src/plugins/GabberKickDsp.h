@@ -8,20 +8,14 @@
 namespace carve::plugins::gabber
 {
 
-// The synthesis behind the Gabber Kick instrument: one kick, rendered offline
-// from a patch to a buffer.
+// The Kick Designer's patch: what it holds, its factory presets, how it is
+// stored in a song, and the curves its editor draws. The kick itself is
+// rendered by carve-core (instruments/gabber_kick/dsp.rs) from this:
 //
 //   sine + click + noise -> (dynamic EQ -> free-curve shaper) x N
 //                        -> DC blocker -> FIR decimation -> normalise -> gain
 //
-// Offline because of what the sound is: a chain of hard non-linearities run at
-// four times the output rate and normalised against the peak of the finished
-// kick. Peak-normalising needs the whole kick in hand, and a patch does not
-// change while it is being hit, so there is nothing to gain from doing this
-// per voice on the audio thread.
-//
-// Free of the engine, so the tests can run it. The same patch at the same rate
-// gives the same samples, always -- the noise is seeded, nothing is timed.
+// Free of the engine, so the tests can run it.
 
 struct Point
 {
@@ -79,15 +73,6 @@ struct Patch
 inline constexpr int numFactoryPresets = 8;   // new ones go on the end: a new generator is preset 0
 const char* getFactoryPresetName (int index);
 Patch getFactoryPreset (int index);
-
-struct Render
-{
-    std::vector<float> samples;
-    double peak = 0.0;      // after gain, before protection
-    bool limited = false;   // the gain asked for more than -0.1 dBFS, and was turned down
-};
-
-Render render (const Patch&, double outputRate);
 
 // What the graphs draw.
 double evaluateCurve (const std::vector<Point>&, double x);

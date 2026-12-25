@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "kernels/plugin/RustPort.h"
 #include "kernels/sfz/SfzKernel.h"
 
 using namespace carve;
@@ -42,6 +43,14 @@ namespace
         source->serial = 1;
         source->index();
         return source;
+    }
+
+    std::vector<float> defaults()
+    {
+        std::vector<float> values;
+        for (const auto& p : SfzKernel::parameters)
+            values.push_back (p.defaultValue);
+        return values;
     }
 
     struct Player
@@ -84,15 +93,9 @@ namespace
             return level;
         }
 
-        kernels::Instance<SfzKernel> instance;
+        kernels::Instance<kernels::Ported<SfzKernel>> instance;
         // Each at its default, as a song that sets none has them.
-        std::vector<float> parameters = []
-        {
-            std::vector<float> values;
-            for (const auto& p : SfzKernel::parameters)
-                values.push_back (p.defaultValue);
-            return values;
-        }();
+        std::vector<float> parameters = defaults();
 
         float& controller (int cc)  { return parameters[SfzKernel::firstController + (size_t) cc]; }
     };
@@ -317,7 +320,7 @@ TEST_CASE ("The SFZ player loops a looped region for as long as the note is held
     source->serial = 1;
     source->index();
 
-    kernels::Instance<SfzKernel> instance;
+    kernels::Instance<kernels::Ported<SfzKernel>> instance;
     instance.getShared().source.publish (source);
     instance.prepare ({ rate, blockSize });
 
@@ -325,7 +328,7 @@ TEST_CASE ("The SFZ player loops a looped region for as long as the note is held
     float* channels[] { left.data(), right.data() };
     auto note = on (60);
     const juce::MidiMessage* pointers[] { &note };
-    std::vector<float> parameters { 0.0f };
+    auto parameters = defaults();
 
     for (int i = 0; i < 8; ++i)
     {
@@ -362,11 +365,11 @@ TEST_CASE ("The SFZ player loops to the file's last frame, joining it to the loo
         source->serial = 1;
         source->index();
 
-        kernels::Instance<SfzKernel> instance;
+        kernels::Instance<kernels::Ported<SfzKernel>> instance;
         instance.getShared().source.publish (source);
         instance.prepare ({ rate, blockSize });
 
-        std::vector<float> heard, left (blockSize), right (blockSize), parameters { 0.0f };
+        std::vector<float> heard, left (blockSize), right (blockSize), parameters = defaults();
         float* channels[] { left.data(), right.data() };
         auto press = on (60), lift = off (60);
         for (int block = 0; block < 8; ++block)

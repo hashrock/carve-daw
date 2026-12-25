@@ -9,11 +9,10 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::panic::catch_unwind;
 
-use crate::ffi_util::read_str;
-use crate::instruments::gabber_kick::{self, dsp};
+use crate::instruments::gabber_kick::dsp;
 
 /// GabberKickDsp.h's Point, as include/carve_gabber.h lays it out.
 #[repr(C)]
@@ -135,23 +134,4 @@ pub extern "C" fn carve_gabber_render(
         return 0;
     }
     catch_unwind(|| hand_back(&dsp::render(&patch_of(p), rate), out, capacity, peak, limited)).unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_gabber_render_spec(spec_json: *const c_char, rate: f64, out: *mut f32, capacity: usize) -> usize {
-    if !(rate > 0.0) {
-        return 0;
-    }
-    catch_unwind(|| {
-        let Ok(text) = read_str(spec_json) else { return 0 };
-        let Ok(spec) = dsp::juce_json_parse(text) else { return 0 };
-        let Ok(patch) = gabber_kick::patch_from_json(&spec) else { return 0 };
-        hand_back(&dsp::render(&patch, rate), out, capacity, std::ptr::null_mut(), std::ptr::null_mut())
-    })
-    .unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_gabber_json_round_trip(value: f64) -> f64 {
-    catch_unwind(|| dsp::juce_json_round_trip(value)).unwrap_or(f64::NAN)
 }

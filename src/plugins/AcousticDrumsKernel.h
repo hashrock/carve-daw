@@ -124,14 +124,10 @@ public:
     // parameters and whose drawings a table cannot hold.
     static const kernels::layout::EditorLayout editorLayout;
 
-    explicit AcousticDrumsKernel (Shared&);
-    ~AcousticDrumsKernel();
-
     // For the port (kernels/plugin/RustPort.h), as carve-core/src/instruments/
     // acoustic_drums numbers them. Out, after every block: each pad's hits in
     // it, whether the compressor ran, and if it did its most reduction (dB)
-    // and the block's input peak (a gain), which go into the Shared as
-    // process() puts them there; read back for --check-rust-ports. In: each
+    // and the block's input peak (a gain), which go into the Shared. In: each
     // pad's knobs, pad by pad, then the compressor's switch.
     static constexpr size_t numMeters = numPads + 3;
 
@@ -149,21 +145,6 @@ public:
             s.reductionDb.store (reduction, std::memory_order_relaxed);
             s.compressorHistory.push (juce::Decibels::gainToDecibels (meters[numPads + 2], -100.0f), reduction);
         }
-    }
-
-    static std::array<float, numPads + 4> meterValues (const Shared& s) noexcept
-    {
-        std::array<float, numPads + 4> m {};
-
-        for (size_t i = 0; i < (size_t) numPads; ++i)
-            m[i] = (float) s.hitCounts[i].load (std::memory_order_relaxed);
-
-        const auto newest = s.compressorHistory.get (0);
-        m[numPads] = s.reductionDb.load (std::memory_order_relaxed);
-        m[numPads + 1] = newest.inputDb;
-        m[numPads + 2] = newest.reductionDb;
-        m[numPads + 3] = (float) s.compressorHistory.getWriteIndex();
-        return m;
     }
 
     struct PortBridge
@@ -188,27 +169,6 @@ public:
 
         Shared& shared;
     };
-
-    void prepare (const kernels::ProcessSpec&);
-    void process (const kernels::ProcessBlock&) noexcept;
-
-private:
-    Shared& shared;   // the Instance's, which outlives this kernel
-
-    struct Slot;
-    struct Bridge;
-
-    void trigger (int pad, float velocity, bool fullQuality);
-    void renderVoices (float* out, int numSamples);
-    void killAll();
-
-    double sampleRate = 44100.0;
-    std::vector<std::unique_ptr<Slot>> slots;
-    std::array<std::uint32_t, numPads> roundRobin {};
-    std::uint32_t noteSeed = 0;
-    std::uint64_t age = 0;
-    std::unique_ptr<Bridge> bridge;
-    fx::BusCompressor compressor;
 };
 
 } // namespace carve::plugins

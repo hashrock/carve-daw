@@ -12,8 +12,7 @@
 //! to read one with: a port of TinySoundFont's `tsf_load` (SF2 only; no SF3,
 //! which needs a Vorbis decoder, as carve-daw's build has none either). It
 //! keeps every index in bounds, where the C reads past a broken file's
-//! tables; on a well-formed file the two agree to the bit, which
-//! `carve-render --check-rust-ports` checks against TinySoundFont.
+//! tables; on a well-formed file the two agree to the bit.
 
 use std::ffi::c_char;
 

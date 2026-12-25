@@ -11,6 +11,7 @@ on:
       - .github/workflows/fuzz-replay.yml
       - fuzz/**
       - patches/**
+      - carve-core/src/instruments/sfz.rs
       - src/model/**
       - src/voice/**
       - src/visual/**

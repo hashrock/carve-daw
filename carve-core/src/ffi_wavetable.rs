@@ -3,13 +3,12 @@
 //! sound: carve-daw's WavetableKernel (src/kernels/wavetable/RustWavetableEngine.h).
 //! Declared in include/carve_wavetable.h; keep the two in step.
 //!
-//! It mirrors carve-daw's `wt::Engine` (src/kernels/wavetable/WavetableEngine.h):
-//! raw MIDI in, a block out, settings handed over per block as a plain struct.
+//! Raw MIDI in, a block out, settings handed over per block as a plain struct.
 //!
 //! Tables are the host's: it gets a reference from `carve_wt_table_*`, keeps
 //! it alive while an engine plays it, and lets go of it with
 //! `carve_wt_table_release` on a thread where freeing is fine. An engine only
-//! borrows the tables it is given (like the C++ `const Table*`): it never
+//! borrows the tables it is given: it never
 //! changes their count, so the audio thread can never be the one to free one.
 //!
 //! Every function catches panics: unwinding into C is undefined behaviour.
@@ -20,10 +19,10 @@
 // a C caller.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::ffi::c_int;
+use std::ffi::{CString, c_char, c_int};
 use std::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::event::Event;
 use crate::instruments::wavetable::engine::Engine;
@@ -231,9 +230,32 @@ pub extern "C" fn carve_wt_num_factory_tables() -> c_int {
     table::num_factory_tables() as c_int
 }
 
+/// The factory tables' names and categories as C strings.
+fn factory_names() -> &'static [(CString, CString)] {
+    static NAMES: OnceLock<Vec<(CString, CString)>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let c = |s: Option<&str>| CString::new(s.unwrap_or_default()).unwrap_or_default();
+        (0..table::num_factory_tables()).map(|i| (c(table::factory_table_name(i)), c(table::factory_table_category(i)))).collect()
+    })
+}
+
+/// UTF-8, never freed; empty for an index out of range.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_wt_factory_table_name(index: c_int) -> *const c_char {
+    let names = usize::try_from(index).ok().and_then(|i| factory_names().get(i));
+    names.map_or(c"".as_ptr(), |n| n.0.as_ptr())
+}
+
+/// UTF-8, never freed; empty for an index out of range.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_wt_factory_table_category(index: c_int) -> *const c_char {
+    let names = usize::try_from(index).ok().and_then(|i| factory_names().get(i));
+    names.map_or(c"".as_ptr(), |n| n.1.as_ptr())
+}
+
 /// A table from `num_samples` samples of single-cycle frames of 2048 (an
 /// imported table, as the song keeps it). DC is removed and the table
-/// normalised, as `wt::Table::build` does. Null with fewer than one frame.
+/// normalised. Null with fewer than one frame.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_wt_table_from_frames(frames: *const f32, num_samples: usize) -> *const CarveWtTable {
     if frames.is_null() || num_samples < FRAME_SIZE {
@@ -357,7 +379,7 @@ pub extern "C" fn carve_wt_engine_set_settings(e: *mut CarveWtEngine, s: *const 
     on_audio_thread(e, (), |e| e.engine.set_settings(&Settings::from(s)));
 }
 
-/// A MIDI message as JUCE's `MidiMessage` tests it in `wt::Engine::handle`:
+/// A MIDI message as JUCE's `MidiMessage` tests it:
 /// note on (velocity 0 is off), note off, pitch wheel, CC 1 (mod wheel),
 /// CC 64 (sustain), CC 120 / 123 (all sound / notes off). Others are ignored.
 pub(crate) fn decode(m: &[u8]) -> Option<Event> {
@@ -398,7 +420,7 @@ pub extern "C" fn carve_wt_engine_all_notes_off(e: *mut CarveWtEngine) {
 }
 
 /// Audio thread. Writes (does not add) `num_samples` to each channel. With
-/// no right channel the two are mixed into the left, as `wt::Engine` does.
+/// no right channel the two are mixed into the left.
 /// A poisoned engine writes silence.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_wt_engine_render(e: *mut CarveWtEngine, left: *mut f32, right: *mut f32, num_samples: c_int) {

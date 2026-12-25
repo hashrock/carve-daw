@@ -27,15 +27,6 @@ public:
 
     // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
     static const layout::EditorLayout editorLayout;
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    double sampleRate = 44100.0;
-    float smoothedHz = -1.0f;   // < 0: not yet set, start at the target
-    float glide = 0.0f;
-    float ic1[2] {}, ic2[2] {};
 };
 
 } // namespace carve::kernels::effects

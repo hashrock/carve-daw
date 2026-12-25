@@ -342,7 +342,7 @@ impl GabberKick {
         GabberKick { patch, rate: 44100.0, kick: Vec::new(), kick_rate: 0.0, voices: [Voice::default(); 2] }
     }
 
-    /// The rendered kick, for tests and the reference comparison.
+    /// The rendered kick, for tests.
     pub fn kick(&self) -> &[f32] {
         &self.kick
     }

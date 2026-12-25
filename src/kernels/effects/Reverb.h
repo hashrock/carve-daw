@@ -35,32 +35,7 @@ public:
     static const std::array<ParameterInfo, 6> parameters;
     static const layout::EditorLayout editorLayout;
 
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-    double tailSeconds() const noexcept  { return 10.0; }
-
-private:
-    static constexpr int numLines = 8;
-    static constexpr int numDiffusers = 4;
-
-    struct Delay
-    {
-        std::vector<float> samples;
-        int at = 0;
-
-        float read() const noexcept  { return samples[(size_t) at]; }
-        void write (float x) noexcept
-        {
-            samples[(size_t) at] = x;
-            at = at + 1 == (int) samples.size() ? 0 : at + 1;
-        }
-    };
-
-    double sampleRate = 44100.0;
-    Delay lines[numLines];
-    Delay diffusers[numDiffusers];
-    float lowpass[numLines] {};
+    static constexpr double tail = 10.0;   // seconds
 };
 
 } // namespace carve::kernels::effects

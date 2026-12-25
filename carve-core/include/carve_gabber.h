@@ -52,20 +52,6 @@ size_t carve_gabber_kick_frames (const CarveGabberPatch* patch, double rate);
 size_t carve_gabber_render (const CarveGabberPatch* patch, double rate, float* out, size_t capacity,
                             double* peak, bool* limited);
 
-// For --check-rust-ports: the kick of a patch given as carve-core's JSON
-// spec (instruments::gabber_kick::patch_from_json: the patch's fields, the
-// stages as an array, their numbers rounded as the plugin tree's JSON
-// rounds them), as carve_gabber_render renders it. The text's numbers are
-// read as juce::JSON reads them (gabber_kick::dsp::juce_json_parse), as the
-// web playground reads the stages' text. 0 for a spec it cannot read.
-size_t carve_gabber_render_spec (const char* spec_json, double rate, float* out, size_t capacity);
-
-// For --check-rust-ports: what a number becomes through the plugin tree's
-// JSON (juce::JSON writes it with 15 decimals and reads it keeping 18
-// digits), as carve-core works it out (gabber_kick::dsp::
-// juce_json_round_trip).
-double carve_gabber_json_round_trip (double value);
-
 #ifdef __cplusplus
 }
 #endif

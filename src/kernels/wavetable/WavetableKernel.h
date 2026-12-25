@@ -7,16 +7,14 @@
 #include "../plugin/EditorLayout.h"
 #include "../plugin/Exchange.h"
 #include "../plugin/PluginKernel.h"
-#include "WavetableEngine.h"
 #include "WavetableParams.h"
 #include "RustWavetableEngine.h"
 
 namespace carve::kernels::wt
 {
 
-// The Wavetable synth on Carve's plugin type: carve-core's port of the
-// engine (the C++ wt::Engine stays for carve-wavetable-host and the tests),
-// played through it (hosted: CARVE_HOSTED_INSTRUMENTS=1) or, by default,
+// The Wavetable synth on Carve's plugin type: carve-core's engine, played
+// through it (hosted: CARVE_HOSTED_INSTRUMENTS=1) or, by default,
 // natively by carve-core, whose port of this kernel is
 // carve-core/src/instruments/wavetable/port.rs; playing what the message
 // thread hands it through Shared -- the two oscillators' tables and the

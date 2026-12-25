@@ -129,8 +129,6 @@ public:
         JUCE_DECLARE_NON_COPYABLE (Shared)
     };
 
-    explicit Sampler (Shared& s) noexcept : shared (s) {}
-
     // For the port (kernels/plugin/RustPort.h). It reports no meters. What
     // it is handed is the sounds: taken from the Shared before each block as
     // process() takes them, and passed to the port when they changed.
@@ -167,35 +165,6 @@ public:
         Shared& shared;
         bool pending = false, fresh = true;
     };
-
-    void prepare (const ProcessSpec&);
-    void process (const ProcessBlock&) noexcept;
-
-private:
-    struct Voice
-    {
-        const AudioData* audio = nullptr;
-        int note = -1;
-        std::uint32_t age = 0;
-        double position = 0.0, step = 1.0;
-        int end = 0;
-        float gainLeft = 0.0f, gainRight = 0.0f;
-        int fadeLeft = -1;   // counting down to silence once stopped; -1 while it plays
-    };
-
-    static constexpr int maxVoices = 64;
-
-    void start (const Sound&, int note, float velocity) noexcept;
-    void stop (Voice&) noexcept;
-    void render (float* left, float* right, int numSamples) noexcept;
-
-    Shared& shared;
-    const SoundSet* sounds = nullptr;
-    std::array<Voice, maxVoices> voices {};
-    double sampleRate = 44100.0;
-    int fadeSamples = 128;
-    std::uint32_t nextAge = 1;
-    float levelGain = -1.0f;
 };
 
 } // namespace carve::kernels::sampler

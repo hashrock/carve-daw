@@ -9,7 +9,7 @@ namespace carve::plugins
 // under. The types that need more (their own state, helpers for the editors)
 // derive from this and add static members; nothing of a type is ever an
 // instance -- what plays is CorePlugin's kernels::Instance (CorePlugin.h).
-template <kernels::PluginKernel K>
+template <kernels::KernelDescription K>
 struct PluginType
 {
     using Kernel = K;
