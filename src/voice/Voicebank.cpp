@@ -599,7 +599,8 @@ std::vector<Subbank> readSubbanks (const juce::String& yaml)
 
         while (from <= end)
         {
-            const auto comma = std::min (text.find (',', from), end);
+            // In brackets, here and below: windows.h has min and max as macros.
+            const auto comma = (std::min) (text.find (',', from), end);
             addToneRange (banks.back(), text.substr (from, comma - from));
             from = comma + 1;
         }
@@ -853,7 +854,7 @@ void Voicebank::useSubbanks (const juce::String& characterYaml)
         // The one with the note in its ranges, or the nearest to it; the
         // first of equals. With no ranges at all, the first.
         const auto* best = &banks.front();
-        auto bestDistance = std::numeric_limits<int>::max();
+        auto bestDistance = (std::numeric_limits<int>::max)();
 
         for (const auto& bank : banks)
             for (const auto& [first, last] : bank.toneRanges)
