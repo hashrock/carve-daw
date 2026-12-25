@@ -55,7 +55,7 @@ inline juce::StringArray describeUstVoices (const std::vector<voice::ust::Import
                                                      : TRANS ("<parts>: <singer> not found, so <voicebank> was loaded instead"));
 
         said.add (text.replace ("<voicebank>", line.folder == juce::File() ? juce::String() : voice::Voicebank::readName (line.folder))
-                      .replace ("<singer>", line.singer)
+                      .replace ("<singer>", line.singer.replace ("%VOICE%", {}, true))   // UTAU's own folder of them, not a name
                       .replace ("<parts>", line.parts.joinIntoString (", ")));
     }
 

@@ -6,6 +6,8 @@
 
 #include "app/GeneratorController.h"
 #include "app/PianoRollComponent.h"
+#include "app/TransientMessage.h"
+#include "app/VoicelessSingers.h"
 
 using namespace carve;
 using G = model::Generator;
@@ -119,4 +121,91 @@ TEST_CASE ("A singer with no voicebank is what the library is opened for", "[fir
     CHECK (s.song.getNumGenerators() == 1);
     CHECK (singer.getVoicebankFolder() == bank);
     CHECK (s.controller.describeMissingVoice().isEmpty());
+}
+
+TEST_CASE ("Using a voicebank from the library says who sings with it", "[first-song]")
+{
+    Setup s;
+    s.addSinger ("Main");
+    s.controller.setSong (s.song);
+
+    juce::String voice;
+    juce::StringArray singers;
+    int used = 0;
+    s.controller.onVoiceUsed = [&] (const juce::String& voicebank, const juce::StringArray& names) { ++used; voice = voicebank; singers = names; };
+
+    const auto bank = s.folder.getChildFile ("Bank");
+    bank.createDirectory();
+    bank.getChildFile ("oto.ini").replaceWithText ("a.wav=a,0,0,0,0,0\n");
+    s.controller.getVoiceForSelected();
+    s.controller.addFromLibrary (app::MediaKind::voicebank, bank);
+    CHECK (used == 1);
+    CHECK (voice == "Bank");
+    REQUIRE (singers.size() == 1);
+    CHECK (singers[0] == s.song.getGenerator (0).getName());
+
+    // Asked for by no singer, it is a new one.
+    s.controller.libraryOpened();
+    s.controller.addFromLibrary (app::MediaKind::voicebank, bank);
+    CHECK (s.song.getNumGenerators() == 2);
+    CHECK (used == 2);
+    CHECK (singers.isEmpty());
+}
+
+TEST_CASE ("An export is missing the singers with notes in it and no voicebank", "[first-song]")
+{
+    Setup s;
+    const auto missing = [&s] (double from = 0.0, double to = 100.0)
+    {
+        juce::StringArray names;
+        for (const auto& singer : app::singersMissingFrom (s.song, { from, to }))
+            names.add (singer.getName());
+        return names.joinIntoString (",");
+    };
+
+    auto main = s.addSinger ("Main");
+    auto pattern = main.getPattern (0);
+    auto synth = s.song.addGenerator ("Synth", G::synthType, nullptr);
+    CHECK (missing().isEmpty());   // not on the playlist
+
+    s.song.getPlaylist().addClip (main, pattern, 8.0, nullptr);
+    CHECK (missing().isEmpty());   // nothing to sing
+
+    pattern.addNote (0.0, 1.0, 60, 100, nullptr);
+    CHECK (missing() == "Main");
+    CHECK (missing (0.0, 8.0).isEmpty());
+    CHECK (missing (9.0, 10.0) == "Main");
+
+    main.setMuted (true, nullptr);
+    CHECK (missing().isEmpty());
+    main.setMuted (false, nullptr);
+    synth.setSoloed (true);
+    CHECK (missing().isEmpty());
+    synth.setSoloed (false);
+
+    main.setVoicebankFolder (s.folder, nullptr);
+    CHECK (missing().isEmpty());
+}
+
+TEST_CASE ("A message is as tall as its text", "[first-song]")
+{
+    juce::Component parent;
+    parent.setSize (366, 600);
+    app::TransientMessage message;
+    parent.addChildComponent (message);
+    message.setArea (parent.getLocalBounds());
+
+    message.show ("Short", "Choose...", [] {});
+    const auto oneLine = message.getHeight();
+
+    message.show (juce::String::repeatedString ("a voicebank that was not found ", 8), "Choose...", [] {});
+    CHECK (message.getHeight() > oneLine + 40);
+    CHECK (parent.getLocalBounds().contains (message.getBounds()));
+
+    // Its button is under the text then, not beside it.
+    for (auto* child : message.getChildren())
+        CHECK (child->getY() > message.getHeight() / 2);
+
+    message.show ("Short", "Choose...", [] {});
+    CHECK (message.getHeight() == oneLine);
 }

@@ -11,6 +11,7 @@
 #include "Palette.h"
 #include "TrackLabel.h"
 #include "VisualClipNames.h"
+#include "VoicelessSingers.h"
 #include "model/VisualSampler.h"
 #include "visual/PortraitShelf.h"
 #include "visual/MediaCache.h"
@@ -165,45 +166,91 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
                 juce::Justification::centredLeft);
 }
 
-juce::Rectangle<float> PlaylistComponent::backingButtonBounds (int row) const
+PlaylistComponent::RowNeed PlaylistComponent::rowNeed (const model::Generator& generator) const
 {
-    if (row < 0 || row >= song.getNumGenerators() || onLoadBacking == nullptr)
-        return {};
+    if (onGetVoice != nullptr && lacksVoice (generator))
+        return RowNeed::voice;
 
     // A reference is loaded in the Mixer, and its row is not for clips.
-    const auto generator = song.getGenerator (row);
+    if (onLoadBacking != nullptr && generator.isAudio() && generator.heardInMix() && placementsFor (generator).empty())
+        return RowNeed::backing;
 
-    if (! generator.isAudio() || ! generator.heardInMix() || ! placementsFor (generator).empty())
-        return {};
-
-    const auto width = juce::GlyphArrangement::getStringWidth (uiFont (fonts::normal), TRANS ("Load Backing...")) + 28.0f;
-    const auto height = juce::jmin ((float) forTouch (24, 36), (float) rowHeight() - 6.0f);
-    return { labelBandRight() + 8.0f, rowY (row) + ((float) rowHeight() - height) * 0.5f, width, height };
+    return RowNeed::nothing;
 }
 
-int PlaylistComponent::backingButtonAt (juce::Point<float> position) const
+juce::String PlaylistComponent::rowButtonText (RowNeed need)
+{
+    return need == RowNeed::voice ? TRANS ("Get a Singer...") : TRANS ("Load Backing...");
+}
+
+juce::Rectangle<float> PlaylistComponent::rowButtonBounds (int row) const
+{
+    if (row < 0 || row >= song.getNumGenerators())
+        return {};
+
+    const auto need = rowNeed (song.getGenerator (row));
+
+    if (need == RowNeed::nothing)
+        return {};
+
+    const auto height = juce::jmin ((float) forTouch (24, 36), (float) rowHeight() - 6.0f);
+    const auto sign = need == RowNeed::voice ? height * 0.6f : 0.0f;
+    const auto width = juce::GlyphArrangement::getStringWidth (uiFont (fonts::normal), rowButtonText (need)) + 28.0f + sign;
+
+    // In the rack, past the pattern's name, which is pressed for another.
+    if (need == RowNeed::voice && rackMode)
+        if (const auto pattern = rackPatternFor (song.getGenerator (row)))
+            return { rackPillBounds (row, pattern->getName()).getRight() + 8.0f, rowY (row) + ((float) rowHeight() - height) * 0.5f, width, height };
+
+    // A singer has clips there: along the bottom, so that their names show and
+    // there is some of them left to press.
+    const auto y = need == RowNeed::voice ? rowY (row) + (float) rowHeight() - height - 3.0f
+                                          : rowY (row) + ((float) rowHeight() - height) * 0.5f;
+    return { labelBandRight() + 8.0f, y, width, height };
+}
+
+int PlaylistComponent::rowButtonAt (juce::Point<float> position) const
 {
     if (headerBounds().contains (position))
         return -1;
 
     const int row = clipRowAt (position.y);
-    return backingButtonBounds (row).contains (position) ? row : -1;
+    return rowButtonBounds (row).contains (position) ? row : -1;
 }
 
-void PlaylistComponent::paintBackingButton (juce::Graphics& g, int row)
+void PlaylistComponent::paintRowButton (juce::Graphics& g, int row)
 {
-    const auto bounds = backingButtonBounds (row);
+    auto bounds = rowButtonBounds (row);
 
     if (bounds.isEmpty())
         return;
 
-    g.setColour (juce::Colour (pressedBackingRow == row ? 0xff54545e : 0xff3e3e46));
+    const auto need = rowNeed (song.getGenerator (row));
+    const bool warns = need == RowNeed::voice;
+    const auto edge = warns ? juce::Colour (0xffe0a060) : palette::accent().withAlpha (0.7f);
+
+    g.setColour (juce::Colour (pressedButtonRow == row ? 0xff54545e : 0xff3e3e46));
     g.fillRoundedRectangle (bounds, 4.0f);
-    g.setColour (palette::accent().withAlpha (0.7f));
+    g.setColour (edge);
     g.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+
+    if (warns)
+    {
+        // Drawn, as not every font has the sign.
+        const auto size = bounds.getHeight() * 0.5f;
+        const auto sign = bounds.withTrimmedLeft (10.0f).withWidth (size).withSizeKeepingCentre (size, size * 0.9f);
+        juce::Path triangle;
+        triangle.addTriangle (sign.getCentreX(), sign.getY(), sign.getRight(), sign.getBottom(), sign.getX(), sign.getBottom());
+        g.fillPath (triangle);
+        g.setColour (juce::Colour (0xff2a2a30));
+        g.fillRect (juce::Rectangle<float> (1.6f, sign.getHeight() * 0.36f).withCentre ({ sign.getCentreX(), sign.getY() + sign.getHeight() * 0.54f }));
+        g.fillRect (juce::Rectangle<float> (1.6f, 1.6f).withCentre ({ sign.getCentreX(), sign.getBottom() - sign.getHeight() * 0.14f }));
+        bounds.setLeft (sign.getRight() - 4.0f);
+    }
+
     g.setColour (juce::Colours::white.withAlpha (0.9f));
     g.setFont (uiFont (fonts::normal));
-    g.drawText (TRANS ("Load Backing..."), bounds, juce::Justification::centred);
+    g.drawText (rowButtonText (need), bounds, juce::Justification::centred);
 }
 
 void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioClip& clip,
@@ -969,7 +1016,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
             fadeIfSilenced (r, selected);
         }
 
-        paintBackingButton (g, row);
+        paintRowButton (g, row);
 
         if (isRowExpanded (row))
             paintAutomationLane (g, row, generator, rowColour);

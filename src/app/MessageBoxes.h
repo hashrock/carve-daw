@@ -27,4 +27,21 @@ inline void showNativeMessage (juce::MessageBoxIconType icon, const juce::String
                                                  juce::ModalCallbackFunction::create ([] (int) {}));
 }
 
+// A question with three answers: 1 and 2 for the first two, 0 for the last,
+// which is to do nothing. The system's own alert on iOS, which puts one under
+// another what a phone is too narrow for: AlertWindow keeps them in a row, and
+// cuts off the last.
+inline void askWithThreeAnswers (juce::MessageBoxIconType icon, const juce::String& title, const juce::String& message,
+                                 const juce::String& first, const juce::String& second, const juce::String& cancel,
+                                 juce::Component* over, std::function<void (int)> onAnswer)
+{
+#if JUCE_IOS
+    juce::NativeMessageBox::showAsync (juce::MessageBoxOptions::makeOptionsYesNoCancel (icon, title, message, first, second, cancel, over),
+                                       [answer = std::move (onAnswer)] (int button) { answer (button == 0 ? 1 : button == 1 ? 2 : 0); });
+#else
+    juce::AlertWindow::showYesNoCancelBox (icon, title, message, first, second, cancel, over,
+                                           juce::ModalCallbackFunction::create (std::move (onAnswer)));
+#endif
+}
+
 } // namespace carve::app

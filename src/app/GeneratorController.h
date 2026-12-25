@@ -68,6 +68,10 @@ public:
     void setSoundLibrary (const SoundLibrary* library)  { soundLibrary = library; }
     void addFromLibrary (MediaKind, const juce::File& entry);
 
+    // A voicebank was used from the library, and is read: who sings with it
+    // now, or nobody when it was made a new singer.
+    std::function<void (const juce::String& voicebank, const juce::StringArray& singers)> onVoiceUsed;
+
     // The library was opened for everything in it: a voicebank used from it
     // is for a UST's singers that have none, or else for a new singer.
     void libraryOpened();

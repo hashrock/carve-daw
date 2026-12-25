@@ -167,6 +167,8 @@ public:
     // can open it on its credits.
     void openSoundLibrary (const juce::String& packId = {}) override;
     void openVoiceLibrary();                        // its voicebanks only, for GeneratorController's voice targets
+    void getVoiceFor (const juce::String& generatorId);
+    void voiceUsed (const juce::String& voicebank, const juce::StringArray& singers);
     SoundLibraryWindow& showSoundLibraryWindow();
 
 private:

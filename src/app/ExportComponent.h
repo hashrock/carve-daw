@@ -87,6 +87,10 @@ public:
     // one above.
     void setOnQuickVideo (std::function<void()>);
 
+    // Asked for before a file is written that a singer with no voicebank would
+    // be missing from: the owner opens the library for it.
+    std::function<void (const juce::String& generatorId)> onGetVoice;
+
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
     // Renders the current options as one mixdown to this file, replacing
@@ -212,6 +216,9 @@ private:
     // The range to render, in seconds. Empty when there is nothing to render.
     juce::Range<double> getTimeRange() const;
 
+    // The export button: straight on, or once it has been said who will not be
+    // heard in it.
+    void exportPressed();
     void chooseDestinationAndRender();
 
     // Starts a batch: takes the transport, then renders each job in turn.
