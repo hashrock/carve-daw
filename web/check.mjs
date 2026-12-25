@@ -298,6 +298,13 @@ const curve = () => JSON.stringify(view().rows.find((r) => r.id === "a").automat
 check(lane({ add: [{ beat: 4, value: 50 }, { beat: 0, value: 20 }] }) && lane({ change: [[0, { beat: 3 }]] }) && lane({ remove: [1] }) && curve() === '[{"param":"filterFreq","points":[[3,50]],"target":"instrument"}]', `automation: ${curve()}`);
 check(reader.params("carveCompressor").some(([id, property]) => id === "output gain" && property === "outputDb"), "a plugin's knobs");
 
+// A stroke on a pattern's controller, kept within its range, and rubbed out.
+const bent = "bent";
+edit([{ op: "addPattern", generator: "a", id: bent, set: { lengthBeats: 4 } }]);
+const wheel = (what) => edit([{ op: "curve", generator: "a", pattern: bent, kind: "bend", ...what }]);
+const bend = () => JSON.stringify(view().rows.find((r) => r.id === "a").patterns[bent].curves.bend);
+check(wheel({ path: [[0, 0], [0.0625, 2]] }) && bend() === "[[0,0],[0.03125,0.5],[0.0625,1]]" && wheel({ path: [[0, 0], [1, 0]], erase: true }) && bend() === undefined, `a curve: ${bend()}`);
+
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));
 check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");

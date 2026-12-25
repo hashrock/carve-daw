@@ -61,7 +61,46 @@ pub struct Pattern {
     pub pitch: Curve,
 }
 
+/// The controllers a pattern has curves for: what a CTRL calls it, and its
+/// range (Pattern::minValue and maxValue).
+pub const CONTROLLERS: [(&str, f32, f32); 3] = [("bend", -1.0, 1.0), ("mod", 0.0, 1.0), ("dyn", -24.0, 12.0)];
+
+/// A curve with a stroke of the pen along `path` in place of what was under it
+/// (PianoRollComponent::drawControllerStroke), or with `erase` nothing there.
+pub fn stroke(mut curve: Curve, (low, high): (f32, f32), length: f64, path: &[(f64, f64)], erase: bool) -> Curve {
+    // The curve is drawn by hand: closer than this adds nothing.
+    const SPACING: f64 = 1.0 / 32.0;
+    let ends: Vec<_> = path.iter().map(|&(beat, value)| (beat.clamp(0.0, length), (value as f32).clamp(low, high))).collect();
+    let single = [ends.clone(), ends.clone()].concat();
+    for pair in if ends.len() == 1 { &single } else { &ends }.windows(2) {
+        let (from, to) = if pair[0].0 <= pair[1].0 { (pair[0], pair[1]) } else { (pair[1], pair[0]) };
+        let at = curve.partition_point(|p| p.0 < from.0);
+        let past = curve.partition_point(|p| p.0 <= to.0);
+        let mut drawn = Vec::new();
+        if !erase {
+            let span = to.0 - from.0;
+            let value = |beat: f64| if span > 0.0 { from.1 + (to.1 - from.1) * ((beat - from.0) / span) as f32 } else { to.1 };
+            drawn.push((from.0, value(from.0)));
+            let first = (from.0 / SPACING + 1.0).floor();
+            drawn.extend((0..).map(|i| (first + f64::from(i)) * SPACING).take_while(|b| *b < to.0 - 1.0e-9).map(|b| (b, value(b))));
+            if span > 0.0 {
+                drawn.push(to);
+            }
+        }
+        curve.splice(at..past, drawn);
+    }
+    curve
+}
+
 impl Pattern {
+    pub fn curve(&self, kind: &str) -> &Curve {
+        match kind {
+            "bend" => &self.bend,
+            "mod" => &self.modulation,
+            _ => &self.dynamics,
+        }
+    }
+
     pub fn of(tree: &Tree) -> Pattern {
         let notes = tree.all("NOTE").map(|n| Note {
             start: n.number("start", 0.0),
@@ -688,4 +727,20 @@ pub fn kick_hits(song: &Tree, kick: &Tree, kind: GeneratorType, tempo: &Tempo) -
     // A chord on the kick is one hit.
     hits.dedup_by(|b, a| (a.0 - b.0).abs() < 1.0e-9);
     hits
+}
+
+#[cfg(test)]
+mod stroke_tests {
+    use super::*;
+
+    #[test]
+    fn a_stroke_takes_the_place_of_what_was_under_it() {
+        let range = (-24.0, 12.0);
+        let drawn = stroke(vec![(0.0, 3.0), (1.0, 6.0), (3.0, 9.0)], range, 4.0, &[(2.0, 0.0), (1.0, -40.0)], false);
+        assert_eq!((drawn[0], drawn[1], drawn[33], drawn[34], drawn.len()), ((0.0, 3.0), (1.0, -24.0), (2.0, 0.0), (3.0, 9.0), 35));
+        assert_eq!(drawn[17], (1.5, -12.0));
+        // A press alone is one point; off the pattern's end is its end.
+        assert_eq!(stroke(Vec::new(), range, 4.0, &[(9.0, 1.0)], false), [(4.0, 1.0)]);
+        assert_eq!(stroke(drawn, range, 4.0, &[(0.5, 0.0), (2.5, 0.0)], true), [(0.0, 3.0), (3.0, 9.0)]);
+    }
 }

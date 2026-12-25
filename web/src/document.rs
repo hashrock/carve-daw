@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::clipboard;
-use crate::clips::Pattern;
+use crate::clips::{CONTROLLERS, Pattern, stroke};
 use crate::convert::instrument_state;
 use crate::files::key_of;
 use crate::line::Sung;
@@ -128,6 +128,16 @@ enum Op {
         change: Vec<(usize, Props)>,
         #[serde(default)]
         add: Vec<Props>,
+    },
+    /// A stroke of the pen on one of the pattern's controllers (clips.rs,
+    /// `CONTROLLERS`), along (beat, value); `erase` takes out what is under it.
+    Curve {
+        generator: String,
+        pattern: String,
+        kind: String,
+        path: Vec<(f64, f64)>,
+        #[serde(default)]
+        erase: bool,
     },
     /// Notes, by where they are among their pattern's (as the view lists
     /// them) before this operation. What is added goes to the end.
@@ -539,6 +549,15 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             let curve = Sung::new(&pattern, &style, bpm).stroke(&path, reset);
             tree.children.retain(|c| c.name != "CTRL" || c.text("kind") != "pitch");
             ust::draw(tree, "pitch", pattern.length, &curve);
+            Ok(())
+        }
+        Op::Curve { generator, pattern, kind, path, erase } => {
+            let (kind, low, high) = CONTROLLERS.into_iter().find(|c| c.0 == kind).ok_or("no such controller")?;
+            let tree = find(list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS"), "PATTERN", &pattern)?;
+            let pattern = Pattern::of(tree);
+            let curve = stroke(pattern.curve(kind).clone(), (low, high), pattern.length, &path, erase);
+            tree.children.retain(|c| c.name != "CTRL" || c.text("kind") != kind);
+            ust::draw(tree, kind, pattern.length, &curve);
             Ok(())
         }
         Op::Sounds { generator, remove, change, add } => {

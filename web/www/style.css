@@ -60,6 +60,7 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #editor .bar button, #editor .bar select { height: 28px; padding: 0 9px; }
 #editor .over { flex: 1; min-height: 0; position: relative; display: flex; }
 #lyric { position: absolute; width: 84px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 3px; background: #17171b; color: inherit; font-size: 16px; }
+#lane { position: absolute; left: 0; width: 46px; height: 26px; padding: 0 0 0 3px; border-color: transparent; background: none; color: var(--dim); font-size: 11px; }
 #bars { min-width: 44px; text-align: center; color: var(--dim); }
 canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 

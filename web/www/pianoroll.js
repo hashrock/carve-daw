@@ -9,6 +9,14 @@ const black = (key) => [1, 3, 6, 8, 10].includes(key % 12);
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
 
+// What the lane under the notes shows: their velocities, or a controller's
+// curve over the pattern (app/NoteLanes.h). `snaps`: how near rest is rest.
+const CURVES = {
+  bend: { name: "Bend", low: -1, high: 1, snaps: 0.04, text: (v) => `${v > 0 ? "+" : ""}${(v * 2).toFixed(2)}` },
+  mod: { name: "Mod", low: 0, high: 1, snaps: 0, text: (v) => String(Math.round(v * 127)) },
+  dyn: { name: "Dyn", low: -24, high: 12, snaps: 0.75, text: (v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}` },
+};
+
 export class PianoRoll {
   // `host`: edit, end, cancel, sound(row, key, velocity) to hear a key,
   // lyric(note's place on screen, text, done) to type one, sungLine(row,
@@ -25,6 +33,14 @@ export class PianoRoll {
     this.zoom = 60;
     this.length = 0.5; // the next note's: the last one's
     this.velocity = 100;
+    this.shows = "vel"; // or one of CURVES
+    this.drawn = null; // the value under the pen
+    this.lanes = scroller.parentElement.querySelector("#lane");
+    this.lanes.addEventListener("change", () => {
+      this.shows = this.lanes.value;
+      this.lanes.blur();
+      this.surface.draw();
+    });
     this.selected = new Set(); // notes' places in the pattern
     this.pen = null; // "draw" or "reset": the pitch is drawn, not the notes
     this.sung = null; // the line as last asked for, and what it was asked by
@@ -61,6 +77,10 @@ export class PianoRoll {
       this.at = null;
     }
     if (this.pen && !this.hasLine()) this.setPen(null);
+    const reads = this.pattern ? this.row.controllers : [];
+    if (!reads.includes(this.shows)) this.shows = "vel";
+    this.lanes.hidden = !reads.length;
+    this.lanes.replaceChildren(...["vel", ...reads].map((k) => new Option(CURVES[k]?.name ?? "Vel", k, false, k === this.shows)));
     const count = this.pattern?.notes.length ?? 0;
     for (const n of this.selected) if (n >= count) this.selected.delete(n);
     this.surface.layout();
@@ -130,7 +150,7 @@ export class PianoRoll {
       this.#hear(hit.key);
       return { move: (at) => this.#hear(this.keyAt(at.y)), up: () => this.host.sound(null), cancel: () => this.host.sound(null) };
     }
-    if (hit.zone === "velocity") return this.#velocities(p);
+    if (hit.zone === "velocity") return this.shows === "vel" ? this.#velocities(p) : this.#curve(p, e);
     if (e.right) return this.#erase(p);
     if (hit.note === undefined) {
       if (e.shift) return this.#lasso(p);
@@ -296,6 +316,51 @@ export class PianoRoll {
     return { move: at, up: () => this.host.end(), cancel: () => this.host.cancel() };
   }
 
+  // A stroke draws the curve under it; a right button's rubs it out.
+  #curve(p, e) {
+    const step = newId(), kind = this.shows, { low, high, snaps } = CURVES[kind], path = [];
+    const at = (point) => {
+      const part = Math.max(0, Math.min(1, (this.#lane() + VELOCITY - 4 - point.y) / (VELOCITY - 8)));
+      const value = low + part * (high - low), beat = this.beatAt(Math.max(KEYS, point.x));
+      path.push([beat, Math.abs(value) < snaps ? 0 : value]);
+      this.drawn = e.right ? null : path.at(-1)[1];
+      // A click alone rubs out a little either side of it.
+      const reach = 3 / this.zoom, rubbed = [[Math.min(...path.map((q) => q[0])) - reach, 0], [Math.max(...path.map((q) => q[0])) + reach, 0]];
+      this.host.edit([{ op: "curve", generator: this.row.id, pattern: this.id, kind, path: e.right ? rubbed : path, erase: !!e.right }], step);
+    };
+    const done = (how) => () => {
+      this.drawn = null;
+      this.host[how]();
+      this.surface.draw();
+    };
+    at(p);
+    return { move: at, up: done("end"), cancel: done("cancel") };
+  }
+
+  #paintCurve(g, w, lane) {
+    const { low, high } = CURVES[this.shows], points = this.pattern.curves[this.shows] ?? [];
+    const yOf = (v) => lane + VELOCITY - 4 - ((v - low) / (high - low)) * (VELOCITY - 8), end = Math.min(w, this.xOf(this.pattern.length));
+    g.fillStyle = C.bar;
+    g.fillRect(KEYS, Math.round(yOf(0)), w, 1);
+    if (!points.length || end <= KEYS) return;
+    g.save();
+    g.beginPath();
+    g.rect(KEYS, lane, end - KEYS, VELOCITY);
+    g.clip();
+    // At rest before its first point, and held after its last.
+    g.beginPath();
+    for (const [beat, value] of points) g.lineTo(this.xOf(beat), yOf(value));
+    g.lineTo(end, yOf(points.at(-1)[1]));
+    g.strokeStyle = rowColour(this.index, 0.95);
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.lineTo(end, yOf(0));
+    g.lineTo(this.xOf(points[0][0]), yOf(0));
+    g.fillStyle = rowColour(this.index, 0.75, 0.25);
+    g.fill();
+    g.restore();
+  }
+
   remove(notes = [...this.selected]) {
     if (!notes.length) return;
     this.selected.clear();
@@ -457,7 +522,8 @@ export class PianoRoll {
     line(g, 0, lane, lane + 1, C.bar);
     g.fillStyle = C.bar;
     g.fillRect(0, lane, w, 1);
-    pattern.notes.forEach(([start, , , velocity], i) => {
+    if (this.shows !== "vel") this.#paintCurve(g, w, lane);
+    else pattern.notes.forEach(([start, , , velocity], i) => {
       const x = this.xOf(start), tall = (velocity / 127) * (VELOCITY - 8);
       if (x < KEYS || x > w) return;
       g.fillStyle = this.selected.has(i) ? "#f7d6b4" : rowColour(this.index);
@@ -486,7 +552,13 @@ export class PianoRoll {
     }
     g.restore();
     g.fillStyle = C.rulerInk;
-    g.fillText("Vel", 8, lane + VELOCITY / 2);
+    // The browser's list has the name, where there is more than one.
+    g.fillStyle = C.ruler;
+    g.fillRect(0, lane + 1, KEYS, VELOCITY);
+    g.fillStyle = C.rulerInk;
+    if (this.lanes.hidden) g.fillText("Vel", 8, lane + VELOCITY / 2);
+    this.lanes.style.top = `${lane + 4}px`;
+    if (this.drawn !== null && this.shows !== "vel") g.fillText(CURVES[this.shows].text(this.drawn), 6, lane + VELOCITY - 12);
     g.fillStyle = C.ruler;
     g.fillRect(0, 0, w, RULER);
     g.fillStyle = C.rulerInk;

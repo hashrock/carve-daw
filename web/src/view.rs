@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::clips::{Pattern, Placement};
+use crate::clips::{CONTROLLERS, Pattern, Placement};
 use crate::files::{key_of, name_of};
 use crate::convert::{Problem, generators, instrument_state};
 use crate::singer::STYLE;
@@ -42,6 +42,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
                 "patterns": patterns,
                 "patternOrder": order,
                 "automation": automation_of(g),
+                "controllers": GeneratorType::of(g.text("type")).map_or_else(Vec::new, controllers_of),
             })
         })
         .collect();
@@ -173,6 +174,11 @@ pub fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
     out
 }
 
+/// The controllers its instrument reads, by what a pattern's curves call them.
+fn controllers_of(kind: GeneratorType) -> Vec<&'static str> {
+    [("bend", kind.pitch_bend()), ("mod", kind.mod_wheel()), ("dyn", kind.sing_dynamics())].into_iter().filter(|c| c.1).map(|c| c.0).collect()
+}
+
 /// What moves over the song: (beat, value) by lane, in the song's own order.
 fn automation_of(generator: &Tree) -> Vec<Value> {
     let points = |l: &Tree| l.all("PT").map(|p| json!([p.number("beat", 0.0), p.float("value", 0.0)])).collect::<Vec<_>>();
@@ -186,8 +192,9 @@ fn patterns_of(generator: &Tree) -> (Value, Value) {
     for tree in generator.list("PATTERNS", "PATTERN") {
         let p = Pattern::of(tree);
         let notes: Vec<Value> = p.notes.iter().map(|n| json!([n.start, n.length, n.pitch, n.velocity, n.lyric])).collect();
+        let curves: Map<_, _> = CONTROLLERS.iter().filter(|c| !p.curve(c.0).is_empty()).map(|c| (c.0.to_string(), json!(p.curve(c.0)))).collect();
         order.push(tree.text("id"));
-        out.insert(tree.text("id").into(), json!({ "name": tree.text("name"), "length": p.length, "notes": notes }));
+        out.insert(tree.text("id").into(), json!({ "name": tree.text("name"), "length": p.length, "notes": notes, "curves": curves }));
     }
     (out.into(), order.into())
 }
