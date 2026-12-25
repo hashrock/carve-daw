@@ -1082,7 +1082,9 @@ public:
     // plugin and its settings, its samples, font, voicebank or loop, its
     // voice and its cuts -- and so do the lanes and assignments on its
     // parameters, which the new one does not have. The new instrument starts
-    // as a new generator of its type would.
+    // as a new generator of its type would. From one singer to another, words
+    // the new one would not sing as written are written again
+    // (singing::refitLyrics), which can make one note two.
     void replaceInstrument (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
 
     // Whether replaceInstrument can be used on this generator: one of the

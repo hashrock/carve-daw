@@ -2,6 +2,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include "voice/LyricText.h"
+
 namespace carve::model
 {
 
@@ -64,6 +66,11 @@ struct GeneratorTypeInfo
 
     // Its notes are sung: lyrics on them, and a lyric lane in the roll.
     bool singsLyrics = false;
+
+    // How it reads them, so a part keeps its words when another singer takes
+    // it over (singing::refitLyrics). A voicebank may turn out to be an
+    // English or a Korean one; that is the bank's to say, not the type's.
+    voice::lyrics::Reading lyricReading = voice::lyrics::Reading::voicebank;
 
     // Which of a pattern's controller curves its instrument reads (see
     // Pattern::Controller). A curve it does not read is not drawn in the roll

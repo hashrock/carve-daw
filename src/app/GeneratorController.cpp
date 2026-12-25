@@ -8,6 +8,7 @@
 #include <map>
 
 #include "DrumPadGrid.h"
+#include "model/SingerSwap.h"
 #include "model/VisualSampler.h"
 #include "voice/SingerMatch.h"
 #include "visual/FlipbookImport.h"
@@ -2629,6 +2630,41 @@ void GeneratorController::replaceInstrument (const juce::String& generatorId, co
     if (! generator || ! generator->canReplaceInstrument())
         return;
 
+    // Reading the banks can take seconds, so behind the line saying so.
+    if (const auto recent = getRecentMedia (MediaKind::voicebank);
+        model::getGeneratorTypeInfo (type).readsSingParams && ! recent.empty())
+    {
+        showingVoicebankLoad (recent.front().file, [this, generatorId, type, stem, opensSetup, recent]
+        {
+            const auto target = song.findGenerator (generatorId);
+
+            if (! target)
+                return;
+
+            std::vector<juce::File> folders;
+
+            for (const auto& item : recent)
+                folders.push_back (item.file);
+
+            const auto& was = target->getTypeInfo();
+            const auto bank = model::singing::findVoicebankFor (folders, was.singsLyrics ? std::optional (was.lyricReading) : std::nullopt);
+            replaceInstrumentNow (generatorId, type, stem, nullptr, opensSetup, bank.value_or (juce::File()));
+        });
+        return;
+    }
+
+    replaceInstrumentNow (generatorId, type, stem, description, opensSetup, {});
+}
+
+void GeneratorController::replaceInstrumentNow (const juce::String& generatorId, const juce::String& type,
+                                                const juce::String& stem, const juce::PluginDescription* description,
+                                                bool opensSetup, const juce::File& voicebank)
+{
+    auto generator = song.findGenerator (generatorId);
+
+    if (! generator || ! generator->canReplaceInstrument())
+        return;
+
     // A name the app gave it ("Slate Synth 3", or a plugin's own name) goes with
     // the instrument it named: "Piano 3". One the user gave it stays.
     const auto oldStem = [&]() -> juce::String
@@ -2659,6 +2695,9 @@ void GeneratorController::replaceInstrument (const juce::String& generatorId, co
 
     undoManager.beginNewTransaction();
     generator->replaceInstrument (type, description, &undoManager);
+
+    if (voicebank != juce::File())
+        generator->setVoicebankFolder (voicebank, &undoManager);
 
     if (newName.isNotEmpty() && newName != name)
         generator->setName (newName, &undoManager);

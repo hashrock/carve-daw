@@ -387,6 +387,7 @@ set(CARVE_CORE_SOURCES
     src/model/PatternModel.cpp
     src/model/NoteModel.cpp
     src/model/GeneratorModel.cpp
+    src/model/SingerSwap.cpp
     src/model/BreakModel.cpp
     src/model/EffectModel.cpp
     src/model/PlaylistModel.cpp
@@ -1619,6 +1620,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/PatternModel.cpp
         src/model/NoteModel.cpp
         src/model/GeneratorModel.cpp
+        src/model/SingerSwap.cpp
         src/model/BreakModel.cpp
         src/model/EffectModel.cpp
         src/model/PlaylistModel.cpp
@@ -1678,6 +1680,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/UtilityKernelTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
+        tests/SingerSwapTests.cpp
         tests/EffectChainTests.cpp
         tests/WavetableTests.cpp
         tests/BassModelTests.cpp
@@ -2037,6 +2040,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/model/PatternModel.cpp
         src/model/NoteModel.cpp
         src/model/GeneratorModel.cpp
+        src/model/SingerSwap.cpp
         src/model/BreakModel.cpp
         src/model/EffectModel.cpp
         src/model/PlaylistModel.cpp

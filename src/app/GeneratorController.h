@@ -489,8 +489,13 @@ private:
     // generator of the type is named after, which an app-given name
     // follows; opensSetup takes it to its Inst tab, for a kind that is made
     // empty and filled there.
+    // A singer that sings from a voicebank gets the last one used that can
+    // sing the part's language, in the same step; with none, its Inst tab is
+    // where one is chosen.
     void replaceInstrument (const juce::String& generatorId, const juce::String& type, const juce::String& stem,
                             const juce::PluginDescription*, bool opensSetup);
+    void replaceInstrumentNow (const juce::String& generatorId, const juce::String& type, const juce::String& stem,
+                               const juce::PluginDescription*, bool opensSetup, const juce::File& voicebank);
     void deletePattern (const juce::String& generatorId, const juce::String& patternId);
     void exportPatternToMidi (const juce::String& generatorId, const juce::String& patternId);
     void importMidiIntoPattern (const juce::String& generatorId, const juce::String& patternId);

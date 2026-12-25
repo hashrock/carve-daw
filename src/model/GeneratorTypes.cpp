@@ -76,6 +76,8 @@ namespace
                     auto& singer = add (row (type));
                     singer.keepsPluginState = true;
                     singer.singsLyrics = true;
+                    singer.lyricReading = juce::String (type) == Generator::vocalModelEnType ? voice::lyrics::Reading::english
+                                                                                             : voice::lyrics::Reading::modelled;
                 }
             }
 
