@@ -71,7 +71,8 @@ export class Surface {
 }
 
 // Pinches: a trackpad's (a wheel with ctrl held), ctrl or cmd and the wheel,
-// two fingers.
+// two fingers, which carry what is under them along as well: where one finger
+// draws, that is how to get about.
 export function onPinch(surface, zoom) {
   const { scroller } = surface;
   scroller.addEventListener("wheel", (e) => {
@@ -79,15 +80,20 @@ export function onPinch(surface, zoom) {
     e.preventDefault();
     zoom(Math.exp(-e.deltaY * 0.01), surface.point(e).x);
   }, { passive: false });
-  let last = 0;
+  let last = 0, middle = null;
+  const between = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
   const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  scroller.addEventListener("touchstart", (e) => (last = e.touches.length === 2 ? spread(e.touches) : 0), { passive: true });
+  scroller.addEventListener("touchstart", (e) => {
+    last = e.touches.length === 2 ? spread(e.touches) : 0;
+    middle = last ? between(e.touches) : null;
+  }, { passive: true });
   scroller.addEventListener("touchmove", (e) => {
     if (e.touches.length !== 2 || !last) return;
     e.preventDefault();
-    const now = spread(e.touches), middle = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-    zoom(now / last, surface.point({ clientX: middle, clientY: 0 }).x);
-    last = now;
+    const now = spread(e.touches), to = between(e.touches);
+    scroller.scrollBy(middle.x - to.x, middle.y - to.y);
+    zoom(now / last, surface.point({ clientX: to.x, clientY: 0 }).x);
+    [last, middle] = [now, to];
   }, { passive: false });
 }
 

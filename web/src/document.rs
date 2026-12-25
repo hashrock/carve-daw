@@ -10,11 +10,13 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::clips::Pattern;
 use crate::convert::instrument_state;
 use crate::files::key_of;
+use crate::line::Sung;
 use crate::load;
 use crate::tables::{EffectType, GeneratorType};
-use crate::singer::Bank;
+use crate::singer::{Bank, Style};
 use crate::tempo::{Tempo, song_bpm};
 use crate::tree::Tree;
 use crate::ust::{self, Ust};
@@ -107,6 +109,15 @@ enum Op {
         change: Vec<(usize, Props)>,
         #[serde(default)]
         add: Vec<Props>,
+    },
+    /// The pitch pen's stroke over a UTAU singer's notes: (beat, MIDI) each,
+    /// or with `reset` back to the singer's own line.
+    Pitch {
+        generator: String,
+        pattern: String,
+        path: Vec<(f64, f64)>,
+        #[serde(default)]
+        reset: bool,
     },
     Pattern { generator: String, id: String, set: Props },
     /// A new pattern; `from`: a copy of that one's notes and curves.
@@ -364,6 +375,17 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         Op::Notes { generator, pattern, remove, change, add } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
             items(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, "NOTE", remove, change, add)
+        }
+        Op::Pitch { generator, pattern, path, reset } => {
+            let bpm = song_bpm(song);
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let style = Style::of(generator);
+            let tree = find(list(generator, "PATTERNS"), "PATTERN", &pattern)?;
+            let pattern = Pattern::of(tree);
+            let curve = Sung::new(&pattern, &style, bpm).stroke(&path, reset);
+            tree.children.retain(|c| c.name != "CTRL" || c.text("kind") != "pitch");
+            ust::draw(tree, "pitch", pattern.length, &curve);
+            Ok(())
         }
         Op::Sounds { generator, remove, change, add } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;

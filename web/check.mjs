@@ -260,6 +260,12 @@ const written = decode(reader.file());
 check(written.includes('kind="pitch"') && !written.includes("singPre"), "a UST's pitch and timing");
 check(edit([{ op: "ustTiming", generator: made[0].row, id: made[0].pattern, text: made[0].text, tempos: made[0].tempos, bank: decode(bank.text) }]) && decode(reader.file()).includes('singPre="30"'), `a UST is not timed: ${decode(reader.error())}`);
 check(!takesParts(view()), "a song with singers in it gives its tempo up");
+// The pen, over the line the singer sings.
+const inked = Object.keys(sungRow.patterns)[0], [noteAt, , noteKey] = sungRow.patterns[inked].notes[0];
+const lineAt = () => reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).sung[0];
+const pen = (reset) => edit([{ op: "pitch", generator: sungRow.id, pattern: inked, path: [[noteAt + 0.2, noteKey + 3], [noteAt + 0.4, noteKey + 3]], reset }]);
+check(pen(false) && lineAt() === noteKey + 3, `a drawn pitch: ${lineAt()}`);
+check(pen(true) && Math.abs(lineAt() - reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).own[0]) < 0.002, `a pitch put back: ${lineAt()}`);
 // Into a song with more in it, in seconds: a beat at 90 is two at 180.
 reader.openDocument(encode('<SONG tempo="180"><GENERATORS><GENERATOR id="a" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
 check(edit(ustOps(view(), parts.slice(0, 1), () => null, null, "Backing").ops) && view().bpm === 180 && Math.abs(view().rows[1].patterns[view().rows[1].patternOrder[0]].notes[1][0] - 2) < 1e-6, "a UST added to a song is not where it was in seconds");

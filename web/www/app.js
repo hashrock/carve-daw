@@ -45,6 +45,8 @@ const host = {
     showPanel("edit");
   },
   sound, lyric: askLyric,
+  sungLine: (...of) => engine.sungLine(...of),
+  tool: showPen,
   song: () => song,
   media, pick, use, pickBank,
   pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
@@ -606,6 +608,15 @@ function showRow() {
   for (const id of ["new-pattern", "clone", "shorter", "longer", "pattern"]) $(id).disabled = !has || (id !== "new-pattern" && !pattern);
   $("bars").textContent = pattern ? words.bars(Math.round((pattern.length / barLength()) * 100) / 100) : "";
   roll.show(now?.row ?? null, now?.index ?? 0, now?.id, barLength());
+  showPen();
+}
+
+// The pitch pen, for the rows whose pitch it draws.
+function showPen() {
+  $("pen").hidden = !roll.hasLine();
+  $("unpen").hidden = !roll.pen;
+  $("pen").setAttribute("aria-pressed", roll.pen !== null);
+  $("unpen").setAttribute("aria-pressed", roll.pen === "reset");
 }
 
 // One at a time under the playlist, or none.
@@ -882,6 +893,8 @@ const actions = {
   clone: () => addPattern(chosen().id),
   shorter: () => resizePattern(-1),
   longer: () => resizePattern(1),
+  pen: () => roll.setPen(roll.pen ? null : "draw"),
+  unpen: () => roll.setPen(roll.pen === "reset" ? "draw" : "reset"),
   delete: () => (focus === "roll" ? roll.remove() : playlist.remove()),
 };
 for (const [id, act] of Object.entries(actions)) $(id).addEventListener("click", act);

@@ -11,7 +11,9 @@ const round6 = (v) => Math.round(v * 1e6) / 1e6;
 
 export class PianoRoll {
   // `host`: edit, end, cancel, sound(row, key, velocity) to hear a key,
-  // lyric(note's place on screen, text, done) to type one.
+  // lyric(note's place on screen, text, done) to type one, sungLine(row,
+  // pattern, from, step, count) for the pitch a UTAU singer sings, tool()
+  // when the pen is taken or put away.
   constructor(scroller, host) {
     this.host = host;
     this.scroller = scroller;
@@ -24,6 +26,8 @@ export class PianoRoll {
     this.length = 0.5; // the next note's: the last one's
     this.velocity = 100;
     this.selected = new Set(); // notes' places in the pattern
+    this.pen = null; // "draw" or "reset": the pitch is drawn, not the notes
+    this.sung = null; // the line as last asked for, and what it was asked by
     this.at = null; // the playhead, in the pattern's beats
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
@@ -35,12 +39,12 @@ export class PianoRoll {
     });
     scroller.addEventListener("dblclick", (e) => {
       const { note } = this.#hit(this.surface.point(e));
-      if (note !== undefined && this.row.sings) this.editLyric(note);
+      if (note !== undefined && this.row.sings && !this.pen) this.editLyric(note);
     });
     scroller.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch" || e.buttons) return;
       const { zone } = this.#hit(this.surface.point(e));
-      scroller.style.cursor = zone === "edge" ? "ew-resize" : zone === "note" ? "grab" : "default";
+      scroller.style.cursor = this.pen && ["empty", "note", "edge"].includes(zone) ? "crosshair" : zone === "edge" ? "ew-resize" : zone === "note" ? "grab" : "default";
     });
   }
 
@@ -55,6 +59,7 @@ export class PianoRoll {
       this.selected.clear();
       this.at = null;
     }
+    if (this.pen && !this.hasLine()) this.setPen(null);
     const count = this.pattern?.notes.length ?? 0;
     for (const n of this.selected) if (n >= count) this.selected.delete(n);
     this.surface.layout();
@@ -81,6 +86,15 @@ export class PianoRoll {
   #snap(beat, alt) { return alt ? round6(beat) : round6(Math.round(beat / this.grid) * this.grid); }
   #lane() { return this.scroller.clientHeight - VELOCITY; }
 
+  // Only a UTAU singer's pitch can be drawn, as in the app.
+  hasLine() { return this.row?.type === "utau" && this.pattern !== null; }
+
+  setPen(pen) {
+    this.pen = this.hasLine() ? pen : null;
+    this.host.tool();
+    this.surface.draw();
+  }
+
   // ---------------------------------------------------------------- hands
 
   #hit({ x, y }) {
@@ -106,6 +120,7 @@ export class PianoRoll {
   #press(p, e) {
     const hit = this.#hit(p);
     if (hit.zone === "none") return null;
+    if (this.pen && hit.key !== undefined && hit.zone !== "keys") return e.asking ? {} : this.#drawPitch(p, e);
     if (e.asking) {
       const scrolls = hit.zone === "empty" || (hit.note !== undefined && !this.selected.has(hit.note));
       return { scrolls };
@@ -168,6 +183,19 @@ export class PianoRoll {
         this.host.cancel();
       },
     };
+  }
+
+  // The line the singer sings goes where the pen does; a right drag puts it
+  // back to the singer's own.
+  #drawPitch(p, e) {
+    const step = newId(), path = [], reset = e.right || this.pen === "reset";
+    const at = ({ x, y }) => {
+      const beat = Math.max(0, Math.min(this.pattern.length, this.beatAt(x)));
+      path.push([round6(beat), Math.round((127.5 - (y - RULER + this.scroller.scrollTop) / KEY) * 1000) / 1000]);
+      this.host.edit([{ op: "pitch", generator: this.row.id, pattern: this.id, path, reset }], step);
+    };
+    at(p);
+    return { move: at, up: () => this.host.end(), cancel: () => this.host.cancel() };
   }
 
   #erase(p) {
@@ -293,8 +321,11 @@ export class PianoRoll {
     const command = e.metaKey || e.ctrlKey;
     if (!notes) return false;
     if (e.key === "Delete" || e.key === "Backspace") this.remove();
+    else if (e.key.toLowerCase() === "p" && !command && !e.altKey && this.hasLine()) this.setPen(this.pen ? null : "draw");
     else if (e.key === "Escape") {
-      if (!this.presses.cancel()) this.selected.clear();
+      if (this.presses.cancel()) return true;
+      if (this.pen) this.setPen(null);
+      else this.selected.clear();
       this.surface.draw();
     } else if (command && e.key.toLowerCase() === "a") {
       this.selected = new Set(notes.keys());
@@ -315,6 +346,41 @@ export class PianoRoll {
   }
 
   // ---------------------------------------------------------------- paint
+
+  // The pitch as it is sung, over the notes; the singer's own under it while
+  // the pen is out, and the chords the pen passes over.
+  #paintLine(g, w, lane) {
+    if (w <= KEYS) return;
+    const every = 2, by = [this.pattern, this.scroller.scrollLeft, this.zoom, w];
+    if (!this.sung?.by.every((v, i) => v === by[i]))
+      this.sung = { by, line: this.host.sungLine(this.row.id, this.id, this.beatAt(KEYS), every / this.zoom, Math.ceil((w - KEYS) / every) + 1) };
+    const { line: sung } = this.sung;
+    if (!sung) return;
+    g.save();
+    g.beginPath();
+    g.rect(KEYS, RULER, w, lane - RULER);
+    g.clip();
+    if (this.pen)
+      for (const [from, to, bent] of sung.chords) {
+        g.fillStyle = `rgba(255, 255, 255, ${bent ? 0.14 : 0.07})`;
+        g.fillRect(this.xOf(from), RULER, (to - from) * this.zoom, lane);
+      }
+    const stroke = (points, colour, width) => {
+      g.beginPath();
+      let on = false;
+      points.forEach((midi, i) => {
+        if (midi !== null) g[on ? "lineTo" : "moveTo"](KEYS + i * every, this.yOf(midi) + KEY / 2);
+        on = midi !== null;
+      });
+      g.strokeStyle = colour;
+      g.lineWidth = width;
+      g.lineJoin = "round";
+      g.stroke();
+    };
+    if (this.pen) stroke(sung.own, "rgba(255, 255, 255, 0.35)", 1);
+    stroke(sung.sung, `rgba(143, 214, 255, ${this.pen ? 0.95 : 0.6})`, this.pen ? 2 : 1.4);
+    g.restore();
+  }
 
   #paint(g, w, h) {
     const pattern = this.pattern;
@@ -351,8 +417,11 @@ export class PianoRoll {
       const chosen = this.selected.has(i);
       g.beginPath();
       g.roundRect(x, y + 0.5, width, KEY - 2, 2);
+      // Under the pen the notes step back, for the line to be read.
+      g.globalAlpha = this.pen ? 0.5 : 1;
       g.fillStyle = chosen ? "#f7d6b4" : rowColour(this.index, 0.45 + (velocity / 127) * 0.45);
       g.fill();
+      g.globalAlpha = 1;
       if (this.row.sings) {
         g.save();
         g.clip();
@@ -361,6 +430,8 @@ export class PianoRoll {
         g.restore();
       }
     });
+
+    if (this.hasLine()) this.#paintLine(g, w, lane);
 
     g.fillStyle = "#1f1f24";
     g.fillRect(0, lane, w, VELOCITY);

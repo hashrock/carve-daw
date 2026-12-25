@@ -5,10 +5,11 @@
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
-use carve_core::singing::pitch::Shape;
 use serde::Serialize;
 
 use crate::clips::value_on;
+use crate::line::{self, Segment};
+use crate::singer::{Placed, Sing, Style};
 use crate::tempo::{MAX_BPM, MIN_BPM};
 use crate::tree::{Tree, read_double};
 
@@ -375,37 +376,10 @@ impl Note {
     }
 }
 
-/// The singer's own line, a stretch for each note (model::singing::lineSegments).
-struct Segment {
-    from: f64,
-    to: f64,
-    start: f64,
-    shape: Shape,
-}
-
-/// A new row's voice: no vibrato, 40 ms of portamento.
-const GLIDE_MS: f64 = 40.0;
-
+/// The line a new row's voice sings the notes at by itself.
 fn own_line(notes: &[Note], ms_per_beat: f64) -> Vec<Segment> {
-    let mut out: Vec<Segment> = Vec::new();
-    for (i, n) in notes.iter().enumerate() {
-        let from_midi = follows_on(notes, i).then(|| f64::from(notes[i - 1].pitch));
-        let shape = Shape { midi: f64::from(n.pitch), from_midi, glide_ms: GLIDE_MS, vibrato_hz: 5.5, length_ms: n.length * ms_per_beat, ..Shape::default() };
-        let lead = if from_midi.is_some() { shape.lead() / ms_per_beat } else { 0.0 };
-        out.push(Segment { from: n.start - lead, to: n.start + n.length, start: n.start, shape });
-    }
-    for i in 1..out.len() {
-        out[i - 1].to = out[i - 1].from.max(out[i - 1].to.min(out[i].from));
-    }
-    out
-}
-
-fn own_pitch(line: &[Segment], beat: f64, ms_per_beat: f64) -> Option<f64> {
-    let mut i = line.partition_point(|s| s.to <= beat);
-    if line.get(i).is_none_or(|s| beat < s.from) && i > 0 && beat <= line[i - 1].to + 1.0e-9 {
-        i -= 1;
-    }
-    line.get(i).filter(|s| beat >= s.from).map(|s| s.shape.glided_at((beat - s.start) * ms_per_beat))
+    let placed: Vec<Placed> = notes.iter().map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: 0, lyric: "", sing: Sing::default() }).collect();
+    line::segments(&placed, &Style::of(&Tree::new("GENERATOR")), ms_per_beat)
 }
 
 impl Ust {
@@ -542,7 +516,7 @@ impl Ust {
                 continue;
             }
             let value = |beat: f64| {
-                let Some(own) = own_pitch(&line, beat, ms_per_beat) else { return 0.0 };
+                let Some(own) = line::pitch_at(&line, beat, ms_per_beat, false) else { return 0.0 };
                 let ms = self.ms_at(beat) - start_ms;
                 let base = if u.points.is_empty() { own } else { f64::from(u.pitch) + u.pitch_offset(ms) };
                 ((base + u.vibrato_at(length_ms, ms) - own) as f32).clamp(-MAX_PITCH, MAX_PITCH)
@@ -687,7 +661,7 @@ fn set_offset(note: &mut Tree, key: &str, value: i32) {
     if value == 0 { note.remove(key) } else { note.set(key, value) }
 }
 
-fn draw(pattern: &mut Tree, kind: &str, length: f64, points: &[(f64, f32)]) {
+pub fn draw(pattern: &mut Tree, kind: &str, length: f64, points: &[(f64, f32)]) {
     for (beat, value) in points.iter().filter(|p| p.0 >= 0.0 && p.0 <= length) {
         let mut point = Tree::new("CTRL");
         point.set("kind", kind);

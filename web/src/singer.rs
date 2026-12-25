@@ -126,6 +126,28 @@ impl Style {
         Style { gender, breath, brightness, modulation, normalize, gain_db, vibrato, vibrato_rate, portamento, snap, overshoot, scoop }
     }
 
+    pub fn snap(&self) -> f64 {
+        self.snap
+    }
+
+    /// What it, and a note's own adjustments, say of the note's pitch.
+    pub fn shape(&self, sing: Sing) -> Shape {
+        Shape {
+            glide_ms: self.glide(sing),
+            vibrato: self.vibrato_of(sing),
+            vibrato_hz: self.vibrato_rate,
+            overshoot: self.overshoot,
+            scoop: self.scoop,
+            ..Shape::default()
+        }
+    }
+    fn glide(&self, sing: Sing) -> f64 {
+        (self.portamento + f64::from(sing.portamento)).clamp(0.0, 200.0)
+    }
+    fn vibrato_of(&self, sing: Sing) -> f64 {
+        (self.vibrato + f64::from(sing.vibrato)).clamp(0.0, 100.0)
+    }
+
     /// The one that is the instrument's to apply as it plays.
     pub fn gain(&self) -> f32 {
         10f32.powf(self.gain_db as f32 * 0.05)
@@ -566,26 +588,27 @@ pub struct Voice<'a> {
     making: Making<'a>,
 }
 
-struct Placed<'a> {
-    start: f64,
-    length: f64,
-    pitch: i32,
-    velocity: i32,
-    lyric: &'a str,
-    sing: Sing,
+pub struct Placed<'a> {
+    pub start: f64,
+    pub length: f64,
+    pub pitch: i32,
+    pub velocity: i32,
+    pub lyric: &'a str,
+    pub sing: Sing,
 }
 
 /// model::singing::Link
 #[derive(Clone, Default)]
-struct Link {
-    chord: bool,
-    previous: Option<usize>,
-    next: Option<usize>,
-    before: Option<usize>,
-    after: Option<usize>,
+pub struct Link {
+    /// Under the top of its chord.
+    pub chord: bool,
+    pub previous: Option<usize>,
+    pub next: Option<usize>,
+    pub before: Option<usize>,
+    pub after: Option<usize>,
 }
 
-fn links_of(notes: &[Placed]) -> Vec<Link> {
+pub fn links_of(notes: &[Placed]) -> Vec<Link> {
     let mut links = vec![Link::default(); notes.len()];
     let mut last: Option<usize> = None;
     for i in 0..notes.len() {
@@ -723,7 +746,6 @@ impl<'a> Voice<'a> {
         // then the app's too.
         let pitch = |midi: i32| midi_for_hz(hz_for_midi(f64::from(midi)));
         let s = self.style;
-        let glide = |sing: Sing| (s.portamento + f64::from(sing.portamento)).clamp(0.0, 200.0);
         let window_end = (length_ms / 1000.0).max(next.map_or(0.0, |n| n.1 / 1000.0)) + PITCH_AHEAD;
         let mut out = Vec::new();
         for (entry, mut from, part) in parts {
@@ -753,12 +775,12 @@ impl<'a> Voice<'a> {
                 from_midi: previous.map(|p| pitch(p.pitch)),
                 gain: f64::from(n.velocity as f32 / 100.0),
                 style: [s.gender, s.breath, s.brightness, s.modulation, s.normalize, s.snap, s.overshoot, s.scoop, s.vibrato_rate],
-                vibrato: (s.vibrato + f64::from(n.sing.vibrato)).clamp(0.0, 100.0),
-                portamento: glide(n.sing),
+                vibrato: s.vibrato_of(n.sing),
+                portamento: s.glide(n.sing),
                 note_length_ms: length_ms,
                 before: link.before.map(|b| f64::from(notes[b].pitch)),
                 after: link.after.map(|a| f64::from(notes[a].pitch)),
-                next: next.map(|(next, start_ms)| (pitch(next.pitch), start_ms, glide(next.sing))),
+                next: next.map(|(next, start_ms)| (pitch(next.pitch), start_ms, s.glide(next.sing))),
                 cents,
             };
             if let Some(id) = self.snippets.id_for(self.name, &bank, entry, render, &self.making) {

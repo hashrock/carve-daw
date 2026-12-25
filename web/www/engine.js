@@ -91,6 +91,12 @@ export class Engine {
     const at = this.#with(text, (p, n) => this.w.wa_ust(p, n));
     return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
   }
+  // The pitch a UTAU singer's pattern is sung at (web/src/line.rs).
+  sungLine(row, pattern, from, step, count) {
+    const encoded = [row, pattern].map(encode);
+    const at = this.#with(encoded[0], (p, n) => this.#with(encoded[1], (q, m) => this.w.wa_doc_line(p, n, q, m, from, step, count)));
+    return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
+  }
   // The notes the UTAU singers are short of, as JSON's bytes: [serial, bank,
   // recording, request] each. Made by another instance (below), given here.
   asks() { return this.#given(this.w.wa_asks(this.app)); }
