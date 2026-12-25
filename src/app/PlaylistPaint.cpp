@@ -932,11 +932,12 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
             g.setColour (juce::Colours::black.withAlpha (0.7f));
             g.setFont (uiFont (timelineTextHeight));
-            g.drawText (pattern->getName(),
-                        r.withTrimmedRight (menuRect.isEmpty() ? 0.0f : r.getRight() - menuRect.getX())
-                         .withHeight (compact ? 18.0f : r.getHeight())
-                         .reduced (4.0f, 0.0f).toNearestInt(),
-                        juce::Justification::centredLeft);
+            const auto nameArea = r.withTrimmedRight (menuRect.isEmpty() ? 0.0f : r.getRight() - menuRect.getX())
+                                   .withHeight (compact ? 18.0f : r.getHeight())
+                                   .reduced (4.0f, 0.0f).toNearestInt();
+            // Beside the chevron on the narrowest clip that has one, the dots
+            // would be all there is room for: the first letter says more.
+            g.drawText (pattern->getName(), nameArea, juce::Justification::centredLeft, nameArea.getWidth() >= 20);
 
             // Pattern chevron: click it to play a different pattern of this
             // generator from this clip.

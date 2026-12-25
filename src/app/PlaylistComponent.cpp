@@ -940,9 +940,10 @@ std::optional<juce::Rectangle<float>> PlaylistComponent::boundsForClip (int row,
 
 juce::Rectangle<float> PlaylistComponent::patternMenuBounds (juce::Rectangle<float> clipRect) const
 {
-    // Only worth offering once the clip is wide enough to hold the chevron and
-    // still show some of its name.
-    if (clipRect.getWidth() < 46.0f)
+    // As long as what is left beside it is enough to grab the clip by. Its
+    // name is cut to a letter or two by then, which is when swapping by the
+    // menu, where the names are in full, is most use.
+    if (clipRect.getWidth() < 30.0f)
         return {};
 
     return { clipRect.getRight() - menuButtonInset - menuButtonWidth, clipRect.getY() + 1.0f,
