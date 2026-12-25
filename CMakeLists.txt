@@ -156,7 +156,8 @@ set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_JUCE_PATCHES
     juce-xml-processing-instruction-in-text.patch
     juce-number-parsing-overflow.patch
-    juce-xml-hex-entity-at-end.patch)
+    juce-xml-hex-entity-at-end.patch
+    juce-popup-menu-for-touch.patch)
 
 # The checkout (~300MB) is kept outside any one build directory, in a
 # directory every checkout of this repository shares: a new worktree or
@@ -1887,6 +1888,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        tests/TouchMenuTests.cpp
         tests/PatternLengthTests.cpp
         src/app/PhoneLayout.cpp
         src/app/SampleBrowser.cpp

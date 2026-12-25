@@ -420,7 +420,7 @@ Apple の clang には libFuzzer がないので、ファジングは Homebrew �
 
 リーク検出 (LeakSanitizer) は Linux でだけ有効にしている。Mac では Apple の ASan にそもそもなく、Homebrew の方はシステムのデマングラのバッファをリークとして報告するうえ、libFuzzer が「確保が解放より多かった入力」のたびにヒープ全体を走査するので (JUCE の文字列プールが育つだけで該当する) voicebank が毎秒 1 入力まで落ちた。抑制は `fuzz/lsan.supp` にあり、1 行ごとに理由を書く (今あるのは libFuzzer 自身のスレッドだけ)。
 
-JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE_PATCHES`) で直す。XML パーサの無限ループ (`juce-xml-processing-instruction-in-text.patch`) がその例。パッチを足すと共有の JUCE チェックアウトが新しく作られ、JUCE も全部コンパイルし直しになる。
+JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE_PATCHES`) で直す。XML パーサの無限ループ (`juce-xml-processing-instruction-in-text.patch`) がその例。バグではないものが 1 つあり、`juce-popup-menu-for-touch.patch` はメニューを指で使えるようにする (`PopupMenu::setOptimisedForTouch`。iOS でだけ入れる。`tests/TouchMenuTests.cpp`)。パッチを足すと共有の JUCE チェックアウトが新しく作られ、JUCE も全部コンパイルし直しになる。
 
 ターゲットを足すとき:
 
