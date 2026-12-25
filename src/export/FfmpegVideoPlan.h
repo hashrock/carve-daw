@@ -39,11 +39,13 @@ struct Job
     int width = 0, height = 0, fps = 0;
     juce::File audioFile;
     int audioChannels = 2;
+    std::int64_t silentSamples = 0;   // after it, at its own rate
     juce::File output;
 };
 
 // The arguments after the program's own name. The video arrives on stdin as
-// raw BGRA frames, top row first; the sound is the mixdown file as it is.
+// raw BGRA frames, top row first; the sound is the mixdown file, and any
+// silence after it.
 juce::StringArray buildArguments (const Plan&, const Job&);
 
 } // namespace carve::app::ffmpeg

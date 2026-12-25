@@ -2,14 +2,31 @@
 
 #include <cmath>
 
+#include "visual/LogoEnding.h"
 #include "visual/MediaCache.h"
 
 namespace carve::app::video
 {
 
+namespace
+{
+    int songFramesFor (const VideoEncodeJob& job)
+    {
+        return juce::jmax (1, (int) std::ceil (job.lengthSeconds * fps));
+    }
+
+    // The song's last picture goes to black under the logo's first line.
+    constexpr double fadeSeconds = 0.3;
+}
+
+double silenceAfter (const VideoEncodeJob& job)
+{
+    return job.endsWithLogo ? visual::logoSeconds : 0.0;
+}
+
 int totalFramesFor (const VideoEncodeJob& job)
 {
-    return juce::jmax (1, (int) std::ceil (job.lengthSeconds * fps));
+    return songFramesFor (job) + juce::roundToInt (silenceAfter (job) * fps);
 }
 
 std::int64_t frameTime (int frame, std::int64_t unitsPerSecond)
@@ -32,10 +49,31 @@ FrameRenderer::FrameRenderer (const VideoEncodeJob& j)
 
 const juce::Image& FrameRenderer::render (int frameIndex)
 {
-    const auto seconds = job.startSeconds + (double) frameIndex / fps;
     juce::Graphics g (canvas);
     const auto area = canvas.getBounds().toFloat();
+    const auto songFrames = songFramesFor (job);
 
+    if (! job.endsWithLogo || frameIndex < songFrames)
+    {
+        renderSong (g, area, job.startSeconds + (double) frameIndex / fps);
+        return canvas;
+    }
+
+    const auto seconds = (double) (frameIndex - songFrames) / fps;
+    const bool fades = seconds < fadeSeconds;
+
+    if (fades)
+    {
+        renderSong (g, area, job.startSeconds + (double) (songFrames - 1) / fps);
+        g.fillAll (juce::Colours::black.withAlpha ((float) (seconds / fadeSeconds)));
+    }
+
+    visual::drawLogoEnding (g, area, seconds, ! fades);
+    return canvas;
+}
+
+void FrameRenderer::renderSong (juce::Graphics& g, juce::Rectangle<float> area, double seconds)
+{
     if (job.paint != nullptr)
         job.paint (g, area, seconds);
     else
@@ -43,8 +81,6 @@ const juce::Image& FrameRenderer::render (int frameIndex)
         const auto spectrum = job.scene.showsSpectrumAt (seconds) ? spectrumOf (seconds) : visual::SpectrumLevels {};
         visual::renderFrame (g, area, job.scene, seconds, visual::getSharedMediaCache(), &spectrum);
     }
-
-    return canvas;
 }
 
 visual::SpectrumLevels FrameRenderer::spectrumOf (double seconds)
@@ -76,7 +112,7 @@ visual::SpectrumLevels FrameRenderer::spectrumOf (double seconds)
     return visual::spectrumAt (samples.getReadPointer (0), count, sound->sampleRate);
 }
 
-MixdownReader::MixdownReader (const juce::File& file)
+MixdownReader::MixdownReader (const juce::File& file, double silentSeconds)
 {
     formats.registerBasicFormats();
     reader.reset (formats.createReaderFor (file));
@@ -85,6 +121,7 @@ MixdownReader::MixdownReader (const juce::File& file)
     {
         channels = juce::jlimit (1, 2, (int) reader->numChannels);
         block.setSize (channels, 4096);
+        silent = (std::int64_t) std::llround (silentSeconds * reader->sampleRate);
     }
 }
 
@@ -95,7 +132,7 @@ double MixdownReader::getSampleRate() const
 
 std::int64_t MixdownReader::getTotalSamples() const
 {
-    return reader != nullptr ? (std::int64_t) reader->lengthInSamples : 0;
+    return reader != nullptr ? (std::int64_t) reader->lengthInSamples + silent : 0;
 }
 
 int MixdownReader::readBlock (int maxFrames)
@@ -109,6 +146,7 @@ int MixdownReader::readBlock (int maxFrames)
     if (count <= 0)
         return 0;
 
+    // Past its end a reader gives silence.
     reader->read (&block, 0, count, position, true, channels > 1);
     position += count;
     return count;

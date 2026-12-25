@@ -53,7 +53,7 @@ juce::String getVideoUnavailableReason()
 
 juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progress, std::function<bool()> shouldStop)
 {
-    video::MixdownReader mixdown (job.audioFile);
+    video::MixdownReader mixdown (job.audioFile, video::silenceAfter (job));
 
     if (! mixdown.isOpen())
         return "Could not read the rendered audio";

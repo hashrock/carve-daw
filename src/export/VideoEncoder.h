@@ -49,6 +49,10 @@ struct VideoEncodeJob
     double startSeconds = 0.0;     // where in the song the range starts
     double lengthSeconds = 0.0;
 
+    // Carve's logo after that, in silence (visual/LogoEnding.h): nothing of
+    // the song moves for it, and the file is that much longer.
+    bool endsWithLogo = false;
+
     // The frame: 1280x720, or 720x1280 for a short video. The song's shape
     // (scene.size) when the export sets the job up.
     visual::VideoSize size;

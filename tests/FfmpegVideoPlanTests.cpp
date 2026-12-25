@@ -113,6 +113,12 @@ TEST_CASE ("ffmpeg's command line reads frames from stdin and the mixdown from i
     CHECK (args.contains (job.audioFile.getFullPathName()));
     CHECK (args.contains ("1:a:0"));
 
+    // Silence after it only when asked for.
+    CHECK_FALSE (args.contains ("-af"));
+    job.silentSamples = 185220;
+    const auto longer = buildArguments (*plan, job);
+    CHECK (longer[longer.indexOf ("-af") + 1] == "apad=pad_len=185220");
+
     // Mono: half the stereo bitrate.
     CHECK (at ("-b:a") == "128k");
 

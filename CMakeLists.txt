@@ -440,6 +440,7 @@ set(CARVE_CORE_SOURCES
     src/visual/SongOverlays.h
     src/visual/Spectrum.h
     src/visual/VisualRenderer.cpp
+    src/visual/LogoEnding.cpp
     src/visual/Portrait.cpp
     src/visual/PortraitGuess.cpp
     src/visual/PortraitShelf.cpp
@@ -1672,6 +1673,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/LogoEnding.cpp
         src/visual/Portrait.cpp
         src/visual/PortraitGuess.cpp
         src/visual/PortraitShelf.cpp
@@ -1880,7 +1882,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
         tests/TouchMenuTests.cpp
-        tests/PortraitLibraryTests.cpp
+        tests/PortraitLibraryTests.cpp tests/VideoLogoTests.cpp
         tests/PortraitClipTests.cpp
         tests/QuickVideoTests.cpp
         # The export dialog in less room than it asks for, and the opening tempo.
@@ -2133,6 +2135,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/GifDecoder.cpp
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
+        src/visual/LogoEnding.cpp
         src/visual/Portrait.cpp
         src/visual/PortraitGuess.cpp
         src/visual/PortraitShelf.cpp
