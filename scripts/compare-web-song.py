@@ -2,11 +2,17 @@
 """Compares what the web version made of a song with what the app made of it
 (scripts/check-web-song.sh runs it):
 
-    compare-web-song.py <app.json> <web.json> [<app.wav> <web.f32>]
+    compare-web-song.py <app.json> <web.json> [<app.wav> <native.f32> <wasm.f32>]
 
 The songs must be the same, number for number: the app writes some numbers as
 strings with every digit, and leaves out what is a default. The sounds may
-differ in the last bits (another FFT and libm): past -80 dBFS fails."""
+differ in the last bits (another FFT and libm): past -80 dBFS fails.
+
+The wasm's may differ more, and still be right: the Modelled Voice's folds are
+a model that grows a difference in the last bit into another waveform of the
+same voice (nudging its Breath knob by the least a float can moves the app's
+own export further). So where the wasm's samples differ, its loudness, half
+second by half second, must not."""
 
 import array
 import json
@@ -78,6 +84,21 @@ def app_sound(path):
     raise SystemExit(f"{path}: not a WAV this reads (format {kind}, {bits} bits)")
 
 
+def worst_difference(a, b):
+    # The app rounds the length of its file its own way: a few frames of
+    # silence more.
+    if abs(len(a) - len(b)) > 8:
+        raise SystemExit(f"FAIL: {len(a)} samples in the app's export, {len(b)} in the web's")
+    worst = max(abs(x - y) for x, y in zip(a, b))
+    return 20 * math.log10(worst) if worst else -math.inf
+
+
+def loudness(samples, window=44100):
+    for i in range(0, len(samples) - window, window):
+        power = sum(x * x for x in samples[i : i + window]) / window
+        yield 10 * math.log10(power + 1e-12)
+
+
 def main():
     app, web = (plain(json.load(open(p))) for p in sys.argv[1:3])
     found = list(differences(app, web))
@@ -86,19 +107,22 @@ def main():
     if found:
         raise SystemExit(f"FAIL: {len(found)} differences in the song")
     print("  the song is the same")
-    if len(sys.argv) < 5:
+    if len(sys.argv) < 6:
         return
     a = app_sound(sys.argv[3])
-    b = array.array("f", open(sys.argv[4], "rb").read())
-    # The app rounds the length of its file its own way: a few frames of
-    # silence more.
-    if abs(len(a) - len(b)) > 8:
-        raise SystemExit(f"FAIL: {len(a)} samples in the app's export, {len(b)} in the web's")
-    worst = max(abs(x - y) for x, y in zip(a, b))
-    level = 20 * math.log10(worst) if worst else -math.inf
+    native, wasm = (array.array("f", open(p, "rb").read()) for p in sys.argv[4:6])
+    level = worst_difference(a, native)
     print(f"  the sound differs by {level:.1f} dBFS at most")
     if level > -80:
         raise SystemExit("FAIL: the sound is not the same")
+    level = worst_difference(a, wasm)
+    print(f"  the wasm's by {level:.1f} dBFS")
+    if level > -80:
+        # Quieter than -60 dBFS is not heard beside the rest.
+        louder = max(abs(max(x, -60) - max(y, -60)) for x, y in zip(loudness(a), loudness(wasm)))
+        print(f"  and is {louder:.2f} dB louder or quieter at most")
+        if louder > 1.5:
+            raise SystemExit("FAIL: the wasm's sound is not the same")
 
 
 main()

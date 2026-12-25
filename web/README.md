@@ -41,4 +41,4 @@ scripts/web-app.sh --once && node web/check.mjs
 scripts/check-web-song.sh     # アプリと比べる。build/carve-render が要る
 ```
 
-同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。
+同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。

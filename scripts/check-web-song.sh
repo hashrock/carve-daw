@@ -15,6 +15,7 @@ render=$root/build/carve-render_artefacts/Release/carve-render
 
 export CARGO_TARGET_DIR=$root/carve-core/target
 (cd "$root/web" && cargo build --release --example song --quiet)
+"$root/scripts/web-app.sh" --once
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -24,7 +25,8 @@ check() {
     local song=$1 out=$2
     CARVE_DUMP_SONG=$out/app.json "$render" "$song" "$out/app.wav" > "$out/render.log" 2>&1 || { cat "$out/render.log"; return 1; }
     "$CARGO_TARGET_DIR/release/examples/song" "$song" "$out/web.json" "$out/web.f32" || return 1
-    python3 "$root/scripts/compare-web-song.py" "$out/app.json" "$out/web.json" "$out/app.wav" "$out/web.f32"
+    node "$root/web/export.mjs" "$song" "$out/wasm.f32" || return 1
+    python3 "$root/scripts/compare-web-song.py" "$out/app.json" "$out/web.json" "$out/app.wav" "$out/web.f32" "$out/wasm.f32"
 }
 
 # The types and knobs the web version reads songs by are the app's.
