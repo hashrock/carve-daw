@@ -475,16 +475,6 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     g.reduceClipRegion (area.getSmallestIntegerContainer());
     g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
 
-    if (scene.backdrop.isValid())
-        g.drawImage (scene.backdrop, area);
-
-    if (scene.singer)
-    {
-        const auto* part = scene.findPart (scene.singer->generatorId);
-        const auto scale = area.getWidth() / (float) scene.size.width;
-        drawSinging (g, *scene.singer->picture, scene.singer->place * scale + area.getPosition(), part, beat, seconds);
-    }
-
     for (const auto& layer : scene.layers)
         if (layer.drawn)
             for (const auto& hit : model::getShownVisualHits (layer.hits, beat))

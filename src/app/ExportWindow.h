@@ -69,6 +69,9 @@ public:
         content.setOnAddPictures (std::move (callback));
     }
 
+    // See ExportComponent::setOnQuickVideo.
+    void setOnQuickVideo (std::function<void()> callback)  { content.setOnQuickVideo (std::move (callback)); }
+
     // See ExportComponent::onRenderingChanged.
     void setOnRenderingChanged (std::function<void (bool, bool)> callback)
     {

@@ -21,15 +21,10 @@ class PortraitSettings : public juce::Component,
                          private Portraits::Listener
 {
 public:
-    // `withPlace`: how large it is and where it stands as well, for the export
-    // dialog's short video, which has no clip to keep them.
-    explicit PortraitSettings (const juce::String& portraitId, bool withPlace = false);
+    explicit PortraitSettings (const juce::String& portraitId);
     ~PortraitSettings() override;
 
     std::function<void()> onDone;
-
-    // The video as it is now, where there is one; the figure alone otherwise.
-    void setFrame (juce::Image);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -57,14 +52,11 @@ private:
 
     juce::SharedResourcePointer<Portraits> portraits;
     const juce::String id;
-    const bool hasPlace;
     juce::Image frame;
-    bool frameIsVideo = false;
     juce::Rectangle<int> frameBounds;
     std::shared_ptr<const visual::PortraitPicture> shown;   // what the faces were drawn from
 
-    juce::Label title, sizeLabel, positionLabel, creditLabel, facesLabel, noteLabel;
-    juce::Slider sizeSlider, positionSlider;
+    juce::Label title, creditLabel, facesLabel, noteLabel;
     juce::TextEditor creditEditor;
     juce::TextButton notesButton, doneButton;
     std::array<std::unique_ptr<Face>, (size_t) numFaces> faces;

@@ -13,16 +13,15 @@
 #include "model/SongModel.h"
 #include "RenderJob.h"
 #include "RenderThread.h"
-#include "ShortPortrait.h"
+#include "Portraits.h"
 #include "export/AudioEncoder.h"
 #include "export/VideoEncoder.h"
-#include "visual/ShortVideo.h"
+#include "visual/VisualRenderer.h"
 #include "sync/RenderFile.h"
 
 namespace carve::app
 {
 
-class PortraitSettings;
 
 // Mixdown to an audio file: pick what to write, a range, a sample rate and a
 // bit depth, choose a destination, watch a progress bar. "What to write" is
@@ -35,7 +34,8 @@ class PortraitSettings;
 // Sized to its content -- put it in a window of preferredWidth x preferredHeight.
 class ExportComponent : public juce::Component,
                         private juce::Timer,
-                        private juce::ValueTree::Listener
+                        private juce::ValueTree::Listener,
+                        private Portraits::Listener
 {
 public:
     // `masteringMode`: whether the mastering chain is being listened to now.
@@ -75,7 +75,7 @@ public:
     // status line's place until that has something else to say.
     void setLeftOut (const juce::StringArray&);
 
-    // The size it wants now: a short video's preview needs more than the rest.
+    // The size it wants now: what there is to say of a video needs more.
     // Under tabs (WindowHost) it is given its size, and lays out in that.
     int getWantedHeight() const;
 
@@ -83,12 +83,9 @@ public:
     // there is none to write.
     void chooseVideo();
 
-    // The choice of a short video, as the format box makes it.
-    void chooseShortVideo();
-
-    // The character in the short video, and the page for it.
-    ShortPortrait& getShortPortrait()  { return shortPortrait; }
-    void showPortraitSettings (bool);
+    // What makes a video of a song that has none, for the button beside the
+    // one above.
+    void setOnQuickVideo (std::function<void()>);
 
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
@@ -132,10 +129,7 @@ private:
     // with the video tracks' pictures (see VideoEncoder.h).
     // AAC, MP3: rendered to a float WAV and handed to the system's encoder
     // (see AudioEncoder.h), offered where there is one.
-    //
-    // shortVideo: an MP4 too, but of the song alone -- its notes over one
-    // picture -- for a song with nothing on a Video track.
-    enum class Format { wav = 1, ogg = 2, mp4 = 3, aac = 4, mp3 = 5, shortVideo = 6 };
+    enum class Format { wav = 1, ogg = 2, mp4 = 3, aac = 4, mp3 = 5 };
 
     // gameLoop: from the start of the song to the end of the loop range, cut
     // there, with the loop's start written into the file for a game to
@@ -169,8 +163,7 @@ private:
 
     bool isStemExport() const;
     bool isOggExport() const;
-    bool isMp4Export() const;     // either of the two
-    bool isShortVideo() const;
+    bool isMp4Export() const;
 
     // AAC or MP3, when that is the format.
     std::optional<AudioCodec> getSelectedCodec() const;
@@ -181,35 +174,9 @@ private:
     int qualityBoxFormat = 0;
     bool songHasVideo() const;
 
-    // The short video's own two choices, and a frame of what they make. Kept
-    // here and not in the song: they are of this export, not of the music.
-    // The picture is the app's to remember, in a copy of its own -- the file
-    // it came from may be a photo that was only ever lent.
-    juce::ComboBox shortSourceBox;
-    juce::Label shortPictureLabel;
-    juce::TextButton shortPictureButton;
-    juce::Image shortPicture, shortPreview;
-    juce::Rectangle<int> shortPreviewBounds;
-    std::vector<model::VisualPart> shortParts;
-    std::optional<juce::String> shortSourceId;   // none until chosen: the default's
-    bool shortPictureLoaded = false;
-    static constexpr int shortPreviewHeight = 240;
-
-    static juce::File getShortPictureFile();
-    void refreshShortVideo();
-    void showShortPictureMenu();
-    void chooseShortPictureFile();
-    void takeShortPicture (const juce::File&);
-    void putShortPicture (juce::Image);
-    visual::VisualScene buildShortScene() const;
-
-    juce::Label portraitLabel;
-    juce::TextButton portraitButton;
-    ShortPortrait shortPortrait;
-    std::unique_ptr<PortraitSettings> portraitSettings;
-    void showPortraitMenu();
-    void choosePortraitFile();
-    void portraitChanged();
+    // The characters in the video: one that is still being read is waited for.
+    juce::SharedResourcePointer<Portraits> portraits;
+    void portraitsChanged() override  { refreshOptions(); }
 
     // Whom to name beside the last video written, to paste there.
     juce::TextButton creditButton { TRANS ("Copy the Credit") };
@@ -285,7 +252,9 @@ private:
 
     juce::Label videoNoteLabel;
     juce::TextButton addPicturesButton { TRANS ("Draw or Load a GIF...") };
+    juce::TextButton quickVideoButton { TRANS ("Quick Video...") };
     std::function<void (juce::Rectangle<int>)> onAddPictures;
+    std::function<void()> onQuickVideo;
 
     // The batch's overall progress, which the timer works out from the
     // render's. Declared before the bar: ProgressBar reads the value it is
