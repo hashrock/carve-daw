@@ -802,6 +802,7 @@ R"ja(
 "Load into selected generator" = "選択中の Generator に読み込む"
 "Factory Content" = "付属の素材"
 "On My iPad" = "この iPad 内"
+"On My iPhone" = "この iPhone 内"
 
 // PlaylistComponent.cpp
 "Clone" = "複製"
@@ -852,6 +853,7 @@ R"ja(
 "Select (<selectTool>): click and drag clips, or rubber-band empty space" = "選択 (<selectTool>)：Clip をクリックしてドラッグ、または空いた所をドラッグで囲んで選ぶ"
 "Add a Generator: a row for an instrument (or for audio, or video)" = "Generator を追加：楽器（またはオーディオ・映像）の行"
 "click to add a point" = "クリックでポイントを追加"
+"tap to add a point" = "タップでポイントを追加"
 
 // PianoRollVelocityLane.cpp
 "Lane" = "レーン"
@@ -879,6 +881,7 @@ R"ja(
 // PianoRollWindow.cpp: the lyrics strip and panel
 "LYRICS" = "歌詞"
 "Click to type the lyrics..." = "クリックして歌詞を入力..."
+"Tap to type the lyrics..." = "タップして歌詞を入力..."
 "Lyrics (<lyrics>): type or paste a line of lyrics over the notes -- the selected ones, or from the selected one on, or all of them" = "歌詞 (<lyrics>)：1 行の歌詞を入力または貼り付けて、ノートに割り当てる。対象は選択したノート、選択したノートから後ろ、またはすべてのノート"
 "No notes yet" = "ノートがありません"
 "1 note without lyrics" = "歌詞なし 1 ノート"
@@ -1199,7 +1202,9 @@ R"ja(
 "Put this drum's knobs back as recorded" = "このドラムのつまみを録音のままに戻す"
 "Play this drum" = "このドラムを鳴らす"
 "Click a drum to hear it and edit it. The number is its MIDI note; the bar under it, its level. A dot marks a drum that has been changed." = "ドラムをクリックすると鳴らして編集できます。数字は MIDI ノート番号、その下のバーは音量です。点の付いたドラムは変更済みです。"
+"Tap a drum to hear it and edit it. The number is its MIDI note; the bar under it, its level. A dot marks a drum that has been changed." = "ドラムをタップすると鳴らして編集できます。数字は MIDI ノート番号、その下のバーは音量です。点の付いたドラムは変更済みです。"
 "Drag a layer's dot up or down for its level, the tail's sideways for the decay. Double-click a dot to put it back." = "レイヤーの点を上下にドラッグで音量、余韻の端を左右にドラッグで減衰の長さ。点をダブルクリックで元に戻します。"
+"Drag a layer's dot up or down for its level, the tail's sideways for the decay. Double tap a dot to put it back." = "レイヤーの点を上下にドラッグで音量、余韻の端を左右にドラッグで減衰の長さ。点をダブルタップで元に戻します。"
 "Note <notes>" = "ノート <notes>"
 "Drag across to tune the drum, up to make it brighter. Double-click the dot to put it back." = "左右にドラッグでドラムのチューニング、上で明るい音に。点をダブルクリックで元に戻します。"
 "brighter" = "明るく"
@@ -1274,6 +1279,7 @@ R"ja(
 "Tonal balance" = "帯域バランス"
 "Low end over time" = "低域の時系列"
 "wheel: zoom, drag: scroll, click: playhead" = "ホイール: 拡大、ドラッグ: スクロール、クリック: 再生位置"
+"drag: scroll, tap: playhead" = "ドラッグ: スクロール、タップ: 再生位置"
 "Lay the reference's long-term spectrum over the mix's, at the level it is played at" = "Reference の長時間スペクトルを、再生している音量でミックスに重ねる"
 "History" = "履歴"
 "Spectrum" = "スペクトラム"
@@ -1301,6 +1307,8 @@ R"ja(
 "Show the whole loop" = "ループ全体を表示"
 "Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move." = "スライスをクリックで試聴。ダブルクリックでカット、カットをドラッグで移動 (Alt: スナップなし)、右クリックで削除。Cmd+スクロールかピンチで拡大縮小、スクロールで移動。"
 "Load a drum loop, or drop one here" = "ドラムループを読み込むか、ここにドロップ"
+"Load a drum loop" = "ドラムループを読み込んでください"
+"Tap a slice to hear it. Double tap to cut, drag a cut to move it, pinch to zoom." = "スライスをタップで試聴。ダブルタップでカット、カットをドラッグで移動、ピンチで拡大。"
 "No loop loaded" = "ループが読み込まれていません"
 
 // DrumSynthEditor.cpp
@@ -1422,6 +1430,7 @@ R"ja(
 "<count> presets" = "プリセット <count> 個"
 "Filter presets" = "プリセットを絞り込む"
 "Click a preset to hear it.  Drop an .sf2 anywhere here to load it." = "プリセットをクリックで試聴。.sf2 をここのどこかにドロップで読み込みます。"
+"Tap a preset to hear it." = "プリセットをタップで試聴。"
 "No SF2 loaded" = "SF2 が読み込まれていません"
 "Choose an SFZ file" = "SFZ ファイルを選択"
 "sample library (.sfz)" = "サンプル音源 (.sfz)"
@@ -1437,12 +1446,14 @@ R"ja(
 "Drop an .sfz anywhere here to load another." = "別の .sfz をここのどこかにドロップで読み込みます。"
 "Instrument controls" = "音源のつまみ"
 "Click an articulation to hear it.  Drop an .sfz anywhere here to load it." = "奏法をクリックで試聴。.sfz をここのどこかにドロップで読み込みます。"
+"Tap an articulation to hear it." = "奏法をタップで試聴。"
 
 // UtauEditor.cpp, VocalModelEditor.cpp
 "A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps." = "いまの Expression のつまみで歌う短いフレーズ：音程の移り、ビブラート、Snap の段。"
 "Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder" = "歌い手を選ぶ：Sound Library のボイスバンク、最近使ったもの、zip、またはフォルダー"
 "What a key on a MIDI keyboard (or a preview in the piano roll) sings: kana or romaji, a mora per key press, round and round" = "MIDI キーボードの鍵盤（や Piano Roll での試聴）で歌う言葉：かなかローマ字で、1 回押すごとに 1 拍ずつ、くり返し"
 "Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルクリックし、かなかローマ字で入力します (Tab で次へ)。歌詞のないノートは「<lyric>」と歌います。"
+"Lyrics: double tap a note in the Piano Roll and type kana or romaji. A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルタップし、かなかローマ字で入力します。歌詞のないノートは「<lyric>」と歌います。"
 )ja"
 };
 

@@ -138,7 +138,7 @@ InstrumentView::InstrumentView (EditorHost& hostToUse, juce::UndoManager& um)
     samplerHelpButton.onClick = [] { helpPageFor (kernels::sampler::Sampler::info.xmlTypeName).launchInDefaultBrowser(); };
     addChildComponent (samplerHelpButton);
 
-    dropHint.setText (TRANS ("or drop an audio file here"), juce::dontSendNotification);
+    dropHint.setText (isTouchUi ? juce::String() : TRANS ("or drop an audio file here"), juce::dontSendNotification);
     dropHint.setJustificationType (juce::Justification::centred);
     dropHint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     addChildComponent (dropHint);

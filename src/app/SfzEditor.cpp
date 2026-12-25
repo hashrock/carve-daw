@@ -1,6 +1,7 @@
 #include "SfzEditor.h"
 
 #include "KnobPanel.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -265,10 +266,11 @@ void SfzEditor::refreshFromPlugin (plugins::SfzTarget& sfz)
             hint.setText (TRANS ("Not supported here, ignored:") + " " + unsupported.joinIntoString (", "),
                           juce::dontSendNotification);
         else if (file != juce::File() && articulations.empty())
-            hint.setText (TRANS ("Drop an .sfz anywhere here to load another."),
+            hint.setText (isTouchUi ? juce::String() : TRANS ("Drop an .sfz anywhere here to load another."),
                           juce::dontSendNotification);
         else
-            hint.setText (TRANS ("Click an articulation to hear it.  Drop an .sfz anywhere here to load it."),
+            hint.setText (isTouchUi ? TRANS ("Tap an articulation to hear it.")
+                                    : TRANS ("Click an articulation to hear it.  Drop an .sfz anywhere here to load it."),
                           juce::dontSendNotification);
 
         const bool empty = file == juce::File();

@@ -1,4 +1,5 @@
 #include "VocalModelEditor.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {
@@ -61,8 +62,10 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
     lyricEditor.onFocusLost = [this] { commitLyric(); };
     addAndMakeVisible (lyricEditor);
 
-    hint.setText (TRANS ("Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). "
-                        "A note without one sings <lyric>.").replace ("<lyric>", model::Note::getDefaultLyric()),
+    hint.setText ((isTouchUi ? TRANS ("Lyrics: double tap a note in the Piano Roll and type kana or romaji. "
+                                      "A note without one sings <lyric>.")
+                             : TRANS ("Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). "
+                                      "A note without one sings <lyric>.")).replace ("<lyric>", model::Note::getDefaultLyric()),
                   juce::dontSendNotification);
     hint.setFont (uiFont (fonts::small));
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));

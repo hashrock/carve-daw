@@ -580,7 +580,8 @@ BreakEditor::BreakEditor (plugins::PluginRef ref)
     };
     addAndMakeVisible (slices);
 
-    hint.setText (keynames::forPlatform (TRANS ("Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), "
+    hint.setText (isTouchUi ? TRANS ("Tap a slice to hear it. Double tap to cut, drag a cut to move it, pinch to zoom.")
+                            : keynames::forPlatform (TRANS ("Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), "
                         "right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move.")),
                   juce::dontSendNotification);
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
@@ -591,7 +592,7 @@ BreakEditor::BreakEditor (plugins::PluginRef ref)
     recent.onChosen = [this] (const juce::File& file) { if (onRecentChosen) onRecentChosen (file); };
     addChildComponent (recent);
 
-    dropHint.setText (TRANS ("Load a drum loop, or drop one here"), juce::dontSendNotification);
+    dropHint.setText (isTouchUi ? TRANS ("Load a drum loop") : TRANS ("Load a drum loop, or drop one here"), juce::dontSendNotification);
     dropHint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     dropHint.setJustificationType (juce::Justification::centred);
     addChildComponent (dropHint);

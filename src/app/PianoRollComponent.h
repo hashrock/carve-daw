@@ -126,7 +126,8 @@ public:
     // Lyrics in bulk, for the Lyrics panel: a line of text poured over a run
     // of notes, a lyric a note in singing order. The run is the selection when
     // two or more notes are selected; from the one selected note to the end
-    // when one is; and every note when none is.
+    // when one is; and every note when none is, or when the one is the last,
+    // as it is after drawing a melody.
     std::vector<juce::ValueTree> getLyricTargets() const;
 
     // Every note, in singing order, whatever is selected: what the lyrics
