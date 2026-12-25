@@ -2,10 +2,9 @@
 
 #include <map>
 #include <mutex>
-#include <optional>
 #include <string>
 
-#include <carve_singing.h>
+#include "CoreText.h"
 
 #include "base/JapaneseText.h"
 
@@ -31,24 +30,9 @@ juce::String readVoicebankText (const juce::File& file)
 }
 
 //==============================================================================
-// Text to and from carve-core
+// Kana
 
-namespace
-{
-    // As long as the string itself stands.
-    CarveText text (const juce::String& s)  { return { s.toRawUTF8(), s.getNumBytesAsUTF8() }; }
-
-    juce::String string (CarveText t)  { return juce::String::fromUTF8 (t.text, (int) t.len); }
-
-    // What `write` leaves in a buffer of `capacity` bytes.
-    template <typename Write>
-    juce::String written (size_t capacity, Write&& write)
-    {
-        std::vector<char> buffer (capacity, 0);
-        write (buffer.data(), buffer.size());
-        return juce::String::fromUTF8 (buffer.data());
-    }
-}
+using core::string, core::text, core::written;
 
 juce::String vowelOf (const juce::String& lyric)
 {
@@ -79,84 +63,6 @@ juce::String Voicebank::readName (const juce::File& folder)
     const auto name = written (character.getNumBytesAsUTF8() + 1,
                                [&] (char* out, size_t size) { carve_voicebank_name (text (character), out, size); });
     return name.isNotEmpty() ? name : folder.getFileName();
-}
-
-// A step "x y" sings y on to its cutoff; in the same recording, the step out
-// of y ("y d") starts where y gives way to the next sound. A cutoff set past
-// that (Milk English's "y uw" runs 240 ms on into "uw d"'s d) would have a
-// note sing the next sound too, so the step is stopped where the one out of
-// it starts to cross into it: that one's start and overlap.
-void Voicebank::limitDiphonesToTheirSounds()
-{
-    // An alias's two sounds, without the register's prefix and suffix or a
-    // take's number ("uw l5A3" -> uw, l).
-    juce::StringArray affixes;
-
-    for (int note = 0; note < 128; ++note)
-    {
-        CarveText prefix {}, suffix {};
-        carve_voicebank_register (core.get(), note, &prefix, &suffix);
-
-        for (const auto& affix : { string (prefix), string (suffix) })
-            if (affix.isNotEmpty())
-                affixes.addIfNotAlreadyThere (affix);
-    }
-
-    auto soundsOf = [&affixes] (juce::String alias) -> std::pair<juce::String, juce::String>
-    {
-        for (const auto& affix : affixes)
-        {
-            if (alias.endsWith (affix))
-                alias = alias.dropLastCharacters (affix.length());
-
-            if (alias.startsWith (affix))
-                alias = alias.substring (affix.length());
-        }
-
-        const auto tokens = juce::StringArray::fromTokens (alias, " ", {});
-
-        if (tokens.size() != 2)
-            return {};
-
-        auto bare = [] (const juce::String& s) { return s.trimCharactersAtEnd ("0123456789"); };
-        return { bare (tokens[0]), bare (tokens[1]) };
-    };
-
-    std::map<juce::String, std::vector<OtoEntry*>> byFile;
-
-    for (auto& entry : entries)
-        byFile[entry.file.getFullPathName()].push_back (&entry);
-
-    for (auto& [file, inFile] : byFile)
-    {
-        for (auto* entry : inFile)
-        {
-            const auto [from, to] = soundsOf (entry->alias);
-
-            if (to.isEmpty() || to == "-")
-                continue;
-
-            const auto anchor = entry->offsetMs + entry->preutterMs;
-            std::optional<double> limit;
-
-            for (const auto* other : inFile)
-            {
-                const auto [otherFrom, otherTo] = soundsOf (other->alias);
-
-                if (otherFrom != to || otherTo.isEmpty() || otherTo == to || other->offsetMs + other->preutterMs <= anchor)
-                    continue;
-
-                const auto stop = other->offsetMs + juce::jmax (0.0, other->overlapMs);
-
-                if (! limit || stop < *limit)
-                    limit = stop;
-            }
-
-            // Only where it leaves the sound something to sing.
-            if (limit && *limit > entry->offsetMs + entry->consonantMs + 30.0)
-                entry->endLimitMs = *limit;
-        }
-    }
 }
 
 // The folder's own oto.ini first, then its subfolders' in name order, and
@@ -229,10 +135,15 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
     for (const auto& oto : otoFiles)
         otos.add (readVoicebankText (oto));
 
-    std::vector<CarveText> otoTexts;
+    juce::StringArray folders;
 
-    for (const auto& oto : otos)
-        otoTexts.push_back (text (oto));
+    for (const auto& oto : otoFiles)
+        folders.add (oto.getParentDirectory().getRelativePathFrom (folderToLoad));
+
+    std::vector<CarveOtoFile> toRead;
+
+    for (int i = 0; i < otos.size(); ++i)
+        toRead.push_back ({ text (folders.getReference (i)), text (otos.getReference (i)) });
 
     // Text OpenUtau writes: UTF-8, whatever the encoding it names for the
     // bank's other files.
@@ -242,7 +153,7 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
         characterYaml = yaml.loadFileAsString();
 
     const auto prefixMap = readVoicebankText (folderToLoad.getChildFile ("prefix.map"));
-    bank->core.reset (carve_voicebank_new (otoTexts.data(), (int) otoTexts.size(), text (prefixMap), text (characterYaml)));
+    bank->core.reset (carve_voicebank_new (toRead.data(), (int) toRead.size(), text (prefixMap), text (characterYaml)));
     bank->entries.resize ((size_t) carve_voicebank_size (bank->core.get()));
 
     if (bank->entries.empty())
@@ -264,14 +175,12 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
         entry.cutoffMs = read.times.cutoff_ms;
         entry.preutterMs = read.times.preutter_ms;
         entry.overlapMs = read.times.overlap_ms;
+        entry.endLimitMs = read.end_limit_ms;
     }
 
     const auto kind = carve_voicebank_kind (bank->core.get());
     bank->arpasing = kind == 1;
     bank->korean = kind == 2;
-
-    if (bank->arpasing)
-        bank->limitDiphonesToTheirSounds();
 
     error = {};
     return bank;
@@ -341,42 +250,5 @@ const OtoEntry* Voicebank::resolveVC (const juce::String& lyric, const juce::Str
 }
 
 const OtoEntry* Voicebank::getPreviewEntry() const  { return entryAt (carve_voicebank_preview (core.get())); }
-
-const OtoEntry* Voicebank::resolveDiphone (const juce::String& previous, const juce::String& symbol, int midiNote) const
-{
-    // OpenUtau's ARPAsing stand-ins, for vowels a bank may not have
-    // recorded every step into or out of.
-    auto closeTo = [] (const juce::String& s) -> juce::StringArray
-    {
-        static const std::map<juce::String, juce::StringArray> close {
-            { "aa", { "ah", "ae" } }, { "ae", { "ah", "aa" } }, { "ah", { "aa", "ae" } }, { "ax", { "ah", "aa" } },
-            { "ao", { "ow", "aa" } }, { "ow", { "ao" } }, { "eh", { "ae", "ey" } }, { "ih", { "iy" } }, { "iy", { "ih" } },
-            { "ix", { "ih", "iy" } }, { "uh", { "uw" } }, { "uw", { "uh" } }, { "ux", { "uw" } },
-            { "er", { "ah" } }, { "axr", { "er", "ah" } }, { "dx", { "d", "t" } }
-        };
-
-        const auto it = close.find (s);
-        return it != close.end() ? it->second : juce::StringArray();
-    };
-
-    juce::StringArray befores { previous }, afters { symbol };
-    befores.addArray (closeTo (previous));
-    afters.addArray (closeTo (symbol));
-
-    for (const auto& to : afters)
-        for (const auto& from : befores)
-            if (auto* entry = lookupAt (from + " " + to, midiNote))
-                return entry;
-
-    if (symbol == "-")
-        return nullptr;
-
-    for (const auto& to : afters)
-        for (const auto& alias : { "- " + to, to })
-            if (auto* entry = lookupAt (alias, midiNote))
-                return entry;
-
-    return nullptr;
-}
 
 } // namespace carve::voice

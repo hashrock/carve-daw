@@ -105,7 +105,7 @@ juce::String lyricOrDefault (const juce::String&);
 Layout layoutNote (const Voicebank&, const NoteInput&);
 
 // Every note's recordings for a bank that singsPhones(), the notes in singing
-// order: an English one's (voice::arpasing) or a Korean one's (voice::korean).
+// order.
 std::vector<arpasing::NotePhones> phonesFor (const Voicebank&, const std::vector<arpasing::SungNote>&);
 
 } // namespace carve::voice::utau

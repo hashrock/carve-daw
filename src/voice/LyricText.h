@@ -25,7 +25,7 @@
 //              pronouncing dictionary; a hyphen counts them by hand
 //              (twin-kle). A "+" in the text is a note too, which holds
 //              the syllable before it on over one more; so are "+~" and "+*",
-//              which hold the vowel before them (voice::english::shareOut).
+//              which hold the vowel before them (voice::english::isExtender).
 //   korean     a note per Hangul syllable, as written. A "-" (or "+", "~", a
 //              long mark) is a note too, which holds the one before it on
 //              (see voice::korean). Letters are a note as typed, a word a note.

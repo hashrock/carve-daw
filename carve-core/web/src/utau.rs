@@ -94,9 +94,10 @@ fn list_of<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v[key].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// `{ otos, prefixMap, characterYaml }`: the files' text.
+/// `{ otos, prefixMap, characterYaml }`: the files' text, an oto.ini's as
+/// `{ folder, text }`, the folder from the bank's own.
 pub fn read_bank(files: &Value) -> Voicebank {
-    let otos: Vec<_> = list_of(files, "otos").iter().map(|oto| oto.as_str().unwrap_or("")).collect();
+    let otos: Vec<_> = list_of(files, "otos").iter().map(|oto| (text_of(oto, "folder"), text_of(oto, "text"))).collect();
     Voicebank::new(&otos, text_of(files, "prefixMap"), text_of(files, "characterYaml"))
 }
 
@@ -423,7 +424,7 @@ mod tests {
     #[test]
     fn a_phrase_is_laid_out_and_asked_for() {
         let oto = "a.wav=か,20,80,-700,60,20\nb.wav=a か,20,120,-700,100,40";
-        let bank = read_bank(&json!({ "otos": [oto] }));
+        let bank = read_bank(&json!({ "otos": [{ "folder": "", "text": oto }] }));
         let notes = json!([{ "lyric": "か", "midi": 57, "lengthMs": 120 }, { "lyric": "ka", "midi": 64, "lengthMs": 400 },
                            { "lyric": "さ", "midi": 60, "lengthMs": 400 }]);
         let laid = lay_out(&bank, &notes).unwrap();

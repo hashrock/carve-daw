@@ -7,7 +7,6 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,32 +28,8 @@ void carve_abort_on_panic (void);
 void carve_english_set_dictionary (CarveText dictionary);
 bool carve_english_has_dictionary (void);
 
-bool carve_english_is_vowel (CarveText symbol);
-bool carve_english_is_symbol (CarveText symbol);
+// A lyric that carries on the word before it: "+", "+~" or "+*".
 bool carve_english_is_extender (CarveText lyric);
-
-// One ARPAbet sound: its name, 0 at the end; its stress, -1 where none was
-// written; and whether a word starts on it.
-typedef struct CarveSymbol
-{
-    char name[6];
-    int8_t stress;
-    bool starts_word;
-} CarveSymbol;
-
-// The sounds a lyric sings, as many as `out` has room for: how many there are.
-int carve_english_pronounce (CarveText lyric, CarveSymbol* out, int capacity);
-
-// What a note takes of the word it is part of (voice/EnglishLyric.h's Share).
-typedef struct CarveLyricShare
-{
-    bool sung, holds, ends_word;
-    uint32_t word, first, count;
-} CarveLyricShare;
-
-// `count` notes' lyrics and how many syllables each has; `out` has room for as
-// many shares.
-void carve_english_share_out (const CarveText* lyrics, const uint32_t* syllables, int count, CarveLyricShare* out);
 
 //==============================================================================
 // The pitch a UTAU singer sings a note at (singing/pitch.rs), as MIDI notes
@@ -136,7 +111,14 @@ typedef struct CarveVoicebank CarveVoicebank;
 // The singer's name in a character.txt, no longer than it; empty for none.
 void carve_voicebank_name (CarveText character, char* out, size_t capacity);
 
-CarveVoicebank* carve_voicebank_new (const CarveText* otos, int count, CarveText prefix_map, CarveText character_yaml);
+// An oto.ini's text, and the folder it is in from the bank's own ("" or "."
+// for that one).
+typedef struct CarveOtoFile
+{
+    CarveText folder, text;
+} CarveOtoFile;
+
+CarveVoicebank* carve_voicebank_new (const CarveOtoFile* otos, int count, CarveText prefix_map, CarveText character_yaml);
 void carve_voicebank_free (CarveVoicebank*);
 int carve_voicebank_size (const CarveVoicebank*);
 // 0 Japanese, a recording a lyric; 1 ARPAsing, 2 Korean, the steps between sounds.
@@ -149,19 +131,19 @@ typedef struct CarveOto
 } CarveOto;
 
 // The oto.ini it is from, by its place in what the bank was made of, and the
-// recording as a path from that file's folder. The text is the bank's.
+// recording as a path from that file's folder. end_limit_ms: where in the file
+// its sound has to stop if before its cutoff, 0 for nowhere. The text is the
+// bank's.
 typedef struct CarveOtoEntry
 {
     CarveText alias;
     int oto;
     CarveText wav;
     CarveOto times;
+    double end_limit_ms;
 } CarveOtoEntry;
 
 bool carve_voicebank_entry (const CarveVoicebank*, int i, CarveOtoEntry* out);
-
-// The prefix and suffix of the recordings for a note. The text is the bank's.
-void carve_voicebank_register (const CarveVoicebank*, int midi, CarveText* prefix, CarveText* suffix);
 
 // An alias just as it is; and in a note's register first.
 int carve_voicebank_find (const CarveVoicebank*, CarveText alias);
@@ -204,6 +186,75 @@ typedef struct CarveUtauNote
 // The recordings that sing a note: how many, at most two -- its own, then a
 // CVVC bank's into the next note's consonant. Room for two of each.
 int carve_voicebank_lay_out (const CarveVoicebank*, const CarveUtauNote* note, int* entries, CarvePart* parts);
+
+// English and Korean banks sing a phrase from recordings of the steps between
+// sounds, placed over all of its notes (singing/arpasing.rs, korean.rs):
+// voice/Arpasing.h's Phone and SungNote.
+typedef struct CarvePhone
+{
+    CarveText previous, symbol, alias;
+    double anchor_ms;
+    bool holds;
+} CarvePhone;
+
+typedef struct CarvePhraseNote
+{
+    CarveText lyric;
+    double start_ms, length_ms;
+    bool follows_on;
+    int midi;
+} CarvePhraseNote;
+
+// Every note's recordings, the notes in singing order. bank NULL: as any
+// English one's.
+typedef struct CarvePhones CarvePhones;
+CarvePhones* carve_phones_new (const CarveVoicebank* bank, const CarvePhraseNote* notes, int count);
+void carve_phones_free (CarvePhones*);
+int carve_phones_count (const CarvePhones*, int note);
+// Recording i of a note: -1 for the one before its first, and the count of
+// them for the one after its last. False for none. The text is the phones'.
+bool carve_phones_get (const CarvePhones*, int note, int i, CarvePhone* out);
+
+// A note by its recordings, and the ones either side of them (NULL for none);
+// next_*: of the note the one after is part of.
+typedef struct CarvePhonesNote
+{
+    const CarvePhone* phones;
+    int count;
+    const CarvePhone* before;
+    const CarvePhone* after;
+    int midi;
+    double length_ms;
+    CarveTiming timing;
+    int next_midi;
+    CarveTiming next_timing;
+} CarvePhonesNote;
+
+// A recording as it is sung: its entry's number, and its times, the entry's
+// but for one that holds a vowel on.
+typedef struct CarveSungPart
+{
+    int entry;
+    CarveOto times;
+    CarvePart part;
+} CarveSungPart;
+
+// How many sing the note, at most note->count: room for that many.
+int carve_voicebank_lay_out_phones (const CarveVoicebank*, const CarvePhonesNote* note, CarveSungPart* out);
+
+// Whether an English bank, or this Korean one, has something to sing for a
+// lyric.
+bool carve_arpasing_sings (CarveText lyric);
+bool carve_korean_sings (const CarveVoicebank*, CarveText lyric, int midi);
+// A note that holds the syllable before it on.
+bool carve_korean_is_extender (CarveText lyric);
+// The syllables a lyric spells, precomposed, at most three bytes for each of
+// its own; empty when it is not Korean.
+void carve_korean_hangul_of (CarveText lyric, char* out, size_t capacity);
+
+// Where a placed recording's consonant, consonant_ms long in its entry, gives
+// way to its vowel.
+double carve_utau_consonant_end_ms (CarvePart part, double consonant_ms);
 
 // One recording by itself, but for where it ends: its preutterance point at
 // anchor_ms, previous_ms after the sound before it (NaN: there is none).

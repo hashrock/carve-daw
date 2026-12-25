@@ -141,8 +141,8 @@ namespace
 
             if (korean::isExtender (written))
                 unit (written);
-            else if (const auto read = korean::syllablesOf (written); read.size() == 1 && (isLead || text[i] >= 0xac00))
-                unit (korean::toHangul (read));
+            else if (const auto read = korean::hangulOf (written); read.length() == 1 && (isLead || text[i] >= 0xac00))
+                unit (read);
             else
                 return false;
 

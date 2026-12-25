@@ -15,11 +15,6 @@ namespace
 {
 juce::String u8 (const char* text)  { return juce::String::fromUTF8 (text); }
 
-juce::String said (const char* written)
-{
-    return korean::toHangul (korean::pronounce (korean::syllablesOf (u8 (written))));
-}
-
 // A bank named as Shinome enen (KO CVVC) is, with as much as the tests sing.
 struct KoreanBank
 {
@@ -51,7 +46,7 @@ struct KoreanBank
 
         std::vector<juce::String> out;
 
-        for (const auto& note : korean::phonesFor (*bank, notes))
+        for (const auto& note : utau::phonesFor (*bank, notes))
         {
             juce::StringArray names;
 
@@ -162,62 +157,13 @@ struct TabiBank
 const juce::StringArray fourPitches { "G3", "C4", "G4", "B4" };
 } // namespace
 
-TEST_CASE ("Korean: a lyric's syllables, in Hangul either way it is encoded, or romanised", "[korean]")
+TEST_CASE ("Korean: a lyric's syllables, as Hangul", "[korean]")
 {
-    CHECK (korean::syllablesOf (u8 ("강")) == std::vector<korean::Syllable> { { 0, 0, 21 } });
-    CHECK (korean::syllablesOf (u8 ("\xe1\x84\x80\xe1\x85\xa1\xe1\x86\xbc")) == korean::syllablesOf (u8 ("강")));
-    CHECK (korean::syllablesOf ("gang") == korean::syllablesOf (u8 ("강")));
-    CHECK (korean::syllablesOf ("nyeo") == korean::syllablesOf (u8 ("녀")));
-    CHECK (korean::syllablesOf (u8 ("사랑")).size() == 2);
-    CHECK (korean::syllablesOf ({}) == korean::syllablesOf (u8 ("아")));
-    CHECK (korean::syllablesOf ("br").empty());
-    CHECK (korean::syllablesOf (u8 ("ㅋㅋ")).empty());
-    CHECK (korean::syllablesOf (u8 ("か")).empty());
-}
-
-TEST_CASE ("Korean: syllables are sung as they are said", "[korean]")
-{
-    const std::pair<const char*, const char*> words[] = {
-        { "음악", "으막" }, { "닭이", "달기" }, { "값이", "갑씨" }, { "있어", "이써" }, { "강아지", "강아지" },   // liaison
-        { "좋다", "조타" }, { "많아", "마나" }, { "않는", "안는" }, { "축하", "추카" }, { "못해", "모태" },       // h
-        { "좋아", "조아" }, { "전화", "전화" }, { "앉히다", "안치다" }, { "끓는", "끌른" },
-        { "같이", "가치" }, { "굳이", "구지" }, { "닫히다", "다치다" },                                           // palatals
-        { "학교", "학꾜" }, { "앉다", "안따" }, { "넓다", "널따" }, { "없다", "업따" }, { "국수", "국쑤" },       // tensing
-        { "국물", "궁물" }, { "합니다", "함니다" }, { "독립", "동닙" }, { "정류", "정뉴" }, { "꽃말", "꼰말" },   // nasals
-        { "신라", "실라" }, { "칼날", "칼랄" },                                                                   // laterals
-        { "꽃", "꼳" }, { "부엌", "부억" }, { "앞", "압" }, { "삶", "삼" }, { "여덟", "여덜" },                   // last codas
-    };
-
-    for (const auto& [written, sounds] : words)
-    {
-        INFO (written);
-        CHECK (said (written) == u8 (sounds));
-    }
-}
-
-TEST_CASE ("Properties: pronouncing leaves the vowels, and one of seven codas", "[korean][properties]")
-{
-    REQUIRE (rc::check ("over any syllables", []
-    {
-        const auto count = *rc::gen::inRange<size_t> (1, 12);
-        std::vector<korean::Syllable> written;
-
-        for (size_t i = 0; i < count; ++i)
-            written.push_back ({ *rc::gen::inRange (0, 19), *rc::gen::inRange (0, 21), *rc::gen::inRange (0, 28) });
-
-        RC_ASSERT (korean::syllablesOf (korean::toHangul (written)) == written);
-
-        const auto spoken = korean::pronounce (written);
-        RC_ASSERT (spoken.size() == written.size());
-
-        for (size_t i = 0; i < count; ++i)
-        {
-            const auto c = spoken[i].coda;
-            RC_ASSERT (spoken[i].vowel == written[i].vowel);
-            RC_ASSERT (spoken[i].onset >= 0 && spoken[i].onset < 19);
-            RC_ASSERT (c == 0 || c == 1 || c == 4 || c == 7 || c == 8 || c == 16 || c == 17 || c == 21);
-        }
-    }));
+    CHECK (korean::hangulOf (u8 ("\xe1\x84\x80\xe1\x85\xa1\xe1\x86\xbc")) == u8 ("강"));   // conjoining jamo
+    CHECK (korean::hangulOf ("gang") == u8 ("강"));
+    CHECK (korean::hangulOf (u8 ("사랑")) == u8 ("사랑"));
+    CHECK (korean::hangulOf ({}) == u8 ("아"));
+    CHECK (korean::hangulOf ("br").isEmpty());
 }
 
 TEST_CASE ("Korean: the recordings a phrase is sung from", "[korean][voicebank]")
@@ -321,7 +267,7 @@ TEST_CASE ("Korean: a phrase starts on the consonant alone where that is what a 
     CHECK (tabi.recordings ({ "아", "나" }, 60) == Names { "- a", "a n", "na", "a R" });   // only at the start
 
     // Ahead of the note, whose start the syllable keeps.
-    const auto phones = korean::phonesFor (*tabi.bank, { { u8 ("나"), 1000.0, 500.0, false, 60 } });
+    const auto phones = utau::phonesFor (*tabi.bank, { { u8 ("나"), 1000.0, 500.0, false, 60 } });
     REQUIRE (phones[0].phones.size() == 3);
     CHECK (phones[0].phones[0].anchorMs < 0.0);
     CHECK (juce::exactlyEqual (phones[0].phones[1].anchorMs, 0.0));
@@ -341,7 +287,7 @@ TEST_CASE ("Korean: a phrase starts on the consonant alone where that is what a 
 
         const auto starts = [&] (const char* lyric)
         {
-            return korean::phonesFor (*whole, { { u8 (lyric), 0.0, 500.0, false, 60 } })[0].phones;
+            return utau::phonesFor (*whole, { { u8 (lyric), 0.0, 500.0, false, 60 } })[0].phones;
         };
 
         REQUIRE (starts ("나").size() == 2);
@@ -369,7 +315,7 @@ TEST_CASE ("Properties: Korean recordings run in time order within their notes",
             at += length;
         }
 
-        const auto phones = korean::phonesFor (*korean.bank, notes);
+        const auto phones = utau::phonesFor (*korean.bank, notes);
         RC_ASSERT (phones.size() == notes.size());
 
         for (size_t i = 0; i < notes.size(); ++i)
