@@ -34,7 +34,7 @@ namespace
         MessageHarness (juce::String text, juce::String button, int w)
         {
             addAndMakeVisible (message);
-            setSize (w, 120);
+            setSize (w, w < 480 ? 240 : 120);
             message.setArea (getLocalBounds());
             message.show (text, button, [] {});
         }
@@ -109,6 +109,13 @@ CARVE_STORY ("Song", "TransientMessage")
     story.add ("Load refused", [refused] { return std::make_unique<MessageHarness> (refused(), TRANS ("Retry"), 1000); });
     story.add ("Load refused, narrow", [refused] { return std::make_unique<MessageHarness> (refused(), TRANS ("Retry"), 480); });
     story.add ("Left out", [leftOut] { return std::make_unique<MessageHarness> (leftOut(), "", 1000); });
+    story.add ("Another voicebank, iPhone", []
+    {
+        return std::make_unique<MessageHarness> (TRANS ("<parts>: <singer> not found, so <voicebank> was loaded instead")
+                                                     .replace ("<parts>", "sakura").replace ("<singer>", "Koharune Ami")
+                                                     .replace ("<voicebank>", "Koharune Ami VCV Ver.1.10") + "\n" + TRANS ("Backing"),
+                                                 TRANS ("Choose Voicebank..."), 362);
+    });
     story.add ("Long, narrow", [] { return std::make_unique<MessageHarness> (TRANS ("Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first"), "", 480); });
 }
 

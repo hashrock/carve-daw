@@ -286,6 +286,9 @@ double carve_engine_position (CarveEngine*);
 // compensated): an export drops this many from its start.
 uint32_t carve_engine_latency (CarveEngine*);
 void carve_engine_process (CarveEngineAudio*, float* left, float* right, uint32_t num_samples);
+// Where in the song, in samples, the sound the last carve_engine_process ended
+// with is; -1 while stopped. The audio thread.
+int64_t carve_engine_audio_heard (const CarveEngineAudio*);
 void carve_engine_free (CarveEngine*);
 // Only once the device can no longer call carve_engine_process with it.
 void carve_engine_audio_free (CarveEngineAudio*);

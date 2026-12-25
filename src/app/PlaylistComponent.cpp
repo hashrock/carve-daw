@@ -1392,7 +1392,7 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     if (inLabelBand (position) || headerBounds().contains (position))
         return juce::MouseCursor::NormalCursor;
 
-    if (backingButtonAt (position) >= 0)
+    if (rowButtonAt (position) >= 0)
         return juce::MouseCursor::PointingHandCursor;
 
     const int row = clipRowAt (position.y);
@@ -1508,7 +1508,7 @@ void PlaylistComponent::mouseMove (const juce::MouseEvent& event)
 
     if (rackMode)
     {
-        setMouseCursor (backingButtonAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor
+        setMouseCursor (rowButtonAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor
                         : volumeKnobAt (e.position) >= 0  ? juce::MouseCursor::UpDownResizeCursor
                                                           : juce::MouseCursor::NormalCursor);
         return;
@@ -1570,6 +1570,9 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
 
     if (! twoFingerScroll.isDoubleTap())
         return;   // the first of them put it there, or was on something else
+
+    if (rowButtonAt (e.position) >= 0)
+        return;   // pressed twice, not the clip under it opened
 
     // A quick second press on a switch is the switch pressed again, which the
     // press has done; it opens nothing.

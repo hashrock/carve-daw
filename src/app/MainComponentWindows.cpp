@@ -47,6 +47,12 @@ void MainComponent::openExport()
             safe->openQuickVideo();
     });
 
+    exportWindow->setOnGetVoice ([safe = juce::Component::SafePointer (this)] (const juce::String& generatorId)
+    {
+        if (safe != nullptr)
+            safe->getVoiceFor (generatorId);
+    });
+
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,
                                                                                     bool withMastering)
     {
@@ -197,6 +203,25 @@ void MainComponent::openSoundLibrary (const juce::String& packId)
 
     if (packId.isNotEmpty())
         window.select (packId);
+}
+
+void MainComponent::getVoiceFor (const juce::String& generatorId)
+{
+    generatorController->selectGenerator (generatorId);
+    generatorController->getVoiceForSelected();
+}
+
+// Back to the song, where there is something to do with it: under tabs the
+// library covers it, and stayed exactly as it was when its button was pressed.
+void MainComponent::voiceUsed (const juce::String& voicebank, const juce::StringArray& singers)
+{
+    if (windowTabs.isWindowUp())
+        windowTabs.show (nullptr);
+
+    showTransientMessage ((singers.isEmpty() ? TRANS ("<voicebank> was added as a new singer")
+                                             : TRANS ("<voicebank> sings now (<parts>)"))
+                              .replace ("<voicebank>", voicebank)
+                              .replace ("<parts>", singers.joinIntoString (", ")));
 }
 
 void MainComponent::openVoiceLibrary()

@@ -171,6 +171,11 @@ public:
     // where files cannot be dragged in (the iPad).
     std::function<void (const juce::String& generatorId)> onLoadBacking;
 
+    // The button on the row of a singer with no voicebank, which nothing else
+    // on the playlist tells from one that sings: the host opens the library
+    // for it.
+    std::function<void (const juce::String& generatorId)> onGetVoice;
+
     // The shortcuts that apply right now, for whichever help bar the host owns.
     // Only ours: the host appends its own global ones.
     std::function<void (std::vector<ShortcutHelpBar::Entry>)> onShortcutHelpChanged;
@@ -1097,13 +1102,19 @@ private:
     void paintRack (juce::Graphics&);
     void rackMouseDown (const juce::MouseEvent&);
     std::optional<model::Pattern> rackPatternFor (const model::Generator&) const;
-    // The load button's place on a row, in Song mode and in the rack; empty
-    // for a row that has none. Beside the pinned labels, so it stays in
-    // sight however far the song is scrolled.
-    juce::Rectangle<float> backingButtonBounds (int row) const;
-    int backingButtonAt (juce::Point<float>) const;   // the row, or -1
-    void paintBackingButton (juce::Graphics&, int row);
-    int pressedBackingRow = -1;
+    // What a row lacks to be heard, which its button gets: a backing's file, a
+    // singer's voicebank.
+    enum class RowNeed { nothing, backing, voice };
+    RowNeed rowNeed (const model::Generator&) const;
+    static juce::String rowButtonText (RowNeed);
+
+    // That button's place on a row, in Song mode and in the rack; empty for a
+    // row that has none. Beside the pinned labels, so it stays in sight
+    // however far the song is scrolled.
+    juce::Rectangle<float> rowButtonBounds (int row) const;
+    int rowButtonAt (juce::Point<float>) const;   // the row, or -1
+    void paintRowButton (juce::Graphics&, int row);
+    int pressedButtonRow = -1;
 
     juce::Rectangle<float> rackBandBounds (int row) const;
     juce::Rectangle<float> rackPillBounds (int row, const juce::String& patternName) const;

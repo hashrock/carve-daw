@@ -644,7 +644,7 @@ void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
 bool PlaylistComponent::startsDrawing (const juce::MouseEvent& e) const
 {
     if (rackMode || selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
-        || inLabelBand (e.position) || backingButtonAt (e.position) >= 0)
+        || inLabelBand (e.position) || rowButtonAt (e.position) >= 0)
         return false;
 
     if (const int laneRow = laneRowAt (e.position.y); laneRow >= 0)
@@ -660,7 +660,7 @@ bool PlaylistComponent::startsDrawing (const juce::MouseEvent& e) const
 std::optional<FingerEditor::Place> PlaylistComponent::fingerIsOn (const juce::MouseEvent& e) const
 {
     if (rackMode || selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
-        || inLabelBand (e.position) || backingButtonAt (e.position) >= 0 || laneRowAt (e.position.y) >= 0)
+        || inLabelBand (e.position) || rowButtonAt (e.position) >= 0 || laneRowAt (e.position.y) >= 0)
         return std::nullopt;
 
     const int row = clipRowAt (e.position.y);
@@ -869,12 +869,18 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
     // Pressed here, and done on letting go over it, as a button is: a file
     // panel opened by the press would take the release with it.
-    pressedBackingRow = e.mods.isPopupMenu() ? -1 : backingButtonAt (e.position);
+    const int buttonRow = rowButtonAt (e.position);
+    pressedButtonRow = e.mods.isPopupMenu() ? -1 : buttonRow;
 
-    if (pressedBackingRow >= 0)
+    // Held or right-clicked, it is not the clip under it that was meant,
+    // which that would delete.
+    if (buttonRow >= 0 && pressedButtonRow < 0)
+        return;
+
+    if (pressedButtonRow >= 0)
     {
         if (onSelectGenerator)
-            onSelectGenerator (song.getGenerator (pressedBackingRow).getId());
+            onSelectGenerator (song.getGenerator (pressedButtonRow).getId());
 
         repaint();
         return;
@@ -1296,7 +1302,7 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
 
     lastMousePosition = e.position;
 
-    if (pressedBackingRow >= 0)
+    if (pressedButtonRow >= 0)
         return;
 
     // Before the rack's early return: its rows are dragged the same way.
@@ -1452,7 +1458,7 @@ void PlaylistComponent::cancelGesture (const juce::MouseEvent& e)
         undoManager.undoCurrentTransactionOnly();
 
     drag = {};
-    pressedBackingRow = -1;
+    pressedButtonRow = -1;
 
     if (wasVolume)
     {
@@ -1469,7 +1475,7 @@ void PlaylistComponent::cancelGesture (const juce::MouseEvent& e)
 void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
-    const int releasedRow = std::exchange (pressedBackingRow, -1);
+    const int releasedRow = std::exchange (pressedButtonRow, -1);
 
     if (twoFingerScroll.mouseUp (e, getViewport()))
         return;
@@ -1478,8 +1484,11 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
     {
         repaint();
 
-        if (backingButtonAt (e.position) == releasedRow)
-            onLoadBacking (song.getGenerator (releasedRow).getId());
+        if (rowButtonAt (e.position) == releasedRow)
+        {
+            const auto generator = song.getGenerator (releasedRow);
+            (rowNeed (generator) == RowNeed::voice ? onGetVoice : onLoadBacking) (generator.getId());
+        }
 
         return;
     }

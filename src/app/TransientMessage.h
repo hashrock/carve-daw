@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <functional>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -56,7 +57,7 @@ public:
         setVisible (true);
         toFront (false);
         repaint();
-        startTimer (actionButton.isVisible() ? 8000 : 3500);
+        startTimer ((actionButton.isVisible() ? 8000 : 3500) + 80 * juce::jmax (0, text.length() - 40));
 
         if (auto* handler = getAccessibilityHandler())
             handler->postAnnouncement (text, juce::AccessibilityHandler::AnnouncementPriority::medium);
@@ -85,50 +86,87 @@ public:
         g.setColour (juce::Colour (palette::buttonEdge));
         g.drawRoundedRectangle (box, 6.0f, 1.0f);
 
-        auto textArea = getLocalBounds().reduced (padding, 0);
+        auto textArea = getLocalBounds().reduced (padding, 0).toFloat();
 
-        if (actionButton.isVisible())
-            textArea.removeFromRight (actionButton.getWidth() + padding);
+        if (buttonIsBelow)
+            textArea.removeFromBottom ((float) (buttonHeight + verticalPadding));
+        else if (actionButton.isVisible())
+            textArea.removeFromRight ((float) (actionButton.getWidth() + padding));
 
-        g.setColour (juce::Colour (palette::buttonText));
-        g.setFont (uiFont (fonts::normal));
-        g.drawFittedText (text, textArea, juce::Justification::centredLeft, 2, 1.0f);
+        const auto words = layOutText (textArea.getWidth());
+        words.draw (g, textArea.withSizeKeepingCentre (textArea.getWidth(), words.getHeight()));
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (padding, 0);
-        const auto buttonWidth = actionButton.getBestWidthForHeight (buttonHeight) + 16;
+        const auto buttonWidth = getButtonWidth();
+
+        if (buttonIsBelow)
+            area = area.removeFromBottom (buttonHeight + verticalPadding).withTrimmedBottom (verticalPadding);
+
         actionButton.setBounds (area.removeFromRight (buttonWidth).withSizeKeepingCentre (buttonWidth, buttonHeight));
     }
 
 private:
     static constexpr int padding = 12;
+    static constexpr int verticalPadding = 8;
     static constexpr int buttonHeight = forTouch (24, touchTarget::button);
 
     void timerCallback() override  { hide(); }
 
+    int getButtonWidth()  { return actionButton.getBestWidthForHeight (buttonHeight) + 16; }
+
+    juce::TextLayout layOutText (float width) const
+    {
+        juce::AttributedString words;
+        words.append (text, uiFont (fonts::normal), juce::Colour (palette::buttonText));
+        words.setJustification (juce::Justification::centredLeft);
+        juce::TextLayout layout;
+        layout.createLayout (words, width);
+        return layout;
+    }
+
+    // As wide as the text up to the parent's width, and then as tall as it
+    // takes: what does not fit is not read. Two lines beside the button, and
+    // more than that above it, where a phone's width is all the text's.
     void layOut()
     {
         if (parentArea.isEmpty())
             return;
 
         const auto font = juce::Font (uiFont (fonts::normal));
-        auto width = juce::GlyphArrangement::getStringWidthInt (font, text) + 2 * padding;
+        const auto beside = actionButton.isVisible() ? getButtonWidth() + padding : 0;
+        const auto widest = parentArea.getWidth() - 24;
+        auto textWidth = 0;
 
-        if (actionButton.isVisible())
-            width += actionButton.getBestWidthForHeight (buttonHeight) + 16 + padding;
+        for (const auto& line : juce::StringArray::fromLines (text))
+            textWidth = juce::jmax (textWidth, juce::GlyphArrangement::getStringWidthInt (font, line) + 2);
 
-        width = juce::jmin (width, parentArea.getWidth() - 24);
-        const auto height = forTouch (34, touchTarget::button + 12);
+        auto width = juce::jmin (textWidth + 2 * padding + beside, widest);
+        auto textHeight = heightOfText (width - 2 * padding - beside);
+        buttonIsBelow = beside > 0 && (float) textHeight > 2.6f * font.getHeight();
+
+        if (buttonIsBelow)
+        {
+            width = juce::jmin (textWidth + 2 * padding, widest);
+            textHeight = heightOfText (width - 2 * padding);
+        }
+
+        const auto height = juce::jmin (parentArea.getHeight() - 24,
+                                        juce::jmax (forTouch (34, touchTarget::button + 12), textHeight + 2 * verticalPadding)
+                                            + (buttonIsBelow ? buttonHeight + verticalPadding : 0));
 
         setBounds (juce::Rectangle<int> (width, height)
                        .withCentre ({ parentArea.getCentreX(), parentArea.getBottom() - 12 - height / 2 }));
     }
 
+    int heightOfText (int width) const  { return juce::roundToInt (std::ceil (layOutText ((float) width).getHeight())); }
+
     juce::String text;
     juce::Rectangle<int> parentArea;
     juce::TextButton actionButton;
+    bool buttonIsBelow = false;
     std::function<void()> onAction;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransientMessage)

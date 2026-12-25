@@ -314,6 +314,48 @@ TEST_CASE ("A double click on a track with no instrument, or on its clip, asks f
     CHECK (details == 3);
 }
 
+TEST_CASE ("A singer with no voicebank has a button for one over its clips", "[track-panel]")
+{
+    Playlist p (1);
+    auto singer = p.song.addGenerator ("Main", model::Generator::utauType, nullptr);
+    p.song.getPlaylist().addClip (singer, singer.addPattern ("A", 4.0, nullptr), 0.0, nullptr);
+    pump();
+
+    juce::StringArray asked;
+    p.playlist.onGetVoice = [&asked] (const juce::String& id) { asked.add (id); };
+
+    // Along the bottom of its row, beside the names.
+    const juce::Point<float> onButton { (float) PlaylistComponent::labelWidth + 20.0f,
+                                        (float) (p.firstRow + 2 * PlaylistComponent::wideRowHeight) - 12.0f };
+    clickOn (p.playlist, onButton);
+    CHECK (asked == juce::StringArray { singer.getId() });
+    CHECK (p.chosen == singer.getId());
+    CHECK (p.selected == 0);
+
+    // The rack has it too, clear of the pattern's name.
+    p.playlist.setRack (true, { { singer.getId(), singer.getPattern (0).getId() } }, 4.0);
+    asked.clear();
+    clickOn (p.playlist, { onButton.x + 50.0f, (float) p.playlist.headerHeight() + 1.5f * (float) PlaylistComponent::wideRowHeight });
+    CHECK (asked.size() == 1);
+    p.playlist.setRack (false, {}, 0.0);
+
+    // A right click, which a held finger is too, leaves the clip under it.
+    const auto clips = p.song.getPlaylist().getClips().size();
+    clickOn (p.playlist, onButton, juce::ModifierKeys::rightButtonModifier);
+    CHECK (asked.size() == 1);
+    CHECK (p.song.getPlaylist().getClips().size() == clips);
+
+    // The clip is there to press above it, and all of it once there is a voice.
+    clickOn (p.playlist, onButton.translated (0.0f, -28.0f));
+    CHECK (p.selected == 1);
+    clickOn (p.playlist, { 60.0f, onButton.y - 28.0f });
+    CHECK (p.selected == 0);
+    singer.setVoicebankFolder (juce::File::getCurrentWorkingDirectory(), nullptr);
+    clickOn (p.playlist, onButton);
+    CHECK (asked.size() == 1);
+    CHECK (p.selected == 1);
+}
+
 TEST_CASE ("A click on a row's name chooses the track and lets go of the clips", "[track-panel]")
 {
     Playlist p (3);
