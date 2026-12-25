@@ -15,6 +15,7 @@ pub mod document;
 pub mod files;
 pub mod line;
 pub mod live;
+pub mod sfz;
 pub mod singer;
 pub mod load;
 pub mod tables;
@@ -434,6 +435,26 @@ pub extern "C" fn wa_dictionary(data: *const u8, len: usize) {
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_file_bank(a: *mut App, key: *const u8, key_len: usize, bank: *const u8, len: usize) -> i32 {
     done(app(a).files().give_bank(text(key, key_len), text(bank, len)))
+}
+/// An SFZ for `key`: its text, as JSON, its samples given before it (files.rs).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_sfz(a: *mut App, key: *const u8, key_len: usize, texts: *const u8, len: usize) -> i32 {
+    done(app(a).files().give_sfz(text(key, key_len), text(texts, len)))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_file_drop(a: *mut App, key: *const u8, len: usize) {
+    app(a).files().drop_file(text(key, len));
+}
+/// What such a text says, as JSON (sfz.rs's describe).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_sfz(texts: *const u8, len: usize) -> *const u8 {
+    match sfz::describe(text(texts, len)) {
+        Ok(about) => give(about.to_string()),
+        Err(e) => {
+            done(Err(e));
+            std::ptr::null()
+        }
+    }
 }
 /// What a .ust, or with `project` a .ustx, is, as JSON: { parts: [{ name,
 /// singer, notes, tempos, leftOut }], signatures }; null for text that is none.

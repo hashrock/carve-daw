@@ -16,6 +16,24 @@ use carve_web_app::singer::Singing;
 mod bank_text;
 use bank_text::bank_text;
 
+fn give_sfz(all: &[&Files], key: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let folder = Path::new(key).parent().ok_or("no folder")?;
+    let mut texts = serde_json::json!({ "main": std::fs::read_to_string(key)?, "includes": {} });
+    let about = carve_web_app::sfz::describe(&texts.to_string())?;
+    for path in about["includes"].as_array().unwrap().iter().filter_map(|p| p.as_str()) {
+        texts["includes"][path] = std::fs::read_to_string(folder.join(path))?.into();
+    }
+    let about = carve_web_app::sfz::describe(&texts.to_string())?;
+    for path in about["samples"].as_array().unwrap().iter().filter_map(|p| p.as_str()) {
+        let Ok(bytes) = std::fs::read(folder.join(path)) else { continue };
+        for files in all {
+            files.give_sound(&format!("{key}\n{path}"), decode(&bytes).ok_or("not a sound")?);
+        }
+    }
+    all.iter().try_for_each(|files| files.give_sfz(key, &texts.to_string()))?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [song, json, audio, rest @ ..] = &args[..] else { return Err("song <in.carve> <song.json> <out.f32> [rate]".into()) };
@@ -34,6 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 for files in [&*files, app.files()] {
                     files.give_bank(key, &bank_text(Path::new(key))?)?;
                 }
+                continue;
+            }
+            if key.ends_with(".sfz") {
+                give_sfz(&[&*files, app.files()], key)?;
                 continue;
             }
             // The app has nothing to play for one that is not there either.

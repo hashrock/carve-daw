@@ -4,8 +4,8 @@
 #
 #   scripts/check-web-song.sh [file.carve ...]
 #
-# With no files: the songs the app ships, web/tests/everything.carve, and two
-# that play files, one of them a UTAU voicebank (web/examples/files_song.rs). Needs
+# With no files: the songs the app ships, web/tests/everything.carve, and three
+# that play files: sounds, a UTAU voicebank and an SFZ (web/examples/files_song.rs). Needs
 # build/carve-render (./run.sh --render builds it). Neither rewrites a file.
 set -euo pipefail
 
@@ -20,7 +20,7 @@ export CARGO_TARGET_DIR=$root/carve-core/target
 if [[ $# -eq 0 ]]; then
     mkdir "$work/files"
     "$CARGO_TARGET_DIR/release/examples/files_song" "$work/files"
-    set -- "$root"/assets/songs/*.carve "$root/web/tests/everything.carve" "$work"/files/{files,voice}.carve
+    set -- "$root"/assets/songs/*.carve "$root/web/tests/everything.carve" "$work"/files/{files,voice,sfz}.carve
 fi
 "$root/scripts/web-app.sh" --once
 

@@ -29,8 +29,6 @@ pub enum Problem {
     Plugin,
     /// Its instrument plays files the page has not been given.
     Files,
-    /// An SFZ is a text of its own to read, which this version does not.
-    Sfz,
     /// English lyrics are read with the app's dictionary, not given yet.
     English,
     Modifiers,
@@ -45,7 +43,6 @@ impl Problem {
         match self {
             Problem::Plugin => "plugin",
             Problem::Files => "files",
-            Problem::Sfz => "sfz",
             Problem::English => "english",
             Problem::Modifiers => "modifiers",
             Problem::Sidechain => "sidechain",
@@ -53,9 +50,6 @@ impl Problem {
         }
     }
 }
-
-/// The instruments this version has no player for.
-const LEFT_OUT: &[(&str, Problem)] = &[("carveSfz", Problem::Sfz)];
 
 pub struct Converted {
     pub song: Song,
@@ -223,10 +217,6 @@ impl<'a> Converter<'a> {
             problem(Problem::Plugin);
             return silent();
         };
-        if let Some((_, why)) = LEFT_OUT.iter().find(|n| n.0 == name) {
-            problem(*why);
-            return silent();
-        }
         if kind.english() && !has_dictionary() {
             problem(Problem::English);
             return silent();
@@ -510,6 +500,7 @@ fn file_patch(song: &Tree, g: &Tree, plugin: &str, tempo: &Tempo, files: &Files)
             let number = |key| first.map_or(0, |s| s.int(key, 0));
             json!({ "path": path, "modified": files.version(path), "bank": number("bank"), "program": number("program") })
         }
+        "carveSfz" => json!({ "path": path, "modified": files.version(path) }),
         "carveBreak" => {
             let mut slices: Vec<f64> = g.list("SLICES", "SLICE").map(|s| s.number("start", 0.0).max(0.0)).collect();
             slices.sort_by(f64::total_cmp);

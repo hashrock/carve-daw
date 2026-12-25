@@ -5,7 +5,7 @@
 // goes on through an edit; a file that is no song is refused and leaves the
 // open one as it was; a song plays the files it is given, and only those; a
 // UTAU voicebank is found in a folder, and its notes are sung beside the song;
-// a .ust begins a cover.
+// a .ust begins a cover; an SFZ is found with its recordings.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,10 @@ function check(ok, what) {
     failed++;
   }
 }
+
+// Chrome refuses a larger one where the knobs' drawings make theirs at once
+// (carve-core/web/www/effects.js).
+check(readFileSync(wasm).length <= 8 << 20, `the wasm is past the 8 MB a page may make at once: ${readFileSync(wasm).length}`);
 
 const songs = join(here, "../assets/songs");
 const files = [...readdirSync(songs).filter((f) => f.endsWith(".carve")).map((f) => join(songs, f)), join(here, "tests/everything.carve")];
@@ -332,6 +336,37 @@ const [without, through] = [levelWith(false), levelWith(true)];
 levelWith(false);
 const inFile = loudest([mastered.export(48000)]);
 check(without > 0 && through < without / 4 && inFile < without / 4, `mastering: ${[without, through, inFile]}`);
+
+// An SFZ in a folder of others, its text from Windows, one recording gone.
+const { sfzsIn } = await import("./www/sfz.js");
+const sfzText = '<control> default_path=Wav\\ label_cc7=Tone set_cc7=20\r\n#include "more.txt"\r\n<region> key=60 sample=TONE.wav tune_oncc7=5\r\n<region> key=61 sample=gone.wav\r\n';
+const sfzFiles = [["Lib/B/x.sfz", encode(sfzText)], ["Lib/B/more.txt", encode("<region> key=62 sample=..\\..\\up.wav")], ["Lib/B/Wav/tone.wav", toneFile], ["Lib/up.wav", toneFile], ["Lib/a.sfz", encode("<region> sample=up.wav")]].map(([path, bytes]) => ({ path, blob: new Blob([bytes]) }));
+check(sfzsIn(sfzFiles).join() === "Lib/a.sfz,Lib/B/x.sfz", `the instruments of a folder: ${sfzsIn(sfzFiles)}`);
+const sfzSong = fileSong([[row1("a", "sfz", '<SOUNDS><SOUND file="C:\\somebody\\x.sfz"/></SOUNDS>'), clipOf("a")]]);
+check(reader.openDocument(sfzSong) && view().rows[0].problems.join() === "files", "an SFZ player does not ask for its file");
+media.clear();
+for (const [key, found] of await media.matchSfz(view(), sfzFiles)) media.addSfz(key, found);
+const [[sfzKey, { sfz } = {}] = []] = [...media.held];
+check(sfz?.about.regions === 3 && sfz.missing.join() === "Wav/gone.wav" && sfz.samples.map(([name]) => name).join() === "Wav/../../up.wav,Wav/TONE.wav" && sfz.about.controls.join() === "7,Tone,20", `an SFZ read: ${JSON.stringify([sfz?.about, sfz?.missing])}`);
+send({ type: "forget" });
+send({ type: "open", song: sfzSong, rows: [encode("a")], loop: null, end: 4 });
+send({ type: "play" });
+run(0.3); // what the song before left
+check(peak(run(0.3)) === 0, "an SFZ sounds before it is given");
+send({ type: "stop" });
+send({ type: "file", ...media.message(sfzKey) });
+send({ type: "open", song: sfzSong, rows: [encode("a")], loop: null, end: 4 });
+send({ type: "play" });
+check(peak(run(0.3)) > 0, "an SFZ is not heard");
+send({ type: "stop" });
+send({ type: "drop", key: encode(sfzKey) });
+send({ type: "open", song: sfzSong, rows: [encode("a")], loop: null, end: 4 });
+send({ type: "play" });
+run(0.3);
+check(peak(run(0.3)) === 0, "an SFZ let go is still heard");
+send({ type: "stop" });
+// Its text alone is not it.
+check((await media.matchSfz({ rows: [] }, sfzFiles)).length === 0 && !(media.clear(), await media.matchSfz(view(), sfzFiles.slice(0, 1))).length, "an SFZ without its recordings is taken for it");
 
 // English, once the dictionary is there.
 const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').replace(/<SOUNDS>.*<.SOUNDS>/, "").replace("あ", "hello"));

@@ -6,8 +6,14 @@ const encode = (text) => new TextEncoder().encode(text);
 
 export class Engine {
   constructor(module) {
-    this.w = new WebAssembly.Instance(module, {}).exports;
+    this.w = (module instanceof WebAssembly.Module ? new WebAssembly.Instance(module, {}) : module).exports;
     this.app = 0;
+  }
+
+  // For the page: Chrome has no wasm past 8 MB made at once there, only in
+  // Workers.
+  static async made(module) {
+    return new Engine(await WebAssembly.instantiate(module, {}));
   }
 
   // Calls `use` with bytes put where the wasm can read them.
@@ -67,8 +73,14 @@ export class Engine {
   // The files songs name (web/src/files.rs), heard from the next open or
   // update. `file`: { channels, rate }, or { font } with an SF2's bytes,
   forgetFiles() { this.w.wa_files_forget(this.app); }
-  // or { bank } with a voicebank's text (voicebank.js).
-  giveFile(key, { channels, rate, font, bank }) {
+  dropFile(key) { this.#with(key, (p, n) => this.w.wa_file_drop(this.app, p, n)); }
+  // or { bank } with a voicebank's text (voicebank.js), or { sfz } with an
+  // SFZ's (sfz.js) and its `samples`, [key, { channels, rate }] each.
+  giveFile(key, { channels, rate, font, bank, sfz, samples }) {
+    if (sfz) {
+      for (const [name, sound] of samples) this.giveFile(name, sound);
+      return this.#with(key, (p, n) => this.#with(sfz, (q, m) => this.w.wa_file_sfz(this.app, p, n, q, m))) === 1;
+    }
     if (bank) return this.#with(key, (p, n) => this.#with(bank, (q, m) => this.w.wa_file_bank(this.app, p, n, q, m))) === 1;
     if (font) return this.#with(key, (p, n) => this.#with(font, (q, m) => this.w.wa_file_font(this.app, p, n, q, m))) === 1;
     const { length } = channels[0], bytes = this.w.wa_alloc(channels.length * length * 4);
@@ -85,6 +97,12 @@ export class Engine {
   bankProblem(text) {
     const at = this.#with(text, (p, n) => this.w.wa_bank_problem(p, n));
     return at ? new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())) : null;
+  }
+  // What an SFZ's text says (web/src/sfz.rs's describe).
+  readSfz(text) {
+    const at = this.#with(text, (p, n) => this.w.wa_sfz(p, n));
+    if (!at) throw new Error(new TextDecoder().decode(this.error()));
+    return JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())));
   }
   // What a .ust, or a .ustx, says (ust.js), or null when it is none.
   readUst(text, project) {

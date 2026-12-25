@@ -11,7 +11,8 @@ import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
 import { Media, isFont, isSound, nameOf, wanted } from "./media.js";
 import { fileProps, playsFiles, useFile } from "./sounds.js";
-import { forgetFiles, keep, keepBank, keepFile, keepRecording, kept, keptBanks, keptFiles, keptRecording } from "./store.js";
+import { isBare, sfzsIn } from "./sfz.js";
+import { forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { banksIn, plain, readBank } from "./voicebank.js";
 import { words } from "./words.js";
@@ -49,12 +50,12 @@ const host = {
   },
   loop: () => looping || actions.loop(),
   change: openChange,
-  words, paramsOf: (r) => paramsOf(r, engine, wasm),
+  words, paramsOf: (r) => paramsOf(r, engine, wasm, media),
   sound, lyric: askLyric,
   sungLine: (...of) => engine.sungLine(...of),
   tool: showPen,
   song: () => song,
-  media, pick, use, pickBank,
+  media, pick, use, pickBank, pickSfz, useSfz,
   pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
   rate: () => audio?.context.sampleRate ?? 48000,
   // A strip's knobs; a bus has no row to choose.
@@ -85,10 +86,10 @@ function say(message, note = false) {
 // ---------------------------------------------------------------- the song
 
 // `files`: [{ path, blob }] that came with it; `held`: [[key, blob]] it had
-// when last open here, and `banks`, its voicebanks.
-async function open(name, bytes, { unsaved = false, files = [], held = [], banks = [] } = {}) {
+// when last open here, `banks`, its voicebanks, and `sfzs`, [[key, path, files]].
+async function open(name, bytes, { unsaved = false, files = [], held = [], banks = [], sfzs = [] } = {}) {
   try {
-    engine ??= new Engine(await wasm);
+    engine ??= await Engine.made(await wasm);
     if (!engine.openDocument(bytes)) throw new Error(decode(engine.error()));
   } catch (e) {
     say(words.cannotOpen(name, e.message));
@@ -99,11 +100,17 @@ async function open(name, bytes, { unsaved = false, files = [], held = [], banks
   neverSaved = unsaved;
   media.clear();
   imported.clear();
-  if (!held.length && !banks.length) await forgetFiles().catch((e) => console.warn("files kept", e));
+  if (!held.length && !banks.length && !sfzs.length) await forgetFiles().catch((e) => console.warn("files kept", e));
   await Promise.all(held.map(([key, blob]) => media.add(key, blob).catch((e) => console.warn(key, e))));
   for (const [key, bank] of banks)
     try {
       media.addBank(key, bank);
+    } catch (e) {
+      console.warn(key, e);
+    }
+  for (const [key, path, files] of sfzs)
+    try {
+      media.addSfz(key, await media.readSfz(files, path));
     } catch (e) {
       console.warn(key, e);
     }
@@ -251,7 +258,8 @@ function placesFor(keys) {
 async function save() {
   // A voicebank is not packed: it is a folder of its maker's, often large,
   // and seldom ours to hand on.
-  const [keys, banks] = [false, true].map((bank) => [...wanted(song)].filter(([, w]) => w.bank === bank).map(([key]) => key));
+  // An SFZ's folder is no other.
+  const [keys, banks] = [false, true].map((folder) => [...wanted(song)].filter(([, w]) => (w.bank || w.sfz) === folder).map(([key]) => key));
   if (keys.some((key) => media.has(key) && fileProps(key).relPath)) {
     const places = placesFor(keys), folder = stem().replace(/[/\\:*?"<>|]/g, "_") || "Song";
     try {
@@ -322,6 +330,13 @@ function holdBank(key, bank) {
   keepBank(key, bank).catch((e) => say(words.notKept(e.message)));
 }
 
+function holdSfz(key, sfz) {
+  media.addSfz(key, sfz);
+  if (audio) send({ type: "file", ...media.message(key) });
+  keepSfz(key, sfz).catch((e) => say(words.notKept(e.message)));
+}
+const readingSfz = (done, all) => done % 10 === 0 && say(done < all ? words.readingSfz(done, all) : null, true);
+
 // Files looked through for the ones the song misses; how many were found.
 async function give(files) {
   const found = [...media.match(song, files)], banks = await media.matchBanks(song, files);
@@ -331,12 +346,15 @@ async function give(files) {
     } catch (e) {
       say(words.cannotRead(nameOf(key), e.message));
     }
+  let unread = null;
+  const sfzs = await media.matchSfz(song, files, readingSfz).catch((e) => ((unread = e), []));
+  for (const [key, sfz] of sfzs) holdSfz(key, { ...sfz, files });
   timeUsts();
   const results = await Promise.allSettled(found.map(([key, blob]) => hold(key, blob)));
   heardAnew();
   const failed = results.findIndex((r) => r.status === "rejected");
-  say(failed >= 0 ? words.cannotRead(nameOf(found[failed][0]), results[failed].reason.message) : null);
-  return found.length + banks.length;
+  say(failed >= 0 ? words.cannotRead(nameOf(found[failed][0]), results[failed].reason.message) : unread && words.cannotRead("SFZ", unread.message));
+  return found.length + banks.length + sfzs.length;
 }
 
 // A row's voicebank, from a folder or a zip.
@@ -373,6 +391,68 @@ async function useBank(r, files, fallback = "UTAU") {
   choose(id);
 }
 
+// ---------------------------------------------------------------- SFZ instruments
+
+function pickSfz(r, asZip) {
+  pick(asZip ? ".zip" : "", false, async (files) => {
+    try {
+      await useSfz(r, asZip ? await zipped(files[0]) : files.map((f) => ({ path: f.webkitRelativePath || f.name, blob: f })));
+    } catch (e) {
+      say(words.cannotRead(files[0].name, e.message));
+    }
+  }, !asZip);
+}
+
+// More than this of recordings, and those no row plays any more are let go.
+// Undo then asks for their folder again.
+const MOST_UNUSED = 256 << 20;
+function letGo() {
+  const played = wanted(song);
+  const unused = [...media.held].filter(([key, { sfz }]) => sfz && !played.has(key));
+  for (let over = unused.reduce((sum, [, { sfz }]) => sum + sfz.bytes, 0) - MOST_UNUSED; over > 0; ) {
+    const [key, { sfz }] = unused.shift();
+    media.held.delete(key);
+    if (audio) send({ type: "drop", key: encode(key) });
+    over -= sfz.bytes;
+  }
+}
+
+// `r`: the row that is to play it, or null for a new one. `path`: which of
+// the folder's; the first, with the others a menu away.
+let choosing = 0;
+async function useSfz(r, files, path = sfzsIn(files)[0]) {
+  if (!path) return say(words.noSfz);
+  const mine = ++choosing;
+  let sfz;
+  try {
+    sfz = await media.readSfz(files, path, readingSfz);
+  } catch (e) {
+    return say(words.cannotRead(nameOf(path), e.message));
+  }
+  // Another was chosen while this one was read, or its row is gone.
+  if (mine !== choosing || (r && !song.rows.some((other) => other.id === r.id))) return;
+  say(null);
+  if (isBare(sfz)) return say(words.sfzNeedsFolder);
+  const own = r?.sounds[0]?.key, name = nameOf(path);
+  const free = (key) => {
+    const there = media.get(key)?.sfz;
+    return !there || (there.path === path && decode(there.text) === decode(sfz.text));
+  };
+  // The one the song already names stays named as it is.
+  let key = own && plain(nameOf(own)) === plain(name) && !media.has(own) ? own : `Media/${name}`;
+  for (let n = 2; !free(key); n++) key = `Media/${sfz.name} ${n}.sfz`;
+  holdSfz(key, { ...sfz, files });
+  if (key === own) return heardAnew();
+  const id = r?.id ?? newId(), ops = [];
+  if (!r) ops.push(...newTrack(id, sfz.name, "sfz"));
+  ops.push({ op: "sounds", generator: id, remove: (r?.sounds ?? []).map((_, i) => i), add: [{ id: newId(), ...fileProps(key), name: sfz.name }] });
+  // One named after its instrument goes by the next one's.
+  if (r && (!own || r.name === media.get(own)?.sfz?.name)) ops.push({ op: "generator", id, set: { name: sfz.name } });
+  edit(ops);
+  letGo();
+  choose(id);
+}
+
 // ---------------------------------------------------------------- UTAU sequences
 
 const imported = new Map(); // row → what its .ust said, until a voicebank says the rest
@@ -380,7 +460,7 @@ const imported = new Map(); // row → what its .ust said, until a voicebank say
 // The .ust among `files`, and the backing there is with them. `anew`: as a
 // song of their own, unless this one waits for them.
 async function openUsts(files, anew) {
-  engine ??= new Engine(await wasm);
+  engine ??= await Engine.made(await wasm);
   const read = await readUsts(engine, files), { parts, unreadable } = read;
   if (!parts.length) return say(words.cannotOpen(unreadable[0], words.noNotes));
   if (!song || (anew && !takesParts(song))) {
@@ -558,6 +638,7 @@ async function takeDrop(e) {
   if (files.some((f) => isUst(f.path)) && !banksIn(files).length) return openUsts(files, false);
   if (!song || !files.length || (await give(files))) return;
   if (banksIn(files).length) return useBank(where?.row?.voice ? where.row : null, files);
+  if (sfzsIn(files).length) return useSfz(where?.row?.type === "sfz" ? where.row : null, files);
   const blobs = files.map((f) => f.blob), r = where?.row;
   if (r && playsFiles(r.type)) {
     const fit = blobs.filter((b) => (r.type === "soundfont" ? isFont : isSound)(b.name));
@@ -575,7 +656,7 @@ const TRACKS = [
   ["internal-synth", "Slate Synth"], ["wavetable", "Wavetable Synth"], ["piano", "Modelled Piano"], ["electric-bass", "Electric Bass"], ["bass-model", "Modelled Bass"],
   ["drum-synth", "Drum Synth"], ["acoustic-drums", "Acoustic Drums"], ["drum-sampler", "Drum Sampler"], ["gabber-kick", "Kick Designer"], ["vocal-model", "Modelled Voice (JP)"],
   ["vocal-model-en", "Modelled Voice (EN)"], ["utau", "UTAU Singer"],
-  ["sampler", "Sampler"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"], ["audio", "Audio"],
+  ["sampler", "Sampler"], ["sfz", "SFZ Player"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"], ["audio", "Audio"],
 ];
 const newTrack = (id, name, kind) => [
   { op: "addGenerator", id, name, kind },
@@ -589,7 +670,7 @@ function addTrack(kind) {
   const id = newId();
   edit(newTrack(id, `${name} ${n}`, kind));
   choose(id);
-  if (playsFiles(kind) || kind === "utau") showPanel("generator");
+  if (playsFiles(kind) || kind === "utau" || kind === "sfz") showPanel("generator");
   $("playlist").scrollTop = $("playlist").scrollHeight;
 }
 
@@ -952,6 +1033,7 @@ async function openFile(file, files = []) {
       const packed = await unzip(file);
       const songs = packed.filter((f) => /\.carve$/i.test(f.path) && !f.path.startsWith("__MACOSX/"));
       if (!songs.length && song && banksIn(packed).length) return useBank(song.rows.find((r) => r.id === row && r.voice) ?? null, await zipped(file), file.name.replace(/\.zip$/i, ""));
+      if (!songs.length && song && sfzsIn(packed).length) return useSfz(song.rows.find((r) => r.id === row && r.type === "sfz") ?? null, await zipped(file));
       if (!songs.length && packed.some((f) => isUst(f.path))) {
         // The backing is unpacked whole; the rest of a zip can be anything.
         const some = packed.filter((f) => !f.path.startsWith("__MACOSX/") && (isUst(f.path) || isSound(f.path)));
@@ -1080,7 +1162,7 @@ document.addEventListener("visibilitychange", () => {
 // The song there was when the page was last open.
 try {
   const last = await kept();
-  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles(), banks: await keptBanks() });
+  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles(), banks: await keptBanks(), sfzs: await keptSfzs() });
 } catch (e) {
   console.warn("nothing kept", e);
 }

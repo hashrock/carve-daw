@@ -2,6 +2,7 @@
 // page: found by name, decoded here, and handed to what plays. They stay in
 // this browser.
 
+import { isBare, isSfz, readSfz } from "./sfz.js";
 import { bankNamed, banksIn, plain, readBank } from "./voicebank.js";
 
 const encode = (text) => new TextEncoder().encode(text);
@@ -9,15 +10,15 @@ export const nameOf = (key) => key.split(/[/\\]/).at(-1);
 export const isSound = (name) => /\.(wav|aiff?|aifc|flac|mp3|ogg|m4a|aac|caf|opus)$/i.test(name);
 export const isFont = (name) => /\.sf2$/i.test(name);
 
-// Every file the song names: key → { name, font, bank, rows }. A voicebank is
-// a folder.
+// Every file the song names: key → { name, font, bank, sfz, rows }. A voicebank
+// is a folder, and an SFZ comes with one.
 export function wanted(song) {
   const out = new Map();
   for (const row of song.rows) {
-    if (row.type === "sfz" || row.family === "visual") continue;
+    if (row.family === "visual") continue;
     for (const { key } of [...row.sounds, ...row.clips]) {
       if (!key) continue;
-      if (!out.has(key)) out.set(key, { name: nameOf(key), font: row.type === "soundfont", bank: row.type === "utau", rows: new Set() });
+      if (!out.has(key)) out.set(key, { name: nameOf(key), font: row.type === "soundfont", bank: row.type === "utau", sfz: row.type === "sfz", rows: new Set() });
       out.get(key).rows.add(row.id);
     }
   }
@@ -29,7 +30,7 @@ export class Media {
   constructor(engine) {
     this.engine = engine;
     this.given = 0;
-    this.held = new Map(); // key → { blob, sound | font, seconds, peaks, presets }, or { bank }
+    this.held = new Map(); // key → { blob, sound | font, seconds, peaks, presets }, or { bank }, or { sfz }
   }
 
   has(key) { return this.held.has(key); }
@@ -44,6 +45,24 @@ export class Media {
     const problem = this.engine().bankProblem(bank.text);
     if (problem === null) throw new Error(new TextDecoder().decode(this.engine().error()));
     this.held.set(key, { bank: { ...bank, english: problem === "english", short: false, version: ++this.given } });
+  }
+
+  // `sfz`: what readSfz made.
+  addSfz(key, sfz) { this.held.set(key, { sfz }); }
+  readSfz(files, path, progress) { return readSfz(this.engine(), files, path, (bytes) => this.#sound(bytes), progress); }
+  async #sound(bytes) { return this.engine().readSound(bytes) ?? (await decodeInBrowser(bytes)); }
+
+  // The song's SFZ instruments among `files`: [[key, sfz]].
+  async matchSfz(song, files, progress) {
+    const missing = [...wanted(song)].filter(([key, w]) => w.sfz && !this.has(key)), out = [];
+    const texts = files.filter((f) => isSfz(f.path));
+    const found = this.#nearest(missing, texts, (f) => f.path);
+    if (!found.size && missing.length === 1 && texts.length === 1) found.set(missing[0][0], texts[0].path);
+    for (const [key, path] of found) {
+      const sfz = await this.readSfz(files, path, progress);
+      if (!isBare(sfz)) out.push([key, sfz]);
+    }
+    return out;
   }
 
   // The song's voicebanks among `files`: [[key, bank]].
@@ -65,7 +84,7 @@ export class Media {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (isFont(nameOf(key))) this.held.set(key, { blob, font: bytes, presets: presetsOf(bytes) });
     else {
-      const sound = this.engine().readSound(bytes) ?? (await decodeInBrowser(bytes));
+      const sound = await this.#sound(bytes);
       if (!sound.channels[0]?.length) throw new Error("no sound in it");
       this.held.set(key, { blob, sound, seconds: sound.channels[0].length / sound.rate, peaks: peaksOf(sound) });
     }
@@ -75,7 +94,13 @@ export class Media {
   // The same name decides, then how much of the folders is the same; an only
   // file for an only gap needs neither, but for its kind.
   match(song, files) {
-    const missing = [...wanted(song)].filter(([key, w]) => !w.bank && !this.has(key));
+    const missing = [...wanted(song)].filter(([key, w]) => !w.bank && !w.sfz && !this.has(key));
+    const found = this.#nearest(missing, files, (f) => f.blob);
+    if (!found.size && missing.length === 1 && files.length === 1 && missing[0][1].font === isFont(files[0].path) && (missing[0][1].font || isSound(files[0].path)))
+      found.set(missing[0][0], files[0].blob);
+    return found;
+  }
+  #nearest(missing, files, of) {
     const found = new Map();
     for (const [key, { name }] of missing) {
       const parts = plain(key).split("/").reverse();
@@ -86,18 +111,17 @@ export class Media {
         while (same < parts.length && parts[same] === other[same]) same++;
         if (same > best && plain(name) === other[0]) {
           best = same;
-          found.set(key, file.blob);
+          found.set(key, of(file));
         }
       }
     }
-    if (!found.size && missing.length === 1 && files.length === 1 && missing[0][1].font === isFont(files[0].path) && (missing[0][1].font || isSound(files[0].path)))
-      found.set(missing[0][0], files[0].blob);
     return found;
   }
 
   // What a player is told: a copy, the page draws from its own.
   message(key) {
-    const { sound, font, bank } = this.held.get(key);
+    const { sound, font, bank, sfz } = this.held.get(key);
+    if (sfz) return { key: encode(key), sfz: sfz.text, samples: sfz.samples.map(([name, s]) => [encode(`${key}\n${name}`), s]) };
     return { key: encode(key), ...(bank ? { bank: bank.text } : font ? { font } : sound) };
   }
 }

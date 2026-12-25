@@ -4,10 +4,10 @@
 
 const open = () =>
   new Promise((resolve, reject) => {
-    const request = indexedDB.open("carve", 3);
+    const request = indexedDB.open("carve", 4);
     request.onupgradeneeded = () => {
       const there = request.result.objectStoreNames;
-      for (const name of ["songs", "files", "banks", "recordings"]) if (!there.contains(name)) request.result.createObjectStore(name);
+      for (const name of ["songs", "files", "banks", "recordings", "sfz"]) if (!there.contains(name)) request.result.createObjectStore(name);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -37,7 +37,19 @@ export const keepFile = async (key, blob) => {
   const bytes = await blob.arrayBuffer();
   return run("files", "readwrite", (files) => files.put(bytes, key));
 };
-export const forgetFiles = () => Promise.all(["files", "banks", "recordings"].map((name) => run(name, "readwrite", (store) => store.clear())));
+export const forgetFiles = () => Promise.all(["files", "banks", "recordings", "sfz"].map((name) => run(name, "readwrite", (store) => store.clear())));
+// An SFZ, with the recordings it plays, unless they are too many to write
+// down: it is asked for again then.
+const MOST_KEPT = 256 << 20;
+export async function keepSfz(key, { path, texts, given }) {
+  const files = await Promise.all([...texts, ...given].map(async ([name, blob]) => [name, await blob.arrayBuffer()]));
+  if (files.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0) > MOST_KEPT) return;
+  await run("sfz", "readwrite", (store) => store.put({ path, files }, key));
+}
+export async function keptSfzs() {
+  const [keys, all] = await Promise.all([run("sfz", "readonly", (s) => s.getAllKeys()), run("sfz", "readonly", (s) => s.getAll())]);
+  return keys.map((key, i) => [key, all[i].path, all[i].files.map(([path, bytes]) => ({ path, blob: new Blob([bytes]) }))]);
+}
 // A voicebank: its text, and of its recordings those the song has sung. The
 // rest can be hundreds of megabytes.
 export const keepBank = (key, { name, text }) => run("banks", "readwrite", (banks) => banks.put({ name, text }, key));

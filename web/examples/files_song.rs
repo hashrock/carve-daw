@@ -3,8 +3,8 @@
 //!   files_song <folder>
 //!
 //! writes files.carve there: a sampler, a drum kit, an SF2 player, break
-//! slicers and audio clips; and voice.carve, sung by a UTAU voicebank. The
-//! sounds are made here: none is in the repository.
+//! slicers and audio clips; voice.carve, sung by a UTAU voicebank; and
+//! sfz.carve, played by an SFZ instrument. The sounds are made here: none is in the repository.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -104,7 +104,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r#"<SONG name="Files" tempo="117"><TEMPOS><TEMPO start="6" bpm="140"/></TEMPOS><TIMESIGS><TIMESIG start="0" numerator="3" denominator="4"/></TIMESIGS><GENERATORS>{rows}</GENERATORS><PLAYLIST>{clips}</PLAYLIST></SONG>"#
     );
     std::fs::write(folder.join("files.carve"), song)?;
-    voice(folder)
+    voice(folder)?;
+    instrument(folder)
+}
+
+/// An SFZ with a bit of everything its player acts on, played and turned.
+fn instrument(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let samples = folder.join("Strings/Samples");
+    std::fs::create_dir_all(&samples)?;
+    sound(&samples.join("long.wav"), 44100, 2, 16, 2.0, 220.0)?;
+    sound(&samples.join("short tone.wav"), 48000, 1, 24, 0.7, 330.0)?;
+    sound(&folder.join("Strings/off.aiff"), 32000, 2, 16, 0.3, 110.0)?;
+    std::fs::write(folder.join("Strings/more.sfzh"), "<region> sample=*silence key=$LOW group=2\n<region> sample=not there.wav key=96\n")?;
+    let text = r#"// Every line here is acted on, but for the filter.
+<control> default_path=Samples\ label_cc72=Tone set_cc72=63.5 label_cc20=Attack
+#define $LOW 40
+<curve> curve_index=8 v000=0 v064=0.8 v127=1
+<global> sw_lokey=c1 sw_hikey=d1 sw_default=c1 ampeg_release=0.15 amp_velcurve_1=0.2 amp_velcurve_90=1 cutoff=900
+tune_oncc72=100 tune_curvecc72=1 ampeg_attack_oncc20=0.3 ampeg_attack_curvecc20=8
+<group> sw_last=c1 sw_label=Long loop_mode=loop_sustain loop_start=4410 loop_end=44100 seq_length=2
+<region> sample=long.wav lokey=$LOW hikey=95 pitch_keycenter=57 seq_position=1 pan=-40
+<region> sample=long.wav lokey=$LOW hikey=95 pitch_keycenter=57 seq_position=2 pan=40 volume=-3 bend_up=700
+<group> sw_label=Short sw_last=d1 loop_mode=one_shot off_by=2 off_mode=normal
+<region> sample=short tone.wav lokey=$LOW hikey=66 pitch_keycenter=e4 hirand=0.5
+<region> sample=short tone.wav lokey=$LOW hikey=66 pitch_keycenter=e4 lorand=0.5 transpose=12 width=0
+<region> sample=short tone.wav lokey=67 hikey=95 pitch_keycenter=e4 lovel=60 offset=1000
+<master> trigger=release
+<region> sample=../off.aiff lokey=60 hikey=95 volume=-12 ampeg_release=0.05
+#include "more.sfzh"
+"#;
+    std::fs::write(folder.join("Strings/Strings.sfz"), text)?;
+    std::fs::write(folder.join("Strings/Plain.sfz"), "<region> sample=Samples/long.wav pitch_keycenter=57\n")?;
+    // Middle C is c4 here: c1 is 24 and d1 26.
+    let pitches = [(0.0, 24), (0.1, 60), (1.0, 64), (2.0, 67), (3.0, 62), (3.9, 26), (4.0, 60), (4.5, 64), (5.0, 72), (5.5, 40), (6.0, 66), (7.0, 70)];
+    let notes: String = pitches.iter().enumerate().map(|(i, (start, pitch))| format!(r#"<NOTE start="{start}" length="0.8" pitch="{pitch}" velocity="{}"/>"#, 40 + i * 7)).collect();
+    let song = format!(
+        r#"<SONG name="Strings" tempo="118"><GENERATORS><GENERATOR id="s" name="Strings" type="sfz"><SOUNDS><SOUND id="1" file="{}"/></SOUNDS><INSTRUMENT><PLUGIN type="carveSfz" attack="0.02" release="12" velocity="80" tune="-30" level="-2" cc20="40"/></INSTRUMENT><AUTOMATION><LANE target="instrument" param="cc72"><POINT beat="0" value="40"/><POINT beat="8" value="100"/></LANE></AUTOMATION><PATTERNS><PATTERN id="p" lengthBeats="8">{notes}<CTRL kind="bend" beat="2" value="0"/><CTRL kind="bend" beat="3" value="1"/><CTRL kind="bend" beat="4" value="0"/></PATTERN></PATTERNS></GENERATOR></GENERATORS><PLAYLIST><CLIP id="c" generatorId="s" patternId="p" start="0" length="16"/></PLAYLIST></SONG>"#,
+        folder.join("Strings/Strings.sfz").display()
+    );
+    std::fs::write(folder.join("sfz.carve"), song)?;
+    Ok(())
 }
 
 /// A second of hiss, then of a vowel: (its formants), 16-bit mono.

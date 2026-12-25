@@ -152,7 +152,7 @@ pub fn read_double(text: &str) -> f64 {
     sign * body[..end].parse::<f64>().unwrap_or(0.0)
 }
 
-fn read_int(text: &str) -> i32 {
+pub fn read_int(text: &str) -> i32 {
     let t = text.trim_start();
     let (negative, body) = match t.strip_prefix('-') {
         Some(rest) => (true, rest),

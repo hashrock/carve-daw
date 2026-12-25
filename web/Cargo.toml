@@ -26,3 +26,7 @@ opt-level = 3
 lto = "thin"
 panic = "abort"
 debug = false
+# Chrome makes no wasm past 8 MB at once on a page, and the knobs' drawings
+# (carve-core/web/www/effects.js) ask for that. The names alone are
+# 0.7 MB (check.mjs watches the size).
+strip = true

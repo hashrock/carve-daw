@@ -29,6 +29,7 @@ export class Player {
     let ok = true;
     if (m.type === "forget") e.forgetFiles();
     else if (m.type === "file") ok = e.giveFile(m.key, m);
+    else if (m.type === "drop") e.dropFile(m.key);
     else if (m.type === "dictionary") e.giveDictionary(m.text);
     else if (m.type === "sung") e.giveSung(m.serial, m.sung);
     else if (m.type === "open" || m.type === "update") {

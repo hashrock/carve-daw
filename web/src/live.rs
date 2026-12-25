@@ -212,7 +212,7 @@ impl LiveTable {
             lend_font: Some(files::lend_font),
             release: Some(files::release),
             lend_loop: Some(files::lend_loop),
-            lend_sfz: None,
+            lend_sfz: Some(files::lend_sfz),
         }
     }
 }

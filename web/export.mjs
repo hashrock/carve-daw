@@ -1,8 +1,10 @@
 // A .carve exported by the wasm, for scripts/check-web-song.sh to compare
 // with the app: node export.mjs <in.carve> <out.f32> [rate]
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Engine } from "./www/engine.js";
+import { isSfz } from "./www/sfz.js";
+import { Media } from "./www/media.js";
 import { sing } from "./www/sing.js";
 import { plain, readBank } from "./www/voicebank.js";
 
@@ -23,6 +25,14 @@ if (engine.openDocument(readFileSync(song))) {
       // What a recording's file is read from when it is sung.
       banks.set(key, new Map(paths.map((path) => [plain(path), join(key, path)])));
       engine.giveFile(new TextEncoder().encode(key), { bank: bank.text });
+      continue;
+    }
+    if (isSfz(key)) {
+      const folder = dirname(key), media = new Media(() => engine);
+      const paths = readdirSync(folder, { recursive: true }).map((path) => join(folder, path)).filter((path) => statSync(path).isFile());
+      media.addSfz(key, await media.readSfz(paths.map((path) => ({ path, blob: new Blob([readFileSync(path)]) })), key));
+      const message = media.message(key);
+      if (!engine.giveFile(message.key, message)) throw new Error(new TextDecoder().decode(engine.error()));
       continue;
     }
     const bytes = readFileSync(key);

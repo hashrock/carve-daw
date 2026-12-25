@@ -1,7 +1,7 @@
-//! The files a song plays that are not in it: sounds and SF2 fonts, given by
-//! whoever looks at the page. Kept by what the song calls them (`key_of`), and
+//! The files a song plays that are not in it: sounds, SF2 fonts and SFZ
+//! instruments, given by whoever looks at the page. Kept by what the song calls them (`key_of`), and
 //! lent to carve-core as the app lends its own (src/sync/CoreRender.cpp's
-//! lendAudio, lendFont, lendLoop). An audio track's clips are played here,
+//! lendAudio, lendFont, lendLoop, lendSfz). An audio track's clips are played here,
 //! by carve-core's own clip player: it would read them from a disk.
 
 use std::cell::{Cell, RefCell};
@@ -13,12 +13,14 @@ use std::sync::Arc;
 
 use carve_core::audio_clip::{AudioFile, ClipPlayer};
 use carve_core::instruments::hosted::CarveLentAudio;
+use carve_core::instruments::sfz::SourceView;
 use carve_core::instruments::soundfont::font::{self, Font, FontView};
 use carve_core::player::TempoMap;
 use carve_core::song::Song;
 use serde_json::{Value, json};
 
 use crate::live::LiveTable;
+use crate::sfz::Source;
 use crate::singer::Bank;
 use crate::tree::Tree;
 
@@ -30,6 +32,7 @@ enum Media {
     Sound(Arc<AudioFile>),
     Font(Rc<Font>),
     Bank(Rc<Bank>),
+    Sfz(Rc<Source>),
 }
 
 #[derive(Default)]
@@ -70,6 +73,22 @@ impl Files {
     pub fn give_bank(&self, key: &str, text: &str) -> Result<(), String> {
         self.give(key, Media::Bank(Rc::new(Bank::read(text)?)));
         Ok(())
+    }
+
+    /// An SFZ, from its text (sfz.rs's Texts). Its samples have been given as
+    /// sounds, each under the instrument's key, a line's end and its path; they
+    /// are the instrument's from here on.
+    pub fn give_sfz(&self, key: &str, texts: &str) -> Result<(), String> {
+        let of = |path: &str| format!("{key}\n{path}");
+        let source = Source::read(texts, |path| self.sound(&of(path)));
+        self.held.borrow_mut().retain(|k, _| k.strip_prefix(key).is_none_or(|rest| !rest.starts_with('\n')));
+        self.give(key, Media::Sfz(Rc::new(source?)));
+        Ok(())
+    }
+
+    /// One no longer played, for the room it takes.
+    pub fn drop_file(&self, key: &str) {
+        self.held.borrow_mut().remove(key);
     }
 
     /// For another song.
@@ -141,6 +160,13 @@ pub unsafe extern "C" fn lend_font(context: *mut c_void, path: *const c_char, ou
     // SAFETY: as above.
     unsafe { out.write(font.view()) };
     Box::into_raw(Box::new(Media::Font(font))).cast()
+}
+
+pub unsafe extern "C" fn lend_sfz(context: *mut c_void, path: *const c_char, out: *mut SourceView) -> *mut c_void {
+    let Some(Media::Sfz(source)) = (unsafe { asked(context, path) }) else { return ptr::null_mut() };
+    // SAFETY: as above.
+    unsafe { out.write(source.view()) };
+    Box::into_raw(Box::new(Media::Sfz(source))).cast()
 }
 
 pub unsafe extern "C" fn release(handle: *mut c_void) {
