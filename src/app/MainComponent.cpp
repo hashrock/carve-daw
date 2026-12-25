@@ -1454,7 +1454,7 @@ void MainComponent::showAudioLoadIfWanted()
     AudioLoadSource source;
 
     if (AppSettings::get().getBoolValue (showAudioLoadSettingKey, false))
-        source = [&manager = devices.getDeviceManager()] { return AudioLoad { manager.getCpuUsage(), manager.getXRunCount() }; };
+        source = [&manager = devices.getDeviceManager()] { return audioLoadOf (manager); };
 
     transportBar->setAudioLoadSource (std::move (source));
 }

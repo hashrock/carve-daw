@@ -5,6 +5,7 @@
 
 #include "app/AudioLoadView.h"
 #include "app/TransportBar.h"
+#include "ManualAudioDevice.h"
 
 using namespace carve;
 using namespace carve::app;
@@ -83,6 +84,41 @@ TEST_CASE ("With no room for both, the dropouts are shown rather than the load",
     view.setSize (view.getIdealWidth() / 2, AudioLoadView::preferredHeight);
     CHECK_FALSE (view.getText().contains ("50%"));
     CHECK (view.getText().contains ("1"));
+}
+
+TEST_CASE ("What takes longer to make than to play is a dropout, on a real device manager", "[audio-load]")
+{
+    struct Slow : juce::AudioIODeviceCallback
+    {
+        void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int, const juce::AudioIODeviceCallbackContext&) override
+        {
+            if (late)
+                juce::Thread::sleep (20);
+        }
+        void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
+        void audioDeviceStopped() override {}
+
+        bool late = false;
+    };
+
+    test::ManualAudioDevices rig { 48000.0, 480 };   // 10 ms a block
+    Slow slow;
+    auto& devices = rig.getDeviceManager();
+    devices.addAudioCallback (&slow);
+
+    juce::AudioBuffer<float> block (2, 480);
+    CHECK (audioLoadOf (devices).proportion < 0.01);
+
+    AudioLoadReadout readout;
+    readout.take (audioLoadOf (devices));
+    slow.late = true;
+
+    while (readout.getDropouts() == 0 && ! readout.take (audioLoadOf (devices)))
+        rig.process (block);
+
+    CHECK (readout.getDropouts() == 1);
+    CHECK (readout.getPercent() == 100);
+    devices.removeAudioCallback (&slow);
 }
 
 TEST_CASE ("The transport bar shows the load only while it is given one", "[audio-load]")

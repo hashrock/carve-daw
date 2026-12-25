@@ -2,6 +2,7 @@
 
 #include <functional>
 
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Fonts.h"
@@ -22,6 +23,11 @@ struct AudioLoad
 };
 
 using AudioLoadSource = std::function<AudioLoad()>;
+
+inline AudioLoad audioLoadOf (const juce::AudioDeviceManager& devices)
+{
+    return { devices.getCpuUsage(), devices.getXRunCount() };
+}
 
 // Many readings in, a few figures a second out: the highest load since the
 // last figure, as an average would hide the moment that nearly broke up, and
