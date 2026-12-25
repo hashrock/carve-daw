@@ -6,10 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f5f3ee">
 <title>Carve DAW — iPad で UTAU 音源を歌わせて作曲できる無料 DAW</title>
-<meta name="description" content="Mac・Windows・Linux・iPad 向けのパターンベース DAW。UTAU 音源で歌わせて作曲できます。無料・オープンソース・AI 機能なし。">
+<meta name="description" content="これから始める人のためのフレンドリーな DAW。Mac・Windows・Linux・iPad で使えて、無料、広告なし、AI 機能なし。UTAU 音源で歌わせて作曲もできます。">
 <link rel="icon" href="../img/favicon.png">
 <meta property="og:title" content="Carve DAW — iPad で UTAU 音源を歌わせて作曲できる無料 DAW">
-<meta property="og:description" content="Mac・Windows・Linux・iPad 向けのパターンベース DAW。UTAU 音源で歌わせて作曲できます。無料・オープンソース・AI 機能なし。">
+<meta property="og:description" content="これから始める人のためのフレンドリーな DAW。Mac・Windows・Linux・iPad で使えて、無料、広告なし、AI 機能なし。UTAU 音源で歌わせて作曲もできます。">
 <meta property="og:image" content="https://hashrock.github.io/carve-daw/img/shot-playlist.png">
 <!-- seo:start -->
 <link rel="canonical" href="https://hashrock.github.io/carve-daw/ja/">
@@ -42,7 +42,7 @@
     "https://github.com/hashrock/carve-daw",
     "https://apps.apple.com/app/carve-daw/id6833316222"
   ],
-  "description": "Mac・Windows・Linux・iPad 向けのパターンベース DAW。UTAU 音源で歌わせて作曲できます。無料・オープンソース・AI 機能なし。",
+  "description": "これから始める人のためのフレンドリーな DAW。Mac・Windows・Linux・iPad で使えて、無料、広告なし、AI 機能なし。UTAU 音源で歌わせて作曲もできます。",
   "inLanguage": [
     "en",
     "ja"
@@ -874,6 +874,84 @@ nav a:hover,
   color: var(--ink-3);
 }
 
+/* FAQ */
+.faq {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) clamp(56px, 9vh, 96px);
+}
+
+.faq h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.375rem, 2.5vw, 1.875rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.faq details {
+  border-top: 1px solid var(--line);
+}
+
+.faq details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary::after {
+  content: "+";
+  flex: none;
+  width: 1em;
+  text-align: center;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.faq [open] summary::after {
+  content: "−";
+}
+
+.faq summary:focus-visible {
+  outline: 2px solid var(--ink-2);
+  outline-offset: 2px;
+}
+
+.faq details p {
+  max-width: 46rem;
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  color: var(--ink-2);
+}
+
+.faq details p:last-child {
+  margin-bottom: 20px;
+}
+
+.faq .faq-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.faq-links a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Specs */
 .specs {
   max-width: 1060px;
@@ -1205,6 +1283,45 @@ footer a:hover {
       <!-- Absolute: docs/ is built at deploy time (pages.yml), not kept here. -->
       <a class="docs-link" href="https://hashrock.github.io/carve-daw/docs/help/" data-i18n="fDocsLink">楽器とエフェクトの解説を読む →</a>
     </article>
+  </section>
+
+  <section class="faq" id="faq" aria-labelledby="faq-heading">
+    <h2 id="faq-heading" data-i18n="faqHeading">よくある質問</h2>
+    <details>
+      <summary data-i18n="qSkill">楽譜が読めなくても、楽器が弾けなくても使えますか？</summary>
+      <p data-i18n="aSkill">使えます。マウスで音符を置いて、鳴らしながら直していけます。</p>
+    </details>
+    <details>
+      <summary data-i18n="qNeed">ほかに必要なものはありますか？</summary>
+      <p data-i18n="aNeed">パソコンか iPad だけで始められます。楽器もドラムも入っています。ヘッドホンがあると、細かい音まで聴き取りやすくなります。</p>
+    </details>
+    <details>
+      <summary data-i18n="qFree">本当に無料ですか？</summary>
+      <p data-i18n="aFree">無料です。広告も、アカウント登録も、曲数などの制限もありません。</p>
+      <p data-i18n="aFreeWhy">Carve は、開発の腕を磨くことと、UI の研究のために作っています。永久に無料とまでは約束できませんが、維持にお金はあまりかかっていないので、有料にする予定はありません。</p>
+    </details>
+    <details>
+      <summary data-i18n="qAi">「AI 機能なし」はどういう意味ですか？</summary>
+      <p data-i18n="aAi">曲を自動で作る機能はない、という意味です。AI に反対しているわけではなく、Carve の開発には AI を使っています。</p>
+      <p data-i18n="aAiWhy">いまは AI に任せれば、質の高い曲ができます。でも、任せきりで作った曲は、どこか他人の曲のように感じられるかもしれません。そんな時代だからこそ、手を動かして音を選び、自分は何が好きなのかを知っていくことが、大事なのではないかと考えています。</p>
+    </details>
+    <details>
+      <summary data-i18n="qShare">作った曲を動画に使えますか？</summary>
+      <p data-i18n="aShare">WAV などの音声ファイルに書き出して、動画編集ソフトで使えます。曲に映像や画像を付けて、Carve から動画として書き出すこともできます。</p>
+    </details>
+    <details>
+      <summary data-i18n="qMove">パソコンと iPad で、同じ曲を開けますか？</summary>
+      <p data-i18n="aMove">曲のファイルを移せば開けます。自分で用意した音声ファイルを使っている曲は、そのファイルも一緒に移してください。自動の同期はありません。</p>
+    </details>
+    <details>
+      <summary data-i18n="qHelp">わからないときは、どこを見ればいいですか？</summary>
+      <p data-i18n="aHelp">使い方の基本はクイックスタート、楽器やエフェクトのしくみは解説、困ったときはサポートをご覧ください。</p>
+      <p class="faq-links">
+        <a class="manual-link" href="../manual.html" data-i18n="linkManual">クイックスタート</a>
+        <a href="https://hashrock.github.io/carve-daw/docs/help/" data-i18n="faqDocs">楽器とエフェクトの解説</a>
+        <a class="support-link" href="../support.html" data-i18n="linkSupport">サポート</a>
+      </p>
+    </details>
   </section>
 
   <section class="specs" id="specs" aria-labelledby="specs-heading">

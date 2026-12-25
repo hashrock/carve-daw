@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f5f3ee">
-<title>Carve DAW — Pattern-based DAW for Mac, Windows, Linux, and iPad</title>
-<meta name="description" content="Pattern-based DAW for Mac, Windows, Linux, and iPad. Free, open source, no AI.">
+<title>Carve DAW — A friendly, free DAW for Mac, Windows, Linux, and iPad</title>
+<meta name="description" content="A friendly DAW for people just starting out, on Mac, Windows, Linux, and iPad. Free, no ads, no AI. Write songs and have UTAU voicebanks sing them.">
 <link rel="icon" href="img/favicon.png">
-<meta property="og:title" content="Carve DAW — Pattern-based DAW for Mac, Windows, Linux, and iPad">
-<meta property="og:description" content="Pattern-based DAW for Mac, Windows, Linux, and iPad. Free, open source, no AI.">
+<meta property="og:title" content="Carve DAW — A friendly, free DAW for Mac, Windows, Linux, and iPad">
+<meta property="og:description" content="A friendly DAW for people just starting out, on Mac, Windows, Linux, and iPad. Free, no ads, no AI. Write songs and have UTAU voicebanks sing them.">
 <meta property="og:image" content="https://hashrock.github.io/carve-daw/img/shot-playlist.png">
 <!-- seo:start -->
 <link rel="canonical" href="https://hashrock.github.io/carve-daw/">
@@ -41,7 +41,7 @@
     "https://github.com/hashrock/carve-daw",
     "https://apps.apple.com/app/carve-daw/id6833316222"
   ],
-  "description": "Pattern-based DAW for Mac, Windows, Linux, and iPad. Free, open source, no AI.",
+  "description": "A friendly DAW for people just starting out, on Mac, Windows, Linux, and iPad. Free, no ads, no AI. Write songs and have UTAU voicebanks sing them.",
   "inLanguage": [
     "en",
     "ja"
@@ -873,6 +873,84 @@ nav a:hover,
   color: var(--ink-3);
 }
 
+/* FAQ */
+.faq {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) clamp(56px, 9vh, 96px);
+}
+
+.faq h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.375rem, 2.5vw, 1.875rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.faq details {
+  border-top: 1px solid var(--line);
+}
+
+.faq details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary::after {
+  content: "+";
+  flex: none;
+  width: 1em;
+  text-align: center;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.faq [open] summary::after {
+  content: "−";
+}
+
+.faq summary:focus-visible {
+  outline: 2px solid var(--ink-2);
+  outline-offset: 2px;
+}
+
+.faq details p {
+  max-width: 46rem;
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  color: var(--ink-2);
+}
+
+.faq details p:last-child {
+  margin-bottom: 20px;
+}
+
+.faq .faq-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.faq-links a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Specs */
 .specs {
   max-width: 1060px;
@@ -1082,8 +1160,8 @@ footer a:hover {
 
   <section class="hero" aria-labelledby="headline">
     <img class="hero-icon" src="img/icon-256.png" width="76" height="76" alt="Carve DAW icon">
-    <h1 id="headline"><span data-i18n="headlineA">Pattern-based DAW</span> <span data-i18n="headlineB">for Mac, Windows, Linux, and iPad.</span></h1>
-    <p class="sub" data-i18n="sub">Free, open source, no AI.</p>
+    <h1 id="headline"><span data-i18n="headlineA">A friendly DAW</span> <span data-i18n="headlineB">for people just starting out.</span></h1>
+    <p class="sub" data-i18n="sub">Free, no ads, no AI.</p>
     <ul class="platforms">
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2 18.5h20"/></svg>Mac</li>
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7.2v7.2H4zM12.8 4H20v7.2h-7.2zM4 12.8h7.2V20H4zM12.8 12.8H20V20h-7.2z" fill="currentColor" stroke="none"/></svg>Windows</li>
@@ -1204,6 +1282,45 @@ footer a:hover {
       <!-- Absolute: docs/ is built at deploy time (pages.yml), not kept here. -->
       <a class="docs-link" href="https://hashrock.github.io/carve-daw/docs/help/" data-i18n="fDocsLink">Read about the instruments and effects →</a>
     </article>
+  </section>
+
+  <section class="faq" id="faq" aria-labelledby="faq-heading">
+    <h2 id="faq-heading" data-i18n="faqHeading">FAQ</h2>
+    <details>
+      <summary data-i18n="qSkill">Can I use it if I can’t read music or play an instrument?</summary>
+      <p data-i18n="aSkill">Yes. You place notes with the mouse, listen, and change what you don’t like.</p>
+    </details>
+    <details>
+      <summary data-i18n="qNeed">What else do I need?</summary>
+      <p data-i18n="aNeed">Just a computer or an iPad. Instruments and drums are included. Headphones make the small details easier to hear.</p>
+    </details>
+    <details>
+      <summary data-i18n="qFree">Is it really free?</summary>
+      <p data-i18n="aFree">Yes. There are no ads, no accounts, and no limits such as a maximum number of songs.</p>
+      <p data-i18n="aFreeWhy">I make Carve to get better at building software and to study user interfaces. I can’t promise it will be free forever, but it costs little to keep going, so I have no plans to charge for it.</p>
+    </details>
+    <details>
+      <summary data-i18n="qAi">What does “no AI” mean?</summary>
+      <p data-i18n="aAi">Carve has no feature that writes music for you. That is not because I am against AI: I use it to develop Carve.</p>
+      <p data-i18n="aAiWhy">AI can make a polished song now. But a song left entirely to it can feel like someone else’s. I think that is exactly why it is worth making one with your own hands: choosing each sound, and finding out what you like.</p>
+    </details>
+    <details>
+      <summary data-i18n="qShare">Can I put my song into a video?</summary>
+      <p data-i18n="aShare">You can export it as an audio file such as WAV and use it in a video editor. Carve can also export a song with pictures or video as a video file.</p>
+    </details>
+    <details>
+      <summary data-i18n="qMove">Can I open the same song on my computer and my iPad?</summary>
+      <p data-i18n="aMove">Yes, if you copy the song file across. If the song uses audio files of your own, copy those too. Songs do not sync automatically.</p>
+    </details>
+    <details>
+      <summary data-i18n="qHelp">Where do I look when I’m stuck?</summary>
+      <p data-i18n="aHelp">Start with the Quick Start for the basics, the docs for how each instrument and effect works, and Support when something goes wrong.</p>
+      <p class="faq-links">
+        <a class="manual-link" href="manual-en.html" data-i18n="linkManual">Quick Start</a>
+        <a href="https://hashrock.github.io/carve-daw/docs/help/" data-i18n="faqDocs">Docs (in Japanese)</a>
+        <a class="support-link" href="support.html#en" data-i18n="linkSupport">Support</a>
+      </p>
+    </details>
   </section>
 
   <section class="specs" id="specs" aria-labelledby="specs-heading">

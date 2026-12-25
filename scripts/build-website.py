@@ -57,7 +57,11 @@ META_KEYS = {
     "privacyHref",
 }
 
-HREF_BY_CLASS = {"manual-link": "manualHref", "dl-btn": "downloadHref"}
+HREF_BY_CLASS = {
+    "manual-link": "manualHref",
+    "support-link": "supportHref",
+    "dl-btn": "downloadHref",
+}
 HREF_BY_ID = {"link-support": "supportHref", "link-privacy": "privacyHref"}
 
 SEO_RE = re.compile(r"<!-- seo:start -->.*?<!-- seo:end -->", re.DOTALL)
@@ -440,7 +444,7 @@ def assert_page(document, lang, strings, verification, page_path):
         for word in ("UTAU", "iPad", "DAW", "無料"):
             if word not in body:
                 fail(f"ja page body does not contain {word} without JavaScript")
-        for leftover in ("Pattern-based DAW", "Free, open source, no AI."):
+        for leftover in ("A friendly DAW", "Free, no ads, no AI."):
             if leftover in body:
                 fail(f"ja page still contains English copy: {leftover}")
     else:
