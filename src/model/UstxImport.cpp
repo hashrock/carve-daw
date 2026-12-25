@@ -24,6 +24,15 @@ namespace
     // that field and nothing else.
     struct Node
     {
+        // Defined once Node is complete, below: defaulted in here, clang asks
+        // libstdc++'s std::pair whether it can copy a Node that is not yet one.
+        Node();
+        Node (const Node&);
+        Node (Node&&) noexcept;
+        Node& operator= (const Node&);
+        Node& operator= (Node&&) noexcept;
+        ~Node();
+
         juce::String scalar;
         std::vector<std::pair<juce::String, Node>> fields;
         std::vector<Node> items;
@@ -46,6 +55,13 @@ namespace
             return std::isfinite (value) ? value : otherwise;
         }
     };
+
+    Node::Node() = default;
+    Node::Node (const Node&) = default;
+    Node::Node (Node&&) noexcept = default;
+    Node& Node::operator= (const Node&) = default;
+    Node& Node::operator= (Node&&) noexcept = default;
+    Node::~Node() = default;
 
     class YamlReader
     {
