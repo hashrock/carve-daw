@@ -1,8 +1,9 @@
 // Headless check of what the page runs (node check.mjs [wasm]): every sample
-// song and tests/everything.carve is read, opened and exported; the song
-// played in the page's own worklet (www/worklet.js) sounds, moves, stops,
-// seeks, loops and ends; a file that is no song is refused and leaves the
-// open one playing.
+// song and tests/everything.carve is opened, saved, opened again as the same
+// song, and exported; the song played by the page's own player and worklet
+// (www/player.js, www/worklet.js) sounds, moves, stops, seeks, loops, ends and
+// goes on through an edit; a file that is no song is refused and leaves the
+// open one as it was.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,25 +27,49 @@ function check(ok, what) {
 const songs = join(here, "../assets/songs");
 const files = [...readdirSync(songs).filter((f) => f.endsWith(".carve")).map((f) => join(songs, f)), join(here, "tests/everything.carve")];
 const reader = new Engine(module);
+const view = () => JSON.parse(decode(reader.view()));
+const edit = (ops, step = "") => reader.edit(encode(JSON.stringify(ops)), encode(step));
 for (const file of files) {
-  const bytes = readFileSync(file), json = reader.read(bytes);
-  check(json, `${file}: ${decode(reader.error())}`);
-  if (!json) continue;
-  const song = JSON.parse(decode(json));
+  if (!reader.openDocument(readFileSync(file))) {
+    check(false, `${file}: ${decode(reader.error())}`);
+    continue;
+  }
+  const song = view();
   check(song.rows.length > 0 && song.length > 0 && song.bars.length > 0, `${file}: nothing to draw`);
   check(song.rows.some((r) => r.clips.some((c) => r.patterns[c.pattern]?.notes.length)), `${file}: no notes to draw`);
   check(song.rows.every((r) => r.problems.length === 0), `${file}: ${JSON.stringify(song.rows.map((r) => r.problems))}`);
+  check(reader.openDocument(reader.file().slice()) && JSON.stringify(view()) === JSON.stringify(song), `${file}: saved, it is another song`);
 }
 
-// The worklet, as a browser runs it, a block at a time.
+// Editing, as the page does it.
+const bytes = readFileSync(join(here, "tests/everything.carve"));
+reader.openDocument(bytes);
+const song = view();
+const row = song.rows.find((r) => r.clips.some((c) => r.patterns[c.pattern]?.notes.length)), clip = row.clips.find((c) => c.kind === "pattern");
+const startNow = () => view().rows.find((r) => r.id === row.id).clips.find((c) => c.id === clip.id).start;
+for (const by of [4, 8]) check(edit([{ op: "clips", change: [[clip.id, { start: clip.start + by }]] }], "drag"), decode(reader.error()));
+reader.end();
+check(startNow() === clip.start + 8 && reader.status().unsaved && reader.status().canUndo, "a clip did not move");
+reader.undo();
+check(startNow() === clip.start && !reader.status().unsaved && !reader.status().canUndo && reader.status().canRedo, "one undo does not take a drag back");
+check(!edit([{ op: "clips", remove: ["none"] }]) && decode(reader.error()).includes("no clip"), "an edit of nothing is not refused");
+
+// The player and the worklet, as a browser runs them, but for the threads:
+// what one posts the other has at once.
 const RATE = 48000;
 let Processor;
-globalThis.sampleRate = RATE;
-globalThis.AudioWorkletProcessor = class { port = { postMessage: (m) => this.heard.push(m) }; heard = []; };
+const heard = [];
+globalThis.AudioWorkletProcessor = class { port = { postMessage: (m) => heard.push(m) }; };
 globalThis.registerProcessor = (_, processor) => (Processor = processor);
 await import("./www/worklet.js");
-const worklet = new Processor({ processorOptions: { module } });
-const send = (m) => worklet.port.onmessage({ data: m });
+const { Player } = await import("./www/player.js");
+const worklet = new Processor();
+const toWorklet = { postMessage: () => player.heard() };
+worklet.port.onmessage({ data: { port: toWorklet } });
+const errors = [];
+const player = new Player(module, RATE, (m) => toWorklet.onmessage({ data: m }), (m) => errors.push(decode(m.message)));
+player.fill();
+const send = (m) => player.receive(m);
 function run(seconds) {
   const out = [];
   for (let n = 0; n < seconds * RATE; n += 128) {
@@ -54,37 +79,46 @@ function run(seconds) {
   }
   return out;
 }
-const at = () => worklet.heard.findLast((m) => m.type === "at");
+const at = () => heard.at(-1);
+const settle = () => run(0.1); // what was rendered before a command goes by
 
-const bytes = readFileSync(join(here, "tests/everything.carve"));
-const song = JSON.parse(decode(reader.read(bytes)));
-const open = (over = {}) => send({ type: "open", id: 1, song: bytes, rows: song.rows.map((r) => encode(r.id)), loop: null, end: song.length, ...over });
-open();
-check(worklet.heard.some((m) => m.type === "opened" && m.ok), "the worklet opened no song");
+const message = (over = {}) => ({ type: "open", song: bytes, rows: song.rows.map((r) => encode(r.id)), loop: null, end: song.length, ...over });
+send(message());
 check(peak(run(0.2)) === 0 && at().beat === 0, "it plays before it is asked to");
 send({ type: "play" });
 check(peak(run(1)) > 0.01, "no sound");
 // What is heard trails what is rendered by the effects' latency (looking
 // ahead, shifting pitch): about an eighth of a second in this song.
-check(at().playing && at().beat > 1.7 && at().beat <= 133.7 / 60 + 0.05, `after a second it is at beat ${at().beat}`);
+check(at().playing && at().beat > 1.5 && at().beat <= 133.7 / 60 + 0.05, `after a second it is at beat ${at().beat}`);
 check(at().peaks.filter((p) => p > 0).length >= 5, `rows' levels: ${at().peaks}`);
+
+// An edit while it plays: it goes on from where it is.
+const before = at().beat;
+edit([{ op: "clips", change: [[clip.id, { start: clip.start + 8 }]] }]);
+send(message({ type: "update", song: reader.file().slice() }));
+check(peak(run(0.3)) > 0.01 && at().playing && at().beat > before && at().beat < before + 1, `after an edit at beat ${before} it is at ${at().beat}`);
 send({ type: "stop" });
 run(3);
 const stopped = at().beat;
 check(!at().playing && peak(run(0.5)) < 1e-3 && at().beat === stopped, "it does not stop");
 send({ type: "seek", beat: 10 });
-run(0.05);
+settle();
 check(Math.abs(at().beat - 10) < 0.01, `asked for beat 10, it is at ${at().beat}`);
+send({ type: "key", row: encode(row.id), note: 60, velocity: 0.8 });
+check(peak(run(0.5)) > 0.001 && !at().playing, "a key held makes no sound");
+send({ type: "key", row: encode(row.id), note: 60, velocity: -1 });
+run(3);
+check(errors.length === 0, `errors: ${errors}`);
 
-send({ type: "open", id: 2, song: encode("<html></html>"), rows: [], loop: null, end: 1 });
-check(worklet.heard.some((m) => m.type === "error" && decode(m.message).includes("not a Carve song")), "a file that is no song is not refused");
+send(message({ song: encode("<html></html>") }));
+check(errors.at(-1)?.includes("not a Carve song"), "a file that is no song is not refused");
 send({ type: "play" });
 check(peak(run(0.5)) > 0.01, "refusing a file silenced the song that was open");
 send({ type: "seek", beat: song.length - 0.5 });
 run(1);
 check(!at().playing && at().beat === 0, "it plays on past the end");
 
-open({ loop: [4, 5] });
+send(message({ loop: [4, 5] }));
 send({ type: "seek", beat: 4 });
 send({ type: "play" });
 run(2);

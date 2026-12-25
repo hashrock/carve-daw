@@ -1,58 +1,38 @@
-// The song playing: carve-core in an AudioWorklet. The page sends the
-// compiled module, songs and the transport's commands; this sends back where
-// the song is and how loud each row is.
-
-import { Engine } from "./engine.js";
-
-// How often the page hears of the position, in blocks of 128: about 60 times
-// a second.
-const REPORT_EVERY = 6;
+// Plays the blocks player.js renders, and tells the page of each as it is
+// heard.
 
 class CarveProcessor extends AudioWorkletProcessor {
-  constructor(options) {
+  constructor() {
     super();
-    this.engine = new Engine(options.processorOptions.module);
-    this.engine.start(sampleRate);
-    this.rows = []; // the ids peaks are asked for by, as bytes
-    this.end = Infinity; // the beat to stop at
-    this.blocks = 0;
-    this.port.onmessage = ({ data }) => this.receive(data);
-  }
-
-  receive(m) {
-    const e = this.engine;
-    let ok = true;
-    if (m.type === "open") {
-      ok = e.open(m.song);
-      if (ok) {
-        this.rows = m.rows;
-        this.end = m.end;
-        e.loop(...(m.loop ?? [0, 0]));
-      }
-      this.port.postMessage({ type: "opened", ok, song: m.id });
-    } else if (m.type === "play") ok = e.play();
-    else if (m.type === "stop") ok = e.stop();
-    else if (m.type === "seek") ok = e.seek(m.beat);
-    if (!ok) this.port.postMessage({ type: "error", message: e.error() });
-    this.blocks = 0; // the page hears of it with the next block
+    this.blocks = [];
+    this.at = 0; // frames of the first already played
+    this.source = null;
+    this.port.onmessage = ({ data }) => {
+      this.source = data.port;
+      this.source.onmessage = ({ data: block }) => this.blocks.push(block);
+    };
   }
 
   process(_, [output]) {
-    const [left, right] = this.engine.process(output[0].length);
-    output[0].set(left);
-    output[1]?.set(right);
-    if (this.blocks++ % REPORT_EVERY === 0) this.report();
-    return true;
-  }
-
-  report() {
-    const e = this.engine;
-    const beat = e.position();
-    if (e.isPlaying() && beat >= this.end) {
-      e.stop();
-      e.seek(0);
+    const frames = output[0].length;
+    let done = 0;
+    // Runs dry only when an edit took longer than what was rendered ahead:
+    // silence, until there is more.
+    while (done < frames && this.blocks.length) {
+      const block = this.blocks[0];
+      if (this.at === 0) this.port.postMessage(block.at);
+      const n = Math.min(frames - done, block.left.length - this.at);
+      output[0].set(block.left.subarray(this.at, this.at + n), done);
+      output[1]?.set(block.right.subarray(this.at, this.at + n), done);
+      done += n;
+      this.at += n;
+      if (this.at === block.left.length) {
+        this.blocks.shift();
+        this.at = 0;
+        this.source.postMessage(0);
+      }
     }
-    this.port.postMessage({ type: "at", beat, playing: e.isPlaying(), peaks: this.rows.map((id) => e.peak(id)) });
+    return true;
   }
 }
 

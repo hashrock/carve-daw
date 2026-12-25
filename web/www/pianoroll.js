@@ -1,0 +1,405 @@
+// The piano roll: one pattern's notes, drawn and handled as the app does.
+// Like the playlist, it changes nothing itself.
+
+import { C, FONT, Surface, line, newId, onPinch, onPress, rowColour } from "./draw.js";
+
+const KEYS = 46, RULER = 20, KEY = 14, VELOCITY = 56, EDGE = 6;
+const MIN_ZOOM = 12, MAX_ZOOM = 400;
+const black = (key) => [1, 3, 6, 8, 10].includes(key % 12);
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const round6 = (v) => Math.round(v * 1e6) / 1e6;
+
+export class PianoRoll {
+  // `host`: edit, end, cancel, sound(row, key, velocity) to hear a key,
+  // lyric(note's place on screen, text, done) to type one.
+  constructor(scroller, host) {
+    this.host = host;
+    this.scroller = scroller;
+    this.row = null; // the song's row, and its place
+    this.index = 0;
+    this.id = null; // the pattern's
+    this.pattern = null;
+    this.grid = 0.25;
+    this.zoom = 60;
+    this.length = 0.5; // the next note's: the last one's
+    this.velocity = 100;
+    this.selected = new Set(); // notes' places in the pattern
+    this.at = null; // the playhead, in the pattern's beats
+    this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
+    this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
+    onPinch(this.surface, (factor, x) => {
+      const beat = this.beatAt(Math.max(KEYS, x));
+      this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
+      this.surface.layout();
+      scroller.scrollLeft = beat * this.zoom - (Math.max(KEYS, x) - KEYS);
+    });
+    scroller.addEventListener("dblclick", (e) => {
+      const { note } = this.#hit(this.surface.point(e));
+      if (note !== undefined && this.row.sings) this.editLyric(note);
+    });
+    scroller.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch" || e.buttons) return;
+      const { zone } = this.#hit(this.surface.point(e));
+      scroller.style.cursor = zone === "edge" ? "ew-resize" : zone === "note" ? "grab" : "default";
+    });
+  }
+
+  #size() {
+    return this.pattern ? { width: KEYS + (this.pattern.length + 4) * this.zoom, height: RULER + 128 * KEY + VELOCITY } : { width: 0, height: 0 };
+  }
+
+  show(row, index, id, bars) {
+    const other = id !== this.id || row?.id !== this.row?.id;
+    Object.assign(this, { row, index, id, bars, pattern: row?.patterns[id] ?? null });
+    if (other) {
+      this.selected.clear();
+      this.at = null;
+    }
+    const count = this.pattern?.notes.length ?? 0;
+    for (const n of this.selected) if (n >= count) this.selected.delete(n);
+    this.surface.layout();
+    if (other && this.pattern) {
+      // The notes in the middle, and the pattern as wide as there is room.
+      const keys = this.pattern.notes.map((n) => n[2]);
+      const middle = keys.length ? (Math.max(...keys) + Math.min(...keys)) / 2 : 60;
+      this.zoom = Math.min(160, Math.max(24, (this.scroller.clientWidth - KEYS - 12) / Math.min(16, this.pattern.length)));
+      this.surface.layout();
+      this.scroller.scrollTo(0, (127 - middle) * KEY - (this.scroller.clientHeight - RULER - VELOCITY) / 2);
+    }
+  }
+
+  setPosition(at) {
+    if (at === this.at) return;
+    this.at = at;
+    this.surface.draw();
+  }
+
+  beatAt(x) { return (x - KEYS + this.scroller.scrollLeft) / this.zoom; }
+  xOf(beat) { return KEYS + beat * this.zoom - this.scroller.scrollLeft; }
+  yOf(key) { return RULER + (127 - key) * KEY - this.scroller.scrollTop; }
+  keyAt(y) { return Math.max(0, Math.min(127, 127 - Math.floor((y - RULER + this.scroller.scrollTop) / KEY))); }
+  #snap(beat, alt) { return alt ? round6(beat) : round6(Math.round(beat / this.grid) * this.grid); }
+  #lane() { return this.scroller.clientHeight - VELOCITY; }
+
+  // ---------------------------------------------------------------- hands
+
+  #hit({ x, y }) {
+    if (!this.pattern) return { zone: "none" };
+    if (y >= this.#lane()) {
+      if (x < KEYS) return { zone: "none" };
+      return { zone: "velocity" };
+    }
+    if (y < RULER) return { zone: "none" };
+    const key = this.keyAt(y);
+    if (x < KEYS) return { zone: "keys", key };
+    const beat = this.beatAt(x);
+    const note = this.pattern.notes.findLastIndex(([start, length, k]) => k === key && beat >= start && beat < Math.max(start + length, start + 4 / this.zoom));
+    if (note < 0) return { zone: "empty", key, beat };
+    const [start, length] = this.pattern.notes[note];
+    const edge = this.xOf(start + length) - x < EDGE && length * this.zoom > EDGE * 2.5;
+    return { zone: edge ? "edge" : "note", note, key, beat };
+  }
+
+  #edit(what, step) { this.host.edit([{ op: "notes", generator: this.row.id, pattern: this.id, ...what }], step); }
+  #hear(key, velocity = this.velocity) { this.host.sound(this.row, key, velocity / 127); }
+
+  #press(p, e) {
+    const hit = this.#hit(p);
+    if (hit.zone === "none") return null;
+    if (e.asking) {
+      const scrolls = hit.zone === "empty" || (hit.note !== undefined && !this.selected.has(hit.note));
+      return { scrolls };
+    }
+    if (hit.zone === "keys") {
+      this.#hear(hit.key);
+      return { move: (at) => this.#hear(this.keyAt(at.y)), up: () => this.host.sound(null), cancel: () => this.host.sound(null) };
+    }
+    if (hit.zone === "velocity") return this.#velocities(p);
+    if (e.right) return this.#erase(p);
+    if (hit.note === undefined) {
+      if (e.shift) return this.#lasso(p);
+      if (e.touch) return { scrolls: true, tap: () => this.#add(hit).up() };
+      return this.#add(hit);
+    }
+    const remove = () => this.remove([hit.note]);
+    if (e.touch && !this.selected.has(hit.note)) return { scrolls: true, tap: () => this.#choose(hit.note), hold: remove };
+    if (e.shift) {
+      return { tap: () => {
+        if (!this.selected.delete(hit.note)) this.selected.add(hit.note);
+        this.surface.draw();
+      } };
+    }
+    if (!this.selected.has(hit.note)) this.#choose(hit.note);
+    else this.#hear(hit.key, this.pattern.notes[hit.note][3]);
+    // A finger has no double click: tapping what is chosen types its lyric.
+    const finger = e.touch && { hold: remove, tap: () => this.row.sings && this.editLyric(hit.note) };
+    return { ...finger, ...this.#drag(hit) };
+  }
+
+  #choose(note) {
+    this.selected = new Set([note]);
+    const [, length, key, velocity] = this.pattern.notes[note];
+    Object.assign(this, { length, velocity });
+    this.#hear(key, velocity);
+    this.surface.draw();
+  }
+
+  // A new note where the grid's cell starts; dragged on, it gets longer.
+  #add({ beat, key }) {
+    const step = newId(), start = round6(Math.max(0, Math.floor(beat / this.grid + 1e-6) * this.grid));
+    const note = { start, length: this.length, pitch: key, velocity: this.velocity };
+    this.selected = new Set([this.pattern.notes.length]);
+    this.#edit({ add: [note] }, step);
+    this.#hear(key);
+    return {
+      move: (at, { alt }) => {
+        const least = alt ? 1 / 64 : this.grid;
+        const end = alt ? this.beatAt(at.x) : Math.ceil(this.beatAt(at.x) / this.grid - 1e-6) * this.grid;
+        note.length = this.length = round6(Math.max(least, end - start));
+        this.#edit({ add: [note] }, step);
+      },
+      up: () => {
+        this.host.sound(null);
+        this.host.end();
+      },
+      cancel: () => {
+        this.host.sound(null);
+        this.selected.clear();
+        this.host.cancel();
+      },
+    };
+  }
+
+  #erase(p) {
+    // Places in the pattern as it was when the gesture began.
+    const step = newId(), was = this.pattern.notes, left = was.map((_, i) => i), gone = [];
+    const at = (point) => {
+      const { note } = this.#hit(point);
+      if (note === undefined) return;
+      const chosen = this.selected.has(note) ? [...this.selected] : [note];
+      this.selected.clear();
+      gone.push(...chosen.sort((a, b) => b - a).map((n) => left.splice(n, 1)[0]));
+      this.#edit({ remove: gone }, step);
+    };
+    at(p);
+    return { move: at, up: () => this.host.end(), cancel: () => this.host.cancel() };
+  }
+
+  #drag({ note, zone, key, beat }) {
+    const step = newId(), was = this.pattern.notes, chosen = [...this.selected];
+    const [start, length] = was[note], count = was.length;
+    const first = Math.min(...chosen.map((n) => was[n][0]));
+    const low = Math.min(...chosen.map((n) => was[n][2])), high = Math.max(...chosen.map((n) => was[n][2]));
+    let heard = key;
+    return {
+      move: (at, { alt, command }) => {
+        const moved = this.beatAt(at.x) - beat;
+        if (zone === "edge") {
+          const by = this.#snap(start + length + moved, alt) - (start + length);
+          this.length = round6(Math.max(alt ? 1 / 64 : this.grid, length + by));
+          this.#edit({ change: chosen.map((n) => [n, { length: round6(Math.max(1 / 64, Math.max(was[n][1] + by, Math.min(this.grid, was[n][1])))) }]) }, step);
+          return;
+        }
+        const by = Math.max(-first, this.#snap(start + moved, alt) - start);
+        const up = Math.max(-low, Math.min(127 - high, this.keyAt(at.y) - key));
+        const to = (n) => ({ start: round6(was[n][0] + by), pitch: was[n][2] + up });
+        if (command) {
+          this.selected = new Set(chosen.map((_, i) => count + i));
+          this.#edit({ add: chosen.map((n) => ({ length: was[n][1], velocity: was[n][3], ...(was[n][4] && { lyric: was[n][4] }), ...to(n) })) }, step);
+        } else {
+          this.selected = new Set(chosen);
+          this.#edit({ change: chosen.map((n) => [n, to(n)]) }, step);
+        }
+        if (key + up !== heard) this.#hear((heard = key + up), was[note][3]);
+      },
+      up: () => {
+        this.host.sound(null);
+        this.host.end();
+      },
+      cancel: () => {
+        this.host.sound(null);
+        this.selected = new Set(chosen);
+        this.host.cancel();
+      },
+    };
+  }
+
+  #lasso(p) {
+    const from = { beat: this.beatAt(p.x), y: p.y + this.scroller.scrollTop };
+    return {
+      move: (at) => {
+        const to = { beat: this.beatAt(at.x), y: at.y + this.scroller.scrollTop };
+        const [a, b] = [from.beat, to.beat].sort((x, y) => x - y), [top, bottom] = [from.y, to.y].sort((x, y) => x - y);
+        this.band = [a, b, top, bottom];
+        const keyOf = (y) => 127 - Math.floor((y - RULER) / KEY);
+        this.selected = new Set(this.pattern.notes.flatMap(([s, l, k], i) => (s < b && s + l > a && k <= keyOf(top) && k >= keyOf(bottom) ? [i] : [])));
+        this.surface.draw();
+      },
+      up: () => {
+        this.band = null;
+        this.surface.draw();
+      },
+      cancel: () => (this.band = null),
+    };
+  }
+
+  // A stroke over the bars writes them; over the chosen ones, all together.
+  #velocities(p) {
+    const step = newId(), was = this.pattern.notes, written = new Map();
+    const value = (y) => Math.max(1, Math.min(127, Math.round(((this.#lane() + VELOCITY - 4 - y) / (VELOCITY - 8)) * 127)));
+    const near = (x) => {
+      const beat = this.beatAt(x);
+      const start = was.reduce((best, [s]) => (Math.abs(s - beat) < Math.abs(best - beat) ? s : best), Infinity);
+      if (Math.abs(start - beat) * this.zoom > 14) return [];
+      const here = was.flatMap(([s], i) => (Math.abs(s - start) < 1e-6 ? [i] : []));
+      const chosen = here.filter((i) => this.selected.has(i));
+      return chosen.length ? chosen : here;
+    };
+    const together = near(p.x).find((i) => this.selected.has(i));
+    const at = (point) => {
+      if (together !== undefined && this.selected.size > 1) {
+        const by = value(point.y) - was[together][3];
+        for (const i of this.selected) written.set(i, Math.max(1, Math.min(127, was[i][3] + by)));
+      } else for (const i of near(point.x)) written.set(i, (this.velocity = value(point.y)));
+      if (written.size) this.#edit({ change: [...written].map(([i, velocity]) => [i, { velocity }]) }, step);
+    };
+    at(p);
+    return { move: at, up: () => this.host.end(), cancel: () => this.host.cancel() };
+  }
+
+  remove(notes = [...this.selected]) {
+    if (!notes.length) return;
+    this.selected.clear();
+    this.#edit({ remove: notes });
+  }
+
+  // Types a note's lyric in place; Tab and shift + Tab go along the notes.
+  editLyric(note) {
+    this.#choose(note);
+    this.host.sound(null);
+    const [start, , key, , text] = this.pattern.notes[note];
+    if (this.xOf(start) < KEYS || this.xOf(start) > this.scroller.clientWidth - 60) this.scroller.scrollLeft = start * this.zoom - 40;
+    this.host.lyric({ x: this.xOf(start), y: this.yOf(key), height: KEY }, text, (typed, go) => {
+      if (typed !== null && typed !== text) this.#edit({ change: [[note, { lyric: typed || null }]] });
+      if (!go) return;
+      const order = this.pattern.notes.map((_, i) => i).sort((a, b) => this.pattern.notes[a][0] - this.pattern.notes[b][0]);
+      const next = order[order.indexOf(note) + go];
+      if (next !== undefined) this.editLyric(next);
+    });
+  }
+
+  key(e) {
+    const chosen = [...this.selected], notes = this.pattern?.notes;
+    const command = e.metaKey || e.ctrlKey;
+    if (!notes) return false;
+    if (e.key === "Delete" || e.key === "Backspace") this.remove();
+    else if (e.key === "Escape") {
+      if (!this.presses.cancel()) this.selected.clear();
+      this.surface.draw();
+    } else if (command && e.key.toLowerCase() === "a") {
+      this.selected = new Set(notes.keys());
+      this.surface.draw();
+    } else if (command && e.key.toLowerCase() === "d" && chosen.length) {
+      // Right after them, on the grid.
+      const first = Math.min(...chosen.map((n) => notes[n][0])), end = Math.max(...chosen.map((n) => notes[n][0] + notes[n][1]));
+      const by = Math.ceil((end - first) / this.grid - 1e-6) * this.grid;
+      this.selected = new Set(chosen.map((_, i) => notes.length + i));
+      this.#edit({ add: chosen.map((n) => ({ start: round6(notes[n][0] + by), length: notes[n][1], pitch: notes[n][2], velocity: notes[n][3], ...(notes[n][4] && { lyric: notes[n][4] }) })) });
+    } else if (e.key.startsWith("Arrow") && chosen.length && !command) {
+      const by = { ArrowLeft: -this.grid, ArrowRight: this.grid }[e.key] ?? 0;
+      const up = ({ ArrowUp: 1, ArrowDown: -1 }[e.key] ?? 0) * (e.shiftKey ? 12 : 1);
+      if (chosen.every((n) => notes[n][0] + by >= -1e-9 && notes[n][2] + up >= 0 && notes[n][2] + up <= 127))
+        this.#edit({ change: chosen.map((n) => [n, { start: Math.max(0, round6(notes[n][0] + by)), pitch: notes[n][2] + up }]) });
+    } else return false;
+    return true;
+  }
+
+  // ---------------------------------------------------------------- paint
+
+  #paint(g, w, h) {
+    const pattern = this.pattern;
+    if (!pattern) return;
+    const lane = this.#lane(), end = this.xOf(pattern.length);
+    const top = this.keyAt(RULER), bottom = this.keyAt(lane);
+    for (let key = top; key >= bottom; key--) {
+      const y = this.yOf(key);
+      if (black(key)) {
+        g.fillStyle = "#1c1c20";
+        g.fillRect(KEYS, y, w, KEY);
+      }
+      if (key % 12 === 11) line(g, 0, y, y + 1, C.bar, 0);
+      g.fillStyle = key % 12 === 0 ? C.bar : C.beat;
+      g.fillRect(KEYS, y + KEY - 1, w, 1);
+    }
+    // The grid, as fine as there is room for.
+    let step = this.grid;
+    while (step * this.zoom < 7) step *= 2;
+    for (let b = Math.floor(this.beatAt(KEYS) / step) * step; this.xOf(b) < w; b += step) {
+      const x = this.xOf(b);
+      if (x < KEYS || b < 0) continue;
+      const bar = Math.abs(b / this.bars - Math.round(b / this.bars)) < 1e-6, beat = Math.abs(b - Math.round(b)) < 1e-6;
+      line(g, x, RULER, h, bar ? "#55555e" : beat ? C.bar : C.beat);
+    }
+    g.fillStyle = C.outside;
+    g.fillRect(Math.max(KEYS, end), RULER, w, h);
+
+    g.font = `10px ${FONT}`;
+    g.textBaseline = "middle";
+    pattern.notes.forEach(([start, length, key, velocity, lyric], i) => {
+      const x = this.xOf(start), y = this.yOf(key), width = Math.max(3, length * this.zoom - 1);
+      if (x > w || x + width < KEYS || y > lane || y + KEY < RULER) return;
+      const chosen = this.selected.has(i);
+      g.beginPath();
+      g.roundRect(x, y + 0.5, width, KEY - 2, 2);
+      g.fillStyle = chosen ? "#f7d6b4" : rowColour(this.index, 0.45 + (velocity / 127) * 0.45);
+      g.fill();
+      if (this.row.sings) {
+        g.save();
+        g.clip();
+        g.fillStyle = C.ruler;
+        g.fillText(lyric || "あ", x + 3, y + KEY / 2);
+        g.restore();
+      }
+    });
+
+    g.fillStyle = "#1f1f24";
+    g.fillRect(0, lane, w, VELOCITY);
+    line(g, 0, lane, lane + 1, C.bar);
+    g.fillStyle = C.bar;
+    g.fillRect(0, lane, w, 1);
+    pattern.notes.forEach(([start, , , velocity], i) => {
+      const x = this.xOf(start), tall = (velocity / 127) * (VELOCITY - 8);
+      if (x < KEYS || x > w) return;
+      g.fillStyle = this.selected.has(i) ? "#f7d6b4" : rowColour(this.index);
+      g.fillRect(x, h - 4 - tall, 4, tall);
+    });
+
+    if (this.band) {
+      const [a, b, y0, y1] = this.band, s = this.scroller.scrollTop;
+      g.fillStyle = "rgba(255, 255, 255, 0.1)";
+      g.fillRect(this.xOf(a), y0 - s, (b - a) * this.zoom, y1 - y0);
+    }
+    if (this.at !== null) line(g, Math.max(KEYS, this.xOf(this.at)), RULER, h, C.playhead, 1.5);
+
+    // The keys and the ruler, over what scrolls under them.
+    g.save();
+    g.beginPath();
+    g.rect(0, RULER, KEYS, lane - RULER);
+    g.clip();
+    for (let key = top; key >= bottom; key--) {
+      g.fillStyle = black(key) ? "#2a2a2e" : "#d8d8dc";
+      g.fillRect(0, this.yOf(key), KEYS, KEY - 1);
+      if (key % 12 === 0) {
+        g.fillStyle = C.ruler;
+        g.fillText(`${NAMES[key % 12]}${Math.floor(key / 12) - 2}`, KEYS - 22, this.yOf(key) + KEY / 2);
+      }
+    }
+    g.restore();
+    g.fillStyle = C.rulerInk;
+    g.fillText("Vel", 8, lane + VELOCITY / 2);
+    g.fillStyle = C.ruler;
+    g.fillRect(0, 0, w, RULER);
+    g.fillStyle = C.rulerInk;
+    for (let b = 0; b < pattern.length; b += this.bars) if (this.xOf(b) >= KEYS - 1) g.fillText(String(b / this.bars + 1), this.xOf(b) + 4, RULER / 2);
+  }
+}

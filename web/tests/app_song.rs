@@ -62,7 +62,7 @@ fn everything_is_the_song_the_app_makes_of_it() {
 
 fn problems(generator: &str) -> Vec<String> {
     let xml = format!(r#"<SONG><GENERATORS>{generator}</GENERATORS></SONG>"#);
-    let view: Value = serde_json::from_str(&carve_web_app::read(&xml).unwrap()).unwrap();
+    let view: Value = serde_json::from_str(&carve_web_app::describe(&carve_web_app::load::song_from_xml(&xml).unwrap()).unwrap()).unwrap();
     view["rows"][0]["problems"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect()
 }
 
@@ -81,4 +81,35 @@ fn what_cannot_be_played_says_why_and_the_song_still_opens() {
         assert_eq!(problems(generator), [why], "{generator}");
     }
     assert!(problems(r#"<GENERATOR id="a" type="piano"/>"#).is_empty());
+}
+
+/// An edit made while the song plays is heard without the rest being cut: the
+/// player's sound up to the edit's place is what it was.
+#[test]
+fn an_edit_is_heard_from_where_it_is_and_nothing_else_changes() {
+    let xml = |pitch: i32| {
+        format!(
+            r#"<SONG tempo="120"><GENERATORS><GENERATOR id="g" type="piano"><PATTERNS><PATTERN id="p" lengthBeats="4">
+            <NOTE start="0" length="2" pitch="60" velocity="100"/><NOTE start="2" length="1" pitch="{pitch}" velocity="100"/></PATTERN></PATTERNS></GENERATOR></GENERATORS>
+            <PLAYLIST><CLIP id="c" generatorId="g" patternId="p" start="0"/></PLAYLIST></SONG>"#
+        )
+    };
+    let run = |update: bool| {
+        let mut app = carve_web_app::App::new(48000.0);
+        app.open(&xml(67)).unwrap();
+        app.play().unwrap();
+        let mut out = Vec::new();
+        for block in 0..200 {
+            if update && block == 40 {
+                app.update(&xml(72)).unwrap();
+            }
+            let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
+            app.process(&mut l, &mut r);
+            out.extend(l);
+        }
+        out
+    };
+    let (before, after) = (run(false), run(true));
+    let changed = before.iter().zip(&after).position(|(a, b)| a != b).unwrap();
+    assert!((47_900..48_200).contains(&changed), "first heard at sample {changed}");
 }

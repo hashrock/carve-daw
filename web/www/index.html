@@ -16,17 +16,40 @@
     <option value="upstream.carve">Upstream</option>
     <option value="beyond-dusk.carve">Beyond Dusk</option>
   </select>
+  <button id="save" disabled></button>
+  <button id="undo" disabled>↶</button>
+  <button id="redo" disabled>↷</button>
   <button id="start" disabled>⏮</button>
   <button id="play" class="play" disabled></button>
+  <button id="loop" aria-pressed="false" disabled>⟳</button>
   <output id="position"></output>
+  <button id="edit" aria-pressed="false" disabled></button>
   <span id="name"></span>
 </header>
 <p id="message" role="alert" hidden></p>
 <details id="problems" hidden><summary id="problems-title"></summary><ul id="problems-list"></ul></details>
-<main id="playlist">
+<main id="playlist" class="surface">
   <canvas></canvas>
   <div class="space"></div>
   <p id="welcome"></p>
 </main>
+<section id="editor" hidden>
+  <div class="bar">
+    <strong id="row-name"></strong>
+    <select id="pattern"></select>
+    <button id="new-pattern">+</button>
+    <button id="clone">⧉</button>
+    <button id="shorter">−</button><span id="bars"></span><button id="longer">+</button>
+    <select id="grid">
+      <option value="bar"></option><option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25" selected>1/16</option>
+      <option value="0.125">1/32</option><option value="0.3333333333333333">1/8T</option><option value="0.16666666666666666">1/16T</option>
+    </select>
+    <button id="delete">🗑</button>
+  </div>
+  <div class="over">
+    <div id="roll" class="surface"><canvas></canvas><div class="space"></div></div>
+    <input id="lyric" autocomplete="off" hidden>
+  </div>
+</section>
 </body>
 </html>

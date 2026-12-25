@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 
 use crate::clips::{Pattern, Placement};
 use crate::convert::{Problem, generators};
-use crate::tables::GeneratorType;
+use crate::tables::{Content, GeneratorType};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
 use crate::tree::Tree;
 
@@ -16,15 +16,19 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
     let length = length(song, &tempo);
     let mut rows: Vec<Value> = generators(song)
         .map(|g| {
+            let (patterns, order) = patterns_of(g);
             json!({
                 "id": g.text("id"),
                 "name": g.text("name"),
                 "type": g.text("type"),
                 "family": GeneratorType::of(g.text("type")).map_or("instrument", GeneratorType::family),
+                "sings": GeneratorType::of(g.text("type")).is_some_and(|t| matches!(t.content(), Content::Modelled | Content::Voicebank)),
+                "volumeDb": g.float("volumeDb", -6.0),
                 "mute": g.flag("mute", false),
                 "solo": g.flag("solo", false),
                 "clips": clips_of(song, g, &tempo),
-                "patterns": patterns_of(g),
+                "patterns": patterns,
+                "patternOrder": order,
             })
         })
         .collect();
@@ -63,7 +67,7 @@ fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
                 let Some(pattern) = generator.list("PATTERNS", "PATTERN").find(|p| p.text("id") == clip.text("patternId")) else { continue };
                 let p = Placement::of(clip, pattern.number("lengthBeats", 0.0));
                 out.push(json!({
-                    "id": p.id, "kind": "pattern", "start": p.start, "length": p.length, "played": p.played, "offset": p.offset,
+                    "id": p.id, "kind": "pattern", "own": clip.number("length", 0.0) > 0.0, "start": p.start, "length": p.length, "played": p.played, "offset": p.offset,
                     "transpose": p.transpose, "pattern": clip.text("patternId"), "name": pattern.text("name"),
                 }));
             }
@@ -80,12 +84,15 @@ fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
     out
 }
 
-fn patterns_of(generator: &Tree) -> Value {
+/// The patterns by id, and their ids as the app lists them.
+fn patterns_of(generator: &Tree) -> (Value, Value) {
     let mut out = Map::new();
+    let mut order = Vec::new();
     for tree in generator.list("PATTERNS", "PATTERN") {
         let p = Pattern::of(tree);
         let notes: Vec<Value> = p.notes.iter().map(|n| json!([n.start, n.length, n.pitch, n.velocity, n.lyric])).collect();
+        order.push(tree.text("id"));
         out.insert(tree.text("id").into(), json!({ "name": tree.text("name"), "length": p.length, "notes": notes }));
     }
-    out.into()
+    (out.into(), order.into())
 }

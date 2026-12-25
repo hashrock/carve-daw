@@ -77,7 +77,8 @@ fn whole(lo: f64, hi: f64) -> impl Fn(f64) -> f64 {
     move |v| v.trunc().clamp(lo, hi)
 }
 
-fn clamp_values(song: &mut Tree) {
+/// Every number that has a range, in it.
+pub fn clamp_values(song: &mut Tree) {
     let bpm = |v: f64| v.clamp(MIN_BPM, MAX_BPM);
     clamp(song, "tempo", bpm);
     for list in &mut song.children {

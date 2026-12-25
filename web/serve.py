@@ -26,9 +26,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass  # the build's lines are the ones worth reading
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # A page asks for all its modules at once, and each is a connection. Past
+    # Python's own 5 waiting, some are refused and the page stays blank.
+    request_queue_size = 64
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(HERE / "www")))
+    server = Server(("127.0.0.1", port), partial(Handler, directory=str(HERE / "www")))
     print(f"http://127.0.0.1:{port}/", flush=True)
     server.serve_forever()
 

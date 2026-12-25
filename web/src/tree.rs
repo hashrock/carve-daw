@@ -76,6 +76,45 @@ impl Tree {
     }
 }
 
+impl Tree {
+    /// As the app's files are laid out (juce::ValueTree::toXmlString), but
+    /// for where long lines break.
+    pub fn to_xml(&self) -> String {
+        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n");
+        self.write_xml(&mut out, 0);
+        out
+    }
+
+    fn write_xml(&self, out: &mut String, depth: usize) {
+        let indent = "  ".repeat(depth);
+        out.push_str(&format!("{indent}<{}", self.name));
+        for (key, value) in &self.props {
+            out.push_str(&format!(" {key}=\""));
+            for c in value.chars() {
+                match c {
+                    '&' => out.push_str("&amp;"),
+                    '<' => out.push_str("&lt;"),
+                    '>' => out.push_str("&gt;"),
+                    '"' => out.push_str("&quot;"),
+                    // A parser would make spaces of these.
+                    c if c < ' ' => out.push_str(&format!("&#{};", c as u32)),
+                    c => out.push(c),
+                }
+            }
+            out.push('"');
+        }
+        if self.children.is_empty() {
+            out.push_str("/>\n");
+            return;
+        }
+        out.push_str(">\n");
+        for child in &self.children {
+            child.write_xml(out, depth + 1);
+        }
+        out.push_str(&format!("{indent}</{}>\n", self.name));
+    }
+}
+
 /// The number a text starts with, and how many bytes it takes
 /// (juce::CharacterFunctions::readDoubleValue): 0 for none.
 fn read_double(text: &str) -> f64 {

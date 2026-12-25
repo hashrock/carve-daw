@@ -27,10 +27,19 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #problems { padding: 6px 12px; background: #35302a; border-bottom: 1px solid var(--line); }
 #problems summary { cursor: pointer; }
 #problems ul { margin: 6px 0 2px; padding-left: 20px; color: var(--dim); max-height: 30vh; overflow: auto; }
-#playlist { flex: 1; min-height: 0; overflow: auto; position: relative; touch-action: pan-x pan-y; }
-#playlist canvas { position: sticky; top: 0; left: 0; display: block; }
-#playlist .space { position: absolute; top: 0; left: 0; pointer-events: none; }
+.surface { flex: 1; min-height: 0; overflow: auto; position: relative; touch-action: pan-x pan-y; }
+.surface canvas { position: sticky; top: 0; left: 0; display: block; }
+.surface .space { position: absolute; top: 0; left: 0; pointer-events: none; }
 #welcome { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: var(--dim); }
+[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#editor { flex: 1.3; min-height: 0; display: flex; flex-direction: column; border-top: 2px solid var(--line); }
+#editor .bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--panel); overflow-x: auto; }
+#editor .bar > * { flex: none; }
+#editor .bar button, #editor .bar select { height: 28px; padding: 0 9px; }
+#editor .over { flex: 1; min-height: 0; position: relative; display: flex; }
+#lyric { position: absolute; width: 84px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 3px; background: #17171b; color: inherit; font-size: 16px; }
+#bars { min-width: 44px; text-align: center; color: var(--dim); }
+canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 @media (max-width: 560px) {
   header { flex-wrap: wrap; }
   #name { flex-basis: 100%; order: 9; }

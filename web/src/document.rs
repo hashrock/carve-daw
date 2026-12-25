@@ -1,0 +1,326 @@
+//! The open song being edited: the tree as it was read, what the page does to
+//! it, and undo. Every edit is a list of operations as JSON, applied whole or
+//! not at all.
+//!
+//! A gesture (a drag, a run of key presses) is one step to undo: its edits
+//! carry the same `step`, and each says all of what the gesture has done
+//! since it began, not what it did since the last. So a drag that comes back
+//! to where it started has changed nothing, and one given up is `cancel`.
+
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use crate::load;
+use crate::tree::Tree;
+
+/// Steps kept to go back.
+const MAX_UNDO: usize = 200;
+
+pub struct Document {
+    tree: Tree,
+    undo: Vec<Tree>,
+    redo: Vec<Tree>,
+    /// The gesture whose start is the last of `undo`.
+    step: Option<String>,
+    /// As last saved, to tell whether there is anything to save by comparing.
+    saved: Tree,
+}
+
+/// Properties to write; null takes one away.
+type Props = Map<String, Value>;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+enum Op {
+    /// The song's own properties: its name, tempo, loop range.
+    Song { set: Props },
+    /// A row's: its name, mute, solo, volume.
+    Generator { id: String, set: Props },
+    /// Placements, by id. What is added brings its own.
+    Clips {
+        #[serde(default)]
+        remove: Vec<String>,
+        #[serde(default)]
+        change: Vec<(String, Props)>,
+        #[serde(default)]
+        add: Vec<Props>,
+    },
+    /// Notes, by where they are among their pattern's (as the view lists
+    /// them) before this operation. What is added goes to the end.
+    Notes {
+        generator: String,
+        pattern: String,
+        #[serde(default)]
+        remove: Vec<usize>,
+        #[serde(default)]
+        change: Vec<(usize, Props)>,
+        #[serde(default)]
+        add: Vec<Props>,
+    },
+    Pattern { generator: String, id: String, set: Props },
+    /// A new pattern; `from`: a copy of that one's notes and curves.
+    AddPattern {
+        generator: String,
+        id: String,
+        #[serde(default)]
+        from: Option<String>,
+        set: Props,
+    },
+}
+
+impl Document {
+    pub fn open(xml: &str) -> Result<Document, String> {
+        let tree = load::song_from_xml(xml)?;
+        Ok(Document { saved: tree.clone(), tree, undo: Vec::new(), redo: Vec::new(), step: None })
+    }
+
+    pub fn tree(&self) -> &Tree {
+        &self.tree
+    }
+
+    pub fn edit(&mut self, ops: &str, step: &str) -> Result<(), String> {
+        let ops: Vec<Op> = serde_json::from_str(ops).map_err(|e| format!("an edit: {e}"))?;
+        let goes_on = !step.is_empty() && self.step.as_deref() == Some(step);
+        let before = if goes_on { self.undo.last() } else { Some(&self.tree) };
+        let before = before.ok_or("an edit with no start")?;
+        let mut next = before.clone();
+        for op in ops {
+            apply(&mut next, op)?;
+        }
+        load::clamp_values(&mut next);
+        if !goes_on {
+            if next == self.tree {
+                return Ok(());
+            }
+            self.undo.push(std::mem::take(&mut self.tree));
+            if self.undo.len() > MAX_UNDO {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+            self.step = Some(step.into());
+        }
+        self.tree = next;
+        Ok(())
+    }
+
+    /// Ends a gesture: the next edit is another step. One that changed
+    /// nothing leaves none.
+    pub fn end(&mut self) {
+        if self.step.take().is_some() && self.undo.last() == Some(&self.tree) {
+            self.undo.pop();
+        }
+    }
+
+    /// Gives a gesture up.
+    pub fn cancel(&mut self) {
+        if self.step.take().is_some() {
+            self.tree = self.undo.pop().unwrap_or_default();
+        }
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.end();
+        let Some(back) = self.undo.pop() else { return false };
+        self.redo.push(std::mem::replace(&mut self.tree, back));
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.end();
+        let Some(on) = self.redo.pop() else { return false };
+        self.undo.push(std::mem::replace(&mut self.tree, on));
+        true
+    }
+
+    /// Whether there is something to undo, to redo, to save: bits 1, 2, 4.
+    pub fn status(&self) -> i32 {
+        i32::from(!self.undo.is_empty()) | i32::from(!self.redo.is_empty()) << 1 | i32::from(self.tree != self.saved) << 2
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.saved = self.tree.clone();
+    }
+}
+
+fn write(tree: &mut Tree, props: &Props) -> Result<(), String> {
+    for (key, value) in props {
+        match value {
+            Value::Null => tree.remove(key),
+            Value::Bool(b) => tree.set(key, u8::from(*b)),
+            Value::Number(n) => tree.set(key, n),
+            Value::String(s) => tree.set(key, s),
+            _ => return Err(format!("{key}: not a value")),
+        }
+    }
+    Ok(())
+}
+
+/// The child list of that name, made when there is none.
+fn list<'a>(tree: &'a mut Tree, name: &str) -> &'a mut Tree {
+    let at = tree.children.iter().position(|c| c.name == name).unwrap_or_else(|| {
+        tree.children.push(Tree::new(name));
+        tree.children.len() - 1
+    });
+    &mut tree.children[at]
+}
+
+fn find<'a>(list: &'a mut Tree, item: &str, id: &str) -> Result<&'a mut Tree, String> {
+    list.children.iter_mut().find(|c| c.name == item && c.text("id") == id).ok_or_else(|| format!("no {item} {id}"))
+}
+
+fn made(name: &str, props: &Props) -> Result<Tree, String> {
+    let mut tree = Tree::new(name);
+    write(&mut tree, props)?;
+    Ok(tree)
+}
+
+fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
+    match op {
+        Op::Song { set } => write(song, &set),
+        Op::Generator { id, set } => write(find(list(song, "GENERATORS"), "GENERATOR", &id)?, &set),
+        Op::Clips { remove, change, add } => {
+            let playlist = list(song, "PLAYLIST");
+            let at = |playlist: &Tree, id: &str| playlist.children.iter().position(|c| c.text("id") == id).ok_or_else(|| format!("no clip {id}"));
+            for (id, set) in change {
+                let i = at(playlist, &id)?;
+                write(&mut playlist.children[i], &set)?;
+            }
+            for id in remove {
+                let i = at(playlist, &id)?;
+                playlist.children.remove(i);
+            }
+            for props in add {
+                let clip = made("CLIP", &props)?;
+                if clip.text("id").is_empty() || at(playlist, clip.text("id")).is_ok() {
+                    return Err("a clip needs an id of its own".into());
+                }
+                playlist.children.push(clip);
+            }
+            Ok(())
+        }
+        Op::Notes { generator, pattern, remove, change, add } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let pattern = find(list(generator, "PATTERNS"), "PATTERN", &pattern)?;
+            let notes: Vec<usize> = (0..pattern.children.len()).filter(|i| pattern.children[*i].name == "NOTE").collect();
+            let at = |i: usize| notes.get(i).copied().ok_or_else(|| format!("no note {i}"));
+            for (i, set) in change {
+                write(&mut pattern.children[at(i)?], &set)?;
+            }
+            let mut gone = remove.into_iter().map(at).collect::<Result<Vec<_>, _>>()?;
+            gone.sort_unstable();
+            gone.dedup();
+            for i in gone.into_iter().rev() {
+                pattern.children.remove(i);
+            }
+            for props in add {
+                pattern.children.push(made("NOTE", &props)?);
+            }
+            Ok(())
+        }
+        Op::Pattern { generator, id, set } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            write(find(list(generator, "PATTERNS"), "PATTERN", &id)?, &set)
+        }
+        Op::AddPattern { generator, id, from, set } => {
+            let patterns = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS");
+            if id.is_empty() || find(patterns, "PATTERN", &id).is_ok() {
+                return Err("a pattern needs an id of its own".into());
+            }
+            let mut pattern = match from {
+                Some(from) => find(patterns, "PATTERN", &from)?.clone(),
+                None => Tree::new("PATTERN"),
+            };
+            pattern.set("id", id);
+            write(&mut pattern, &set)?;
+            patterns.children.push(pattern);
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SONG: &str = r#"<SONG name="A" tempo="120"><GENERATORS><GENERATOR id="g" type="plugin" kept="yes"><PLUGIN state="abc"/><PATTERNS><PATTERN id="p" lengthBeats="4">
+        <NOTE start="0" length="1" pitch="60" velocity="100" tech="slide"/><CTRL kind="bend" beat="0" value="1"/><NOTE start="1" length="1" pitch="62" velocity="100"/>
+        </PATTERN></PATTERNS></GENERATOR></GENERATORS><PLAYLIST><CLIP id="c" generatorId="g" patternId="p" start="0"/></PLAYLIST></SONG>"#;
+
+    fn notes(d: &Document) -> Vec<(f64, i32)> {
+        let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
+        let p = g.list("PATTERNS", "PATTERN").next().unwrap();
+        p.all("NOTE").map(|n| (n.number("start", 0.0), n.int("pitch", 0))).collect()
+    }
+
+    #[test]
+    fn a_gesture_is_one_step_said_from_its_start() {
+        let mut d = Document::open(SONG).unwrap();
+        for start in ["0.5", "1.5", "2"] {
+            d.edit(&format!(r#"[{{"op":"notes","generator":"g","pattern":"p","change":[[0,{{"start":{start}}}]]}}]"#), "drag").unwrap();
+        }
+        d.end();
+        assert_eq!(notes(&d), [(2.0, 60), (1.0, 62)]);
+        assert_eq!(d.status(), 0b101);
+        assert!(d.undo() && !d.undo());
+        assert_eq!(notes(&d), [(0.0, 60), (1.0, 62)]);
+        assert_eq!(d.status(), 0b010);
+        assert!(d.redo());
+        assert_eq!(notes(&d)[0].0, 2.0);
+    }
+
+    #[test]
+    fn a_gesture_given_up_or_back_where_it_began_leaves_nothing() {
+        let mut d = Document::open(SONG).unwrap();
+        let to = |start: f64| format!(r#"[{{"op":"clips","change":[["c",{{"start":{start}}}]]}}]"#);
+        d.edit(&to(8.0), "a").unwrap();
+        d.cancel();
+        assert_eq!(d.status(), 0);
+        d.edit(&to(8.0), "b").unwrap();
+        d.edit("[]", "b").unwrap();
+        d.end();
+        assert_eq!(d.status(), 0);
+    }
+
+    #[test]
+    fn notes_are_taken_by_where_they_were_and_the_rest_of_them_stays() {
+        let mut d = Document::open(SONG).unwrap();
+        d.edit(r#"[{"op":"notes","generator":"g","pattern":"p","remove":[1],"change":[[0,{"pitch":300}]],"add":[{"start":3,"length":1,"pitch":70,"velocity":90}]}]"#, "").unwrap();
+        assert_eq!(notes(&d), [(0.0, 127), (3.0, 70)]);
+        let xml = d.tree().to_xml();
+        assert!(xml.contains(r#"tech="slide""#) && xml.contains("<CTRL") && xml.contains(r#"state="abc""#) && xml.contains(r#"kept="yes""#), "{xml}");
+    }
+
+    #[test]
+    fn an_edit_that_cannot_be_made_changes_nothing() {
+        let mut d = Document::open(SONG).unwrap();
+        for ops in [
+            r#"[{"op":"song","set":{"name":"B"}},{"op":"clips","remove":["x"]}]"#,
+            r#"[{"op":"clips","add":[{"id":"c"}]}]"#,
+            r#"[{"op":"notes","generator":"g","pattern":"p","remove":[2]}]"#,
+            r#"[{"op":"what"}]"#,
+        ] {
+            assert!(d.edit(ops, "").is_err(), "{ops}");
+        }
+        assert_eq!((d.status(), d.tree().text("name")), (0, "A"));
+    }
+
+    #[test]
+    fn a_copied_pattern_is_the_same_under_another_id() {
+        let mut d = Document::open(SONG).unwrap();
+        d.edit(r#"[{"op":"addPattern","generator":"g","id":"q","from":"p","set":{"name":"Two"}},{"op":"clips","change":[["c",{"patternId":"q"}]]}]"#, "").unwrap();
+        let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
+        let p: Vec<_> = g.list("PATTERNS", "PATTERN").collect();
+        assert_eq!((p[1].text("id"), p[1].text("name"), &p[1].children), ("q", "Two", &p[0].children));
+    }
+
+    #[test]
+    fn what_is_saved_opens_as_the_same_song() {
+        for xml in [SONG, include_str!("../tests/everything.carve")] {
+            let d = Document::open(xml).unwrap();
+            assert_eq!(Document::open(&d.tree().to_xml()).unwrap().tree(), d.tree());
+        }
+        let mut odd = Tree::new("SONG");
+        odd.set("name", "a\"b<c>&'d'\n\tあ 😀");
+        assert_eq!(crate::tree::parse(&odd.to_xml()).unwrap(), odd);
+    }
+}

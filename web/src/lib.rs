@@ -9,6 +9,7 @@
 
 pub mod clips;
 pub mod convert;
+pub mod document;
 pub mod live;
 pub mod load;
 pub mod tables;
@@ -20,6 +21,7 @@ use std::cell::RefCell;
 
 use carve_core::player::{self, Player, Session, TempoMap};
 use carve_core::render;
+use document::Document;
 use live::LiveTable;
 use tree::Tree;
 
@@ -60,6 +62,26 @@ impl App {
         self.load(tree)?;
         self.session.controller().stop()?;
         self.session.controller().seek(0)
+    }
+
+    /// The open song as it is after an edit: what plays goes on, on the
+    /// instruments it is playing on.
+    pub fn update(&mut self, xml: &str) -> Result<(), String> {
+        let beat = self.rendered_beat();
+        self.load(load::song_from_xml(xml)?)?;
+        // The engine keeps the sample it is at. Another tempo puts another
+        // beat there; the song goes on from the beat.
+        if (self.rendered_beat() - beat).abs() > 1.0e-3 { self.seek(beat) } else { Ok(()) }
+    }
+
+    fn rendered_beat(&mut self) -> f64 {
+        let at = self.session.controller().status().position();
+        self.song.as_ref().map_or(0.0, |s| s.map.sample_to_beat(at))
+    }
+
+    /// A key on a row's instrument, down (how hard, 0 to 1) or up (None).
+    pub fn key(&mut self, id: &str, note: u8, velocity: Option<f32>) -> Result<(), String> {
+        self.session.live(id, note, velocity).map(|_| ())
     }
 
     fn load(&mut self, tree: Tree) -> Result<(), String> {
@@ -136,12 +158,11 @@ impl App {
     }
 }
 
-/// A `.carve` as the page draws it (view.rs).
-pub fn read(xml: &str) -> Result<String, String> {
-    let tree = load::song_from_xml(xml)?;
+/// A song as the page draws it (view.rs).
+pub fn describe(tree: &Tree) -> Result<String, String> {
     // Converted for what it cannot play, not to be played: any rate does.
-    let converted = convert::convert(&tree, 48000.0, &LiveTable::default())?;
-    Ok(view::view(&tree, &converted.problems).to_string())
+    let converted = convert::convert(tree, 48000.0, &LiveTable::default())?;
+    Ok(view::view(tree, &converted.problems).to_string())
 }
 
 /// A `.carve` as the song handed to carve-core, for comparing with the app's
@@ -164,6 +185,7 @@ struct Out {
 }
 
 thread_local! {
+    static DOCUMENT: RefCell<Option<Document>> = const { RefCell::new(None) };
     static OUT: RefCell<Out> = RefCell::default();
     static BLOCK: RefCell<[[f32; MAX_BLOCK]; 2]> = const { RefCell::new([[0.0; MAX_BLOCK]; 2]) };
 }
@@ -235,18 +257,68 @@ pub extern "C" fn wa_drop(app: *mut App) {
 pub extern "C" fn wa_open(a: *mut App, xml: *const u8, len: usize) -> i32 {
     done(app(a).open(text(xml, len)))
 }
-/// A song for the page to draw, as JSON (wa_text_len long); null when it
-/// cannot be read. Nothing is opened: the page draws, its worklet plays.
+/// The song as edited, playing on.
 #[unsafe(no_mangle)]
-pub extern "C" fn wa_read(xml: *const u8, len: usize) -> *const u8 {
-    match read(text(xml, len)) {
-        Ok(view) => give(view),
+pub extern "C" fn wa_update(a: *mut App, xml: *const u8, len: usize) -> i32 {
+    done(app(a).update(text(xml, len)))
+}
+/// A key on a row's instrument: down at `velocity` (0 to 1), or up below 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_key(a: *mut App, id: *const u8, len: usize, note: u32, velocity: f32) -> i32 {
+    done(app(a).key(text(id, len), note.min(127) as u8, (velocity >= 0.0).then_some(velocity)))
+}
+
+// The song being edited: one an instance, the page's.
+
+fn document<T>(use_it: impl FnOnce(&mut Document) -> Result<T, String>) -> Result<T, String> {
+    DOCUMENT.with_borrow_mut(|d| use_it(d.as_mut().ok_or("no song is open")?))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_open(xml: *const u8, len: usize) -> i32 {
+    done(Document::open(text(xml, len)).and_then(|d| {
+        // One that cannot be drawn is not opened either.
+        describe(d.tree())?;
+        DOCUMENT.set(Some(d));
+        Ok(())
+    }))
+}
+/// See document.rs.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_edit(ops: *const u8, ops_len: usize, step: *const u8, step_len: usize) -> i32 {
+    done(document(|d| d.edit(text(ops, ops_len), text(step, step_len))))
+}
+/// 0: the gesture is over. 1: it is given up. 2: undo. 3: redo. 4: it is saved.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_do(what: i32) -> i32 {
+    done(document(|d| {
+        match what {
+            0 => d.end(),
+            1 => d.cancel(),
+            2 => drop(d.undo()),
+            3 => drop(d.redo()),
+            _ => d.mark_saved(),
+        }
+        Ok(())
+    }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_status() -> i32 {
+    document(|d| Ok(d.status())).unwrap_or(0)
+}
+/// The song to draw, as JSON, or to save, as XML (wa_text_len long); null on
+/// failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_text(xml: i32) -> *const u8 {
+    match document(|d| if xml != 0 { Ok(d.tree().to_xml()) } else { describe(d.tree()) }) {
+        Ok(text) => give(text),
         Err(e) => {
             done(Err(e));
             std::ptr::null()
         }
     }
 }
+
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_play(a: *mut App) -> i32 {
     done(app(a).play())

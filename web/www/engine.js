@@ -26,9 +26,23 @@ export class Engine {
     return this.#bytes(this.w.wa_error(), this.w.wa_error_len());
   }
 
-  // A .carve's bytes to the song to draw, as JSON's bytes; null on failure.
-  read(song) {
-    const at = this.#with(song, (p, n) => this.w.wa_read(p, n));
+  // The song being edited (web/src/document.rs). False on failure: see error().
+  openDocument(song) { return this.#with(song, (p, n) => this.w.wa_doc_open(p, n)) === 1; }
+  edit(ops, step) { return this.#with(ops, (p, n) => this.#with(step, (q, m) => this.w.wa_doc_edit(p, n, q, m))) === 1; }
+  end() { this.w.wa_doc_do(0); }
+  cancel() { this.w.wa_doc_do(1); }
+  undo() { this.w.wa_doc_do(2); }
+  redo() { this.w.wa_doc_do(3); }
+  markSaved() { this.w.wa_doc_do(4); }
+  status() {
+    const bits = this.w.wa_doc_status();
+    return { canUndo: !!(bits & 1), canRedo: !!(bits & 2), unsaved: !!(bits & 4) };
+  }
+  // The song to draw, as JSON's bytes; to save or play, as a .carve's.
+  view() { return this.#text(0); }
+  file() { return this.#text(1); }
+  #text(xml) {
+    const at = this.w.wa_doc_text(xml);
     return at ? this.#bytes(at, this.w.wa_text_len()) : null;
   }
 
@@ -38,6 +52,8 @@ export class Engine {
     this.app = this.w.wa_new(rate);
   }
   open(song) { return this.#with(song, (p, n) => this.w.wa_open(this.app, p, n)) === 1; }
+  update(song) { return this.#with(song, (p, n) => this.w.wa_update(this.app, p, n)) === 1; }
+  key(id, note, velocity) { return this.#with(id, (p, n) => this.w.wa_key(this.app, p, n, note, velocity)) === 1; }
   play() { return this.w.wa_play(this.app) === 1; }
   stop() { return this.w.wa_stop(this.app) === 1; }
   seek(beat) { return this.w.wa_seek(this.app, beat) === 1; }
