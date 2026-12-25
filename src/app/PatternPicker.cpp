@@ -1,7 +1,6 @@
 #include "PatternPicker.h"
 
 #include "KeyNames.h"
-#include "PhoneLayout.h"
 
 namespace carve::app
 {
@@ -78,13 +77,6 @@ void PatternPicker::setFromGenerator (const std::optional<model::Generator>& gen
     menuButton.setEnabled (hasSelection);
 }
 
-void PatternPicker::setCompact (bool shouldBeCompact)
-{
-    listGap = shouldBeCompact ? PhoneLayout::gap : 4;
-    cloneButton.setVisible (! shouldBeCompact);
-    resized();
-}
-
 void PatternPicker::resized()
 {
     auto area = getLocalBounds();
@@ -92,10 +84,7 @@ void PatternPicker::resized()
     // The buttons keep their width and the list takes the rest, so Clone
     // never moves out from under the pointer.
     menuButton.setBounds (area.removeFromRight (buttonSize));
-
-    if (cloneButton.isVisible())
-        cloneButton.setBounds (area.removeFromRight (buttonSize));
-
+    cloneButton.setBounds (area.removeFromRight (buttonSize));
     newButton.setBounds (area.removeFromRight (buttonSize));
     area.removeFromRight (listGap);
     patterns.setBounds (area);

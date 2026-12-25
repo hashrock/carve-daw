@@ -94,7 +94,6 @@ namespace
                 playlist.setRack (true, { { singer->getId(), verse->getId() } }, 16.0);
 
             picker.setFromGenerator (singer, verse ? verse->getId() : juce::String());
-            picker.setCompact (true);
             roll.setToolbarLead (&picker, PatternPicker::preferredWidth);
             roll.setCompact (true);
             roll.setSong (song);

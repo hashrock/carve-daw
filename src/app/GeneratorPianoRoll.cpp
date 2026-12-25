@@ -66,7 +66,7 @@ void GeneratorPianoRoll::setGenerator (const std::optional<model::Generator>& ge
 void GeneratorPianoRoll::setCompact (bool shouldBeCompact)
 {
     if (shouldBeCompact)
-        patternPicker.setCompact (true);
+        patternPicker.setListGap (PhoneLayout::gap);
 
     PianoRollContent::setCompact (shouldBeCompact);
 }
