@@ -172,7 +172,7 @@ TEST_CASE ("A song's first video track makes its video upright, and an older son
 {
     using Shape = Song::VideoShape;
     const auto type = GENERATE (Generator::visualSamplerType, Generator::visualPianoRollType,
-                                Generator::visualSpectrumType, Generator::visualTextType);
+                                Generator::visualSpectrumType, Generator::visualTextType, Generator::visualColourType);
     const auto reload = [] (const Song& song)
     {
         auto again = Song::fromXml (song.toXmlString());
@@ -447,4 +447,59 @@ TEST_CASE ("An upright flipbook fills a short video, and is fitted in one that i
     CHECK (across.getPixelAt (445, 360) == colour);
     CHECK (across.getPixelAt (430, 360).getBrightness() < 0.05f);
     CHECK (across.getPixelAt (850, 360).getBrightness() < 0.05f);
+}
+
+TEST_CASE ("A picture fills the frame when asked to, cut and not squashed", "[visual]")
+{
+    Fixture f;
+    // A photo of a camera's size, red over its middle third and blue beside it.
+    juce::Image photo (juce::Image::RGB, 3000, 2000, true);
+    {
+        juce::Graphics g (photo);
+        g.fillAll (juce::Colours::blue);
+        g.setColour (juce::Colours::red);
+        g.fillRect (1000, 0, 1000, 2000);
+    }
+    const auto file = f.folder.getChildFile ("photo.png");
+    {
+        juce::FileOutputStream out (file);
+        REQUIRE (juce::PNGImageFormat().writeImageToStream (photo, out));
+    }
+
+    auto song = Song::create ("Fill");
+    const auto row = song.addGenerator ("Video", Generator::visualSamplerType, nullptr);
+    VisualLook look (song.getPlaylist().addVisualClip (row, file, 0.0, 4.0, nullptr).state);
+
+    const auto draw = [&]
+    {
+        const auto scene = visual::VisualScene::build (song, nullptr);
+        juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
+        juce::Graphics g (image);
+        visual::renderFrame (g, image.getBounds().toFloat(), scene, 0.5, f.cache);
+        return image;
+    };
+
+    // Whole, as it always was: bars over and under.
+    CHECK (look.getFit() == VisualLook::Fit::whole);
+    CHECK (draw().getPixelAt (360, 5).getBrightness() < 0.05f);
+
+    // 1920 x 1280 with the middle 720 seen, 640 of them red.
+    look.setFit (VisualLook::Fit::fill, nullptr);
+    const auto upright = draw();
+    CHECK (upright.getPixelAt (360, 5).getRed() > 200);
+    CHECK (upright.getPixelAt (360, 1275).getRed() > 200);
+    CHECK (upright.getPixelAt (50, 640).getRed() > 200);
+    CHECK (upright.getPixelAt (15, 640).getBlue() > 200);
+
+    // Not blown up from the size it is seen whole at.
+    CHECK (f.cache.get (file, visual::MediaCache::Room::cover)->frames.front().getHeight() == 1280);
+    CHECK (f.cache.get (file)->frames.front().getWidth() == 1280);
+
+    song.setVideoShape (Song::VideoShape::landscape, nullptr);
+    const auto across = draw();
+    CHECK (across.getPixelAt (5, 5).getBlue() > 200);
+    CHECK (across.getPixelAt (640, 5).getRed() > 200);
+
+    look.setFit (VisualLook::Fit::whole, nullptr);
+    CHECK_FALSE (look.state.hasProperty (ids::visualFit));
 }

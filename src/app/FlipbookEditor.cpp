@@ -15,39 +15,6 @@ namespace
     }
 }
 
-FlipbookColourPicker::FlipbookColourPicker (juce::Colour current, juce::Colour originalColour)
-    : original (originalColour)
-{
-    selector.setCurrentColour (current, juce::dontSendNotification);
-    selector.setColour (juce::ColourSelector::backgroundColourId, panelColour);
-    selector.addChangeListener (this);
-    addAndMakeVisible (selector);
-
-    resetButton.setButtonText (TRANS ("Original Colour"));
-    resetButton.onClick = [this] { selector.setCurrentColour (original); };
-    addAndMakeVisible (resetButton);
-
-    setSize (240, 290);
-}
-
-FlipbookColourPicker::~FlipbookColourPicker()
-{
-    selector.removeChangeListener (this);
-}
-
-void FlipbookColourPicker::resized()
-{
-    auto area = getLocalBounds();
-    resetButton.setBounds (area.removeFromBottom (28).reduced (8, 2));
-    selector.setBounds (area);
-}
-
-void FlipbookColourPicker::changeListenerCallback (juce::ChangeBroadcaster*)
-{
-    if (onChange)
-        onChange (selector.getCurrentColour().withAlpha (1.0f));
-}
-
 //==============================================================================
 FlipbookSizePicker::FlipbookSizePicker (int currentSize)
     : current (currentSize)
@@ -1315,7 +1282,7 @@ void FlipbookEditor::showColourPicker (Flipbook::Index index)
     const auto original = paper                                                  ? juce::Colours::white
                         : book.getNumColours() > Flipbook::numDefaultColours     ? book.getColour (index)
                                                                                  : Flipbook::getDefaultColour (index);
-    auto picker = std::make_unique<FlipbookColourPicker> (paper ? book.getPaperColour() : book.getColour (index), original);
+    auto picker = std::make_unique<ColourPicker> (paper ? book.getPaperColour() : book.getColour (index), original);
     pickerUndoPushed = false;
 
     picker->onChange = [safe = juce::Component::SafePointer (this), index, paper] (juce::Colour colour)

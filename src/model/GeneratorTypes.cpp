@@ -132,6 +132,7 @@ namespace
             add (row (Generator::visualPianoRollType, Family::visual)).visualContent = VisualContent::pianoRoll;
             add (row (Generator::visualSpectrumType, Family::visual)).visualContent = VisualContent::spectrum;
             add (row (Generator::visualTextType, Family::visual)).visualContent = VisualContent::text;
+            add (row (Generator::visualColourType, Family::visual)).visualContent = VisualContent::colour;
 
             return t;
         }();

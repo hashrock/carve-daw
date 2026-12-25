@@ -555,11 +555,11 @@ CARVE_STORY ("Flipbook", "FlipbookSizePicker")
 
 // The picker a swatch opens (double-clicked, or held), on its own: in the
 // editor it is a call-out over the panel.
-CARVE_STORY ("Flipbook", "FlipbookColourPicker")
+CARVE_STORY ("Flipbook", "ColourPicker")
 {
     story.add ("Palette colour", []
     {
-        return std::make_unique<carve::app::FlipbookColourPicker> (juce::Colour (0xff2f5ed8),
+        return std::make_unique<carve::app::ColourPicker> (juce::Colour (0xff2f5ed8),
                                                                    Flipbook::getDefaultColour (12));
     });
 }

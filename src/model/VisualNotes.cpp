@@ -346,4 +346,10 @@ visual::MouthShape VisualPart::getMouthAt (double beat) const
     return next != mouths.begin() && beat < std::prev (next)->end ? std::prev (next)->shape : visual::MouthShape::closed;
 }
 
+const VisualPart* findSinger (const std::vector<VisualPart>& parts)
+{
+    const auto found = std::find_if (parts.begin(), parts.end(), [] (const VisualPart& part) { return part.heard && ! part.mouths.empty(); });
+    return found != parts.end() ? &*found : nullptr;
+}
+
 } // namespace carve::model

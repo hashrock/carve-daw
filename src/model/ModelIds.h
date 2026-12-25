@@ -166,7 +166,11 @@
 // │  │                               visualBeats (how many the roll shows),
 // │  │                               visualStyle (bars | mirror | line),
 // │  │                               visualText, visualAlign (left | centre
-// │  │                               | right).
+// │  │                               | right), visualLyrics (false: a roll
+// │  │                               without its words), visualColour (what a
+// │  │                               visual-colour row is, "ffrrggbb").
+// │  │                               A picture may have visualFit ("fill":
+// │  │                               the frame filled, the rest cut off).
 // │  │                               See VisualClip and VisualLook
 // │  └─ AUDIOCLIP {id, generatorId, file, relPath, start, length, offset}
 // │                                  start is in beats; length and offset are in
@@ -325,6 +329,9 @@ CARVE_DECLARE_ID (visualBeats)
 CARVE_DECLARE_ID (visualStyle)
 CARVE_DECLARE_ID (visualText)
 CARVE_DECLARE_ID (visualAlign)
+CARVE_DECLARE_ID (visualLyrics)
+CARVE_DECLARE_ID (visualColour)
+CARVE_DECLARE_ID (visualFit)
 CARVE_DECLARE_ID (opacity)
 CARVE_DECLARE_ID (playMode)
 

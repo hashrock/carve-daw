@@ -124,6 +124,13 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
     const auto name = visualClipName (song, generator, clip);
     auto inner = r.reduced (2.0f);
 
+    if (generator.getVisualContent() == model::VisualContent::colour && inner.getWidth() > 8.0f)
+    {
+        g.setColour (juce::Colour (model::VisualLook (clip.state).getColour()));
+        g.fillRoundedRectangle (inner.removeFromLeft (juce::jmin (inner.getHeight(), inner.getWidth() * 0.5f)), 2.0f);
+        inner.removeFromLeft (4.0f);
+    }
+
     // The picture at the clip's start, as tall as the clip, cut off by its
     // end when the clip is shorter than the picture is wide.
     if (const auto thumb = clipThumbnailFor (file); thumb.isValid() && inner.getWidth() > 4.0f)

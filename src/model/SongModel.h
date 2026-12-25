@@ -870,6 +870,9 @@ public:
     static constexpr const char* visualSpectrumType = "visual-spectrum";
     static constexpr const char* visualTextType = "visual-text";
 
+    // The whole frame in one colour, to go behind the rest.
+    static constexpr const char* visualColourType = "visual-colour";
+
     // A hosted plugin, named by its description (getPluginDescription).
     static constexpr const char* pluginType = "plugin";
 

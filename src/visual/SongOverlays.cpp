@@ -306,7 +306,7 @@ void drawPianoRoll (juce::Graphics& g, const VisualScene& scene, const model::Vi
             drawSungLine (g, view, *part);
     }
 
-    if (source != nullptr)
+    if (source != nullptr && hit.look.showsLyrics())
         drawLyrics (g, view, scene, *source);
 }
 

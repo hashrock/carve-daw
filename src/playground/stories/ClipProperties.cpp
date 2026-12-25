@@ -148,6 +148,7 @@ CARVE_STORY ("Song", "ClipPropertiesPanel")
     story.add ("Piano roll clip, upright", overlayPanel (model::Generator::visualPianoRollType, true));
     story.add ("Spectrum clip", overlayPanel (model::Generator::visualSpectrumType));
     story.add ("Text clip", overlayPanel (model::Generator::visualTextType));
+    story.add ("Colour clip", overlayPanel (model::Generator::visualColourType));
     story.add ("Pattern and audio", clipPanel ({ .what = What::mixed }));
     story.add ("Short", clipPanel ({ .what = What::picture, .height = 300 }));
 }

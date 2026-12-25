@@ -8,6 +8,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "ColourPicker.h"
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "model/VisualSampler.h"
@@ -71,6 +72,19 @@ public:
             target.setTint ((model::VisualLook::Tint) index, um);
         });
 
+        setUpCombo (lyrics, TRANS ("Lyrics"), { "Show", "Hide" }, [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setShowsLyrics (index == 0, um);
+        });
+        setUpCombo (fit, TRANS ("Fit"), model::VisualLook::getFitNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        {
+            target.setFit ((model::VisualLook::Fit) index, um);
+        });
+
+        swatch.setTitle (TRANS ("Colour"));
+        swatch.onClick = [this] { showColourPicker(); };
+        addChildComponent (swatch);
+
         for (int i = 0; i < (int) std::size (beatChoices); ++i)
             beats.box.addItem (beatChoices[i] == 0 ? TRANS ("Auto") : juce::String (beatChoices[i]), i + 1);
 
@@ -119,7 +133,7 @@ public:
 
         const bool has = look.has_value();
 
-        for (auto* c : { &effect, &interval, &loop, &speed })
+        for (auto* c : { &effect, &interval, &loop, &speed, &fit })
             c->box.setEnabled (has);
 
         for (auto* k : { &amount, &opacity, &position, &size })
@@ -149,6 +163,11 @@ public:
             size.dial.setDoubleClickReturnValue (true, usual.size * 100.0);
             style.box.setSelectedItemIndex ((int) look->getStyle(), juce::dontSendNotification);
             align.box.setSelectedItemIndex ((int) look->getAlign(), juce::dontSendNotification);
+            lyrics.box.setSelectedItemIndex (look->showsLyrics() ? 0 : 1, juce::dontSendNotification);
+            swatch.show (juce::Colour (look->getColour()));
+
+            // One part's alone are written.
+            lyrics.box.setEnabled (part.box.getSelectedItemIndex() > 0);
             colour.box.setSelectedItemIndex ((int) look->getTint(), juce::dontSendNotification);
 
             const auto* choice = std::find (std::begin (beatChoices), std::end (beatChoices), look->getBeats());
@@ -159,6 +178,8 @@ public:
 
             return;
         }
+
+        fit.box.setSelectedItemIndex ((int) look->getFit(), juce::dontSendNotification);
 
         // Loop and Speed only mean something to an animation.
         const auto media = cache.get (look->getFile());
@@ -240,7 +261,13 @@ public:
         for (auto* combo : combosAbove())
             comboRow (*combo);
 
-        if (isOverlay())
+        if (content == model::VisualContent::colour)
+        {
+            swatch.setBounds (area.removeFromTop (swatchHeight));
+            area.removeFromTop (6);
+        }
+
+        if (hasPlace())
             knobRow (position, size);
 
         comboRow (effect);
@@ -255,8 +282,9 @@ public:
     int getPreferredHeight (int width) const
     {
         const auto combos = 2 + (int) combosAbove().size() + (int) combosBelow().size();
-        return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (isOverlay() ? 2 : 1)
-                 + (content == model::VisualContent::text ? wordsHeight + 6 : 0);
+        return previewHeight (width) + 10 + combos * (26 + 6) + (84 + 6) * (hasPlace() ? 2 : 1)
+                 + (content == model::VisualContent::text ? wordsHeight + 6 : 0)
+                 + (content == model::VisualContent::colour ? swatchHeight + 6 : 0);
     }
 
 private:
@@ -279,11 +307,58 @@ private:
         }
     };
 
-    static constexpr int wordsHeight = 66;
+    // A plate of the clip's colour, to press for another.
+    class Swatch final : public juce::Button
+    {
+    public:
+        Swatch() : juce::Button ({}) {}
+
+        void show (juce::Colour newColour)
+        {
+            shown = newColour;
+            repaint();
+        }
+
+        void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+        {
+            const auto plate = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (shown);
+            g.fillRoundedRectangle (plate, 4.0f);
+            g.setColour (juce::Colours::white.withAlpha (highlighted || down ? 0.6f : 0.3f));
+            g.drawRoundedRectangle (plate, 4.0f, 1.0f);
+            g.setColour (shown.getPerceivedBrightness() > 0.55f ? juce::Colours::black : juce::Colours::white);
+            g.setFont (uiFont (fonts::normal));
+            g.drawText (TRANS ("Choose a Colour..."), getLocalBounds(), juce::Justification::centred);
+        }
+
+    private:
+        juce::Colour shown;
+    };
+
+    void showColourPicker()
+    {
+        if (! look)
+            return;
+
+        auto picker = std::make_unique<ColourPicker> (juce::Colour (look->getColour()), juce::Colour (look->getColour()));
+
+        // One undo step for the whole picking.
+        picker->onChange = [safe = juce::Component::SafePointer (this), first = true] (juce::Colour chosen) mutable
+        {
+            if (safe != nullptr && safe->onEdit && safe->look)
+                safe->onEdit ([chosen] (model::VisualLook& target, juce::UndoManager* um) { target.setColour (chosen.getARGB(), um); }, std::exchange (first, false));
+        };
+        juce::CallOutBox::launchAsynchronously (std::move (picker), swatch.getScreenBounds(), nullptr);
+    }
+
+    static constexpr int wordsHeight = 66, swatchHeight = forTouch (30, 44);
     static constexpr int beatChoices[] { 0, 2, 4, 8, 16, 32 };   // 0: as suits the frame
 
     // Drawn from the song, not from a file.
     bool isOverlay() const  { return content != model::VisualContent::pictures && content != model::VisualContent::none; }
+
+    // Somewhere in the frame, and not all over it.
+    bool hasPlace() const  { return isOverlay() && content != model::VisualContent::colour; }
 
     // Upright frames get a taller box, or a roll in one is too small to judge.
     int previewHeight (int width) const
@@ -298,10 +373,11 @@ private:
 
         switch (content)
         {
-            case model::VisualContent::pianoRoll:  return { &self.part, &self.beats, &self.colour };
+            case model::VisualContent::pianoRoll:  return { &self.part, &self.lyrics, &self.beats, &self.colour };
             case model::VisualContent::spectrum:   return { &self.style, &self.colour };
             case model::VisualContent::text:       return { &self.align, &self.colour };
-            case model::VisualContent::pictures:
+            case model::VisualContent::pictures:   return { &self.fit };
+            case model::VisualContent::colour:
             case model::VisualContent::none:       break;
         }
 
@@ -318,7 +394,7 @@ private:
     {
         const auto above = combosAbove(), below = combosBelow();
 
-        for (auto* c : { &part, &beats, &style, &align, &colour, &loop, &speed })
+        for (auto* c : { &part, &lyrics, &beats, &style, &align, &colour, &fit, &loop, &speed })
         {
             const bool shows = std::find (above.begin(), above.end(), c) != above.end() || std::find (below.begin(), below.end(), c) != below.end();
             c->label.setVisible (shows);
@@ -327,9 +403,12 @@ private:
 
         for (auto* k : { &position, &size })
         {
-            k->label.setVisible (isOverlay());
-            k->dial.setVisible (isOverlay());
+            k->label.setVisible (hasPlace());
+            k->dial.setVisible (hasPlace());
+            k->value.setVisible (hasPlace() && look);
         }
+
+        swatch.setVisible (content == model::VisualContent::colour);
 
         words.setVisible (content == model::VisualContent::text);
         resized();
@@ -454,7 +533,8 @@ private:
         NEEDS_TRANS ("Auto"), NEEDS_TRANS ("White"), NEEDS_TRANS ("Pink"), NEEDS_TRANS ("Orange"),
         NEEDS_TRANS ("Yellow"), NEEDS_TRANS ("Green"), NEEDS_TRANS ("Cyan"), NEEDS_TRANS ("Violet"),
         NEEDS_TRANS ("Bars"), NEEDS_TRANS ("Mirror"), NEEDS_TRANS ("Line"),
-        NEEDS_TRANS ("Left"), NEEDS_TRANS ("Centre"), NEEDS_TRANS ("Right")
+        NEEDS_TRANS ("Left"), NEEDS_TRANS ("Centre"), NEEDS_TRANS ("Right"),
+        NEEDS_TRANS ("Show"), NEEDS_TRANS ("Hide"), NEEDS_TRANS ("Whole"), NEEDS_TRANS ("Fill the Frame")
     };
 
     visual::MediaCache& cache;
@@ -470,7 +550,8 @@ private:
     bool typing = false;
 
     juce::Rectangle<int> previewBounds;
-    Combo effect, interval, loop, speed, part, beats, style, align, colour;
+    Combo effect, interval, loop, speed, part, beats, style, align, colour, lyrics, fit;
+    Swatch swatch;
     Knob amount, opacity, position, size;
     juce::TextEditor words;
 };

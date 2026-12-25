@@ -142,6 +142,11 @@ namespace
                 case model::VisualContent::pianoRoll:  overlay::drawPianoRoll (g, scene, hit, beat); break;
                 case model::VisualContent::spectrum:   overlay::drawSpectrum (g, scene, hit.look, spectrum); break;
                 case model::VisualContent::text:       overlay::drawText (g, scene, hit.look); break;
+                case model::VisualContent::colour:
+                    // Far over the frame, so that no effect shows an edge.
+                    g.setColour (juce::Colour (hit.look.getColour()));
+                    g.fillRect (juce::Rectangle<float> ((float) scene.size.width, (float) scene.size.height).expanded (4000.0f));
+                    break;
                 case model::VisualContent::pictures:
                 case model::VisualContent::none:       break;
             }
@@ -157,7 +162,8 @@ namespace
                   const model::VisualHit& hit, double beat, double seconds, double hitSeconds, MediaCache& cache)
     {
         const auto& look = hit.look;
-        const auto media = cache.get (look.getFile());
+        const bool fills = look.getFit() == model::VisualLook::Fit::fill;
+        const auto media = cache.get (look.getFile(), fills ? MediaCache::Room::cover : MediaCache::Room::inside);
 
         if (media == nullptr || media->frames.empty())
             return;
@@ -172,9 +178,11 @@ namespace
 
         // Fitted whole into the frame, centred, never enlarged past its own
         // size times the frame's scale: a small sprite stays a sprite. A
-        // flipbook is the exception, drawn small to fill the frame.
+        // flipbook is the exception, drawn small to fill the frame. One that is
+        // to fill it is cut where it is another shape.
         const auto fitted = juce::RectanglePlacement (juce::RectanglePlacement::centred
-                                                      | (media->fillsFrame ? 0 : juce::RectanglePlacement::onlyReduceInSize))
+                                                      | (fills ? juce::RectanglePlacement::fillDestination
+                                                               : media->fillsFrame ? 0 : juce::RectanglePlacement::onlyReduceInSize))
                                 .appliedTo (juce::Rectangle<float> ((float) image.getWidth(), (float) image.getHeight()),
                                             juce::Rectangle<float> ((float) frame.width, (float) frame.height));
 
@@ -348,7 +356,7 @@ void VisualScene::addSongContent (const model::Song& song)
                 parts = model::getVisualParts (song);
 
             // Lyrics are written on a part shown by itself.
-            if (const auto* part = findPart (hit.look.getSourceId()))
+            if (const auto* part = findPart (hit.look.getSourceId()); part != nullptr && hit.look.showsLyrics())
                 for (const auto& note : part->notes)
                     addWords (note.lyric);
         }

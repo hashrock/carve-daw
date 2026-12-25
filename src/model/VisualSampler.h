@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -121,6 +122,22 @@ public:
 
     Align getAlign() const;
     void setAlign (Align, juce::UndoManager*);
+
+    // Whether a roll of one part writes its words over the notes.
+    bool showsLyrics() const  { return state.getProperty (ids::visualLyrics, true); }
+    void setShowsLyrics (bool, juce::UndoManager*);
+
+    // A colour clip's own, as 0xffrrggbb: always opaque, and dark until chosen.
+    static constexpr std::uint32_t defaultColour = 0xff20202a;
+    std::uint32_t getColour() const;
+    void setColour (std::uint32_t argb, juce::UndoManager*);
+
+    // How a picture of another shape sits in the frame: all of it seen, or
+    // the frame filled and what is over cut off.
+    enum class Fit { whole, fill };
+    static juce::StringArray getFitNames();
+    Fit getFit() const;
+    void setFit (Fit, juce::UndoManager*);
 
     juce::ValueTree state;
 };

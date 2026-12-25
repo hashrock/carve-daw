@@ -9,6 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include "ColourPicker.h"
 #include "FingerTaps.h"
 #include "FlipbookToolSizes.h"
 #include "Fonts.h"
@@ -21,35 +22,6 @@
 
 namespace carve::app
 {
-
-// A colour picker for the Flipbook editor's palette and paper, shown in a
-// call-out by the swatch it changes. Reports every change as it is made, so
-// the drawing recolours under the pointer; the editor makes the whole
-// picking one undo step.
-class FlipbookColourPicker final : public juce::Component,
-                                   private juce::ChangeListener
-{
-public:
-    // `original`: the colour the swatch starts as a new flipbook, which the
-    // button under the picker goes back to.
-    FlipbookColourPicker (juce::Colour current, juce::Colour original);
-    ~FlipbookColourPicker() override;
-
-    std::function<void (juce::Colour)> onChange;
-
-    void resized() override;
-
-private:
-    void changeListenerCallback (juce::ChangeBroadcaster*) override;
-
-    juce::ColourSelector selector { juce::ColourSelector::showColourAtTop
-                                    | juce::ColourSelector::editableColour
-                                    | juce::ColourSelector::showColourspace };
-    juce::TextButton resetButton;
-    juce::Colour original;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FlipbookColourPicker)
-};
 
 //==============================================================================
 // The brush's sizes, each a dot as big as the others are to it and its

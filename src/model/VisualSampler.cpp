@@ -19,6 +19,7 @@ namespace
     const char* const tintKeys[]     = { "auto", "white", "pink", "orange", "yellow", "green", "cyan", "violet" };
     const char* const styleKeys[]    = { "bars", "mirror", "line" };
     const char* const alignKeys[]    = { "left", "centre", "right" };
+    const char* const fitKeys[]      = { "whole", "fill" };
 
     template <typename Enum, size_t n>
     Enum fromKey (const juce::var& stored, const char* const (&keys)[n], Enum fallback)
@@ -79,6 +80,7 @@ juce::StringArray VisualLook::getRateNames()      { return { "1/16", "1/8", "1/4
 juce::StringArray VisualLook::getTintNames()      { return { "Auto", "White", "Pink", "Orange", "Yellow", "Green", "Cyan", "Violet" }; }
 juce::StringArray VisualLook::getStyleNames()     { return { "Bars", "Mirror", "Line" }; }
 juce::StringArray VisualLook::getAlignNames()     { return { "Left", "Centre", "Right" }; }
+juce::StringArray VisualLook::getFitNames()       { return { "Whole", "Fill the Frame" }; }
 
 VisualLook::Effect VisualLook::getEffect() const
 {
@@ -141,6 +143,7 @@ VisualLook::Place VisualLook::defaultPlaceOf (VisualContent content, Song::Video
         case VisualContent::spectrum:   return upright ? Place { 0.74f, 0.1f } : Place { 0.86f, 0.18f };
         case VisualContent::text:       return upright ? Place { 0.2f, 0.06f } : Place { 0.14f, 0.1f };
         case VisualContent::none:
+        case VisualContent::colour:
         case VisualContent::pictures:   break;
     }
 
@@ -167,6 +170,28 @@ void VisualLook::setStyle (Style s, juce::UndoManager* um)  { storeKey (state, i
 
 VisualLook::Align VisualLook::getAlign() const  { return fromKey (state[ids::visualAlign], alignKeys, Align::centre); }
 void VisualLook::setAlign (Align a, juce::UndoManager* um)  { storeKey (state, ids::visualAlign, a, Align::centre, alignKeys, um); }
+
+VisualLook::Fit VisualLook::getFit() const      { return fromKey (state[ids::visualFit], fitKeys, Fit::whole); }
+void VisualLook::setFit (Fit f, juce::UndoManager* um)      { storeKey (state, ids::visualFit, f, Fit::whole, fitKeys, um); }
+
+void VisualLook::setShowsLyrics (bool shows, juce::UndoManager* um)
+{
+    if (shows)
+        state.removeProperty (ids::visualLyrics, um);
+    else
+        state.setProperty (ids::visualLyrics, false, um);
+}
+
+std::uint32_t VisualLook::getColour() const
+{
+    const auto stored = state[ids::visualColour].toString();
+    return stored.isEmpty() ? defaultColour : (std::uint32_t) stored.getHexValue32() | 0xff000000u;
+}
+
+void VisualLook::setColour (std::uint32_t argb, juce::UndoManager* um)
+{
+    state.setProperty (ids::visualColour, juce::String::toHexString ((juce::int64) (argb | 0xff000000u)), um);
+}
 
 void VisualLook::setSourceId (const juce::String& id, juce::UndoManager* um)
 {

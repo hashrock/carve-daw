@@ -18,7 +18,7 @@ bool MediaCache::isSupported (const juce::File& file)
     return file.hasFileExtension ("png;jpg;jpeg;gif");
 }
 
-std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, int maxHeight)
+std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, int maxHeight, MediaCache::Room room)
 {
     juce::MemoryBlock data;
 
@@ -65,9 +65,14 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
         if (! image.isValid())
             return nullptr;
 
-        if (image.getWidth() > maxWidth || image.getHeight() > maxHeight)
+        const auto across = (double) maxWidth / image.getWidth(), down = (double) maxHeight / image.getHeight();
+
+        // A strip that covers the frame is still no longer than two of them.
+        const auto scale = room == MediaCache::Room::cover ? std::min (std::max (across, down), 2.0 * std::min (across, down))
+                                                           : std::min (across, down);
+
+        if (scale < 1.0)
         {
-            const auto scale = std::min ((double) maxWidth / image.getWidth(), (double) maxHeight / image.getHeight());
             image = image.rescaled (juce::jmax (1, juce::roundToInt (image.getWidth() * scale)),
                                     juce::jmax (1, juce::roundToInt (image.getHeight() * scale)),
                                     juce::Graphics::mediumResamplingQuality);
@@ -79,13 +84,13 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
     return media;
 }
 
-std::shared_ptr<const Media> MediaCache::get (const juce::File& file)
+std::shared_ptr<const Media> MediaCache::get (const juce::File& file, Room room)
 {
     if (file == juce::File())
         return nullptr;
 
     const auto modified = file.getLastModificationTime();
-    const auto key = file.getFullPathName();
+    const std::pair key (file.getFullPathName(), room);
 
     {
         const juce::ScopedLock sl (lock);
@@ -98,7 +103,7 @@ std::shared_ptr<const Media> MediaCache::get (const juce::File& file)
     // thread should not hold up the Video window (or the other way round)
     // for a file the other does not need. Two decoding the same file at once
     // is harmless; the second one in wins.
-    auto media = decodeMedia (file, maxWidth, maxHeight);
+    auto media = decodeMedia (file, maxWidth, maxHeight, room);
 
     const juce::ScopedLock sl (lock);
     entries[key] = { modified, media };
@@ -114,7 +119,8 @@ MediaCache& getSharedMediaCache()
 void MediaCache::invalidate (const juce::File& file)
 {
     const juce::ScopedLock sl (lock);
-    entries.erase (file.getFullPathName());
+    entries.erase ({ file.getFullPathName(), Room::inside });
+    entries.erase ({ file.getFullPathName(), Room::cover });
 }
 
 void MediaCache::retainOnly (const std::vector<juce::File>& files)
@@ -124,7 +130,7 @@ void MediaCache::retainOnly (const std::vector<juce::File>& files)
     for (auto it = entries.begin(); it != entries.end();)
     {
         const bool used = std::any_of (files.begin(), files.end(),
-                                       [&] (const juce::File& f) { return f.getFullPathName() == it->first; });
+                                       [&] (const juce::File& f) { return f.getFullPathName() == it->first.first; });
         it = used ? std::next (it) : entries.erase (it);
     }
 }

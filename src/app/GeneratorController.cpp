@@ -94,6 +94,7 @@ constexpr GeneratorChoice generatorChoices[]
     { 22, NEEDS_TRANS ("Visual"),       "Piano Roll",     NEEDS_TRANS ("the song's notes going by"), model::Generator::visualPianoRollType, "Piano Roll", false },
     { 23, NEEDS_TRANS ("Visual"),       "Spectrum",       NEEDS_TRANS ("the mix, as bars or a line"), model::Generator::visualSpectrumType, "Spectrum",   false },
     { 24, NEEDS_TRANS ("Visual"),       "Text",           NEEDS_TRANS ("words over the picture"), model::Generator::visualTextType, "Text",       false },
+    { 25, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Solid Colour"), NEEDS_TRANS ("a plain background"), model::Generator::visualColourType, "Colour", false },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
@@ -382,13 +383,16 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
     if (generator.isVisual() && ! generator.showsPictures())
     {
         // In front of the pictures, which it is there to be seen over: a new
-        // row goes in at the bottom, behind them all.
-        const auto generators = song.getGenerators();
-        const auto topmost = std::find_if (generators.begin(), generators.end(),
-                                           [] (const model::Generator& g) { return g.isVisual(); });
-        song.moveGenerator (generator, (int) std::distance (generators.begin(), topmost), &undoManager);
+        // row goes in at the bottom, behind them all -- where a colour stays.
+        if (generator.getVisualContent() != model::VisualContent::colour)
+        {
+            const auto generators = song.getGenerators();
+            const auto topmost = std::find_if (generators.begin(), generators.end(),
+                                               [] (const model::Generator& g) { return g.isVisual(); });
+            song.moveGenerator (generator, (int) std::distance (generators.begin(), topmost), &undoManager);
+        }
 
-        // The notes and the spectrum all the way through; words, a bar.
+        // All the way through; words, a bar.
         if (generator.getVisualContent() == model::VisualContent::text)
         {
             const auto slot = model::findPictureSlot (song, generator, getPlayheadBeat ? getPlayheadBeat() : 0.0);

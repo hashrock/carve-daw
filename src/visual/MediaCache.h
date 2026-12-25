@@ -2,6 +2,7 @@
 
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <juce_graphics/juce_graphics.h>
@@ -37,8 +38,12 @@ public:
     // Either way up: a picture made for a short video is 1280 tall.
     static constexpr int maxWidth = 1280, maxHeight = 1280;
 
+    // What a still is shrunk to: small enough to be seen whole in the frame,
+    // or only so far that it still covers one, either way up.
+    enum class Room { inside, cover };
+
     // Null when the file cannot be read as a picture.
-    std::shared_ptr<const Media> get (const juce::File&);
+    std::shared_ptr<const Media> get (const juce::File&, Room = Room::inside);
 
     // Drops whatever no song refers to any more: called with the files the
     // current song's pads use.
@@ -61,10 +66,10 @@ private:
     };
 
     juce::CriticalSection lock;
-    std::map<juce::String, Entry> entries;
+    std::map<std::pair<juce::String, Room>, Entry> entries;
 };
 
-std::shared_ptr<const Media> decodeMedia (const juce::File&, int maxWidth, int maxHeight);
+std::shared_ptr<const Media> decodeMedia (const juce::File&, int maxWidth, int maxHeight, MediaCache::Room = MediaCache::Room::inside);
 
 // The one cache the app shares between its pad thumbnails, previews, the
 // Video window and an export, so a picture is decoded once however many

@@ -60,4 +60,8 @@ struct VisualPart
 // One for every generator that plays patterns, in playlist order.
 std::vector<VisualPart> getVisualParts (const Song&);
 
+// Who sings: the first part that is heard with words to sing. Null in a song
+// where nobody does.
+const VisualPart* findSinger (const std::vector<VisualPart>&);
+
 } // namespace carve::model

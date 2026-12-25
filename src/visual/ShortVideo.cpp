@@ -73,11 +73,8 @@ std::vector<model::VisualPart> getShortVideoParts (const model::Song& song)
 
 juce::String getDefaultShortVideoSource (const std::vector<model::VisualPart>& parts)
 {
-    for (const auto& part : parts)
-        if (part.heard && ! part.lines.empty())
-            return part.generatorId;
-
-    return {};
+    const auto* singer = model::findSinger (parts);
+    return singer != nullptr ? singer->generatorId : juce::String();
 }
 
 double getShortVideoPreviewTime (const VisualScene& scene, double startSeconds)

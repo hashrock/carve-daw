@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "TestDictionary.h"
 #include "model/VisualNotes.h"
 #include "model/VisualSampler.h"
 #include "visual/VisualRenderer.h"
@@ -278,4 +279,52 @@ TEST_CASE ("A clip drawn from the song keeps its look, and stays on a row of its
     auto words = f.song.addGenerator ("Words", Generator::visualTextType, nullptr);
     CHECK_FALSE (clip.fitsOn (pictures));
     CHECK (clip.fitsOn (words));
+}
+
+TEST_CASE ("A colour clip is the whole frame behind the rest, whatever its effect does", "[visual][overlay]")
+{
+    Fixture f;
+    auto look = f.overlay (Generator::visualColourType);
+    CHECK (look.getColour() == VisualLook::defaultColour);
+    look.setEffect (GENERATE (VisualLook::Effect::none, VisualLook::Effect::spin, VisualLook::Effect::shake, VisualLook::Effect::zoom), nullptr);
+    look.setAmount (1.0f, nullptr);
+    look.setColour (juce::Colours::teal.withAlpha (0.2f).getARGB(), nullptr);
+
+    const auto again = Song::fromXml (f.song.toXmlString());
+    REQUIRE (again);
+    CHECK (VisualLook (again->getPlaylist().getVisualClips().front().state).getColour() == juce::Colours::teal.getARGB());
+    CHECK (marked (f.frame (0.1, juce::Colours::white), juce::Colours::teal) == 0);
+}
+
+TEST_CASE ("A roll of one part can go without its words", "[visual][overlay]")
+{
+    Fixture f;
+    f.tune.getNotes().front().setLyric ("la", nullptr);
+    auto look = f.overlay (Generator::visualPianoRollType);
+    look.setSourceId (f.lead.getId(), nullptr);
+
+    const auto with = marked (f.frame (2.1, juce::Colours::darkblue), juce::Colours::darkblue);
+    look.setShowsLyrics (false, nullptr);
+    CHECK (visual::VisualScene::build (f.song, nullptr).words.empty());
+    CHECK (marked (f.frame (2.1, juce::Colours::darkblue), juce::Colours::darkblue) < with);
+    look.setShowsLyrics (true, nullptr);
+    CHECK_FALSE (look.state.hasProperty (ids::visualLyrics));
+}
+
+TEST_CASE ("Whoever has words to sing is found, sampled or modelled", "[visual][overlay]")
+{
+    carve::tests::useTestDictionary();
+    Fixture f;
+    CHECK (findSinger (getVisualParts (f.song)) == nullptr);
+
+    const auto [type, lyric] = GENERATE (std::pair { Generator::utauType, "la" }, std::pair { Generator::vocalModelType, "la" },
+                                         std::pair { Generator::vocalModelEnType, "star" });
+    auto singer = f.song.addGenerator ("Voice", type, nullptr);
+    auto verse = singer.addPattern ("Verse", 4.0, nullptr);
+    verse.addNote (0.0, 1.0, 64, 100, nullptr).setLyric (lyric, nullptr);
+    f.song.getPlaylist().addClip (singer, verse, 4.0, nullptr);
+
+    const auto parts = getVisualParts (f.song);
+    REQUIRE (findSinger (parts) != nullptr);
+    CHECK (findSinger (parts)->generatorId == singer.getId());
 }
