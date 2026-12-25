@@ -14,6 +14,7 @@ namespace carve::visual::overlay
 namespace
 {
     using Look = model::VisualLook;
+    static_assert (Look::defaultWeight == usualTextWeight);
 
     const juce::Colour pink { 0xffff7eb6 }, orange { 0xffffa066 }, yellow { 0xffffd866 }, green { 0xff8ee89a },
                        cyan { 0xff6fdcf2 }, violet { 0xffb79bff };

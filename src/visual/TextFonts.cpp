@@ -127,7 +127,7 @@ std::vector<TextStyle> getTextStyles (const juce::String& name)
 
 juce::String chooseTextStyle (const juce::StringArray& styles, int weight)
 {
-    if (weight != model::VisualLook::defaultWeight)
+    if (weight != usualTextWeight)
     {
         const auto weighed = weighTextStyles (styles);
 
@@ -166,7 +166,7 @@ juce::Font makeTextFont (const juce::String& name, int weight, float height)
     if (hasTextFont (name))
         return juce::Font (juce::FontOptions (name, chooseTextStyle (getStyleNames (name), weight), height));
 
-    const bool isBold = usualStyles()[(size_t) nearestStyle (usualStyles(), weight)].weight == 700;
+    const bool isBold = usualStyles()[(size_t) nearestStyle (usualStyles(), weight)].weight == usualTextWeight;
     return juce::Font (juce::FontOptions (height, isBold ? juce::Font::bold : juce::Font::plain));
 }
 
