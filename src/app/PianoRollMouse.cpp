@@ -203,6 +203,13 @@ void PianoRollComponent::fingerErases (const juce::MouseEvent& press)
 
 void PianoRollComponent::fingerHeld (const juce::MouseEvent& press)
 {
+    if (const auto note = noteUnderFinger (press.position))
+    {
+        heldCell = noteBounds (*note);
+        repaint();
+        return;
+    }
+
     const auto start = std::floor (xToBeat (press.position.x) / gridBeats + 1.0e-9) * gridBeats;
     heldCell = { beatToX (start), pitchToY (yToPitch (press.position.y)), (float) (gridBeats * pixelsPerBeat), (float) getRowHeight() };
     repaint();
@@ -219,7 +226,56 @@ void PianoRollComponent::fingerMenu (const juce::MouseEvent& press)
     heldCell = {};
     repaint();
 
-    showGridMenu (pasteBeatAt (press.position.x, {}), juce::Rectangle<int> (1, 1).withPosition (press.getScreenPosition()));
+    const auto area = juce::Rectangle<int> (1, 1).withPosition (press.getScreenPosition());
+
+    if (const auto note = noteUnderFinger (press.position))
+    {
+        // One of several that are selected has the menu of them all.
+        if (! isSelected (note->state))
+            setSelection ({ note->state });
+
+        showNoteMenu (area);
+        return;
+    }
+
+    showGridMenu (pasteBeatAt (press.position.x, {}), area);
+}
+
+void PianoRollComponent::showNoteMenu (juce::Rectangle<int> screenArea)
+{
+    enum { lyricId = 1, copyId, cutId, duplicateId, deleteId };
+
+    juce::PopupMenu menu;
+
+    if (showsLyrics && selectedNotes.size() == 1)
+    {
+        menu.addItem (lyricId, TRANS ("Type a Lyric"));
+        menu.addSeparator();
+    }
+
+    menu.addItem (copyId, TRANS ("Copy"));
+    menu.addItem (cutId, TRANS ("Cut"));
+    menu.addItem (duplicateId, TRANS ("Duplicate"));
+    menu.addSeparator();
+    menu.addItem (deleteId, TRANS ("Delete"));
+
+    showFingerMenu (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                    [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        // An undo may have taken the notes while the menu was up.
+        if (safe == nullptr || safe->selectedNotes.empty())
+            return;
+
+        switch (result)
+        {
+            case lyricId:      safe->beginLyricEdit (model::Note (safe->selectedNotes.front())); break;
+            case copyId:       safe->copySelection(); break;
+            case cutId:        safe->cutSelection(); break;
+            case duplicateId:  safe->duplicateSelection(); break;
+            case deleteId:     safe->deleteSelection(); break;
+            default: break;
+        }
+    });
 }
 
 void PianoRollComponent::showGridMenu (double beat, juce::Rectangle<int> screenArea)

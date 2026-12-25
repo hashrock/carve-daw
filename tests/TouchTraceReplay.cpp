@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <map>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -25,6 +26,7 @@
 #include "app/FaderTaper.h"
 #include "app/LongPress.h"
 #include "app/PlaylistComponent.h"
+#include "app/TouchSettings.h"
 #include "app/TouchUi.h"
 #include "app/VolumeFaderPopup.h"
 
@@ -89,6 +91,16 @@ struct Replay
         viewport.setViewedComponent (nullptr, false);
         window.removeAllChildren();
         juce::MouseEvent::setDoubleClickTimeout (400);
+        app::touchsettings::set ({});
+    }
+
+    // What the trace's user has set, for all of it.
+    static void setUp (const juce::var& state)
+    {
+        using namespace app::touchsettings;
+        const auto drags = state["drags"].toString();
+        set ({ drags == "paint" ? PenDrag::draw : drags == "band" ? PenDrag::range : PenDrag::view,
+               (bool) state["asks"] ? Hold::menu : Hold::deletes });
     }
 
     // Another song, as MainComponent::loadSong hands it over.
@@ -121,6 +133,8 @@ struct Replay
 
         if (finger == 0)
         {
+            staysOnClip = place == "clip" && app::touchsettings::current().penDrag == app::touchsettings::PenDrag::draw && ! clipIsSelected;
+            back = false;
             touch (f.at, true);
             return;
         }
@@ -146,6 +160,15 @@ struct Replay
     void move (int finger)
     {
         auto& f = finger == 0 ? first : second;
+        // A drawing begun on the clip stays within it, where there is no room
+        // for another: what it would do past its end is not the spec's.
+        if (finger == 0 && staysOnClip)
+        {
+            f.at.x += std::exchange (back, ! back) ? -13.0f : 13.0f;
+            touch (f.at, true);
+            return;
+        }
+
         // One bar on for a clip, a notch down for a fader: each too far for
         // a tap (FingerTaps::maxMovement).
         f.at += f.place == "grid" || f.place == "clip" ? juce::Point<float> (barPixels, 0.0f) : juce::Point<float> (0.0f, 13.0f);
@@ -318,12 +341,15 @@ struct Replay
     Finger first, second;
     std::map<int, float> levels[2];
     int lastLevel[2] = { 0, 0 };
+    bool staysOnClip = false, back = false;
+    bool clipIsSelected = false;   // before the step, by the spec
     float barPixels = 56.0f;   // at the zoom it opens at
 };
 
 void replay (const juce::Array<juce::var>& states)
 {
     Replay r;
+    Replay::setUp (states[0]);
 
     for (int i = 1; i < states.size(); ++i)
     {
@@ -331,6 +357,7 @@ void replay (const juce::Array<juce::var>& states)
         const auto action = state["lastAction"]["name"].toString();
         const auto place = state["lastAction"]["place"].toString();
         const auto finger = itfInt (state["lastAction"]["finger"]);
+        r.clipIsSelected = states[i - 1]["selected"].toString() == "clip";
         INFO ("step " << i << " (" << action << " " << finger << " " << place << ")");
 
         if (action == "press")

@@ -25,8 +25,8 @@ writes each trace to tests/traces/<spec>/NN.itf.json:
              tests/TransportTraceReplay.cpp in carve-sync-tests through the
              app's own Transport and CorePlayback, over carve-core: what
              turns beats into seconds, and at which song's tempo.
-  touch      spec/touch.qnt's `touchFixed`, 24 traces of 30 steps and its
-             scenarios. Replayed by tests/TouchTraceReplay.cpp in
+  touch      spec/touch.qnt's `touchFixed`, 36 traces of 30 steps, over every
+             setting of the fingers, and its scenarios. Replayed by tests/TouchTraceReplay.cpp in
              carve-sync-tests: the fingers put on a real playlist in a
              window, with the volume's fader and the long press.
 
@@ -85,6 +85,7 @@ def touch_state(plain):
     kept["held"] = s["held"]["is"]
     kept["phase"] = s["one"]["phase"]
     kept["selected"] = s["sel"]["kind"]
+    kept["drags"], kept["asks"] = s["drags"], s["asks"]
     kept["undoSteps"] = big(len(s["history"]))
     return kept
 
@@ -103,7 +104,7 @@ SPECS = {
     "transport": {"main": "transportFixed", "traces": 24, "steps": 40, "state": transport_state, "tests": True},
     "transport-app": {"spec": "transport", "main": "transportApp", "step": "timeStep", "traces": 24, "steps": 40,
                       "state": transport_app_state, "tests": True},
-    "touch": {"main": "touchFixed", "traces": 24, "steps": 30, "state": touch_state, "tests": True},
+    "touch": {"main": "touchFixed", "init": "initAny", "traces": 36, "steps": 30, "state": touch_state, "tests": True},
 }
 
 
@@ -116,7 +117,8 @@ def generate(quint, name, traces, steps, seed):
 
     with tempfile.TemporaryDirectory() as scratch:
         pattern = str(pathlib.Path(scratch) / "t_{seq}.itf.json")
-        subprocess.run([quint, "run", str(source), f"--main={spec['main']}", f"--step={spec.get('step', 'step')}", "--invariant=holds",
+        subprocess.run([quint, "run", str(source), f"--main={spec['main']}", f"--init={spec.get('init', 'init')}",
+                        f"--step={spec.get('step', 'step')}", "--invariant=holds",
                         f"--max-steps={steps}", f"--max-samples={traces}",
                         f"--n-traces={traces}", f"--seed={seed}", f"--out-itf={pattern}"],
                        check=True, cwd=ROOT, stdout=subprocess.DEVNULL)

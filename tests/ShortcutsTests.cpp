@@ -6,6 +6,7 @@
 
 #include "app/PianoRollComponent.h"
 #include "app/Shortcuts.h"
+#include "app/TouchSettings.h"
 
 using namespace carve;
 using namespace carve::app;
@@ -248,4 +249,28 @@ TEST_CASE ("A double click on empty grid adds a note with the select tool, in on
 
     um.undo();
     CHECK (pattern.getNumNotes() == 0);
+}
+
+TEST_CASE ("What a finger does is kept in the settings file, and a value it does not know is the default", "[shortcuts]")
+{
+    using namespace carve::app::touchsettings;
+    SettingsFile settings;
+    const Settings changed { PenDrag::range, Hold::menu, PencilDrag::draw };
+
+    attachTo (&settings.file);
+    CHECK (current() == Settings());
+    set (changed);
+    attachTo (nullptr);
+    set ({});   // which the file does not hear of
+    attachTo (&settings.file);
+    CHECK (current() == changed);
+
+    settings.file.setValue ("touchPenDrag", "from a newer version");
+    attachTo (&settings.file);
+    CHECK (current() == Settings { PenDrag::view, Hold::menu, PencilDrag::draw });
+
+    // Nothing is kept of the defaults.
+    set ({});
+    CHECK (settings.file.getAllProperties().size() == 0);
+    attachTo (nullptr);
 }
