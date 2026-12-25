@@ -1,5 +1,6 @@
 #pragma once
 
+#include <carve_singing.h>
 #include <juce_core/juce_core.h>
 
 // A UTAU singer's dynamics (model::Pattern::Controller::singDynamics) as the
@@ -26,11 +27,10 @@ inline int toStep (float db)
     return juce::jlimit (0, 127, juce::roundToInt (step));
 }
 
+// carve-core's own (carve-core/src/instruments/utau.rs), which the singer plays by.
 inline float fromStep (int step)
 {
-    step = juce::jlimit (0, 127, step);
-    return step <= restStep ? minDb * (1.0f - (float) step / (float) restStep)
-                            : maxDb * (float) (step - restStep) / (float) (127 - restStep);
+    return carve_sung_dynamics_db (step);
 }
 
 } // namespace carve::voice::sungDynamics

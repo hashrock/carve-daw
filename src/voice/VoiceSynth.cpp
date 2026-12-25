@@ -2,25 +2,21 @@
 
 #include "SungPitch.h"
 
-#include <algorithm>
+#include <limits>
 #include <list>
 #include <mutex>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
-#include <carve_world.h>
+#include <carve_singing.h>
 
 namespace carve::voice
 {
 
 namespace
 {
+    // As far apart as carve-core reads a recording's frames.
     constexpr double framePeriodMs = 5.0;
-
-    // A sung note's range, a little wider than any voice: WORLD's defaults
-    // (71..800 Hz) clip a high soprano's head voice.
-    constexpr double f0FloorHz = 70.0;
-    constexpr double f0CeilHz = 1100.0;
 
     // A reader for a WAV file, or nothing. The stream is checked first:
     // WavAudioFormat reads from whatever it is given, and a file that cannot
@@ -98,75 +94,6 @@ namespace
     }
 
     //==========================================================================
-    // WORLD analysis of one stretch of a recording: the pitch, the spectral
-    // envelope and the aperiodicity, every 5 ms.
-    //
-    // The envelope and the aperiodicity -- all but a sliver of it -- are
-    // floats, a frame to a row of one block each: half the memory of
-    // WORLD's doubles, and what float leaves out is far below hearing (the
-    // synthesised notes differ from the all-double ones by about -150 dB of
-    // the signal, no sample off by more than -127 dBFS on three real banks).
-    // The pitch stays double.
-    //
-    // The rows are carve-core's own (carve_world.h), read where they stand.
-    class Analysis
-    {
-    public:
-        Analysis (const std::vector<double>& x, int fs, bool pitchOnly, juce::String& error)
-        {
-            // Harvest finds the pitch, not DIO: on a short stretch that is all
-            // consonant -- "ng k", "l l", "t w" of an English bank -- DIO calls
-            // the voiced ng, l and w unvoiced, and they were sung as a breath
-            // of noise with a pop where the voice cut in.
-            char reason[256] = {};
-            world.reset (carve_world_analyse (x.data(), (int) x.size(), fs, { f0FloorHz, f0CeilHz, framePeriodMs },
-                                              pitchOnly, reason, (int) sizeof (reason)));
-
-            if (world == nullptr)
-                error = juce::String::fromUTF8 (reason);
-
-            frames = carve_world_frames (world.get());
-        }
-
-        bool isValid() const         { return world != nullptr && frames.num_frames > 0; }
-        int getFftSize() const       { return frames.fft_size; }
-        int getNumBins() const       { return frames.fft_size / 2 + 1; }
-        int getNumFrames() const     { return frames.num_frames; }
-
-        // The pitch of a frame, 0 where the recording is unvoiced.
-        double getF0 (int frame) const                   { return frames.f0[frame]; }
-        const float* spectrumRow (int frame) const       { return frames.spectrum + (size_t) frame * (size_t) getNumBins(); }
-        const float* aperiodicityRow (int frame) const   { return frames.aperiodicity + (size_t) frame * (size_t) getNumBins(); }
-
-        // The middle one of the voiced frames' pitches; 0 if there are none.
-        double getMedianHz() const
-        {
-            std::vector<double> voiced;
-
-            for (int i = 0; i < getNumFrames(); ++i)
-                if (const auto hz = getF0 (i); hz > 0.0)
-                    voiced.push_back (hz);
-
-            if (voiced.empty())
-                return 0.0;
-
-            std::nth_element (voiced.begin(), voiced.begin() + (long) voiced.size() / 2, voiced.end());
-            return voiced[voiced.size() / 2];
-        }
-
-        size_t getBytes() const
-        {
-            return sizeof (Analysis)
-                   + (size_t) getNumFrames() * (sizeof (double) + 2 * (size_t) getNumBins() * sizeof (float));
-        }
-
-    private:
-        struct Free  { void operator() (CarveWorldAnalysis* a) const { carve_world_free (a); } };
-
-        std::unique_ptr<CarveWorldAnalysis, Free> world;
-        CarveWorldFrames frames {};
-    };
-
     // The analyses of the stretches sung most recently. A phrase repeats its
     // syllables, and a pattern is re-sung whole whenever one note of it
     // changes, so most of a re-render is syllables analysed a moment ago.
@@ -186,7 +113,7 @@ namespace
     struct RecentAnalysis
     {
         juce::String key;
-        std::shared_ptr<const Analysis> analysis;
+        std::shared_ptr<const CarveRecording> analysis;
         size_t bytes = 0;
     };
 
@@ -208,7 +135,7 @@ namespace
     }
 
     // Nothing, with the reason in `error`, when WORLD cannot read it.
-    std::shared_ptr<const Analysis> analyseCached (const juce::File& file, double startMs, double endMs,
+    std::shared_ptr<const CarveRecording> analyseCached (const juce::File& file, double startMs, double endMs,
                                                   const std::vector<double>& x, int fs, juce::String& error)
     {
         const auto key = file.getFullPathName() + "|" + juce::String (file.getLastModificationTime().toMilliseconds())
@@ -228,12 +155,17 @@ namespace
             ++recentMisses;
         }
 
-        auto analysis = std::make_shared<const Analysis> (x, fs, false, error);
+        char reason[256] = {};
+        const std::shared_ptr<const CarveRecording> analysis (carve_recording_new (x.data(), (int) x.size(), fs, reason, sizeof (reason)),
+                                                              [] (const CarveRecording* r) { carve_recording_free (const_cast<CarveRecording*> (r)); });
 
-        if (! analysis->isValid())
+        if (analysis == nullptr)
+        {
+            error = juce::String::fromUTF8 (reason);
             return {};
+        }
 
-        const auto bytes = analysis->getBytes();
+        const auto bytes = carve_recording_bytes (analysis.get());
 
         const std::lock_guard<std::mutex> lock (recentMutex);
         recentAnalyses.push_front ({ key, analysis, bytes });
@@ -241,25 +173,6 @@ namespace
         trimRecent();
 
         return analysis;
-    }
-
-    // Row `frame` of an analysis's spectrum or aperiodicity, between frames
-    // read linearly, back in doubles for WORLD.
-    template <typename RowAt>
-    void interpolateRow (const Analysis& analysis, RowAt rowAt, double frame, std::vector<double>& out)
-    {
-        const auto last = analysis.getNumFrames() - 1;
-        const auto i0 = juce::jlimit (0, last, (int) std::floor (frame));
-        const auto i1 = juce::jmin (last, i0 + 1);
-        const auto a = juce::jlimit (0.0, 1.0, frame - (double) i0);
-
-        const auto* r0 = (analysis.*rowAt) (i0);
-        const auto* r1 = (analysis.*rowAt) (i1);
-        const auto bins = (size_t) analysis.getNumBins();
-        out.resize (bins);
-
-        for (size_t b = 0; b < bins; ++b)
-            out[b] = (double) r0[b] * (1.0 - a) + (double) r1[b] * a;
     }
 }
 
@@ -274,7 +187,7 @@ AnalysisCacheStats getAnalysisCacheStats()
     for (const auto& recent : recentAnalyses)
     {
         ++stats.entries;
-        stats.frames += (size_t) recent.analysis->getNumFrames();
+        stats.frames += carve_recording_frames (recent.analysis.get());
         stats.bytes += recent.bytes;
     }
 
@@ -314,8 +227,6 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     const auto shift = juce::jmax (0.0, entry.preutterMs - request.preutterMs / stretch);
     const auto startMs = entry.offsetMs + shift;
     const auto endMs = juce::jmax (startMs + 2.0 * framePeriodMs, cutoffEndMs (entry, fileLengthMs));
-    const auto consonantMs = juce::jmax (0.0, entry.consonantMs - shift);   // in the recording
-    const auto consonantOutMs = consonantMs * stretch;                      // as sung
 
     int fs = 44100;
     double unusedLength = 0.0;
@@ -337,41 +248,12 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         return std::nullopt;
     }
 
-    const auto sourceMs = 1000.0 * (double) x.size() / fs;
-    const auto sourceFrames = analysis->getNumFrames();
-
-    // Output time to source time: the fixed part plays as recorded, and the
-    // rest is stretched to fill the note when the note is longer than the
-    // recording -- never squeezed, so a short note sings the start of the
-    // vowel at its natural speed rather than a sped-up whole one.
-    const auto vowelSourceMs = juce::jmax (framePeriodMs, sourceMs - consonantMs);
-
-    auto sourceTimeFor = [&] (double outMs)
-    {
-        if (outMs <= consonantOutMs)
-            return outMs / stretch;
-
-        const auto vowelOutMs = juce::jmax (framePeriodMs, request.lengthMs - consonantOutMs);
-        const auto into = outMs - consonantOutMs;
-
-        if (vowelOutMs <= vowelSourceMs)
-            return consonantMs + into;
-
-        return consonantMs + into * vowelSourceMs / vowelOutMs;
-    };
-
-    // The pitch the note is sung at: its own, and when it follows straight on
-    // from another, a glide from that one across the note's start, and the
-    // vibrato -- voice::sung, which the piano roll draws the same line by --
-    // and whatever pitch was drawn on top of that.
-    const auto noteStartMs = request.preutterMs - request.anchorMs;
+    constexpr auto none = std::numeric_limits<double>::quiet_NaN();
+    auto midiOf = [] (const std::optional<double>& hz) { return hz && *hz > 0.0 ? std::optional (sung::midiForHz (*hz)) : std::nullopt; };
 
     sung::Shape shape;
     shape.midi = sung::midiForHz (request.targetHz);
-
-    if (request.fromHz && *request.fromHz > 0.0)
-        shape.fromMidi = sung::midiForHz (*request.fromHz);
-
+    shape.fromMidi = midiOf (request.fromHz);
     shape.glideMs = request.portamentoMs;
     shape.vibrato = request.vibrato;
     shape.vibratoHz = request.vibratoRate;
@@ -381,244 +263,40 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     shape.beforeMidi = request.beforeMidi;
     shape.afterMidi = request.afterMidi;
 
-    auto drawnCentsAt = [&] (double outMs)
-    {
-        const auto& cents = request.pitchCents;
+    CarveSungNote note {};
+    note.stretch = stretch;
+    note.consonant_ms = juce::jmax (0.0, entry.consonantMs - shift);
+    note.length_ms = request.lengthMs;
+    note.preutter_ms = request.preutterMs;
+    note.anchor_ms = request.anchorMs;
+    note.fade_in_ms = request.fadeInMs;
+    note.fade_out_ms = request.fadeOutMs;
+    note.gain = (double) request.gain;
+    note.shape = sung::toCore (shape);
+    note.next_midi = midiOf (request.nextHz).value_or (none);
+    note.next_start_ms = request.nextStartMs;
+    note.next_glide_ms = request.nextGlideMs;
+    note.pitch_cents = request.pitchCents.data();
+    note.pitch_count = request.pitchCents.size();
+    note.snap = request.snap;
+    note.gender = request.gender;
+    note.breath = request.breath;
+    note.brightness = request.brightness;
+    note.modulation = request.modulation;
+    note.normalize = request.normalize;
 
-        if (cents.empty() || outMs < 0.0)
-            return 0.0;
-
-        const auto position = outMs / NoteRender::pitchStepMs;
-        const auto i0 = (size_t) position;
-
-        if (i0 + 1 >= cents.size())
-            return i0 < cents.size() ? (double) cents[i0] : 0.0;
-
-        const auto a = position - (double) i0;
-        return cents[i0] * (1.0 - a) + cents[i0 + 1] * a;
-    };
-
-    // From where the next note's glide begins, its line: the line the roll
-    // draws hands over to the next note there too (model::singing).
-    sung::Shape next;
-
-    if (request.nextHz)
-    {
-        next.midi = sung::midiForHz (*request.nextHz);
-        next.fromMidi = shape.midi;
-        next.glideMs = request.nextGlideMs;
-        next.overshoot = request.overshoot;
-        next.beforeMidi = shape.midi;
-        shape.handoverMs = request.nextStartMs - sung::leadMsOf (next);
-    }
-
-    auto targetHzAt = [&] (double outMs)
-    {
-        const auto ms = outMs - noteStartMs;
-        const auto line = request.nextHz && ms >= request.nextStartMs - sung::leadMsOf (next)
-                            ? sung::pitchAt (next, ms - request.nextStartMs)
-                            : sung::pitchAt (shape, ms);
-        return hzForMidiNote (line + drawnCentsAt (outMs) / 100.0);
-    };
-
-    const auto outFrames = juce::jmax (2, (int) std::ceil (request.lengthMs / framePeriodMs) + 1);
-    const auto bins = (size_t) analysis->getNumBins();
-
-    // The voice's colouring, each a no-op at its default.
-    //
-    // Gender warps the frequency axis of the envelope: reading it from a
-    // higher frequency than the one being written moves every formant down,
-    // which is what a longer vocal tract does. +-100 is about a fifth.
-    const auto formantRatio = std::pow (2.0, request.gender / 100.0 * 0.6);
-
-    // Breath scales the aperiodicity -- the share of each band that is noise
-    // rather than voice -- from a quarter to four times as recorded.
-    const auto breathFactor = std::pow (2.0, (request.breath - 50.0) / 25.0);
-
-    // Brightness tilts the envelope about 1 kHz, up to 6 dB an octave.
-    const auto tiltDbPerOctave = request.brightness / 100.0 * 6.0;
-
-    // Modulation keeps that share of the recording's own pitch movement
-    // around its median, on top of the note's pitch.
-    const auto modulation = juce::jlimit (0.0, 1.0, request.modulation / 100.0);
-    const auto sourceMedianHz = modulation > 0.0 ? analysis->getMedianHz() : 0.0;
-
-    const bool warps = std::abs (formantRatio - 1.0) > 1.0e-9;
-    const bool tilts = std::abs (tiltDbPerOctave) > 1.0e-9;
-    const bool breathes = std::abs (breathFactor - 1.0) > 1.0e-9;
-    std::vector<double> tilt;
-
-    if (tilts)
-    {
-        tilt.resize (bins, 1.0);
-
-        for (size_t b = 1; b < bins; ++b)
-        {
-            const auto hz = juce::jmax (100.0, (double) b * fs / analysis->getFftSize());
-            tilt[b] = std::pow (10.0, tiltDbPerOctave * std::log2 (hz / 1000.0) / 10.0);   // a power spectrum
-        }
-
-        tilt[0] = tilt[1];
-    }
-
-    // The envelope read at `ratio` times each bin's frequency, linearly.
-    auto warp = [bins, formantRatio] (std::vector<double>& row, bool isAperiodicity)
-    {
-        const auto source = row;
-
-        for (size_t b = 0; b < bins; ++b)
-        {
-            const auto at = (double) b * formantRatio;
-            const auto i0 = (size_t) at;
-
-            if (i0 + 1 >= bins)
-                row[b] = isAperiodicity ? source[bins - 1] : source[bins - 1] * 1.0e-3;   // above the top: almost nothing
-            else
-                row[b] = source[i0] + (source[i0 + 1] - source[i0]) * (at - (double) i0);
-        }
-    };
-
-    std::vector<double> f0 ((size_t) outFrames, 0.0);
-    std::vector<double> spectrum, aperiodicity, sp, ap;   // the rows end to end, and the one being made
-    spectrum.reserve ((size_t) outFrames * bins);
-    aperiodicity.reserve ((size_t) outFrames * bins);
-
-    for (int k = 0; k < outFrames; ++k)
-    {
-        const auto outMs = k * framePeriodMs;
-        const auto sourceFrame = juce::jlimit (0.0, (double) (sourceFrames - 1), sourceTimeFor (outMs) / framePeriodMs);
-
-        interpolateRow (*analysis, &Analysis::spectrumRow, sourceFrame, sp);
-        interpolateRow (*analysis, &Analysis::aperiodicityRow, sourceFrame, ap);
-
-        if (warps)
-        {
-            warp (sp, false);
-            warp (ap, true);
-        }
-
-        if (tilts)
-            for (size_t b = 0; b < bins; ++b)
-                sp[b] *= tilt[b];
-
-        if (breathes)
-            for (size_t b = 0; b < bins; ++b)
-                ap[b] = juce::jlimit (0.001, 0.999999, ap[b] * breathFactor);
-
-        // Voicing follows the recording: a consonant stays unvoiced, and
-        // only what was sung with pitch is given the note's.
-        const auto nearest = juce::jlimit (0, sourceFrames - 1, (int) std::lround (sourceFrame));
-        const auto sourceHz = analysis->getF0 (nearest);
-        auto hz = sourceHz > 0.0 ? targetHzAt (outMs) : 0.0;
-
-        if (hz > 0.0 && sourceMedianHz > 0.0)
-            hz *= std::pow (sourceHz / sourceMedianHz, modulation);
-
-        if (hz > 0.0 && request.snap > 0.0)
-            hz = hzForMidiNote (sung::snapped (sung::midiForHz (hz), request.snap));
-
-        f0[(size_t) k] = hz;
-        spectrum.insert (spectrum.end(), sp.begin(), sp.end());
-        aperiodicity.insert (aperiodicity.end(), ap.begin(), ap.end());
-    }
-
-    const auto outSamples = juce::jmax (1, (int) std::floor ((outFrames - 1) * framePeriodMs * 0.001 * fs) + 1);
-    std::vector<double> y ((size_t) outSamples, 0.0);
+    RenderedNote rendered;
+    rendered.sampleRate = fs;
+    rendered.audio.setSize (1, carve_sung_note_samples (request.lengthMs, fs));
 
     char reason[256] = {};
 
-    if (! carve_world_synthesise (f0.data(), spectrum.data(), aperiodicity.data(), outFrames, analysis->getFftSize(),
-                                  framePeriodMs, fs, y.data(), outSamples, reason, (int) sizeof (reason)))
+    if (! carve_sing_note (analysis.get(), &note, rendered.audio.getWritePointer (0), rendered.audio.getNumSamples(),
+                           reason, sizeof (reason)))
     {
         error = "Cannot sing " + entry.file.getFileName() + ": " + juce::String::fromUTF8 (reason);
         return std::nullopt;
     }
-
-    RenderedNote rendered;
-    rendered.sampleRate = fs;
-
-    const auto wanted = juce::jmax (1, (int) std::llround (request.lengthMs * 0.001 * fs));
-    rendered.audio.setSize (1, wanted);
-    rendered.audio.clear();
-
-    auto* out = rendered.audio.getWritePointer (0);
-    const auto copied = juce::jmin (wanted, outSamples);
-
-    // Its level evened out: a recording made a little quiet or loud is
-    // moved most of the way to the rest. A step that is nearly all consonant
-    // ("ng k") has little to bring up, and is brought up no further than a
-    // limit, so it is not made a vowel's equal.
-    auto headGain = (double) request.gain, ownGain = (double) request.gain;
-    int rampFrom = 0, rampTo = 0;   // where the one gives way to the other
-
-    if (request.normalize > 0.0)
-    {
-        // How loud it is: the level of its loudest 50 ms, which is how loud
-        // it sounds -- a peak is a click or a plosive as often as a vowel.
-        const auto length = juce::jmin (outSamples, wanted);
-        const auto window = juce::jmax (1, juce::jmin (length, (int) std::llround (0.05 * fs)));
-
-        auto loudestFrom = [&] (int from)
-        {
-            double sum = 0.0, loudest = 0.0;
-
-            for (int i = from; i < length; ++i)
-            {
-                sum += y[(size_t) i] * y[(size_t) i];
-
-                if (i >= from + window)
-                    sum -= y[(size_t) (i - window)] * y[(size_t) (i - window)];
-
-                if (i >= from + window - 1)
-                    loudest = juce::jmax (loudest, sum / window);
-            }
-
-            return std::sqrt (juce::jmax (0.0, loudest));
-        };
-
-        auto gainFor = [&] (double level)
-        {
-            if (level <= 1.0e-6)
-                return 1.0;
-
-            const auto byDb = (NoteRender::normalizeTargetDb - juce::Decibels::gainToDecibels (level)) * request.normalize / 100.0;
-            return (double) juce::Decibels::decibelsToGain (juce::jlimit (-NoteRender::normalizeMaxCutDb, NoteRender::normalizeMaxBoostDb, byDb));
-        };
-
-        // The note's own sound, from its preutterance point on, is leveled
-        // by itself; what comes before -- in a VCV recording ("o う") the
-        // vowel before, often far louder than its own -- by the whole, as
-        // it was. Leveled all by the whole, a quiet own vowel stayed quiet
-        // and the next recording, its own vowel leveled, came in 15 dB up:
-        // a crescendo across the join. Leveled all by its own, the vowel
-        // before was boosted as much, a burst. The two gains meet over the
-        // 40 ms before the point, where the recording turns to its own vowel.
-        // Too little after the point to measure (a step that ends there):
-        // the whole of it throughout.
-        const auto ownFrom = juce::jlimit (0, length, (int) std::llround (request.preutterMs * 0.001 * fs));
-        headGain *= gainFor (loudestFrom (0));
-        ownGain = length - ownFrom >= window ? (double) request.gain * gainFor (loudestFrom (ownFrom)) : headGain;
-        rampTo = ownFrom;
-        rampFrom = juce::jmax (0, ownFrom - (int) std::llround (0.04 * fs));
-    }
-
-    for (int i = 0; i < copied; ++i)
-    {
-        const auto a = i >= rampTo ? 1.0 : i < rampFrom ? 0.0 : (double) (i - rampFrom) / (double) juce::jmax (1, rampTo - rampFrom);
-        out[i] = (float) (y[(size_t) i] * (headGain + (ownGain - headGain) * a));
-    }
-
-    // The crossfades with the notes either side: in over this one's overlap,
-    // out under the next one's. Equal-gain: the two sides are the same voice
-    // and largely in phase, so equal power would bulge in the middle.
-    const auto fadeIn = juce::jmin (wanted, (int) std::llround (request.fadeInMs * 0.001 * fs));
-    const auto fadeOut = juce::jmin (wanted, (int) std::llround (request.fadeOutMs * 0.001 * fs));
-
-    for (int i = 0; i < fadeIn; ++i)
-        out[i] *= (float) i / (float) fadeIn;
-
-    for (int i = 0; i < fadeOut; ++i)
-        out[wanted - 1 - i] *= (float) i / (float) fadeOut;
 
     return rendered;
 }
@@ -649,8 +327,7 @@ std::optional<RawSample> readRawSample (const OtoEntry& entry, juce::String& err
         sample.audio.setSample (0, (int) i, (float) x[i]);
 
     // Too short to find a pitch in is no error here: it plays as it is.
-    juce::String unpitched;
-    sample.hz = Analysis (x, fs, true, unpitched).getMedianHz();
+    sample.hz = carve_median_pitch (x.data(), (int) x.size(), fs);
 
     return sample;
 }

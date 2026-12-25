@@ -2,3 +2,5 @@
 //! how it is laid out and sung.
 
 pub mod english;
+pub mod pitch;
+pub mod utau;
