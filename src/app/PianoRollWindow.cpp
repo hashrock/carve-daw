@@ -1540,10 +1540,8 @@ void PianoRollContent::layOutZoomCorner()
 }
 
 // Two rows from one margin to the other, with one gap between any two things
-// that are not joined: the pattern takes what is left of the first, whose name
-// is the one thing here to read, and the grid closes the second. On the
-// narrowest phones the tools leave the grid no room there, and it changes
-// places with the lane's button.
+// that are not joined: the pattern takes what the grid leaves it, and the lane's
+// button closes the second row under the grid's.
 void PianoRollContent::layOutToolbarForPhone()
 {
     toolbarSeparators.clear();
@@ -1556,34 +1554,17 @@ void PianoRollContent::layOutToolbarForPhone()
     };
 
     auto first = rowArea (0);
-    auto tools = rowArea (toolbarRows - 1);
-
-    int toolsWidth = 0;
-
-    for (auto* button : std::initializer_list<juce::Component*> { &drawToolButton, &selectToolButton, &pitchToolButton })
-        toolsWidth += button->isVisible() ? iconToolWidth : 0;
-
-    for (auto* button : std::initializer_list<juce::Component*> { &latchedKeys.erase, &pasteButton })
-        toolsWidth += button->isVisible() ? PhoneLayout::gap + iconToolWidth : 0;
-
-    constexpr int gridWidth = 74;
-    const bool gridByTools = toolbarLead != nullptr
-                          && toolsWidth + PhoneLayout::gap + gridWidth + iconToolWidth <= tools.getWidth();
 
     if (toolbarLead != nullptr)
     {
-        auto& gridRow = gridByTools ? tools : first;
-        snapButton.setBounds (gridRow.removeFromRight (iconToolWidth));
-        gridBox.setBounds (gridRow.removeFromRight (gridWidth));
-    }
-
-    laneButton.setBounds ((gridByTools ? first : tools).removeFromRight (iconToolWidth));
-
-    if (toolbarLead != nullptr)
-    {
+        snapButton.setBounds (first.removeFromRight (iconToolWidth));
+        gridBox.setBounds (first.removeFromRight (74));
         first.removeFromRight (PhoneLayout::gap);
         toolbarLead->setBounds (first);
     }
+
+    auto tools = rowArea (toolbarRows - 1);
+    laneButton.setBounds (tools.removeFromRight (iconToolWidth));
 
     for (auto* button : std::initializer_list<juce::Component*> { &drawToolButton, &selectToolButton, &pitchToolButton })
         if (button->isVisible())
