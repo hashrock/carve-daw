@@ -1886,6 +1886,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The export dialog in less room than it asks for, and the opening tempo.
         tests/ExportDialogTests.cpp
         tests/OpeningTempoTests.cpp
+        tests/VisualClipPanelTests.cpp
         src/app/MissingMediaWindow.cpp
         src/app/ExportComponent.cpp
         src/app/PortraitSettings.cpp

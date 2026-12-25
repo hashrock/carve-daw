@@ -162,10 +162,7 @@ public:
             c->box.setEnabled (has);
 
         for (auto* k : { &amount, &opacity, &position, &size, &across, &figure })
-        {
             k->dial.setEnabled (has);
-            k->value.setVisible (has);
-        }
 
         if (! has)
             return;
@@ -498,8 +495,13 @@ private:
         {
             k.label.setVisible (shows);
             k.dial.setVisible (shows);
-            k.value.setVisible (shows && look);
+            k.value.setVisible (shows && look.has_value());
         };
+
+        // The only place that shows a knob's value: shown for all of them, those
+        // of a kind selected before were drawn over the ones there now.
+        for (auto* k : { &amount, &opacity })
+            show (*k, true);
 
         for (auto* k : { &position, &size })
             show (*k, hasPlace() && ! isPortrait);
