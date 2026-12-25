@@ -166,23 +166,34 @@ public:
         }
     }
 
+    // What one finger does on the piano roll's grid and the playlist's rows
+    // (FingerEdit.h), in the same words for both; what a double tap does is
+    // each one's own. `drawing`: the switch for drawing along a drag is on.
+    static std::vector<Entry> fingerEntries (bool drawing)
+    {
+        std::vector<Entry> all;
+        all.push_back ({ "tap", "add or select" });
+        all.push_back ({ "drag selected", "move" });
+        all.push_back (drawing ? Entry { "drag", "keep drawing" } : Entry { "drag", "move the view" });
+        all.push_back ({ "long press", "open its menu" });
+        all.push_back ({ "long press and drag", "select a range" });
+        all.push_back ({ "two-finger tap", "undo" });
+        return all;
+    }
+
 private:
     // The entries are written for a mouse and a keyboard. On a touch screen
     // a click is a tap and a drag is still a drag, and those are reworded;
     // a right click is a long press; anything that needs a key has no gesture
     // to stand in for it yet, and a bar that advertised it would be wrong.
+    // The playlist's rows and the piano roll's grid, where a finger's gestures
+    // are its own, list those instead (fingerEntries).
     static std::vector<Entry> forTouch (std::vector<Entry> all)
     {
         std::vector<Entry> kept;
 
         for (auto& entry : all)
         {
-            // The erase gesture is the latched eraser on a touch screen
-            // (SelectionModifiers.h), and a long press takes the item under
-            // the finger, so the right-drag that erases is a long press here.
-            if (entry.keys.equalsIgnoreCase ("right-drag") && entry.action == "erase")
-                entry.keys = "long press";
-
             const auto keys = entry.keys.toLowerCase();
             // A right click is a long press (see LongPress.h), but only the
             // click: a right-button drag has nothing to stand in for it.

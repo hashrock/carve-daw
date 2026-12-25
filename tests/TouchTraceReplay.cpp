@@ -73,9 +73,10 @@ struct Replay
 
         playlist.getTwoFingerScroll().identify = [] (const juce::MouseEvent& e)
         {
-            return std::optional (app::TwoFingerScroll::Finger { juce::roundToInt (e.orientation), true });
+            return std::optional (app::TwoFingerScroll::Finger { juce::roundToInt (e.orientation), app::TwoFingerScroll::Kind::finger });
         };
         playlist.getTwoFingerScroll().onPinch = nullptr;   // the zoom is not the spec's either
+        playlist.showFingerMenu = [] (const auto&, const auto&, auto) {};
         playlist.onUndo = [this] { undo.undo(); };
         longPress.anotherFingerIsDown = [this] { return second.isDown; };
         juce::Desktop::getInstance().addGlobalMouseListener (&longPress);
@@ -182,7 +183,8 @@ struct Replay
 
     void compare (const juce::var& state)
     {
-        // Two fingers scroll, and where to is not the spec's.
+        // Fingers scroll, and where to is not the spec's, nor how long for.
+        playlist.getTwoFingerScroll().stopView();
         viewport.setViewPosition (0, 0);
 
         const auto& doc = state["doc"];
@@ -356,12 +358,12 @@ void replay (const juce::Array<juce::var>& states)
         r.compare (state);
     }
 
-    // A press nothing is timed on stays that, however long it is held: no
+    // A press nothing is timed on (nor by OneFinger, `pressed`) stays that, however long it is held: no
     // ring over the window, and no right click where one would do something.
     const auto& last = states.getReference (states.size() - 1);
 
     if ((bool) at (last["down"], 0) && last["timing"].toString().isEmpty() && ! (bool) last["held"]
-        && (r.first.place == "grid" || r.first.place == "clip"))
+        && last["phase"].toString() != "pressed" && (r.first.place == "grid" || r.first.place == "clip"))
     {
         INFO ("held after the last step");
         const auto shown = r.window.getNumChildComponents();

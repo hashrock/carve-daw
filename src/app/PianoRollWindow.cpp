@@ -870,7 +870,8 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         updateShortcutBar();   // the override key only means something while snap is on
     };
 
-    drawToolButton.setTooltip (TRANS ("Draw (<drawTool>): click empty grid to add a note"));
+    drawToolButton.setTooltip (isTouchUi ? TRANS ("Keep drawing: drag to put a note in every cell on the way")
+                                         : TRANS ("Draw (<drawTool>): click empty grid to add a note"));
     selectToolButton.setTooltip (TRANS ("Select (<selectTool>): rubber-band notes, then move or delete them"));
     pitchToolButton.setTooltip (TRANS ("Pitch (<pitchTool>): draw the line the singer sings over the notes; "
                                        "right-drag puts it back to the singer's own"));
@@ -896,14 +897,22 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         b->setWantsKeyboardFocus (false);
     }
 
-    drawToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-    selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    if (! isTouchUi)
+    {
+        drawToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+        selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    }
 
     // The touch build's eraser, beside the tools.
     latchedKeys.addTo (*this);
     latchedKeys.onChanged = [this] (juce::ModifierKeys mods)
     {
         pianoRoll.setTouchModifiers (mods);
+
+        // One of the two at a time: a drag cannot do both.
+        if (mods.isAltDown())
+            pianoRoll.setDrawsAlongDrags (false);
+
         pianoRoll.grabKeyboardFocus();
     };
 
@@ -912,10 +921,28 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     rowsShorterButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     rowsTallerButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    drawToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::draw); };
+    drawToolButton.onClick = [this]
+    {
+        if (! isTouchUi)
+        {
+            pianoRoll.setTool (PianoRollComponent::Tool::draw);
+            return;
+        }
+
+        pianoRoll.setDrawsAlongDrags (! pianoRoll.drawsAlongDrags());
+    };
     selectToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::select); };
-    pitchToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::pitch); };
-    pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    pitchToolButton.onClick = [this]
+    {
+        // A switch on a touch screen, as the others there are.
+        const bool letsGo = isTouchUi && pianoRoll.getTool() == PianoRollComponent::Tool::pitch;
+        pianoRoll.setTool (letsGo ? PianoRollComponent::Tool::draw : PianoRollComponent::Tool::pitch);
+    };
+
+    if (! isTouchUi)
+        pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+
+    pianoRoll.onFingerNews = [this] (const juce::String& news) { showHint (news); };
     addChildComponent (pitchToolButton);
 
     laneButton.setClickingTogglesState (true);
@@ -1086,6 +1113,9 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
              &snapButton, &quantiseButton, &ruler, &viewport, &velocityLane, &shortcutBar })
         addAndMakeVisible (c);
 
+    // A finger selects without a tool for it (FingerEdit.h).
+    selectToolButton.setVisible (! isTouchUi);
+
     addChildComponent (phonemeBand);   // a UTAU singer's and the modelled English one's: setPhonemeBank, setModelledPhonemes
 
     // Zoom is a corner of the roll rather than a place in the toolbar:
@@ -1106,10 +1136,8 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         addChildComponent (*noteBar);
 
         // The paste half of the bar's copy: the notes go on the playhead,
-        // which a tap on the ruler puts anywhere. A toolbar button rather
-        // than a long press on empty grid: a press there has already drawn a
-        // note by the time it is long, and the long press's right click then
-        // deletes it again.
+        // which a tap on the ruler puts anywhere. (The menu of a finger
+        // held on empty grid pastes where that is.)
         pasteButton.setTooltip (TRANS ("Paste at the playhead"));
         pasteButton.setTitle (TRANS ("Paste"));
         pasteButton.setWantsKeyboardFocus (false);
@@ -1182,7 +1210,10 @@ void PianoRollContent::setSingingVoice (std::function<std::optional<PianoRollCom
     if (pitchToolButton.isVisible() != shows)
     {
         pitchToolButton.setVisible (shows);
-        selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft | (shows ? juce::Button::ConnectedOnRight : 0));
+
+        if (! isTouchUi)
+            selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft | (shows ? juce::Button::ConnectedOnRight : 0));
+
         resized();
     }
 
@@ -1904,7 +1935,15 @@ void PianoRollContent::showLengthPanel (std::optional<juce::Rectangle<int>> poin
 void PianoRollContent::updateToolStrip()
 {
     const auto tool = pianoRoll.getTool();
-    drawToolButton.setToggleState (tool == PianoRollComponent::Tool::draw, juce::dontSendNotification);
+    drawToolButton.setToggleState (isTouchUi ? pianoRoll.drawsAlongDrags() : tool == PianoRollComponent::Tool::draw,
+                                   juce::dontSendNotification);
+
+    if (isTouchUi && pianoRoll.drawsAlongDrags())
+    {
+        latchedKeys.release();
+        pianoRoll.setTouchModifiers ({});
+    }
+
     selectToolButton.setToggleState (tool == PianoRollComponent::Tool::select, juce::dontSendNotification);
     pitchToolButton.setToggleState (tool == PianoRollComponent::Tool::pitch, juce::dontSendNotification);
 }
@@ -1938,6 +1977,17 @@ void PianoRollContent::updateShortcutBar()
         entries.push_back ({ "<selectKey>", "select tool" });
         entries.push_back ({ "<drawTool> / <selectTool>", "draw / select tool" });
         entries.push_back ({ "Cmd+scroll", "zoom" });
+        shortcutBar.setEntries (std::move (entries));
+        return;
+    }
+
+    if (isTouchUi)
+    {
+        entries = ShortcutHelpBar::fingerEntries (pianoRoll.drawsAlongDrags());
+
+        if (pianoRoll.takesLyrics())
+            entries.push_back ({ "double click", "type a lyric" });
+
         shortcutBar.setEntries (std::move (entries));
         return;
     }

@@ -27,6 +27,7 @@ void PlaylistComponent::beginLengthGesture()
     // patternLengthFollowers). Other clips take the same length as the
     // grabbed one, kind by kind (see trimSelectionTo).
     lengthGesture.reset();
+    toldBlocked = false;
 
     juce::ValueTree grabbed;
     double end = 0.0;
@@ -51,7 +52,8 @@ void PlaylistComponent::beginLengthGesture()
         if (auto generator = song.findGenerator (clip.getGeneratorId()))
             if (auto pattern = generator->findPattern (clip.getPatternId()))
             {
-                lengthGesture = LengthGesture { end, PatternLengthDrag { grabbed, patternLengthFollowers (*generator, *pattern), end } };
+                lengthGesture = LengthGesture { end, PatternLengthDrag { grabbed, patternLengthFollowers (*generator, *pattern), end,
+                                                                          pattern->getLengthBeats() } };
                 return;
             }
     }
@@ -82,13 +84,10 @@ void PlaylistComponent::dragLengthBy (float pixels)
 
     auto& trim = std::get<TrimDrag> (lengthGesture->edge);
     const auto start = (double) trim.clip[model::ids::start];
-
-    if (trim.clip.hasType (model::ids::VISUALCLIP))
-        trimSelectionTo (trim, std::max (nearestFine (beat), start + fineStep()));
-    else if (trim.clip.hasType (model::ids::AUDIOCLIP))
-        trimSelectionTo (trim, std::max (nearestFine (beat), start + fineStep()));
-    else
-        trimSelectionTo (trim, std::max (nearestBar (beat), start + barLengthAt (start)));
+    const auto end = snapsToBars (trim.clip) ? std::max (nearestBar (beat), start + barLengthAt (start))
+                                             : std::max (nearestFine (beat), start + fineStep());
+    trimSelectionTo (trim, end);
+    tellIfBlocked (trim.clip, end);
 }
 
 void PlaylistComponent::endLengthGesture()
@@ -322,8 +321,53 @@ void PlaylistComponent::dragPatternLengthTo (PatternLengthDrag& edge, double tar
     if (std::find (followers.begin(), followers.end(), edge.clip) == followers.end())
         followers.push_back (edge.clip);
 
+    if (edge.cutsOthersAt)
+    {
+        // Before anything is written: the clip under the finger has to fit.
+        if (! isRangeFree (*generator, grabbed.getStart(), length, false, edge.clip))
+        {
+            tellIfBlocked (edge.clip, targetEnd);
+            return;
+        }
+
+        followers = cutFollowersWithoutRoom (*generator, edge, grabbed.getOffset() + length);
+        followers.push_back (edge.clip);
+    }
+
     if (resizePattern (*generator, *pattern, grabbed.getOffset() + length, followers))
         edge.lastEnd = grabbed.getStart() + length;
+}
+
+std::vector<juce::ValueTree> PlaylistComponent::cutFollowersWithoutRoom (const model::Generator& generator, const PatternLengthDrag& edge,
+                                                                         double newLength)
+{
+    std::vector<juce::ValueTree> withRoom;
+
+    for (const auto& state : edge.followers)
+    {
+        if (state == edge.clip)
+            continue;
+
+        model::PlaylistClip clip (state);
+
+        if (isRangeFree (generator, clip.getStart(), clip.getPlayedLength (newLength), false, state))
+            withRoom.push_back (state);
+        else
+            clip.setLength (clip.getPlayedLength (*edge.cutsOthersAt), &undoManager);
+    }
+
+    return withRoom;
+}
+
+void PlaylistComponent::tellIfBlocked (const juce::ValueTree& clip, double wantedEnd)
+{
+    const auto placement = placementFor (clip);
+
+    if (toldBlocked || ! placement || wantedEnd <= placement->getEnd() + beatTolerance)
+        return;
+
+    toldBlocked = true;
+    tellFinger (TRANS ("No room to make it longer: another clip is in the way"));
 }
 
 //==============================================================================
@@ -607,9 +651,261 @@ bool PlaylistComponent::startsDrawing (const juce::MouseEvent& e) const
         return ! laneSelectorBounds (laneRow).contains (e.position) && ! autoPointAt (laneRow, e.position)
                && ! isNearCurveSegment (laneRow, e.position);
 
-    const int row = clipRowAt (e.position.y);
-    return row >= 0 && row < song.getNumGenerators() && getEffectiveTool (e.mods) == Tool::paint
-           && ! placementAt (song.getGenerator (row), xToBeat (e.position.x));
+    return false;   // the rows' clips are fingerIsOn's
+}
+
+//==============================================================================
+// One finger on the rows (FingerEdit.h)
+
+std::optional<FingerEditor::Place> PlaylistComponent::fingerIsOn (const juce::MouseEvent& e) const
+{
+    if (rackMode || selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
+        || inLabelBand (e.position) || rowButtonAt (e.position) >= 0 || laneRowAt (e.position.y) >= 0)
+        return std::nullopt;
+
+    return placeUnderFinger (e.position);
+}
+
+juce::ValueTree PlaylistComponent::clipUnderFinger (juce::Point<float> position) const
+{
+    const int row = clipRowAt (position.y);
+
+    if (row < 0 || row >= song.getNumGenerators())
+        return {};
+
+    const auto generator = song.getGenerator (row);
+
+    if (const auto placement = placementAt (generator, xToBeat (position.x)))
+        return placement->state;
+
+    for (const auto& placement : placementsFor (generator))
+        if (! isSelected (placement.state)
+            && fingerreach::isJustBeside (slotBounds (row, placement.start, placement.length), position))
+            return placement.state;
+
+    return {};
+}
+
+int PlaylistComponent::rowOf (const juce::ValueTree& clip) const
+{
+    for (int row = 0; row < song.getNumGenerators(); ++row)
+        if (song.getGenerator (row).getId() == clip[model::ids::generatorId].toString())
+            return row;
+
+    return -1;
+}
+
+std::optional<juce::Rectangle<float>> PlaylistComponent::fingerGripClip (juce::ValueTree* itself) const
+{
+    std::optional<juce::Rectangle<float>> last;
+
+    for (const auto& state : selectedClips)
+        if (const int row = rowOf (state); row >= 0)
+            if (const auto bounds = boundsForClip (row, state); bounds && (! last || bounds->getRight() > last->getRight()))
+            {
+                last = bounds;
+
+                if (itself != nullptr)
+                    *itself = state;
+            }
+
+    return last;
+}
+
+FingerEditor::Place PlaylistComponent::placeUnderFinger (juce::Point<float> position) const
+{
+    juce::ValueTree gripped;
+
+    if (const auto bounds = fingerGripClip (&gripped); bounds && fingerreach::gripBeside (*bounds).contains (position))
+        return { On::grip, gripped };
+
+    const auto clip = clipUnderFinger (position);
+
+    if (clip.isValid() && isSelected (clip))
+        return { On::selected, clip };
+
+    for (const auto& state : selectedClips)
+        if (const int row = rowOf (state); row >= 0)
+            if (const auto bounds = boundsForClip (row, state); bounds && fingerreach::around (*bounds).contains (position))
+                return { On::selected, state };
+
+    return clip.isValid() ? Place { On::item, clip } : Place {};
+}
+
+juce::ValueTree PlaylistComponent::clipToHold (juce::Point<float> position) const
+{
+    if (const auto clip = clipUnderFinger (position); clip.isValid())
+        return clip;
+
+    return placeUnderFinger (position).item;
+}
+
+FingerEditor::Edges PlaylistComponent::edgesFor (Does does) const
+{
+    const auto* viewport = getViewport();
+
+    if (viewport == nullptr || (does != Does::move && does != Does::stretch && does != Does::band))
+        return {};
+
+    // Beside the rows' names and under the ruler, which stay where they are.
+    // A clip stays in its row, so only a range goes up and down.
+    const auto view = viewport->getViewArea().withTrimmedTop (headerHeight()).withTrimmedLeft (labelColumnWidth());
+    return { localAreaToGlobal (view), does == Does::band };
+}
+
+void PlaylistComponent::setFingerDoes (Does does)
+{
+    fingerDoes = does;
+
+    if (does != Does::nothing)
+        return;
+
+    // A finger that has lifted is over nothing.
+    mouseIsOver = false;
+    hoverClip = {};
+    selectionBeforeHold.reset();
+    heldBar = {};
+    repaint();
+}
+
+void PlaylistComponent::fingerHeld (const juce::MouseEvent& press)
+{
+    selectionBeforeHold = selectedClips;
+
+    if (const auto clip = clipToHold (press.position); clip.isValid())
+    {
+        justPlaced.clear();
+        selectClip (clip, false);
+        return;
+    }
+
+    const int row = clipRowAt (press.position.y);
+
+    if (row < 0 || row >= song.getNumGenerators())
+        return;
+
+    const auto start = snapToBar (xToBeat (press.position.x));
+    heldBar = slotBounds (row, start, barLengthAt (start));
+    repaint();
+}
+
+void PlaylistComponent::fingerHoldTakenBack()
+{
+    if (auto before = std::exchange (selectionBeforeHold, std::nullopt))
+    {
+        selectedClips = std::move (*before);
+        pruneSelection();
+        selectionChanged();
+    }
+
+    heldBar = {};
+    repaint();
+}
+
+void PlaylistComponent::fingerMenu (const juce::MouseEvent& press)
+{
+    selectionBeforeHold.reset();
+    heldBar = {};
+    repaint();
+
+    const auto area = juce::Rectangle<int> (1, 1).withPosition (press.getScreenPosition());
+
+    if (clipToHold (press.position).isValid())
+        showClipMenu (area);
+    else
+        showGridMenu (clipRowAt (press.position.y), snapToBar (xToBeat (press.position.x)), area);
+}
+
+void PlaylistComponent::showClipMenu (juce::Rectangle<int> screenArea)
+{
+    enum { openId = 1, choosePatternId, copyId, duplicateId, rangeId, deleteId };
+
+    juce::PopupMenu menu;
+
+    if (selectedClips.size() == 1)
+    {
+        const auto& clip = selectedClips.front();
+
+        if (clip.hasType (model::ids::CLIP))
+        {
+            menu.addItem (openId, TRANS ("Open in Piano Roll"));
+            menu.addItem (choosePatternId, TRANS ("Choose Pattern..."));
+            menu.addSeparator();
+        }
+        else if (clip.hasType (model::ids::VISUALCLIP))
+        {
+            menu.addItem (openId, TRANS ("Open in editor"));
+            menu.addSeparator();
+        }
+    }
+
+    menu.addItem (copyId, TRANS ("Copy"));
+    menu.addItem (duplicateId, TRANS ("Duplicate"));
+    menu.addItem (rangeId, TRANS ("Select a Range from Here"));
+    menu.addSeparator();
+    menu.addItem (deleteId, TRANS ("Delete"));
+
+    showFingerMenu (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                    [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        // An undo may have taken the clips while the menu was up.
+        if (safe == nullptr || safe->selectedClips.empty())
+            return;
+
+        switch (result)
+        {
+            case openId:       safe->openSelectedClip(); break;
+            case copyId:       safe->copySelection(); break;
+            case duplicateId:  safe->duplicateSelection(); break;
+            case deleteId:     safe->deleteSelection(); break;
+
+            case rangeId:
+                safe->twoFingerScroll.pickRangeNext();
+                safe->tellFinger (TRANS ("Drag across what to select"));
+                break;
+
+            case choosePatternId:
+            {
+                const auto clip = safe->selectedClips.front();
+
+                for (int row = 0; row < safe->song.getNumGenerators(); ++row)
+                    if (clip.hasType (model::ids::CLIP))
+                        if (const auto bounds = safe->boundsForClip (row, clip))
+                            safe->showPatternMenu (model::PlaylistClip (clip), *bounds);
+
+                break;
+            }
+
+            default: break;
+        }
+    });
+}
+
+void PlaylistComponent::showGridMenu (int row, double beat, juce::Rectangle<int> screenArea)
+{
+    enum { pasteId = 1, selectAllId };
+
+    // Paste is always offered: iOS asks the user before it lets an app look
+    // at what is on the clipboard, which is no way to open a menu.
+    juce::PopupMenu menu;
+    menu.addItem (pasteId, TRANS ("Paste"));
+    menu.addItem (selectAllId, TRANS ("Select All"), song.getLengthBeats() > 0.0);
+
+    showFingerMenu (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                    [safe = juce::Component::SafePointer (this), row, beat] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (result == selectAllId)
+            safe->selectAllClips();
+
+        if (result == pasteId)
+        {
+            const juce::ScopedValueSetter<std::optional<std::pair<int, double>>> at (safe->pasteAt, std::pair { row, beat }, std::nullopt);
+            safe->pasteClips();
+        }
+    });
 }
 
 void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
@@ -627,17 +923,19 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
     // Its own transaction even where the press goes on to change nothing, so
     // that taking the gesture back can never reach the one before it.
-    if (isTouchUi && ! goesOnWithVolume)
+    if ((isTouchUi || fingerDoes != Does::nothing) && ! goesOnWithVolume)
         undoManager.beginNewTransaction();
 
-    selectionAtPress = selectedClips;
+    selectionAtPress = selectionBeforeHold.value_or (selectedClips);
 
     mouseIsOver = true;
     lastMousePosition = e.position;
     grabKeyboardFocus();   // ⌘D and the tool keys are ours once the grid is clicked
 
     drag = {};
-    getProperties().remove (noLongPressProperty);   // left by a knob drag that was cut off
+
+    if (fingerDoes == Does::nothing)
+        getProperties().remove (noLongPressProperty);   // left by a knob drag that was cut off
 
     // Pressed here, and done on letting go over it, as a button is: a file
     // panel opened by the press would take the release with it.
@@ -798,9 +1096,25 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
-    const int row = clipRowAt (e.position.y);
-    if (row < 0 || row >= song.getNumGenerators())
+    // What a finger has hold of may reach past its own row.
+    const auto fingerClip = fingerDoes == Does::tap ? clipUnderFinger (e.position)
+                                : fingerDoes == Does::move || fingerDoes == Does::stretch ? placeUnderFinger (e.position).item
+                                                                                         : juce::ValueTree();
+    const int row = fingerClip.isValid() ? rowOf (fingerClip) : clipRowAt (e.position.y);
+
+    if (fingerDoes == Does::band)
+    {
+        beginRubberBand (e);
         return;
+    }
+
+    if (row < 0 || row >= song.getNumGenerators())
+    {
+        if (fingerDoes == Does::tap)
+            clearSelection();
+
+        return;
+    }
 
     auto generator = song.getGenerator (row);
 
@@ -839,7 +1153,10 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     }
 
     const auto clickBeat = xToBeat (e.position.x);
-    const auto placement = placementAt (generator, clickBeat);
+    const auto placement = fingerDoes != Does::nothing ? placementFor (fingerClip) : placementAt (generator, clickBeat);
+
+    if (placement)
+        justPlaced.clear();
 
     // One transaction per gesture, so a whole paint or erase drag is one undo.
     undoManager.beginNewTransaction();
@@ -879,9 +1196,13 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         //
         // Both only where they are drawn (clipControlsRespond): on a touch
         // screen a tap on an unselected clip's corner is a tap on the clip.
+        // What a finger took hold of is settled already (fingerIsOn): the grip
+        // to stretch, and to move the clip itself wherever it is held.
         const bool live = clipControlsRespond (placement->state);
+        const bool byFinger = fingerDoes != Does::nothing;
+        const bool onGrip = byFinger ? fingerDoes == Does::stretch : live && trimHandleBounds (bounds).contains (e.position);
 
-        if (live && trimHandleBounds (bounds).contains (e.position))
+        if (onGrip)
         {
             // A pattern clip's grip resizes the pattern itself, not the clip:
             // repeating a pattern is just painting it again, which a paint
@@ -898,8 +1219,10 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
                     if (! isSelected (placement->state))
                         selectClip (placement->state, false);
 
-                    drag = PatternLengthDrag { placement->state, patternLengthFollowers (generator, *pattern),
-                                               placement->getEnd() };
+                    toldBlocked = false;
+                    drag = PatternLengthDrag { placement->state, patternLengthFollowers (generator, *pattern), placement->getEnd(),
+                                               byFinger ? std::optional (pattern->getLengthBeats()) : std::nullopt,
+                                               byFinger ? clickBeat - placement->getEnd() : 0.0 };
                 }
 
                 return;
@@ -908,7 +1231,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
             if (! isSelected (placement->state))
                 selectClip (placement->state, extend);
 
-            TrimDrag trim { placement->state, {}, placement->getEnd() };
+            TrimDrag trim { placement->state, {}, placement->getEnd(), byFinger ? clickBeat - placement->getEnd() : 0.0 };
 
             for (const auto& state : selectedClips)
                 if (state.getType() == placement->state.getType())
@@ -920,7 +1243,8 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
         // The chevron swaps which pattern the clip plays: it must not also
         // select the clip or start a move.
-        if (live && placement->isPattern() && patternMenuBounds (bounds).contains (e.position))
+        if (live && (! byFinger || fingerDoes == Does::tap) && placement->isPattern()
+            && patternMenuBounds (bounds).contains (e.position))
         {
             showPatternMenu (model::PlaylistClip (placement->state), patternMenuBounds (bounds));
             return;
@@ -988,6 +1312,14 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
     if (getEffectiveTool (e.mods) == Tool::paint)
     {
+        // With anything but what was just put down selected, a tap beside it
+        // is a finger letting go.
+        if (fingerDoes == Does::tap && ! selectedClips.empty() && selectedClips != justPlaced)
+        {
+            clearSelection();
+            return;
+        }
+
         // The clips this gesture paints become the selection, the way a note
         // just drawn does in the piano roll: Backspace takes them away again
         // and ⌘D chains them, without having to find them first.
@@ -1007,12 +1339,24 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         drag = PaintDrag {};
 
         if (auto painted = paintClip (row, clickBeat); painted.isValid())
+        {
             addToSelection (painted);
+            justPlaced = selectedClips;
+        }
+        else if (fingerDoes == Does::tap && patternForRow (generator))
+        {
+            tellFinger (TRANS ("No room for the Pattern here: the next clip is too close"));
+        }
 
         updateHover (e.position);
         return;
     }
 
+    beginRubberBand (e);
+}
+
+void PlaylistComponent::beginRubberBand (const juce::MouseEvent& e)
+{
     // Select tool on empty space: rubber band. ⌘ adds to what is already
     // selected, so the band starts from the current selection rather than
     // replacing it. ⇧ does not: holding it is what asked for the select tool
@@ -1076,6 +1420,7 @@ void PlaylistComponent::continueDrag (PaintDrag&, const juce::MouseEvent& e)
     if (auto painted = paintClip (row, xToBeat (e.position.x)); painted.isValid())
     {
         addToSelection (painted);
+        justPlaced = selectedClips;
         updateHover (e.position);
     }
 }
@@ -1120,7 +1465,7 @@ void PlaylistComponent::continueDrag (MoveDrag& move, const juce::MouseEvent& e)
 
 void PlaylistComponent::continueDrag (TrimDrag& trim, const juce::MouseEvent& e)
 {
-    const auto beat = xToBeat (e.position.x);
+    const auto beat = xToBeat (e.position.x) - trim.grabOffsetBeats;
     const auto start = (double) trim.clip[model::ids::start];
 
     if (! snapsToBars (trim.clip))
@@ -1143,7 +1488,7 @@ void PlaylistComponent::continueDrag (TrimDrag& trim, const juce::MouseEvent& e)
 void PlaylistComponent::continueDrag (PatternLengthDrag& edge, const juce::MouseEvent& e)
 {
     const auto start = (double) edge.clip[model::ids::start];
-    dragPatternLengthTo (edge, std::max (nearestBar (xToBeat (e.position.x)), start + barLengthAt (start)));
+    dragPatternLengthTo (edge, std::max (nearestBar (xToBeat (e.position.x) - edge.grabOffsetBeats), start + barLengthAt (start)));
 }
 
 void PlaylistComponent::continueDrag (LoopDrag& loop, const juce::MouseEvent& e)
@@ -1287,6 +1632,8 @@ bool PlaylistComponent::cancelDrag()
 {
     if (! isDragging())
         return false;
+
+    twoFingerScroll.editCalledOff();
 
     if (const auto* band = dragAs<RubberBandDrag>())
     {

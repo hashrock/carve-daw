@@ -461,10 +461,10 @@ void MainComponent::finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>
         return;
     }
 
-    juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon, TRANS ("Open UST"),
-                                           describeAddingUst (*outcome->prepared, song),
-                                           TRANS ("Add to This Song"), TRANS ("Open as a New Song"), TRANS ("Cancel"), this,
-                                           juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer (this), outcome, target] (int result)
+    askWithThreeAnswers (juce::MessageBoxIconType::QuestionIcon, TRANS ("Open UST"),
+                         describeAddingUst (*outcome->prepared, song),
+                         TRANS ("Add to This Song"), TRANS ("Open as a New Song"), TRANS ("Cancel"), this,
+                         [safe = juce::Component::SafePointer (this), outcome, target] (int result)
     {
         if (safe == nullptr)
             return;
@@ -476,7 +476,7 @@ void MainComponent::finishUstOpen (const std::shared_ptr<UstOpenThread::Outcome>
             safe->addUst (*outcome);
         else if (result == 2)
             safe->openUstAsNewSong (outcome);
-    }));
+    });
 }
 
 void MainComponent::sayUstNotAdded (const UstOpenThread::Outcome& outcome)
@@ -776,19 +776,14 @@ void MainComponent::confirmDiscardChanges (std::function<void (bool)> onResolved
     const auto documentName = currentFile != juce::File() ? currentFile.getFileName()
                                                           : juce::String ("Untitled");
 
-    // showYesNoCancelBox rather than a MessageBoxOptions alert: its three
-    // buttons come back as documented values (1 / 2 / 0) whether the look and
-    // feel draws the box itself or hands it to the OS, which the generic
-    // showAsync does not promise.
-    juce::AlertWindow::showYesNoCancelBox (
+    askWithThreeAnswers (
         juce::MessageBoxIconType::WarningIcon,
         TRANS ("Unsaved changes"),
         TRANS ("<name> has changes that have not been saved.").replace ("<name>", documentName),
         TRANS ("Save"), TRANS ("Don't Save"), TRANS ("Cancel"),
         this,
-        juce::ModalCallbackFunction::create (
-            [safe = juce::Component::SafePointer (this),
-             resolved = std::move (onResolved)] (int result)
+        [safe = juce::Component::SafePointer (this),
+         resolved = std::move (onResolved)] (int result)
     {
         if (safe == nullptr)
             return;
@@ -808,7 +803,7 @@ void MainComponent::confirmDiscardChanges (std::function<void (bool)> onResolved
         // Save, and go ahead only if the song actually reached disk: a
         // cancelled chooser or a failed write must not take it with them.
         safe->saveSong (resolved);
-    }));
+    });
 }
 
 void MainComponent::newSong()

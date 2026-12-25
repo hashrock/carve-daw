@@ -234,6 +234,9 @@ private:
     void finishUpdateCheck (UpdateChecker::Outcome, bool userAsked);
     void offerUpdate (const updates::Release&);
     void startupUpdateCheck();
+
+    // Once, to someone who knew the touch editing before it was made over.
+    void introduceTouchEditing();
     void askAboutUpdateChecks();
     void importMidiSongFrom (const juce::File&);
     void finishMidiImport (MidiImportThread::Outcome);

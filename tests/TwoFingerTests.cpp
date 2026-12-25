@@ -1,9 +1,12 @@
 // Two fingers on the piano roll and the playlist: they scroll and zoom, and
 // the one that lands first leaves nothing behind -- no note, no sound, nothing
-// to undo or redo. Played in as the touches arrive, one event at a time.
+// to undo or redo. And one finger, which moves the view and edits only what is
+// selected (src/app/FingerEdit.h). Played in as the touches arrive, one event at a time.
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <vector>
 
@@ -26,6 +29,7 @@ void waitFor (int ms)
 
 constexpr int early = app::FirstFingerWait::waitMs - 1;     // a hand's second finger
 constexpr int late = app::FirstFingerWait::waitMs + 60;     // one that took its time
+constexpr int longEnough = app::HoldRing::holdMs + 60;      // for a long press
 
 // Fingers on an editor. The desktop a test runs on has no touch source to
 // send from, so which finger an event is travels in its orientation.
@@ -35,17 +39,38 @@ struct Fingers
     {
         scroll.identify = [this] (const juce::MouseEvent& e)
         {
-            return std::optional (app::TwoFingerScroll::Finger { juce::roundToInt (e.orientation), isFinger });
+            return std::optional (app::TwoFingerScroll::Finger { juce::roundToInt (e.orientation), kind });
         };
+    }
+
+    // By as much on the glass, wherever the view has got to under it.
+    void slide (int finger, juce::Point<float> by)
+    {
+        onGlass[finger] += by;
+        on.mouseDrag (event (finger, on.getLocalPoint (nullptr, onGlass[finger]), true));
+    }
+
+    void liftHere (int finger)  { on.mouseUp (event (finger, on.getLocalPoint (nullptr, onGlass[finger]), false)); }
+
+    void tap (juce::Point<float> at)
+    {
+        down (0, at);
+        up (0, at);
     }
 
     void down (int finger, juce::Point<float> at)
     {
+        onGlass[finger] = on.localPointToGlobal (at);
         pressed[finger] = at;
         on.mouseDown (event (finger, at, false));
     }
 
-    void move (int finger, juce::Point<float> at)  { on.mouseDrag (event (finger, at, true)); }
+    void move (int finger, juce::Point<float> at)
+    {
+        onGlass[finger] = on.localPointToGlobal (at);
+        on.mouseDrag (event (finger, at, true));
+    }
+
     void up (int finger, juce::Point<float> at)    { on.mouseUp (event (finger, at, false)); }
 
     juce::MouseEvent event (int finger, juce::Point<float> at, bool dragged) const
@@ -57,16 +82,9 @@ struct Fingers
 
     juce::Component& on;
     juce::ModifierKeys mods;
-    bool isFinger = true;   // false: a pencil, or a mouse
-    juce::Point<float> pressed[3];
+    app::TwoFingerScroll::Kind kind = app::TwoFingerScroll::Kind::finger;
+    juce::Point<float> pressed[3], onGlass[3];
 };
-
-juce::MouseEvent rightClick (juce::Component& on, juce::Point<float> at)
-{
-    const auto now = juce::Time::getCurrentTime();
-    return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::rightButtonModifier,
-             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &on, &on, now, at, now, 1, false };
-}
 
 struct Roll
 {
@@ -130,34 +148,148 @@ TEST_CASE ("The first finger of two draws no note, plays none and leaves nothing
     CHECK (r.pattern.getNumNotes() == 1);
 }
 
-TEST_CASE ("One finger still draws: at once on a tap, after the wait when moving", "[two-finger]")
+TEST_CASE ("A tap draws, a drag moves the view, and what is selected moves", "[two-finger]")
 {
     test::ManualGestureClock clock;
     Roll r;
     r.fingers.down (0, r.at (1.0, 0));
     CHECK (r.pattern.getNumNotes() == 0);
     r.fingers.up (0, r.at (1.0, 0));
-    CHECK (r.pattern.getNumNotes() == 1);   // no message loop in between
+    REQUIRE (r.pattern.getNumNotes() == 1);   // no message loop in between
     CHECK (r.heard == 1);
 
-    // Held and drawn along: what the finger did in the meantime is done.
-    r.fingers.down (0, r.at (4.0, 0));
-    r.fingers.move (0, r.at (5.0, 0));
-    r.fingers.move (0, r.at (6.0, 0));
-    CHECK (r.pattern.getNumNotes() == 1);
-    waitFor (late);
-    REQUIRE (r.pattern.getNumNotes() == 2);
-    CHECK (r.pattern.getNote (1).getStart() == 6.0);
-    r.fingers.move (0, r.at (7.0, 0));
-    CHECK (r.pattern.getNote (1).getStart() == 7.0);
-    r.fingers.up (0, r.at (7.0, 0));
+    SECTION ("from empty grid, at once, and with nothing to undo")
+    {
+        const auto view = r.viewport.getViewPosition();
+        r.fingers.down (0, r.at (6.0, 0));
+        r.fingers.slide (0, { 0.0f, -12.0f });
+        CHECK (r.viewport.getViewPosition() == view);   // no jump by what it took to tell
+        r.fingers.slide (0, { 0.0f, -30.0f });
+        CHECK (r.viewport.getViewPosition().y == view.y + 30);
+        waitFor (late);
+        r.fingers.slide (0, { 0.0f, 10.0f });
+        CHECK (r.viewport.getViewPosition().y == view.y + 20);
+        waitFor (200);
+        r.fingers.liftHere (0);
+        waitFor (late);
+        CHECK (r.viewport.getViewPosition().y == view.y + 20);   // it had stopped
+        CHECK (r.pattern.getNumNotes() == 1);
+        r.undo.undo();
+        CHECK (r.pattern.getNumNotes() == 0);
+    }
 
-    // The whole of it one step, as ever.
-    r.undo.undo();
-    CHECK (r.pattern.getNumNotes() == 1);
+    SECTION ("from a note that is not selected")
+    {
+        r.roll.deselectAll();
+        const auto before = r.pattern.state.createCopy();
+        const auto view = r.viewport.getViewPosition();
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.slide (0, { 0.0f, -12.0f });
+        r.fingers.slide (0, { 0.0f, -30.0f });
+        r.fingers.liftHere (0);
+        CHECK (r.viewport.getViewPosition().y == view.y + 30);
+        CHECK (r.pattern.state.isEquivalentTo (before));
+        CHECK (r.roll.getNumSelectedNotes() == 0);
+        CHECK (r.heard == 1);
+    }
+
+    SECTION ("from the selected one, once it is clear there is no second finger")
+    {
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.move (0, r.at (2.0, 0));
+        r.fingers.move (0, r.at (3.0, 0));
+        CHECK (r.pattern.getNote (0).getStart() == 1.0);
+        waitFor (late);
+        CHECK (r.pattern.getNote (0).getStart() == 3.0);
+        r.fingers.move (0, r.at (4.0, 0));
+        CHECK (r.pattern.getNote (0).getStart() == 4.0);
+        r.fingers.up (0, r.at (4.0, 0));
+
+        // The whole of it one step, as ever; and one over before the wait is
+        // too.
+        r.undo.undo();
+        CHECK (r.pattern.getNote (0).getStart() == 1.0);
+        r.fingers.down (0, r.at (1.0, 0));
+        r.fingers.move (0, r.at (3.0, 0));
+        r.fingers.up (0, r.at (3.0, 0));
+        CHECK (r.pattern.getNote (0).getStart() == 3.0);
+    }
 }
 
-TEST_CASE ("A finger held still draws once it lifts or moves off", "[two-finger]")
+TEST_CASE ("The view glides on from a flick, until it is touched", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+    const auto flick = [&r]
+    {
+        r.fingers.down (0, r.at (6.0, 0));
+
+        for (int i = 0; i < 4; ++i)
+        {
+            waitFor (10);
+            r.fingers.slide (0, { 0.0f, -15.0f });
+        }
+
+        r.fingers.liftHere (0);
+    };
+
+    flick();
+    const auto atLift = r.viewport.getViewPosition().y;
+    waitFor (100);
+    const auto gliding = r.viewport.getViewPosition().y;
+    CHECK (gliding > atLift);
+
+    SECTION ("it comes to rest")
+    {
+        waitFor (4000);
+        const auto atRest = r.viewport.getViewPosition().y;
+        CHECK (atRest > gliding);
+        waitFor (1000);
+        CHECK (r.viewport.getViewPosition().y == atRest);
+    }
+
+    SECTION ("a finger on it stops it, and does nothing else")
+    {
+        r.fingers.down (0, r.at (6.0, 0));
+        waitFor (100);
+        r.fingers.up (0, r.at (6.0, 0));
+        waitFor (500);
+        CHECK (r.viewport.getViewPosition().y == gliding);
+    }
+
+    SECTION ("another pattern stops it")
+    {
+        r.roll.setPattern (r.synth.addPattern ("B", 16.0, nullptr));
+        const auto there = r.viewport.getViewPosition();
+        waitFor (500);
+        CHECK (r.viewport.getViewPosition() == there);
+    }
+
+    CHECK (r.pattern.getNumNotes() == 0);
+    CHECK (! r.undo.canUndo());
+}
+
+TEST_CASE ("With something selected a tap beside it only lets go of it", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+
+    // One after another, each just put down: nothing in the way of the next.
+    r.fingers.tap (r.at (1.0, 0));
+    r.fingers.tap (r.at (4.0, 0));
+    REQUIRE (r.pattern.getNumNotes() == 2);
+
+    // Selected by a tap.
+    r.fingers.tap (r.at (1.0, 0));
+    CHECK (r.roll.getNumSelectedNotes() == 1);
+    r.fingers.tap (r.at (8.0, 0));
+    CHECK (r.pattern.getNumNotes() == 2);
+    CHECK (r.roll.getNumSelectedNotes() == 0);
+    r.fingers.tap (r.at (8.0, 0));
+    CHECK (r.pattern.getNumNotes() == 3);
+}
+
+TEST_CASE ("A finger held a while still taps", "[two-finger]")
 {
     test::ManualGestureClock clock;
     Roll r;
@@ -168,109 +300,481 @@ TEST_CASE ("A finger held still draws once it lifts or moves off", "[two-finger]
     r.fingers.up (0, r.at (1.0, 0));
     CHECK (r.pattern.getNumNotes() == 1);
     CHECK (r.heard == 1);
-
-    r.fingers.down (0, r.at (4.0, 0));
-    waitFor (late);
-    r.fingers.move (0, r.at (6.0, 0));
-    REQUIRE (r.pattern.getNumNotes() == 2);
-    CHECK (r.pattern.getNote (1).getStart() == 6.0);
-    r.fingers.up (0, r.at (6.0, 0));
-    r.undo.undo();
-    CHECK (r.pattern.getNumNotes() == 1);
 }
 
-TEST_CASE ("A pencil and a mouse are not waited for, but where they would draw", "[two-finger]")
+TEST_CASE ("The switch and a pencil draw along a drag, and a mouse is a mouse", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    using Kind = app::TwoFingerScroll::Kind;
+    Roll r;
+
+    for (const auto kind : { Kind::finger, Kind::pencil })
+    {
+        INFO ((kind == Kind::finger ? "the switch" : "a pencil"));
+        r.fingers.kind = kind;
+        r.roll.setDrawsAlongDrags (kind == Kind::finger);
+        const auto view = r.viewport.getViewPosition();
+        r.fingers.down (0, r.at (4.0, 0));
+        r.fingers.move (0, r.at (5.0, 0));
+        r.fingers.move (0, r.at (7.0, 0));
+        CHECK ((r.pattern.getNumNotes() > 0) == (kind == Kind::pencil));   // nothing to wait for
+        waitFor (late);
+        r.fingers.up (0, r.at (7.0, 0));
+        CHECK (r.viewport.getViewPosition() == view);
+
+        // Every cell from where it came down, in one step.
+        const auto notes = r.pattern.getNotes();
+        CHECK (notes.size() >= 4);
+        CHECK (r.roll.getNumSelectedNotes() == (int) notes.size());
+
+        for (const auto& note : notes)
+        {
+            CHECK (note.getStart() >= 4.0);
+            CHECK (note.getStart() <= 7.0);
+        }
+
+        // On what is selected it moves.
+        r.fingers.down (0, r.at (4.0, 0));
+        r.fingers.move (0, r.at (5.0, 0));
+        waitFor (late);
+        r.fingers.up (0, r.at (5.0, 0));
+        CHECK (r.pattern.getNumNotes() == (int) notes.size());
+        r.undo.undo();
+        r.undo.undo();
+        CHECK (r.pattern.getNumNotes() == 0);
+        r.roll.setDrawsAlongDrags (false);
+    }
+
+    // At once where it lands, as on the desktop.
+    r.fingers.kind = Kind::mouse;
+    r.fingers.down (0, r.at (1.0, 0));
+    CHECK (r.pattern.getNumNotes() == 1);
+
+    // A hand on the glass meanwhile is nothing.
+    r.fingers.kind = Kind::finger;
+    r.fingers.down (0, r.at (8.0, 0));
+    r.fingers.up (0, r.at (8.0, 0));
+    r.fingers.kind = Kind::mouse;
+    r.fingers.move (0, r.at (2.0, 0));
+    r.fingers.up (0, r.at (2.0, 0));
+    REQUIRE (r.pattern.getNumNotes() == 1);
+    CHECK (r.pattern.getNote (0).getStart() == 2.0);
+}
+
+TEST_CASE ("A long press opens the menu of what it is on, and changes nothing", "[two-finger]")
 {
     test::ManualGestureClock clock;
     Roll r;
-    r.fingers.isFinger = false;
-    r.fingers.down (0, r.at (1.0, 0));
-    CHECK (r.pattern.getNumNotes() == 0);   // held still, a long press too
-    r.fingers.up (0, r.at (1.0, 0));
-    CHECK (r.pattern.getNumNotes() == 1);
-
-    // On the note there is: at once.
-    r.fingers.down (0, r.at (1.0, 0));
-    CHECK (r.heard == 2);
-    r.fingers.up (0, r.at (1.0, 0));
-}
-
-TEST_CASE ("A long press where it would draw leaves nothing, and what there was to redo", "[two-finger]")
-{
-    test::ManualGestureClock clock;
-    // As LongPressAsRightClick ends one.
-    const auto longPress = [] (auto& editor, Fingers& fingers, juce::Point<float> at)
+    std::function<void (int)> answer;
+    juce::StringArray items;
+    r.roll.showFingerMenu = [&] (const juce::PopupMenu& menu, const juce::PopupMenu::Options&, std::function<void (int)> chosen)
     {
-        fingers.down (0, at);
-        waitFor (late);
-        editor.pressWasLong();
-        fingers.up (0, at);
-        editor.mouseDown (rightClick (editor, at));
-        editor.mouseUp (rightClick (editor, at));
-        waitFor (late);
+        items.clear();
+
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            if (! it.getItem().isSeparator)
+                items.add (it.getItem().text);
+
+        answer = std::move (chosen);
     };
 
-    SECTION ("the piano roll")
-    {
-        Roll r;
-        r.undo.beginNewTransaction();
-        r.pattern.addNote (8.0, 1.0, 40, 100, &r.undo);
-        r.undo.undo();
+    // Something to redo, which it does not cost.
+    r.fingers.tap (r.at (1.0, 0));
+    r.fingers.tap (r.at (8.0, 0));
+    r.undo.undo();
+    r.roll.deselectAll();
+    const auto before = r.pattern.state.createCopy();
 
-        for (const bool finger : { true, false })
-        {
-            r.fingers.isFinger = finger;
-            longPress (r.roll, r.fingers, r.at (1.0, 0));
-            CHECK (r.pattern.getNumNotes() == 0);
-            CHECK (r.heard == 0);
-            CHECK (! r.undo.canUndo());
-            CHECK (r.undo.canRedo());
-        }
+    const auto hold = [&r] (juce::Point<float> at)
+    {
+        r.fingers.down (0, at);
+        waitFor (longEnough);
+    };
+
+    SECTION ("on empty grid")
+    {
+        hold (r.at (4.0, 0));
+        CHECK (items.isEmpty());   // when it lifts
+        r.fingers.up (0, r.at (4.0, 0));
+        CHECK (items.contains (TRANS ("Paste")));
+        CHECK (r.pattern.state.isEquivalentTo (before));
+        CHECK (r.undo.canRedo());
+        answer (0);
 
         // And the next tap draws.
-        r.fingers.down (0, r.at (1.0, 0));
-        r.fingers.up (0, r.at (1.0, 0));
-        CHECK (r.pattern.getNumNotes() == 1);
+        r.fingers.tap (r.at (4.0, 0));
+        CHECK (r.pattern.getNumNotes() == 2);
     }
 
-    SECTION ("the playlist")
+    SECTION ("on a note, which it selects")
     {
-        juce::UndoManager undo;
-        auto song = model::Song::create ("Test");
-        auto synth = song.addGenerator ("Synth", model::Generator::synthType, nullptr);
-        auto pattern = synth.addPattern ("A", 4.0, nullptr);
-        auto pictures = song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
-        app::PlaylistComponent playlist { undo };
-        juce::Viewport viewport;
+        const auto heard = r.heard;
+        hold (r.at (1.0, 0));
+        CHECK (r.roll.getNumSelectedNotes() == 1);
+        r.fingers.up (0, r.at (1.0, 0));
+        CHECK (items.contains (TRANS ("Delete")));
+        CHECK (r.pattern.state.isEquivalentTo (before));
+        CHECK (r.undo.canRedo());
+        CHECK (r.heard == heard);
+        answer (items.indexOf (TRANS ("Delete")) + 2);   // the lyric, the first, is not offered
+        CHECK (r.pattern.getNumNotes() == 0);
+    }
+
+    SECTION ("dragged on, a note comes along")
+    {
+        hold (r.at (1.0, 0));
+        r.fingers.move (0, r.at (3.0, 0));
+        CHECK (r.pattern.getNote (0).getStart() == 3.0);
+        r.fingers.up (0, r.at (3.0, 0));
+        CHECK (items.isEmpty());
+    }
+
+    SECTION ("dragged on, empty grid is a range")
+    {
+        hold (r.at (4.0, -1));
+        r.fingers.move (0, r.at (0.5, 1));
+        r.fingers.up (0, r.at (0.5, 1));
+        CHECK (r.roll.getNumSelectedNotes() == 1);
+        CHECK (items.isEmpty());
+        CHECK (r.pattern.state.isEquivalentTo (before));
+    }
+
+    SECTION ("a second finger puts the selection back")
+    {
+        hold (r.at (1.0, 0));
+        CHECK (r.roll.getNumSelectedNotes() == 1);
+        r.fingers.down (1, r.at (4.0, 0));
+        CHECK (r.roll.getNumSelectedNotes() == 0);
+        r.fingers.up (1, r.at (4.0, 0));
+        r.fingers.up (0, r.at (1.0, 0));
+        CHECK (items.isEmpty());
+        CHECK (r.pattern.state.isEquivalentTo (before));
+    }
+}
+
+namespace
+{
+// The playlist with one row of clips, each a bar of the same pattern.
+struct Grid
+{
+    explicit Grid (std::vector<double> starts)
+    {
+        for (const auto start : starts)
+            song.getPlaylist().addClip (track, pattern, start, nullptr);
+
         playlist.setSong (song);
-        playlist.setSelection (synth.getId(), pattern.getId());
-        playlist.setTool (app::PlaylistComponent::Tool::paint);
-        int flipbooks = 0;
-        playlist.onNewFlipbook = [&flipbooks] (const juce::String&, double, double) { ++flipbooks; };
+        playlist.setSelection (track.getId(), pattern.getId());
+        playlist.showFingerMenu = [this] (const juce::PopupMenu&, const juce::PopupMenu::Options&, std::function<void (int)>) { ++menus; };
+        playlist.onFingerNews = [this] (const juce::String&) { ++news; };
         viewport.setViewedComponent (&playlist, false);
         viewport.setSize (900, 400);
         playlist.hostViewportResized();
-        Fingers fingers { playlist, playlist.getTwoFingerScroll() };
+    }
 
-        undo.beginNewTransaction();
-        song.getPlaylist().addClip (synth, pattern, 32.0, &undo);
-        undo.undo();
+    ~Grid()  { viewport.setViewedComponent (nullptr, false); }
 
-        const auto x = (float) app::PlaylistComponent::labelWidth + 20.0f, y = (float) app::PlaylistComponent::fullHeaderHeight + 22.0f;
-        longPress (playlist, fingers, { x, y });
-        CHECK (song.getPlaylist().getClips().empty());
-        CHECK (! undo.canUndo());
-        CHECK (undo.canRedo());
+    juce::Point<float> at (double beat, int row = 0) const
+    {
+        return { (float) app::PlaylistComponent::labelWidth + (float) beat * barPixels / 4.0f,
+                 (float) app::PlaylistComponent::fullHeaderHeight + ((float) row + 0.5f) * (float) app::PlaylistComponent::wideRowHeight };
+    }
 
-        // Nor a flipbook on a row of pictures, whose window would come up.
-        longPress (playlist, fingers, { x, y + (float) app::PlaylistComponent::wideRowHeight });
-        CHECK (flipbooks == 0);
-        fingers.down (0, { x, y + (float) app::PlaylistComponent::wideRowHeight });
-        fingers.up (0, { x, y + (float) app::PlaylistComponent::wideRowHeight });
+    std::vector<double> starts() const
+    {
+        std::vector<double> all;
+
+        for (const auto& clip : song.getPlaylist().getClips())
+            all.push_back (clip.getStart());
+
+        std::sort (all.begin(), all.end());
+        return all;
+    }
+
+    // How long the clip that starts there plays.
+    double lengthAt (double start) const
+    {
+        for (const auto& clip : song.getPlaylist().getClips())
+            if (std::abs (clip.getStart() - start) < 1.0e-6)
+                return clip.getLength (pattern.getLengthBeats());
+
+        return 0.0;
+    }
+
+    static constexpr float barPixels = 56.0f;   // at the zoom it opens at
+    int menus = 0, news = 0;
+    juce::UndoManager undo;
+    model::Song song = model::Song::create ("Test");
+    model::Generator track = song.addGenerator ("Track", model::Generator::synthType, nullptr);
+    model::Pattern pattern = track.addPattern ("A", 4.0, nullptr);
+    app::PlaylistComponent playlist { undo };
+    juce::Viewport viewport;
+    Fingers fingers { playlist, playlist.getTwoFingerScroll() };
+};
+} // namespace
+
+TEST_CASE ("One finger on the playlist's rows", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Grid g ({ 8.0 });
+    using Starts = std::vector<double>;
+
+    SECTION ("a tap lays a clip, a drag none")
+    {
+        g.fingers.tap (g.at (18.0));
+        CHECK (g.starts() == Starts { 8.0, 16.0 });
+        g.fingers.tap (g.at (22.0));   // the last is only just down
+        CHECK (g.starts() == Starts { 8.0, 16.0, 20.0 });
+
+        g.song.getPlaylist().addClip (g.track, g.pattern, 400.0, nullptr);   // somewhere to go
+        const auto before = g.song.state.createCopy();
+        g.fingers.down (0, g.at (30.0));
+        g.fingers.slide (0, { -20.0f, 0.0f });
+        g.fingers.slide (0, { -40.0f, 0.0f });
+        g.fingers.liftHere (0);
+        CHECK (g.viewport.getViewPositionX() == 40);
+        CHECK (g.song.state.isEquivalentTo (before));
+    }
+
+    SECTION ("a clip not selected stays where it is, a selected one comes along")
+    {
+        g.fingers.down (0, g.at (9.0));
         waitFor (late);
-        CHECK (flipbooks == 1);
+        g.fingers.slide (0, { 20.0f, 0.0f });
+        g.fingers.slide (0, { 60.0f, 0.0f });
+        waitFor (200);   // no flick
+        g.fingers.liftHere (0);
+        CHECK (g.starts() == Starts { 8.0 });
+        CHECK (! g.undo.canUndo());
+        g.viewport.setViewPosition (0, 0);
 
-        viewport.setViewedComponent (nullptr, false);
+        g.fingers.tap (g.at (9.0));
+        g.fingers.down (0, g.at (9.0));
+        waitFor (late);
+        g.fingers.move (0, g.at (13.0));
+        g.fingers.up (0, g.at (13.0));
+        CHECK (g.starts() == Starts { 12.0 });
+    }
+
+    SECTION ("held it is selected and has its menu, or comes along")
+    {
+        g.fingers.down (0, g.at (9.0));
+        waitFor (longEnough);
+        g.fingers.up (0, g.at (9.0));
+        CHECK (g.menus == 1);
+        CHECK (g.starts() == Starts { 8.0 });
+        CHECK (! g.undo.canUndo());
+
+        g.fingers.tap (g.at (18.0));   // which lets go
+        g.fingers.down (0, g.at (9.0));
+        waitFor (longEnough);
+        g.fingers.move (0, g.at (13.0));
+        g.fingers.up (0, g.at (13.0));
+        CHECK (g.menus == 1);
+        CHECK (g.starts() == Starts { 12.0 });
+    }
+
+    SECTION ("with something selected a tap beside it lets go")
+    {
+        g.fingers.tap (g.at (9.0));
+        g.fingers.tap (g.at (18.0));
+        CHECK (g.starts() == Starts { 8.0 });
+        g.fingers.tap (g.at (18.0));
+        CHECK (g.starts() == Starts { 8.0, 16.0 });
+    }
+
+    SECTION ("the switch lays them along the drag")
+    {
+        g.playlist.setDrawsAlongDrags (true);
+        g.fingers.down (0, g.at (18.0));
+        g.fingers.move (0, g.at (22.0));
+        waitFor (late);
+        g.fingers.move (0, g.at (26.0));
+        g.fingers.up (0, g.at (26.0));
+        CHECK (g.starts() == Starts { 8.0, 16.0, 20.0, 24.0 });
+        g.undo.undo();
+        CHECK (g.starts() == Starts { 8.0 });
+    }
+}
+
+TEST_CASE ("What is selected is grabbed from further off than it is drawn, but tapped where it is", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+    const auto drag = [&r] (juce::Point<float> from, juce::Point<float> by)
+    {
+        r.fingers.down (0, from);
+        waitFor (late);
+        r.fingers.move (0, from + by);
+        r.fingers.up (0, from + by);
+    };
+    const auto beat = (float) r.roll.getPixelsPerBeat();
+
+    r.fingers.tap (r.at (4.0, 0));
+    r.pattern.getNote (0).setLength (0.2, nullptr);
+    r.roll.deselectAll();
+    const auto left = r.at (4.0, 0).x - 4.0f, right = left + beat * 0.2f, y = r.at (4.0, 0).y;
+
+    // Thin, and not selected: just beside it is on it, further off is not.
+    r.fingers.tap ({ left - 4.0f, y });
+    CHECK (r.pattern.getNumNotes() == 1);
+    REQUIRE (r.roll.getNumSelectedNotes() == 1);
+
+    SECTION ("the grip is outside, and starts from the edge")
+    {
+        drag ({ right + 24.0f, y }, { beat, 0.0f });
+        CHECK (r.pattern.getNote (0).getLength() == 1.25);
+        CHECK (r.pattern.getNote (0).getStart() == 4.0);
+        r.undo.undo();
+        CHECK (r.pattern.getNote (0).getLength() == 0.2);
+    }
+
+    SECTION ("the note itself all over, and a little round it")
+    {
+        drag ({ right - 1.0f, y }, { beat, 0.0f });
+        CHECK (r.pattern.getNote (0).getStart() == 5.0);
+        CHECK (r.pattern.getNote (0).getLength() == 0.2);
+        drag ({ left + beat - 6.0f, y + 12.0f }, { beat, 0.0f });
+        CHECK (r.pattern.getNote (0).getStart() == 6.0);
+    }
+
+    SECTION ("a tap beside a note just put down puts down the next")
+    {
+        r.roll.deselectAll();
+        r.fingers.tap (r.at (8.0, 0));
+        REQUIRE (r.pattern.getNumNotes() == 2);
+        const auto end = r.pattern.getNote (1).getStart() + r.pattern.getNote (1).getLength();
+        r.fingers.tap (r.at (end, 0));   // under the grip
+        CHECK (r.pattern.getNumNotes() == 3);
+    }
+
+    SECTION ("of several, the last has the grip")
+    {
+        r.pattern.addNote (6.0, 1.0, r.pattern.getNote (0).getPitch(), 100, nullptr);
+        r.roll.selectAllNotes();
+        drag ({ left + beat * 3.0f + 14.0f, y }, { beat, 0.0f });
+        CHECK (std::abs (r.pattern.getNote (0).getLength() - 1.2) < 1.0e-6);
+        CHECK (r.pattern.getNote (1).getLength() == 2.0);
+    }
+}
+
+TEST_CASE ("A drag held at the edge moves the view on, until it ends", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Roll r;
+    r.fingers.tap (r.at (1.0, 0));
+    REQUIRE (r.pattern.getNumNotes() == 1);
+    const auto start = [&r] { return r.pattern.getNote (0).getStart(); };
+    const auto x = [&r] { return r.viewport.getViewPositionX(); };
+    const auto y = r.at (1.0, 0).y;
+    const juce::Point<float> atEdge { (float) r.viewport.getViewWidth() - 8.0f, y };
+
+    r.fingers.down (0, r.at (1.0, 0));
+    waitFor (late);
+    CHECK (x() == 0);   // it lies there, but has not been brought there
+    r.fingers.move (0, atEdge);
+    const auto brought = start();
+    waitFor (320);
+
+    SECTION ("the note keeps up with the finger, which is still")
+    {
+        CHECK (x() > 60);
+        CHECK (start() > brought);
+        r.fingers.liftHere (0);
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        r.undo.undo();   // one step
+        CHECK (start() == 1.0);
+    }
+
+    SECTION ("a second finger ends it")
+    {
+        r.fingers.down (1, r.at (3.0, 0));
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        CHECK (start() == 1.0);
+        r.fingers.up (1, r.at (3.0, 0));
+        r.fingers.up (0, atEdge);
+    }
+
+    SECTION ("Esc ends it")
+    {
+        r.roll.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        CHECK (start() == 1.0);
+        r.fingers.up (0, atEdge);
+    }
+
+    SECTION ("back from the edge it stops")
+    {
+        r.fingers.slide (0, { atEdge.x - 300.0f - r.fingers.onGlass[0].x, 0.0f });
+        const auto there = x();
+        waitFor (320);
+        CHECK (x() == there);
+        r.fingers.liftHere (0);
+    }
+}
+
+// Laid along a drag, clips of one pattern touch, and all of them follow its
+// length. Growing it used to be refused, without a word, as soon as any of
+// them had a neighbour.
+TEST_CASE ("The bar's length handle makes a clip longer beside others of its pattern", "[two-finger]")
+{
+    test::ManualGestureClock clock;
+    Grid g ({ 0.0, 4.0, 8.0 });
+
+    SECTION ("the last has room: it grows, and the others play what they did")
+    {
+        g.fingers.tap (g.at (9.0));
+        g.playlist.beginLengthGesture();
+        g.playlist.dragLengthBy (Grid::barPixels);
+        CHECK (g.lengthAt (8.0) == 8.0);
+        g.playlist.dragLengthBy (Grid::barPixels * 2.0f);
+        g.playlist.endLengthGesture();
+        CHECK (g.lengthAt (8.0) == 12.0);
+        CHECK (g.lengthAt (0.0) == 4.0);
+        CHECK (g.lengthAt (4.0) == 4.0);
+        CHECK (g.news == 0);
+        g.undo.undo();   // one step
+        CHECK (g.lengthAt (8.0) == 4.0);
+    }
+
+    SECTION ("the first has none: nothing changes, and it says so, once")
+    {
+        g.fingers.tap (g.at (1.0));
+        const auto before = g.song.state.createCopy();
+        g.playlist.beginLengthGesture();
+        g.playlist.dragLengthBy (Grid::barPixels);
+        g.playlist.dragLengthBy (Grid::barPixels * 2.0f);
+        g.playlist.endLengthGesture();
+        CHECK (g.song.state.isEquivalentTo (before));
+        CHECK (g.news == 1);
+    }
+
+    SECTION ("back where it began, it is as it was")
+    {
+        g.fingers.tap (g.at (9.0));
+        g.playlist.beginLengthGesture();
+        g.playlist.dragLengthBy (Grid::barPixels);
+        g.playlist.dragLengthBy (0.0f);
+        g.playlist.endLengthGesture();
+
+        for (const double start : { 0.0, 4.0, 8.0 })
+            CHECK (g.lengthAt (start) == 4.0);
+    }
+
+    SECTION ("the grip under a finger does the same")
+    {
+        g.fingers.tap (g.at (9.0));
+        g.fingers.down (0, g.at (12.0).translated (20.0f, 0.0f));
+        waitFor (late);
+        g.fingers.move (0, g.at (16.0).translated (20.0f, 0.0f));
+        g.fingers.up (0, g.at (16.0).translated (20.0f, 0.0f));
+        CHECK (g.lengthAt (8.0) == 8.0);
+        CHECK (g.lengthAt (4.0) == 4.0);
     }
 }
 
@@ -345,7 +849,7 @@ TEST_CASE ("A finger lifted and put back goes on scrolling", "[two-finger]")
     r.fingers.up (0, r.at (1.0, 0));
     r.fingers.up (1, r.at (3.0, 0));
 
-    // And with both up, one finger draws again.
+    // And with both up, one finger taps again.
     r.fingers.down (0, r.at (1.0, 0));
     r.fingers.up (0, r.at (1.0, 0));
     CHECK (r.pattern.getNumNotes() == 1);
@@ -426,13 +930,13 @@ TEST_CASE ("The first finger of two changes nothing on the playlist", "[two-fing
             CHECK (! undo.canUndo());
         };
 
-        twoFingersFrom ({ 600.0f, firstRow + rowHeight * 0.5f });   // empty grid: paints a clip
-        twoFingersFrom ({ (float) app::PlaylistComponent::labelWidth + 15.0f, firstRow + rowHeight * 0.5f });   // the clip: moves it
+        twoFingersFrom ({ 600.0f, firstRow + rowHeight * 0.5f });   // empty grid: moves the view
+        twoFingersFrom ({ (float) app::PlaylistComponent::labelWidth + 15.0f, firstRow + rowHeight * 0.5f });   // the clip, not selected: so too
         twoFingersFrom ({ 17.0f, firstRow + rowHeight - 11.0f });    // the row's mute
         twoFingersFrom (app::isTouchUi ? juce::Point<float> { (float) app::PlaylistComponent::labelWidth - 28.0f, firstRow + rowHeight * 0.5f }
                                        : juce::Point<float> { 82.0f, firstRow + rowHeight - 11.0f });    // its volume
 
-        // And one finger on its own paints.
+        // And one finger tapped on its own paints.
         fingers.down (0, { 600.0f, firstRow + rowHeight * 0.5f });
         fingers.up (0, { 600.0f, firstRow + rowHeight * 0.5f });
         CHECK (song.getPlaylist().getItems().size() == 2);

@@ -83,6 +83,8 @@ def touch_state(plain):
     kept = {"lastAction": plain["lastAction"]}
     kept.update({name: s[name] for name in ["doc", "popup", "noLongPress", "timing", "down"]})
     kept["held"] = s["held"]["is"]
+    kept["phase"] = s["one"]["phase"]
+    kept["selected"] = s["sel"]["kind"]
     kept["undoSteps"] = big(len(s["history"]))
     return kept
 

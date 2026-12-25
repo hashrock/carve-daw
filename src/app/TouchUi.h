@@ -10,6 +10,8 @@
 
 #include "FingerTaps.h"
 #include "FirstFingerWait.h"
+#include "LongPress.h"
+#include "OneFinger.h"
 #include "MenuRise.h"
 #include "PhoneScreen.h"
 #include "WindowHost.h"
@@ -28,20 +30,24 @@ inline juce::Rectangle<int> usableScreenArea()
     return {};
 }
 
-// Two fingers scroll and zoom, one finger edits.
+// The fingers on an editor inside a viewport -- the piano roll, the playlist.
 //
-// An editor inside a viewport -- the piano roll, the playlist -- uses a
-// one-finger drag for everything a mouse drag does there: moving a note,
-// drawing one, a rubber band. So the viewport is told not to scroll under a
-// dragging finger (see leaveDragsToContent), and the editor passes its mouse
-// events through one of these first. A finger's press is kept back for a
-// moment (see FirstFingerWait), so the first finger of two begins nothing;
-// when the second is later than that, the gesture the first one began is
-// called off. A press that would draw waits until it is no long press either
-// (see startsDrawing). From there the two fingers
+// One finger on the grid edits, or moves the view, by the rules of FingerEdit
+// (see OneFinger); two scroll and zoom. The viewport itself is told not to
+// scroll under a dragging finger (see leaveDragsToContent), and the editor
+// passes its mouse events through one of these first. A press that is not on
+// the grid, or is a tool's that drags for itself, is kept back for a moment
+// (see FirstFingerWait), so the first finger of two begins nothing; when the
+// second is later than that, the gesture the first one began is called off.
+// One that would draw waits until it is no long press either (see
+// startsDrawing). From there the two fingers
 // move the viewport until both are lifted: the point between them drags the
 // view, and -- if the editor gave an onPinch -- spreading or closing them
 // zooms it, each axis on its own, about that same point.
+//
+// A pencil is one finger that draws where it is dragged. A mouse, which an
+// iPad may have as well, is let through as it is on the desktop. Whichever of
+// them is down first is the only one there is until it lifts.
 //
 // Each of mouseDown / mouseDrag / mouseUp returns true when the event was
 // part of a scroll, or is kept back, and the editor should do nothing with
@@ -72,13 +78,15 @@ public:
     // it becomes a long press (LongPressAsRightClick), which draws nothing.
     std::function<bool (const juce::MouseEvent&)> startsDrawing;
 
-    // Which finger an event is, and whether it is one to wait for another
-    // after; nothing where there are no fingers to tell apart. A test, on a
-    // desktop with no touch screen, answers for its own.
+    // Which finger an event is, or that it is no finger; nothing where there
+    // are none to tell apart. A test, on a desktop with no touch screen,
+    // answers for its own.
+    enum class Kind { finger, pencil, mouse };
+
     struct Finger
     {
         int index = 0;
-        bool waits = false;
+        Kind kind = Kind::finger;
     };
 
     std::function<std::optional<Finger> (const juce::MouseEvent&)> identify = [] (const juce::MouseEvent& e) -> std::optional<Finger>
@@ -86,12 +94,31 @@ public:
         if (! isTouchUi)
             return std::nullopt;
 
-        return Finger { e.source.getIndex(), e.source.isTouch() };
+        return Finger { e.source.getIndex(), e.source.isTouch() ? Kind::finger
+                                             : e.source.getType() == juce::MouseInputSource::InputSourceType::pen ? Kind::pencil
+                                                                                                                 : Kind::mouse };
     };
+
+    // The editor whose grid one finger edits. Without one, one finger is the
+    // mouse everywhere.
+    void setEditor (FingerEditor& editor)  { oneFinger.editor = &editor; }
+
+    // The next drag picks a range, wherever it starts.
+    void pickRangeNext()  { oneFinger.pickRangeNext(); }
+
+    // The editor's own drag was called off with the finger still down.
+    void editCalledOff()  { oneFinger.editCalledOff(); }
+
+    // The view, gliding on from a finger that let it go, stays where it is.
+    void stopView()  { oneFinger.stopView(); }
+
+    // For the editor's mouseDoubleClick, which JUCE calls for any two presses
+    // close together: whether they were two taps on one thing.
+    bool isDoubleTap() const  { return ! tookPress || oneFinger.wasSecondTap(); }
 
     TwoFingerScroll()
     {
-        firstFinger.play = [this] (FirstFingerWait::Step step, const juce::MouseEvent& e)
+        firstFinger.play = oneFinger.play = [this] (FirstFingerWait::Step step, const juce::MouseEvent& e)
         {
             const juce::ScopedValueSetter<bool> svs (playingBack, true);
 
@@ -115,6 +142,9 @@ public:
 
         const auto finger = known->index;
 
+        if (isAnothersTurn (*known))
+            return true;
+
         // A third may be tapping with the other two, and is nobody's
         // otherwise.
         if (finger > 1)
@@ -127,11 +157,25 @@ public:
 
         current[finger] = e.getScreenPosition();
 
+        const bool stoppedTheView = oneFinger.stopView();
+
         if (finger == 0)
         {
             down[0] = true;
+            downKind = known->kind;
+            tookPress = false;
 
-            if (known->waits && e.mods.isPopupMenu() && pressIsOld)
+            if (oneFinger.editor != nullptr)
+                letLongPressesBe (*e.eventComponent, known->kind == Kind::mouse);
+
+            // As on the desktop, a held button and all.
+            if (known->kind == Kind::mouse)
+            {
+                scrolling = swallowing = false;
+                return false;
+            }
+
+            if (e.mods.isPopupMenu() && pressIsOld)
                 return true;
 
             pressIsOld = false;
@@ -154,9 +198,21 @@ public:
             if (e.mods.isPopupMenu())
                 return false;
 
+            if (oneFinger.editor != nullptr)
+            {
+                if (const auto place = oneFinger.editor->fingerIsOn (e))
+                {
+                    tookPress = true;
+                    letLongPressesBe (*e.eventComponent, true);
+                    pressedOn = e.eventComponent;
+                    oneFinger.press (e, viewport, *place, known->kind == Kind::pencil, stoppedTheView);
+                    return true;
+                }
+            }
+
             const bool draws = startsDrawing && startsDrawing (e);
 
-            if (! known->waits && ! draws)
+            if (known->kind == Kind::pencil && ! draws)
                 return false;
 
             firstFinger.hold (e, draws);
@@ -177,13 +233,20 @@ public:
         viewBeforeTap = viewport != nullptr ? viewport->getViewPosition() : juce::Point<int>();
 
         // Nothing has begun: there is nothing to call off.
-        const bool began = ! firstFinger.isHolding();
+        const bool edited = oneFinger.isDown();
+        const bool began = edited ? oneFinger.secondFinger() : ! tookPress && ! firstFinger.isHolding();
         firstFinger.drop();
 
         // Before the second finger is counted as down: calling the gesture
         // off may come back through mouseUp with this same event.
         if (began && ! swallowing && cancelGesture)
             cancelGesture();
+
+        if (edited)
+        {
+            oneFinger.endEdit();
+            endPress();
+        }
 
         down[1] = true;
         startScroll (viewport);
@@ -199,7 +262,7 @@ public:
 
         const auto finger = known->index;
 
-        if (isStray (finger))
+        if (isAnothersTurn (*known) || isStray (finger))
             return true;
 
         // In screen coordinates: the editor itself moves as it scrolls.
@@ -209,6 +272,12 @@ public:
             return true;
 
         current[finger] = e.getScreenPosition();
+
+        if (oneFinger.isDown())
+        {
+            oneFinger.move (e);
+            return true;
+        }
 
         if (firstFinger.isHolding())
         {
@@ -259,7 +328,7 @@ public:
 
         const auto finger = known->index;
 
-        if (isStray (finger))
+        if (isAnothersTurn (*known) || isStray (finger))
             return true;
 
         const auto tapped = taps.fingerUp (finger, GestureTimer::timeOf (e));
@@ -271,6 +340,13 @@ public:
         }
 
         down[finger] = false;
+
+        if (oneFinger.isDown())
+        {
+            endPress();
+            oneFinger.lift (e);
+            return true;
+        }
 
         // A tap, over before the wait is.
         if (firstFinger.isHolding())
@@ -300,14 +376,40 @@ public:
     void contentChanged()
     {
         firstFinger.drop();
+        oneFinger.contentChanged();
+        endPress();
         taps.callOff();
         pressIsOld = true;
     }
 
 private:
     // One that was no second finger as it came down is none as it moves and
-    // lifts, though the first may have come here since.
-    bool isStray (int finger) const  { return finger == 1 && ! down[1]; }
+    // lifts, though the first may have come here since. Nor is one that came
+    // down while something else was on the glass, once that has lifted.
+    bool isStray (int finger) const  { return finger <= 1 && ! down[finger]; }
+
+    // A finger, a pencil and a mouse all count from the same number, so one
+    // of another kind than what is down is told by that: a hand resting on
+    // the screen while its pencil draws.
+    bool isAnothersTurn (const Finger& finger) const  { return down[0] && finger.kind != downKind; }
+
+    void endPress()
+    {
+        if (pressedOn != nullptr)
+            letLongPressesBe (*pressedOn, false);
+
+        pressedOn = nullptr;
+    }
+
+    // Whether the app's own long press (LongPressAsRightClick) is to keep off
+    // this press: it asks once the press has been here.
+    static void letLongPressesBe (juce::Component& component, bool shouldBe)
+    {
+        if (shouldBe)
+            optOutOfLongPress (component);
+        else
+            component.getProperties().remove (noLongPressProperty);
+    }
 
     void tapDown (int finger, const juce::MouseEvent& e)
     {
@@ -373,6 +475,10 @@ private:
     juce::Point<int> viewBeforeTap;
 
     FirstFingerWait firstFinger;
+    OneFinger oneFinger;
+    juce::Component::SafePointer<juce::Component> pressedOn;   // while one finger's press on the grid lasts
+    Kind downKind = Kind::finger;
+    bool tookPress = false;     // the last press was one finger's on the grid
     bool playingBack = false;
     bool pressIsOld = false;
 };
