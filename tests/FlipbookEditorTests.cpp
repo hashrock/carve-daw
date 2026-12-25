@@ -2,6 +2,7 @@
 // it: what makes it save, and whose speed it plays at.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "ManualGestureClock.h"
 #include "MessagePump.h"
@@ -516,4 +517,49 @@ TEST_CASE ("On a phone a tap goes to a frame, and another tap opens its menu", "
     phone.tap ({ 160.0f, strip });
     CHECK (phone.currentFrame() == 1);
     CHECK (phone.look.menuOpened);
+}
+
+TEST_CASE ("An upright canvas is drawn on, undone and saved upright", "[flipbook][upright]")
+{
+    using Shape = Flipbook::Shape;
+    const auto [width, height] = GENERATE (std::pair { 1000, 640 }, std::pair { 390, 700 });
+    Opened o { Flipbook (Shape::portrait) };
+    auto& editor = *o.editor;
+    editor.setSize (width, height);
+
+    editor.setFrameRate (8);   // something to save
+    CHECK (editor.saveNow());
+    auto saved = Flipbook::load (o.temp.getFile());
+    REQUIRE (saved);
+    CHECK (saved->getShape() == Shape::portrait);
+
+    // A frame from a canvas that is across comes in whole; an undo step.
+    Opened from (squares (2));
+    goTo (*from.editor, 1);
+    from.editor->keyPressed (juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0));
+    editor.keyPressed (juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0));
+    CHECK (editor.saveNow());
+    saved = Flipbook::load (o.temp.getFile());
+    REQUIRE (saved);
+    CHECK (saved->getShape() == Shape::portrait);
+    CHECK (! saved->isFrameEmpty (0));
+
+    buttonWith (editor, Icon::undo).onClick();
+    CHECK (editor.saveNow());
+    saved = Flipbook::load (o.temp.getFile());
+    REQUIRE (saved);
+    CHECK (saved->getShape() == Shape::portrait);
+    CHECK (saved->isFrameEmpty (0));
+
+    // A selection of all of one is put down pixel for pixel, its middle on
+    // the canvas's: the square at 200, 100 is 140 to the left and lower.
+    from.editor->keyPressed (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0));
+    from.editor->keyPressed (juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0));
+    editor.keyPressed (juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0));
+    editor.keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+    CHECK (editor.saveNow());
+    saved = Flipbook::load (o.temp.getFile());
+    REQUIRE (saved);
+    CHECK (saved->render (0).getPixelAt (60, 240) == Flipbook::getDefaultColour (1));
+    CHECK (saved->render (0).getPixelAt (200, 100).isTransparent());
 }

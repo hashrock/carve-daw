@@ -406,3 +406,45 @@ TEST_CASE ("A picture made for a short video fills its upright frame", "[visual]
     for (const auto corner : { image.getBounds().getTopLeft(), image.getBounds().getBottomRight() - juce::Point<int> (1, 1) })
         CHECK (isRed (image.getPixelAt (corner.x, corner.y)));
 }
+
+TEST_CASE ("An upright flipbook fills a short video, and is fitted in one that is across", "[visual][upright]")
+{
+    Fixture f;
+    visual::Flipbook book (visual::Flipbook::Shape::portrait);
+    visual::Flipbook::Brush fill;
+    fill.tool = visual::Flipbook::Tool::fill;
+    fill.colour = 4;
+    book.fill (0, 0, { 0, 0 }, fill);
+    const auto colour = book.getColour (4);
+    const auto file = f.folder.getChildFile ("upright.gif");
+    REQUIRE (book.save (file));
+
+    auto song = Song::create ("Upright");
+    const auto row = song.addGenerator ("Video", Generator::visualSamplerType, nullptr);
+    song.getPlaylist().addVisualClip (row, file, 0.0, 4.0, nullptr);
+
+    const auto draw = [&]
+    {
+        const auto scene = visual::VisualScene::build (song, nullptr);
+        juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
+        juce::Graphics g (image);
+        visual::renderFrame (g, image.getBounds().toFloat(), scene, 0.5, f.cache);
+        return image;
+    };
+
+    const auto upright = draw();
+    REQUIRE (upright.getBounds() == juce::Rectangle<int> (720, 1280));
+
+    for (const auto& at : { juce::Point<int> (0, 0), juce::Point<int> (719, 0), juce::Point<int> (0, 1279), juce::Point<int> (719, 1279) })
+        CHECK (upright.getPixelAt (at.x, at.y) == colour);
+
+    // 405 across in the middle, all of its height.
+    song.setVideoShape (Song::VideoShape::landscape, nullptr);
+    const auto across = draw();
+    REQUIRE (across.getBounds() == juce::Rectangle<int> (1280, 720));
+    CHECK (across.getPixelAt (640, 2) == colour);
+    CHECK (across.getPixelAt (640, 717) == colour);
+    CHECK (across.getPixelAt (445, 360) == colour);
+    CHECK (across.getPixelAt (430, 360).getBrightness() < 0.05f);
+    CHECK (across.getPixelAt (850, 360).getBrightness() < 0.05f);
+}

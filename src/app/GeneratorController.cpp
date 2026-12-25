@@ -13,6 +13,7 @@
 #include "voice/SingerMatch.h"
 #include "visual/FlipbookImport.h"
 #include "visual/MediaCache.h"
+#include "visual/VisualRenderer.h"
 #include "model/MidiPatternIO.h"
 #include "model/UstImport.h"
 #include "voice/Voicebank.h"
@@ -1657,7 +1658,7 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
 
 bool GeneratorController::createFlipbook (const juce::File& file)
 {
-    if (visual::Flipbook().save (file))
+    if (visual::Flipbook (visual::getFlipbookShape (song.getVideoShape())).save (file))
         return true;
 
     showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
@@ -1748,8 +1749,8 @@ public:
     using Done = std::function<void (const std::shared_ptr<Outcome>&)>;
 
     // Saved in the first of `folders` that takes it.
-    GifImport (juce::File gifToRead, juce::Array<juce::File> foldersToTry, Done onDone)
-        : juce::Thread ("Carve GIF import"), gif (std::move (gifToRead)), folders (std::move (foldersToTry)), done (std::move (onDone))
+    GifImport (juce::File gifToRead, juce::Array<juce::File> foldersToTry, visual::Flipbook::Shape shapeWanted, Done onDone)
+        : juce::Thread ("Carve GIF import"), gif (std::move (gifToRead)), folders (std::move (foldersToTry)), wanted (shapeWanted), done (std::move (onDone))
     {
         startThread();
     }
@@ -1775,7 +1776,7 @@ private:
             {
                 progress = (float) fraction * 0.8f;
                 return ! threadShouldExit();
-            });
+            }, wanted);
 
         if (threadShouldExit())
             return;
@@ -1805,6 +1806,7 @@ private:
 
     const juce::File gif;
     const juce::Array<juce::File> folders;
+    const visual::Flipbook::Shape wanted;
     const Done done;
     std::atomic<float> progress { 0.0f };
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);   // as ZipInstall's
@@ -1830,7 +1832,7 @@ void GeneratorController::importGifAsFlipbook (const juce::File& gif)
 
     folders.addIfNotAlreadyThere (appfiles::flipbooks());
 
-    gifImport = std::make_unique<GifImport> (gif, folders, [this, gif] (const std::shared_ptr<GifImport::Outcome>& outcome)
+    gifImport = std::make_unique<GifImport> (gif, folders, visual::getFlipbookShape (song.getVideoShape()), [this, gif] (const std::shared_ptr<GifImport::Outcome>& outcome)
     {
         gifImport.reset();
 

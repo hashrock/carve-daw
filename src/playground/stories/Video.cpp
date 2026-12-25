@@ -52,7 +52,7 @@ namespace
         brush.colour = 2;
         brush.size = 10;
 
-        const juce::Point<int> centre (Flipbook::width / 2, Flipbook::height / 2);
+        const juce::Point<int> centre = book.getCanvas().getCentre();
 
         for (int r = 4; r <= 60; r += 4)
             for (int i = 0; i < 48; ++i)

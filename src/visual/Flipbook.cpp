@@ -11,7 +11,7 @@ namespace carve::visual
 
 namespace
 {
-    constexpr int numPixels = Flipbook::width * Flipbook::height;
+    constexpr int numPixels = Flipbook::numPixels;
 
     // Five rows of four: the neutrals, then warm to cool, then the in-betweens
     // a face, a sky and a shadow want. A new flipbook's; each one keeps its
@@ -134,13 +134,14 @@ void Flipbook::setColour (Index index, juce::Colour colour)
         colours[(size_t) index - 1] = colour.withAlpha (1.0f);
 }
 
-Flipbook::Flipbook()
-    : colours (defaultColours())
+Flipbook::Flipbook (Shape shapeToUse)
+    : shape (shapeToUse), colours (defaultColours())
 {
     layers.push_back ({ true, { nullptr } });
 }
 
-Flipbook::Flipbook (const Palette& palette)
+Flipbook::Flipbook (const Palette& palette, Shape shapeToUse)
+    : shape (shapeToUse)
 {
     layers.push_back ({ true, { nullptr } });
 
@@ -346,6 +347,18 @@ Flipbook::Cell Flipbook::recoloured (const Cell& cell, const std::vector<Index>&
     return std::make_shared<const Pixels> (pixels);
 }
 
+Flipbook::Cell Flipbook::refitted (const Cell& cell, Shape from, Shape to)
+{
+    if (cell == nullptr || from == to)
+        return cell;
+
+    const auto fitted = juce::RectanglePlacement (juce::RectanglePlacement::centred)
+                            .appliedTo (canvasOf (from), canvasOf (to));
+    Flipbook placed (to);
+    placed.pastePatch (0, 0, { canvasOf (from), cell->toIndices() }, fitted);
+    return placed.cellAt (0, 0);
+}
+
 //==============================================================================
 void Flipbook::insertLayer (int at)
 {
@@ -413,6 +426,7 @@ void Flipbook::store (int layer, int frame, const std::vector<Index>& pixels)
 
 void Flipbook::drawLine (int layer, int frame, juce::Point<int> from, juce::Point<int> to, const Brush& brush)
 {
+    const int width = getWidth(), height = getHeight();
     if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || brush.tool == Tool::fill)
         return;
 
@@ -470,6 +484,7 @@ void Flipbook::drawLine (int layer, int frame, juce::Point<int> from, juce::Poin
 
 void Flipbook::fill (int layer, int frame, juce::Point<int> at, const Brush& brush)
 {
+    const int width = getWidth(), height = getHeight();
     if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames
          || at.x < 0 || at.y < 0 || at.x >= width || at.y >= height)
         return;
@@ -529,21 +544,22 @@ bool Flipbook::Selection::contains (int x, int y) const
     return inside[(size_t) ((y - area.getY()) * area.getWidth() + (x - area.getX()))];
 }
 
-Flipbook::Selection Flipbook::Selection::rectangle (juce::Rectangle<int> r)
+Flipbook::Selection Flipbook::Selection::rectangle (juce::Rectangle<int> r, Shape canvas)
 {
     Selection selection;
-    selection.area = r.getIntersection ({ 0, 0, width, height });
+    selection.area = r.getIntersection (canvasOf (canvas));
     selection.inside.assign ((size_t) (selection.area.getWidth() * selection.area.getHeight()), true);
     return selection;
 }
 
-Flipbook::Selection Flipbook::Selection::lasso (const std::vector<juce::Point<int>>& points)
+Flipbook::Selection Flipbook::Selection::lasso (const std::vector<juce::Point<int>>& points, Shape canvasShape)
 {
     if (points.size() < 3)
         return {};
 
+    const int width = canvasOf (canvasShape).getWidth(), height = canvasOf (canvasShape).getHeight();
     std::vector<bool> canvas ((size_t) numPixels, false);
-    auto mark = [&canvas] (int x, int y)
+    auto mark = [&canvas, width, height] (int x, int y)
     {
         if (x >= 0 && y >= 0 && x < width && y < height)
             canvas[(size_t) (y * width + x)] = true;
@@ -673,6 +689,7 @@ juce::Path Flipbook::Selection::getOutline() const
 
 Flipbook::Patch Flipbook::copySelection (int layer, int frame, const Selection& selection) const
 {
+    const int width = getWidth();
     Patch patch;
 
     if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || selection.isEmpty())
@@ -696,6 +713,7 @@ Flipbook::Patch Flipbook::copySelection (int layer, int frame, const Selection& 
 
 void Flipbook::clearSelection (int layer, int frame, const Selection& selection)
 {
+    const int width = getWidth();
     if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || selection.isEmpty()
          || layers[(size_t) layer].cells[(size_t) frame] == nullptr)
         return;
@@ -713,10 +731,11 @@ void Flipbook::clearSelection (int layer, int frame, const Selection& selection)
 
 void Flipbook::pastePatch (int layer, int frame, const Patch& patch, juce::Rectangle<int> to)
 {
+    const int width = getWidth();
     if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || patch.isEmpty() || to.isEmpty())
         return;
 
-    const auto visible = to.getIntersection ({ 0, 0, width, height });
+    const auto visible = to.getIntersection (getCanvas());
 
     if (visible.isEmpty())
         return;
@@ -745,6 +764,7 @@ void Flipbook::pastePatch (int layer, int frame, const Patch& patch, juce::Recta
 //==============================================================================
 juce::Image Flipbook::render (int frame) const
 {
+    const int width = getWidth(), height = getHeight();
     juce::Image image (juce::Image::ARGB, width, height, true);
 
     if (frame < 0 || frame >= numFrames)
@@ -953,9 +973,9 @@ namespace
     // painted, so that the space around a picture is not a colour of it.
     // Should there still be too many, the least used are shown as the colour
     // nearest them: here only, not in the drawing.
-    Picture pictureOf (const std::vector<Flipbook::Index>& flat, const std::vector<juce::Colour>& inks)
+    Picture pictureOf (const std::vector<Flipbook::Index>& flat, juce::Rectangle<int> canvas, const std::vector<juce::Colour>& inks)
     {
-        constexpr int w = Flipbook::width, h = Flipbook::height;
+        const int w = canvas.getWidth(), h = canvas.getHeight();
         int left = w, top = h, right = 0, bottom = 0;
         std::vector<int> uses (inks.size(), 0);
 
@@ -1068,8 +1088,8 @@ juce::MemoryBlock Flipbook::toArchive() const
 {
     juce::XmlElement description ("FLIPBOOK");
     description.setAttribute ("version", needsLargePalette() ? 2 : 1);
-    description.setAttribute ("width", width);
-    description.setAttribute ("height", height);
+    description.setAttribute ("width", getWidth());
+    description.setAttribute ("height", getHeight());
     description.setAttribute ("frames", numFrames);
 
     juce::StringArray palette;
@@ -1140,8 +1160,8 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
         }
     };
 
-    writeShort (out, width);
-    writeShort (out, height);
+    writeShort (out, getWidth());
+    writeShort (out, getHeight());
     out.writeByte ((char) ((shared ? 0x80 : 0) | 0x70 | (tableBits - 1)));
     out.writeByte (0);
     out.writeByte (0);
@@ -1182,11 +1202,11 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
         if (shared)
         {
             const auto flat = flatten (frame);
-            picture = { { width, height }, { flat.begin(), flat.end() }, {}, true };
+            picture = { getCanvas(), { flat.begin(), flat.end() }, {}, true };
         }
         else
         {
-            picture = pictureOf (flatten (frame), inks);
+            picture = pictureOf (flatten (frame), getCanvas(), inks);
         }
 
         // Each frame replaces the last, clear showing through: disposal 2,
@@ -1303,13 +1323,18 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
     const auto description = juce::parseXML (stream->readEntireStreamAsString());
 
     if (description == nullptr || ! description->hasTagName ("FLIPBOOK")
-         || description->getIntAttribute ("version", 1) > formatVersion
-         || description->getIntAttribute ("width") != width || description->getIntAttribute ("height") != height)
+         || description->getIntAttribute ("version", 1) > formatVersion)
+        return std::nullopt;
+
+    const juce::Rectangle<int> canvas (description->getIntAttribute ("width"), description->getIntAttribute ("height"));
+    const auto shape = canvas == canvasOf (Shape::portrait) ? Shape::portrait : Shape::landscape;
+
+    if (canvas != canvasOf (shape))
         return std::nullopt;
 
     const auto version = description->getIntAttribute ("version", 1);
     const auto palette = juce::StringArray::fromTokens (description->getStringAttribute ("palette"), false);
-    Flipbook book;
+    Flipbook book (shape);
     book.numFrames = juce::jlimit (1, maxFrames, description->getIntAttribute ("frames", 1));
 
     // The palette, where the file has one: a colour it does not give (or
