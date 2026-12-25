@@ -46,7 +46,7 @@ struct Mora
 // letters are read as letters; half-width katakana are not read.
 std::vector<Mora> parseLyrics (const std::string& utf8);
 
-// English, as english::pronounce reads it (words through the pronouncing
+// English, as carve-core's english.rs reads it (words through the pronouncing
 // dictionary, or ARPAbet written out). Each vowel is a syllable. An extender
 // alone ("+", "+~", "+*") is a single Mora with `cont`: the rest of the word
 // on the note before (planPart shares it out).
@@ -87,7 +87,7 @@ struct PartNote
 // how much is made of the melody's shape (0: as written), `speed` how quickly
 // it moves into every note: 2 takes half the time.
 // `english` reads the lyrics with parseEnglish (and shares a word out over
-// the extenders after it, english::shareOut) rather than parseLyrics.
+// the extenders after it) rather than parseLyrics.
 std::vector<std::vector<Event>> planPart (const std::vector<PartNote>& notes, double center, double strength, double speed = 1,
                                           bool english = false);
 

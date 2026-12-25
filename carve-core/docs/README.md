@@ -29,9 +29,9 @@ cargo test
 英語の辞書と音節は UTAU の歌い手と共用の `singing/english.rs`) も同じ日に移し、C++ の `VocalScore.cpp` と `EnglishLyric.cpp` はそれを呼ぶだけ。
 UTAU の 1 ノートの合成 (`singing/utau.rs`) と高さの線 (`singing/pitch.rs`) も同じ日に移し、アプリ (`VoiceSynth.cpp`、`SungPitch.h`) と Web のページが
 同じものを呼ぶ。`VoiceSynth.cpp` に残るのは、WAV の読み込みと、解析の使い回し。
-ボイスバンクの読み取りと録音の選び方 (`singing/voicebank.rs`、かなとローマ字は `singing/kana.rs`)、日本語のノートの並べ方 (`singing/layout.rs`) も同じ。
-`Voicebank.cpp` に残るのは、ファイルを探すこと、文字コード、同じバンクの使い回し。英語 (ARPAsing) と韓国語のノートの割り付け
-(`Arpasing.cpp`、`Korean.cpp`、`UtauLayout.cpp` の `layoutPhones`) は C++ のままで、録音を探すところと 1 つを置くところだけ Rust を呼ぶ。
+ボイスバンクの読み取りと録音の選び方 (`singing/voicebank.rs`、かなとローマ字は `singing/kana.rs`)、ノートの並べ方 (`singing/layout.rs`)、英語 (ARPAsing) と韓国語のフレーズの割り付け (`singing/arpasing.rs`、`singing/korean.rs`、
+両方の入口は `singing/phones.rs`) も同じ。C++ に残るのは、`Voicebank.cpp` のファイルを探すこと、文字コード、同じバンクの使い回しと、
+`Arpasing.cpp`・`Korean.cpp`・`UtauLayout.cpp` の、JUCE の型との受け渡しだけ。
 
 ### Web で試す
 

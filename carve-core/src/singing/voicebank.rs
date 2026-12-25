@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use super::arpasing::close_to;
 use super::kana::{consonants_of, is_blank, midi_note_from_name, note_number, number, romaji_to_kana, trim, vowel_of};
 
 /// Where a recording's sounds lie in its file, in ms, as an oto.ini has it.
@@ -68,6 +69,11 @@ pub struct Entry {
     pub oto: usize,
     pub wav: String,
     pub times: Oto,
+    /// Where in the file its sound has to stop, if before its cutoff: 0 for
+    /// nowhere. An ARPAsing bank records a string of sounds to a file, and an
+    /// entry whose cutoff runs on into the next one ("y uw" on into the d of
+    /// "uw d") would sing that too.
+    pub end_limit_ms: f64,
 }
 
 /// How a bank is sung.
@@ -95,18 +101,19 @@ pub struct Voicebank {
 }
 
 impl Voicebank {
-    /// From the oto.ini files' text, the first of a repeated alias winning as
+    /// From the oto.ini files -- the folder each is in, from the bank's own,
+    /// and its text -- the first of a repeated alias winning as
     /// in UTAU; prefix.map's; and character.yaml's, for what OpenUtau has in
     /// place of a prefix.map. The prefix.map where there is one, since it is
     /// what the bank sang from before subbanks were read.
-    pub fn new(otos: &[&str], prefix_map: &str, character_yaml: &str) -> Voicebank {
+    pub fn new(otos: &[(&str, &str)], prefix_map: &str, character_yaml: &str) -> Voicebank {
         let mut bank = Voicebank {
             entries: Vec::new(),
             aliases: BTreeMap::new(),
             registers: vec![Default::default(); 128],
             kind: Kind::default(),
         };
-        for (oto, text) in otos.iter().enumerate() {
+        for (oto, (_, text)) in otos.iter().enumerate() {
             for entry in lines(text).filter_map(|line| read_entry(oto, line)) {
                 if !bank.aliases.contains_key(&entry.alias) {
                     bank.aliases.insert(entry.alias.clone(), bank.entries.len());
@@ -118,6 +125,10 @@ impl Voicebank {
             bank.use_subbanks(read_subbanks(character_yaml));
         }
         bank.kind = bank.find_kind(character_yaml);
+        if bank.kind == Kind::Arpasing {
+            let folders: Vec<_> = otos.iter().map(|(folder, _)| *folder).collect();
+            bank.stop_steps_at_their_sounds(&folders);
+        }
         bank
     }
 
@@ -183,6 +194,54 @@ impl Voicebank {
         }
     }
 
+    /// A step "x y" sings y on to its cutoff; in the same recording, the step
+    /// out of y ("y d") starts where y gives way to the next sound. A cutoff
+    /// set past that (Milk English's "y uw" runs 240 ms on into "uw d"'s d)
+    /// would have a note sing the next sound too, so the step is stopped where
+    /// the one out of it starts to cross into it: that one's start and overlap.
+    fn stop_steps_at_their_sounds(&mut self, folders: &[&str]) {
+        let mut affixes: Vec<&str> = Vec::new();
+        for affix in self.registers.iter().flat_map(|(prefix, suffix)| [prefix, suffix]) {
+            if !affix.is_empty() && !affixes.contains(&affix.as_str()) {
+                affixes.push(affix);
+            }
+        }
+        // An alias's two sounds, without the register's prefix and suffix or a
+        // take's number ("uw l5A3" -> uw, l).
+        let sounds_of = |mut alias: &str| {
+            for affix in &affixes {
+                alias = alias.strip_suffix(affix).unwrap_or(alias);
+                alias = alias.strip_prefix(affix).unwrap_or(alias);
+            }
+            let (from, to) = alias.split_once(' ').filter(|(_, to)| !to.contains(' '))?;
+            let bare = |sound: &str| sound.trim_end_matches(|c: char| c.is_ascii_digit()).to_owned();
+            Some((bare(from), bare(to))).filter(|(_, to)| !to.is_empty())
+        };
+
+        let mut by_file: BTreeMap<String, Vec<(usize, String, String)>> = BTreeMap::new();
+        for (i, entry) in self.entries.iter().enumerate() {
+            if let Some((from, to)) = sounds_of(&entry.alias) {
+                by_file.entry(path_of(folders[entry.oto], &entry.wav)).or_default().push((i, from, to));
+            }
+        }
+        for steps in by_file.values() {
+            for (i, _, to) in steps.iter().filter(|(_, _, to)| to != "-") {
+                let anchor = |t: &Oto| t.offset_ms + t.preutter_ms;
+                let own = self.entries[*i].times;
+                let ways_out = steps.iter().filter(|(_, from, into)| from == to && into != to);
+                let limit = ways_out
+                    .map(|(other, ..)| &self.entries[*other].times)
+                    .filter(|other| anchor(other) > anchor(&own))
+                    .map(|other| other.offset_ms + other.overlap_ms.max(0.0))
+                    .reduce(f64::min);
+                // Only where it leaves the sound something to sing.
+                if let Some(limit) = limit.filter(|limit| *limit > own.offset_ms + own.consonant_ms + 30.0) {
+                    self.entries[*i].end_limit_ms = limit;
+                }
+            }
+        }
+    }
+
     pub fn find(&self, alias: &str) -> Option<usize> {
         self.aliases.get(alias).copied()
     }
@@ -242,6 +301,18 @@ impl Voicebank {
         consonants_of(next).into_iter().find_map(into)
     }
 
+    /// The recording for the step from `previous` into `symbol` (ARPAbet; "-"
+    /// for silence either side): "previous symbol", then the same with a vowel
+    /// close to either one in its place, then "- symbol" -- for a step the
+    /// bank did not record, the sound alone.
+    pub fn resolve_diphone(&self, previous: &str, symbol: &str, midi: i32) -> Option<usize> {
+        let befores = || std::iter::once(previous).chain(close_to(previous).iter().copied());
+        let afters = || std::iter::once(symbol).chain(close_to(symbol).iter().copied());
+        let step = || afters().find_map(|to| befores().find_map(|from| self.lookup(&format!("{from} {to}"), midi)));
+        let alone = |to: &str| self.lookup(&format!("- {to}"), midi).or_else(|| self.lookup(to, midi));
+        step().or_else(|| if symbol == "-" { None } else { afters().find_map(alone) })
+    }
+
     /// The recording live notes (a keyboard, the piano roll's previews) are
     /// played from: the bank's plain あ (a Korean one's "a"), or failing that
     /// its first alias.
@@ -262,6 +333,20 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n').flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
 }
 
+/// A recording's file, however the oto.ini writes it, from the bank's folder.
+fn path_of(folder: &str, wav: &str) -> String {
+    let folder = if wav.starts_with('/') { "" } else { folder };
+    let mut parts = Vec::new();
+    for part in folder.split(['/', '\\']).chain(wav.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => _ = parts.pop(),
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
 fn read_entry(oto: usize, line: &str) -> Option<Entry> {
     let (wav, fields) = trim(line).split_once('=')?;
     if wav.is_empty() {
@@ -279,7 +364,7 @@ fn read_entry(oto: usize, line: &str) -> Option<Entry> {
     let alias = alias.to_owned();
     let mut ms = || number(fields.next().unwrap_or(""));
     let times = Oto { offset_ms: ms(), consonant_ms: ms(), cutoff_ms: ms(), preutter_ms: ms(), overlap_ms: ms() };
-    Some(Entry { alias, oto, wav, times })
+    Some(Entry { alias, oto, wav, times, end_limit_ms: 0.0 })
 }
 
 //==============================================================================
@@ -435,7 +520,7 @@ mod tests {
     #[test]
     fn an_oto_is_read_field_by_field() {
         let otos = ["_かき.wav=a か, 12.5,80,-200,60,20\r\nsub\\い.wav=\r=x\n#junk\nか.wav=か,1", "k.wav=か,2\n.wav=,3"];
-        let bank = Voicebank::new(&otos, "", "");
+        let bank = Voicebank::new(&otos.map(|text| ("", text)), "", "");
         let got: Vec<_> = bank.entries().iter().map(|e| (e.alias.as_str(), e.oto, e.wav.as_str(), e.times.offset_ms)).collect();
         // The first か wins; no alias is the file's own name.
         assert_eq!(got, [("a か", 0, "_かき.wav", 12.5), ("い", 0, "sub/い.wav", 0.0), ("か", 0, "か.wav", 1.0), (".wav", 1, ".wav", 3.0)]);
@@ -445,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_lyric_finds_its_recording() {
-        let bank = Voicebank::new(&["1=- か\n2=a か\n3=か\n4=u k\n5=く\n6=* さ\n7=か_H\n8=え"], "C5\t\t_H\n", "");
+        let bank = Voicebank::new(&[("", "1=- か\n2=a か\n3=か\n4=u k\n5=く\n6=* さ\n7=か_H\n8=え")], "C5\t\t_H\n", "");
         let sung = |lyric, previous, midi| alias(&bank, bank.resolve(lyric, previous, midi));
         assert_eq!((sung("か", "", 60), sung("か", "さ", 60), sung("か", "く", 60)), ("- か", "a か", "か"));
         assert_eq!((sung("ka", "sa", 60), sung("さ", "", 60), sung("u k", "", 60)), ("a か", "* さ", "u k"));
@@ -470,11 +555,31 @@ mod tests {
 
     #[test]
     fn a_bank_says_how_it_is_sung() {
-        let kind = |oto, yaml| Voicebank::new(&[oto], "C4\t\tC4", yaml).kind();
+        let kind = |oto, yaml| Voicebank::new(&[("", oto)], "C4\t\tC4", yaml).kind();
         assert_eq!(kind("1=か", ""), Kind::Japanese);
         assert_eq!(kind("1=- hhC4", ""), Kind::Arpasing);
         assert_eq!(kind("1=か", "  default_phonemizer: OpenUtau.EnArpasingPhonemizer"), Kind::Arpasing);
         assert_eq!(kind("1=geu\n1=geo\n1=eu g\n1=eo gC4", ""), Kind::Korean);
+    }
+
+    /// One recording of "- y uw d": "y uw"'s cutoff runs on past where "uw d"
+    /// starts to cross into the d. A held "uw" (no step out) is no limit.
+    #[test]
+    fn a_step_stops_where_the_step_out_of_its_sound_starts() {
+        let top = "a/1.wav=- yA3,0,60,-200,50,0\na/1.wav=y uwA3,100,80,-700,60,20\n2.wav=uw zA3,300,1,-9,9,0";
+        let sub = "1.wav=uw dA3,400,90,-300,70,30\n.\\1.wav=uw3A3,300,40,-500,20,20";
+        let bank = Voicebank::new(&[("", top), ("a", sub)], "C4\t\tA3", "default_phonemizer: ARPAsing");
+        let limits: Vec<_> = bank.entries().iter().map(|e| e.end_limit_ms).collect();
+        assert_eq!(limits, [120.0, 430.0, 0.0, 0.0, 0.0]);
+        assert_eq!((path_of(".", "../x/./b.wav"), path_of("a", "/b.wav")), ("../x/b.wav".into(), "b.wav".into()));
+    }
+
+    #[test]
+    fn a_vowel_close_by_stands_in() {
+        let bank = Voicebank::new(&[("", "1=ao l\n2=- hh\n3=b")], "", "");
+        let step = |from, to| alias(&bank, bank.resolve_diphone(from, to, 60));
+        assert_eq!((step("ow", "l"), step("s", "hh"), step("s", "b")), ("ao l", "- hh", "b"));
+        assert_eq!((step("-", "ao"), step("b", "-")), ("", ""));
     }
 
     #[test]

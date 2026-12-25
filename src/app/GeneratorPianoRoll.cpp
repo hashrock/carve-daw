@@ -160,8 +160,7 @@ PianoRollComponent::LyricCheck GeneratorPianoRoll::lyricCheckFor (const std::opt
     if (bank != nullptr && bank->isArpasing())
         return [] (const juce::String& lyric, const juce::String&, int)
         {
-            const auto text = lyric == model::Note::getDefaultLyric() ? juce::String() : lyric;
-            return voice::arpasing::isExtender (text) || ! voice::arpasing::symbolsOf (text).isEmpty();
+            return voice::arpasing::sings (lyric == model::Note::getDefaultLyric() ? juce::String() : lyric);
         };
 
     if (bank != nullptr && bank->isKoreanCvvc())

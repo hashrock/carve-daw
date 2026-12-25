@@ -52,7 +52,7 @@ export class Voicebank {
 
     bank.#singer = singer;
     bank.#bank = singer.readBank({
-      otos: await Promise.all(otos.map(({ file }) => read(file))),
+      otos: await Promise.all(otos.map(async ({ path, file }) => ({ folder: folderOf(path).slice(root.length + 1), text: await read(file) }))),
       prefixMap: await text("prefix.map"),
       characterYaml: await text("character.yaml"),
     });

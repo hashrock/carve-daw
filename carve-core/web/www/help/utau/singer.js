@@ -42,7 +42,8 @@ export class Singer {
     return JSON.parse(new TextDecoder().decode(new Uint8Array(this.w.memory.buffer, this.w.cu_text(), length)));
   }
 
-  // A voicebank, from { otos, prefixMap, characterYaml }: the files' text.
+  // A voicebank, from { otos, prefixMap, characterYaml }: the files' text,
+  // an oto.ini's as { folder, text }.
   // freeBank() lets it go.
   readBank(files) {
     const p = this.#ask(files, (at, n) => this.w.cu_bank_new(at, n));

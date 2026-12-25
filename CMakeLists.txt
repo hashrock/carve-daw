@@ -414,6 +414,7 @@ set(CARVE_CORE_SOURCES
     src/voice/UtauLayout.cpp
     src/voice/Arpasing.h
     src/voice/Arpasing.cpp
+    src/voice/CoreText.h
     src/voice/EnglishLyric.h
     src/voice/EnglishLyric.cpp
     src/voice/Korean.h

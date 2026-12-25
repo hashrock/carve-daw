@@ -1,5 +1,5 @@
 //! English lyrics, as both English singers read them: the UTAU singer on an
-//! ARPAsing bank (carve-daw's src/voice/Arpasing.cpp) and the modelled one
+//! ARPAsing bank (arpasing.rs) and the modelled one
 //! (instruments/vocal_model/lyric.rs). One reading, so a word the piano roll
 //! marks as sung is sung by either, and a word is shared out over the "+"
 //! notes after it the same way whichever of them sings it.
@@ -159,7 +159,6 @@ pub fn pronounce(lyric: &str) -> Vec<Word> {
 }
 
 /// What a note takes of the word it is part of.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Share {
     /// A note of a word (false: a word nothing reads, or an extender with no
@@ -267,6 +266,11 @@ mod tests {
         assert_eq!(
             shares(&[("beautiful", 3), (" + ", 0), ("star", 1)]),
             [(true, false, false, 0, 0, 1), (true, false, true, 0, 1, 2), (true, false, true, 2, 0, 1)]
+        );
+        // More: the "+" notes past them hold; "+~" holds and takes none.
+        assert_eq!(
+            shares(&[("star", 1), ("+~", 0), ("+", 0), ("+", 0)])[1..],
+            [(true, true, false, 0, 0, 0), (true, true, false, 0, 0, 0), (true, true, true, 0, 0, 0)]
         );
         // After a word nothing reads, or with nothing before it: silent.
         assert!(share_out(&[("+", 0), ("xyzzy", 0), ("+", 0)]).iter().all(|s| !s.sung));

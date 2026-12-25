@@ -126,12 +126,6 @@ public:
     // An alias in the note's register (prefix.map or subbanks), or without one.
     const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
 
-    // The recording for the step from `previous` into `symbol` (ARPAbet;
-    // "-" for silence either side): "previous symbol", then the same with a
-    // vowel close to either one in its place, then "- symbol" -- for a step
-    // the bank did not record, the sound alone.
-    const OtoEntry* resolveDiphone (const juce::String& previous, const juce::String& symbol, int midiNote) const;
-
     // The recording live notes (a keyboard, the piano roll's previews) are
     // played from: the bank's plain "あ" (a Korean one's "a"), or failing that its first alias.
     const OtoEntry* getPreviewEntry() const;
@@ -143,8 +137,6 @@ public:
 
 private:
     struct FreeCore  { void operator() (CarveVoicebank*) const; };
-
-    void limitDiphonesToTheirSounds();
 
     juce::File folder;
     juce::String name;

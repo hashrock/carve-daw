@@ -154,7 +154,6 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
             (void) bank->resolve (lyric, previous, pitch);
             (void) bank->resolve (lyric, {}, pitch);
             (void) bank->resolveVC (lyric, next, pitch);
-            (void) bank->resolveDiphone (previous, lyric, pitch);
         }
 
         voice::utau::NoteInput note;

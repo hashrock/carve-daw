@@ -31,19 +31,14 @@ arpasing::SungNote note (const char* lyric, double startMs, double lengthMs, boo
 }
 } // namespace
 
-TEST_CASE ("ARPAsing: a lyric's symbols, from the dictionary or written out", "[arpasing]")
+TEST_CASE ("ARPAsing: what there is to sing for a lyric", "[arpasing]")
 {
     useTestDictionary();
 
-    CHECK (arpasing::symbolsOf ("hello") == juce::StringArray { "hh", "ah", "l", "ow" });
-    CHECK (arpasing::symbolsOf ("Hello,") == juce::StringArray { "hh", "ah", "l", "ow" });
-    CHECK (arpasing::symbolsOf ("[r iy1 d]") == juce::StringArray { "r", "iy", "d" });
-    CHECK (arpasing::symbolsOf ("hh.ah0.l.ow1") == juce::StringArray { "hh", "ah", "l", "ow" });
-    CHECK (arpasing::symbolsOf ("[hello]") == juce::StringArray { "hh", "ah", "l", "ow" });
-    CHECK (arpasing::symbolsOf ("nonsenseword").isEmpty());
-    CHECK (arpasing::symbolsOf ("+").isEmpty());
-    CHECK (arpasing::isExtender ("+"));
-    CHECK (arpasing::isExtender ("+~"));
+    for (const auto* lyric : { "hello", "[r iy1 d]", "+", "+~", "" })
+        CHECK (arpasing::sings (lyric));
+
+    CHECK_FALSE (arpasing::sings ("nonsenseword"));
 }
 
 TEST_CASE ("ARPAsing: a word alone, its consonants ahead and the end into silence", "[arpasing]")
@@ -139,8 +134,6 @@ TEST_CASE ("ARPAsing: a bank's diphones placed around a note", "[arpasing]")
     const auto bank = Voicebank::load (files.folder, error);
     REQUIRE (bank != nullptr);
     CHECK (bank->isArpasing());
-    CHECK (bank->resolveDiphone ("ow", "l", 60)->alias == "ao l");   // a vowel close by stands in
-    CHECK (bank->resolveDiphone ("-", "ao", 60) == nullptr);
 
     utau::NoteInput input;
     input.pitch = 60;
@@ -173,7 +166,7 @@ TEST_CASE ("ARPAsing: a bank's diphones placed around a note", "[arpasing]")
     // The last into silence at the note's end, through its fixed part.
     CHECK (end.entry.alias == "l -");
     CHECK_THAT (end.anchorMs, WithinAbs (500.0, 1.0e-9));
-    CHECK (end.endMs >= 500.0 + arpasing::consonantMs);
+    CHECK (end.endMs >= 500.0 + 60.0);
 }
 
 TEST_CASE ("ARPAsing: a step stops where the step out of its sound starts", "[arpasing]")

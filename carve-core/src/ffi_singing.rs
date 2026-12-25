@@ -8,9 +8,9 @@ use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::ffi_util::{fill, guard, text, write_str};
-use crate::singing::english::{self, Share};
-use crate::singing::kana;
-use crate::singing::layout::{self, Next, Note, Part, Previous, Timing};
+use crate::singing::{arpasing, english, kana, korean};
+use crate::singing::layout::{self, Next, Note, Part, PhonesNote, Previous, Sung, Timing};
+use crate::singing::phones::{self, NotePhones, Phone, SungNote};
 use crate::singing::pitch::{self, Line, Shape};
 use crate::singing::utau::{self, Recording, Request};
 use crate::singing::voicebank::{self, Kind, Oto, Region, Voicebank};
@@ -65,69 +65,9 @@ pub extern "C" fn carve_english_has_dictionary() -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_english_is_vowel(symbol: CarveText) -> bool {
-    // SAFETY: as CarveText says.
-    caught(|| english::is_vowel(&unsafe { symbol.read() }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_english_is_symbol(symbol: CarveText) -> bool {
-    // SAFETY: as CarveText says.
-    caught(|| english::is_symbol(&unsafe { symbol.read() }))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn carve_english_is_extender(lyric: CarveText) -> bool {
     // SAFETY: as CarveText says.
     caught(|| english::is_extender(&unsafe { lyric.read() }))
-}
-
-/// One sound of a lyric, as include/carve_singing.h lays it out.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CarveSymbol {
-    pub name: [u8; 6],
-    pub stress: i8,
-    pub starts_word: bool,
-}
-
-/// The sounds a lyric sings into `out`: how many there are.
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_english_pronounce(lyric: CarveText, out: *mut CarveSymbol, capacity: c_int) -> c_int {
-    caught(|| {
-        let mut symbols = Vec::new();
-        // SAFETY: as CarveText says.
-        for word in english::pronounce(&unsafe { lyric.read() }) {
-            for (i, symbol) in word.iter().enumerate() {
-                let mut name = [0; 6];
-                // The last byte stays 0. No symbol is longer than three.
-                for (to, from) in name[..5].iter_mut().zip(symbol.name.bytes()) {
-                    *to = from;
-                }
-                symbols.push(CarveSymbol { name, stress: symbol.stress.map_or(-1, |s| s as i8), starts_word: i == 0 });
-            }
-        }
-        // SAFETY: the caller has room for `capacity`.
-        unsafe { fill(&symbols, out, capacity) }
-    })
-}
-
-/// Words shared out over their notes: `count` lyrics, the syllables each has,
-/// and room for as many shares.
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_english_share_out(lyrics: *const CarveText, syllables: *const u32, count: c_int, out: *mut Share) {
-    caught(|| {
-        let n = usize::try_from(count).unwrap_or(0);
-        if n == 0 || lyrics.is_null() || syllables.is_null() {
-            return;
-        }
-        // SAFETY: the caller passes `count` of each.
-        let (lyrics, syllables) = unsafe { (std::slice::from_raw_parts(lyrics, n), std::slice::from_raw_parts(syllables, n)) };
-        let lyrics: Vec<_> = lyrics.iter().map(|l| unsafe { l.read() }).collect();
-        let notes: Vec<_> = lyrics.iter().zip(syllables).map(|(l, s)| (l.as_ref(), *s as usize)).collect();
-        // SAFETY: the caller has room for `count`.
-        unsafe { fill(&english::share_out(&notes), out, count) };
-    });
 }
 
 /// A note's pitch line (singing/pitch.rs's Shape), as include/carve_singing.h
@@ -373,11 +313,19 @@ pub extern "C" fn carve_voicebank_name(character: CarveText, out: *mut c_char, c
     write_str(&caught(|| voicebank::read_name(&unsafe { character.read() }).unwrap_or("").to_owned()), out, capacity);
 }
 
-/// A voicebank from the text of its oto.ini files, prefix.map and
+/// An oto.ini, as include/carve_singing.h has it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CarveOtoFile {
+    pub folder: CarveText,
+    pub text: CarveText,
+}
+
+/// A voicebank from its oto.ini files and the text of its prefix.map and
 /// character.yaml. Null only for a bug.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_voicebank_new(
-    otos: *const CarveText,
+    otos: *const CarveOtoFile,
     count: c_int,
     prefix_map: CarveText,
     character_yaml: CarveText,
@@ -390,8 +338,8 @@ pub extern "C" fn carve_voicebank_new(
         };
         // SAFETY: as CarveText says.
         unsafe {
-            let otos: Vec<_> = otos.iter().map(|oto| oto.read()).collect();
-            let otos: Vec<_> = otos.iter().map(AsRef::as_ref).collect();
+            let otos: Vec<_> = otos.iter().map(|oto| (oto.folder.read(), oto.text.read())).collect();
+            let otos: Vec<_> = otos.iter().map(|(folder, text)| (folder.as_ref(), text.as_ref())).collect();
             Some(Voicebank::new(&otos, &prefix_map.read(), &character_yaml.read()))
         }
     });
@@ -439,6 +387,7 @@ pub struct CarveOtoEntry {
     pub oto: c_int,
     pub wav: CarveText,
     pub times: Oto,
+    pub end_limit_ms: f64,
 }
 
 /// Entry `i`, its text the bank's own. False for none.
@@ -446,7 +395,8 @@ pub struct CarveOtoEntry {
 pub extern "C" fn carve_voicebank_entry(bank: *const Voicebank, i: c_int, out: *mut CarveOtoEntry) -> bool {
     let entry = of_bank(bank, |b| {
         let e = b.entries().get(usize::try_from(i).ok()?)?;
-        Some(CarveOtoEntry { alias: CarveText::of(&e.alias), oto: e.oto as c_int, wav: CarveText::of(&e.wav), times: e.times })
+        let (alias, wav) = (CarveText::of(&e.alias), CarveText::of(&e.wav));
+        Some(CarveOtoEntry { alias, oto: e.oto as c_int, wav, times: e.times, end_limit_ms: e.end_limit_ms })
     });
     match entry {
         Some(entry) if !out.is_null() => {
@@ -455,23 +405,6 @@ pub extern "C" fn carve_voicebank_entry(bank: *const Voicebank, i: c_int, out: *
             true
         }
         _ => false,
-    }
-}
-
-/// The prefix and suffix of the recordings for a note, the bank's own text.
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_voicebank_register(bank: *const Voicebank, midi: c_int, prefix: *mut CarveText, suffix: *mut CarveText) {
-    let (before, after) = of_bank(bank, |b| {
-        let (prefix, suffix) = b.register(midi);
-        Some((CarveText::of(prefix), CarveText::of(suffix)))
-    })
-    .unwrap_or((CarveText::of(""), CarveText::of("")));
-    if !prefix.is_null() && !suffix.is_null() {
-        // SAFETY: the caller has room for one each.
-        unsafe {
-            prefix.write(before);
-            suffix.write(after);
-        }
     }
 }
 
@@ -555,6 +488,171 @@ pub extern "C" fn carve_voicebank_lay_out(
         fill(&numbers, entries, 2);
         fill(&placed, parts, 2)
     }
+}
+
+/// A recording of a phrase, as include/carve_singing.h has it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CarvePhone {
+    pub previous: CarveText,
+    pub symbol: CarveText,
+    pub alias: CarveText,
+    pub anchor_ms: f64,
+    pub holds: bool,
+}
+
+impl CarvePhone {
+    /// # Safety
+    /// As CarveText says.
+    unsafe fn read(&self) -> Phone {
+        let text = |t: CarveText| unsafe { t.read() }.into_owned();
+        let (previous, symbol, alias) = (text(self.previous), text(self.symbol), text(self.alias));
+        Phone { previous, symbol, alias, anchor_ms: self.anchor_ms, holds: self.holds }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CarvePhraseNote {
+    pub lyric: CarveText,
+    pub start_ms: f64,
+    pub length_ms: f64,
+    pub follows_on: bool,
+    pub midi: c_int,
+}
+
+/// Every note's recordings, in singing order, on an English or a Korean bank
+/// (null: an English one). Null only for a bug.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_phones_new(bank: *const Voicebank, notes: *const CarvePhraseNote, count: c_int) -> *mut Vec<NotePhones> {
+    let phones = caught(|| {
+        let notes = match usize::try_from(count) {
+            // SAFETY: the caller passes `count` of them.
+            Ok(n) if !notes.is_null() => unsafe { std::slice::from_raw_parts(notes, n) },
+            _ => &[],
+        };
+        // SAFETY: as CarveText says; the bank is null, or not yet freed.
+        let (lyrics, bank): (Vec<_>, _) = unsafe { (notes.iter().map(|n| n.lyric.read()).collect(), bank.as_ref()) };
+        let sung = notes.iter().zip(&lyrics).map(|(n, lyric)| {
+            SungNote { lyric, start_ms: n.start_ms, length_ms: n.length_ms, follows_on: n.follows_on, midi: n.midi }
+        });
+        Some(phones::phones_for(bank, &sung.collect::<Vec<_>>()))
+    });
+    phones.map_or(std::ptr::null_mut(), |phones| Box::into_raw(Box::new(phones)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_phones_free(phones: *mut Vec<NotePhones>) {
+    if !phones.is_null() {
+        // SAFETY: from carve_phones_new, freed once.
+        drop(unsafe { Box::from_raw(phones) });
+    }
+}
+
+/// How many recordings sing a note.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_phones_count(phones: *const Vec<NotePhones>, note: c_int) -> c_int {
+    // SAFETY: null, or from carve_phones_new and not yet freed.
+    let note = unsafe { phones.as_ref() }.and_then(|p| p.get(usize::try_from(note).ok()?));
+    note.map_or(0, |note| note.phones.len() as c_int)
+}
+
+/// Recording `i` of a note; -1 is the one before its first, and the count of
+/// them the one after its last. False for none. Its text is the phones' own.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_phones_get(phones: *const Vec<NotePhones>, note: c_int, i: c_int, out: *mut CarvePhone) -> bool {
+    // SAFETY: null, or from carve_phones_new and not yet freed.
+    let phone = unsafe { phones.as_ref() }.and_then(|p| p.get(usize::try_from(note).ok()?)).and_then(|note| match usize::try_from(i) {
+        Err(_) => note.before.as_ref(),
+        Ok(i) if i == note.phones.len() => note.after.as_ref(),
+        Ok(i) => note.phones.get(i),
+    });
+    match phone {
+        Some(p) if !out.is_null() => {
+            let (previous, symbol, alias) = (CarveText::of(&p.previous), CarveText::of(&p.symbol), CarveText::of(&p.alias));
+            // SAFETY: the caller has room for one.
+            unsafe { out.write(CarvePhone { previous, symbol, alias, anchor_ms: p.anchor_ms, holds: p.holds }) };
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A note to lay out by its recordings, as include/carve_singing.h has it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CarvePhonesNote {
+    pub phones: *const CarvePhone,
+    pub count: c_int,
+    pub before: *const CarvePhone,
+    pub after: *const CarvePhone,
+    pub midi: c_int,
+    pub length_ms: f64,
+    pub timing: Timing,
+    pub next_midi: c_int,
+    pub next_timing: Timing,
+}
+
+/// The recordings of a note placed: how many, at most `note.count`, with room
+/// for as many.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_voicebank_lay_out_phones(bank: *const Voicebank, note: *const CarvePhonesNote, out: *mut Sung) -> c_int {
+    // SAFETY: the caller passes a note, and `count` phones with it.
+    let Some(n) = (unsafe { note.as_ref() }) else { return 0 };
+    let sung = of_bank(bank, |b| {
+        let phones = match usize::try_from(n.count) {
+            Ok(count) if !n.phones.is_null() => unsafe { std::slice::from_raw_parts(n.phones, count) },
+            _ => &[],
+        };
+        // SAFETY: as CarveText says; those either side are null for none.
+        let phones = unsafe {
+            NotePhones {
+                phones: phones.iter().map(|p| p.read()).collect(),
+                before: n.before.as_ref().map(|p| p.read()),
+                after: n.after.as_ref().map(|p| p.read()),
+            }
+        };
+        let (next_midi, next_timing) = (n.next_midi, n.next_timing);
+        let note = PhonesNote { phones: &phones, midi: n.midi, length_ms: n.length_ms, timing: n.timing, next_midi, next_timing };
+        Some(layout::lay_out_phones(b, &note))
+    });
+    // SAFETY: the caller has room for `count`.
+    unsafe { fill(&sung.unwrap_or_default(), out, n.count) }
+}
+
+/// Whether an English bank has something to sing for a lyric.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_arpasing_sings(lyric: CarveText) -> bool {
+    // SAFETY: as CarveText says.
+    caught(|| arpasing::sings(&unsafe { lyric.read() }))
+}
+
+/// Whether a Korean one has.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_korean_sings(bank: *const Voicebank, lyric: CarveText, midi: c_int) -> bool {
+    // SAFETY: as CarveText says.
+    of_bank(bank, |b| Some(korean::sings(b, &unsafe { lyric.read() }, midi))).unwrap_or(false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_korean_is_extender(lyric: CarveText) -> bool {
+    // SAFETY: as CarveText says.
+    caught(|| korean::is_extender(&unsafe { lyric.read() }))
+}
+
+/// The syllables a lyric spells into `out`, precomposed; empty when it is not
+/// Korean.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_korean_hangul_of(lyric: CarveText, out: *mut c_char, capacity: usize) {
+    // SAFETY: as CarveText says.
+    write_str(&caught(|| korean::to_hangul(&korean::syllables_of(&unsafe { lyric.read() }))), out, capacity);
+}
+
+/// Where a placed recording's consonant, `consonant_ms` long in its entry,
+/// gives way to its vowel.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_utau_consonant_end_ms(part: Part, consonant_ms: f64) -> f64 {
+    part.consonant_end_ms(consonant_ms)
 }
 
 /// One recording placed by itself; `previous_ms` NaN for no sound before it.
