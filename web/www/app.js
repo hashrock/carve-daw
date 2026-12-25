@@ -44,6 +44,7 @@ const host = {
     choose(r.id);
     showPanel("edit");
   },
+  loop: () => looping || actions.loop(),
   sound, lyric: askLyric,
   sungLine: (...of) => engine.sungLine(...of),
   tool: showPen,
@@ -66,9 +67,12 @@ const roll = new PianoRoll($("roll"), host);
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 
-// `note`: nothing went wrong.
+// `note`: nothing went wrong; "brief": and it need not stay.
+let saying = 0;
 function say(message, note = false) {
-  $("message").classList.toggle("note", note);
+  clearTimeout(saying);
+  if (note === "brief") saying = setTimeout(() => say(null), 4000);
+  $("message").classList.toggle("note", !!note);
   $("message").textContent = message ?? "";
   $("message").hidden = !message;
 }
@@ -105,7 +109,7 @@ async function open(name, bytes, { unsaved = false, files = [], held = [], banks
   refresh(true);
   choose(song.rows.find((r) => r.patternOrder.length)?.id ?? null);
   show({ beat: 0, playing: false, peaks: [] });
-  for (const id of ["play", "start", "loop", "save", "export", "add-track", ...Object.keys(panels)]) $(id).disabled = false;
+  for (const id of ["play", "start", "loop", "save", "export", "copy", "paste", "bpm", "add-track", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
   if (files.length) await give(files);
   return true;
@@ -128,7 +132,7 @@ function refresh(isNew = false) {
     r.partly = [...r.sounds, ...r.clips].some((s) => media.has(s.key));
   }
   playlist.setSong(song, isNew);
-  $("position").textContent = positionText(state.beat);
+  showPosition();
   showProblems();
   showRow();
   // A bus undone out of the song leaves its row's.
@@ -785,7 +789,7 @@ function show({ beat, playing, peaks }) {
   state = { beat, playing };
   playlist.setPosition(beat, playing, peaks);
   mixer.setLevels(peaks);
-  $("position").textContent = positionText(beat);
+  showPosition();
   if (!$("editor").hidden) roll.setPosition(playing ? inPattern(beat) : null);
 }
 
@@ -797,13 +801,68 @@ function inPattern(beat) {
 }
 
 // Bar.beat, as the app's transport has it, and the tempo there.
-function positionText(beat) {
-  if (!song) return "";
+const tempoAt = (beat) => song.tempoChanges.findLast((t) => t[0] <= beat)?.[1] ?? song.bpm;
+function showPosition() {
+  if (!song) return;
+  const { beat } = state;
   const bar = Math.max(0, song.bars.findLastIndex((b) => b[0] <= beat + 1e-6));
   const [at] = song.bars[bar] ?? [0];
-  const bpm = song.tempoChanges.findLast((t) => t[0] <= beat)?.[1] ?? song.bpm;
-  return `${bar + 1}.${Math.floor(beat - at + 1e-6) + 1}  ${Math.round(bpm * 100) / 100} BPM`;
+  $("position").textContent = `${bar + 1}.${Math.floor(beat - at + 1e-6) + 1}`;
+  if (document.activeElement !== $("bpm")) $("bpm").value = Math.round(tempoAt(beat) * 100) / 100;
 }
+
+// The tempo typed, for where the song is: what holds there.
+let typedAt = 0;
+function setTempo(bpm) {
+  if (bpm >= 20 && bpm <= 999 && Math.abs(bpm - tempoAt(typedAt)) > 0.005) edit([{ op: "tempo", at: typedAt, bpm }]);
+  $("bpm").value = Math.round(tempoAt(typedAt) * 100) / 100;
+}
+$("bpm").addEventListener("focus", (e) => {
+  typedAt = state.beat;
+  e.target.select();
+});
+$("bpm").addEventListener("blur", (e) => setTempo(parseFloat(e.target.value)));
+$("bpm").addEventListener("keydown", (e) => {
+  const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (by) setTempo(Math.round(tempoAt(typedAt)) + by);
+  else if (e.key === "Escape") e.target.value = tempoAt(typedAt);
+  if (e.key === "Enter" || e.key === "Escape") e.target.blur();
+  else if (!by) return;
+  e.preventDefault();
+});
+
+// The clipboard is the app's too. A button may not read it unasked, so it
+// pastes what was last copied here, if anything was.
+let copiedHere = null;
+function copied() {
+  const text = song && engine.copy((focus === "roll" ? roll : playlist).copied());
+  if (text) copiedHere = text;
+  return text;
+}
+function paste(text) {
+  if (text.includes("<CARVENOTES")) {
+    if ($("editor").hidden) showPanel("edit");
+    roll.paste(text);
+  } else if (!text.includes("<CARVECLIPS")) say(words.nothingToPaste, "brief");
+  else if (!playlist.paste(text)) say(words.noRoom, "brief");
+}
+const typing = (e) => !song || e.target.closest?.("input, select, textarea");
+for (const kind of ["copy", "cut"])
+  document.addEventListener(kind, (e) => {
+    if (typing(e) || !focus) return;
+    const text = copied();
+    if (!text) return;
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    if (kind === "cut") (focus === "roll" ? roll : playlist).remove();
+  });
+document.addEventListener("paste", (e) => {
+  if (typing(e)) return;
+  e.preventDefault();
+  paste(e.clipboardData.getData("text/plain"));
+});
+// Safari has nothing to copy or paste otherwise, with no text selected.
+for (const kind of ["beforecopy", "beforecut", "beforepaste"]) document.addEventListener(kind, (e) => typing(e) || e.preventDefault());
 
 // ---------------------------------------------------------------- controls
 
@@ -881,6 +940,12 @@ document.addEventListener("drop", (e) => {
 
 const actions = {
   play: togglePlay, start: () => seek(looping && song.loop ? song.loop[0] : 0), save, undo, redo,
+  copy: () => {
+    const text = copied();
+    if (!text) return say(words.nothingToCopy, "brief");
+    navigator.clipboard?.writeText(text).catch(() => {}); // it is still copied here
+  },
+  paste: async () => paste(copiedHere ?? (await navigator.clipboard?.readText().catch(() => "")) ?? ""),
   loop: () => {
     looping = !looping;
     showStatus();

@@ -13,7 +13,7 @@ let LABEL = 132;
 
 export class Playlist {
   // `host`: edit(ops, step), end(), cancel(), seek(beat), choose(row, pattern),
-  // openPattern(row), media, pickAudio(row, beat).
+  // openPattern(row), media, pickAudio(row, beat), loop() once a range is made.
   constructor(scroller, host) {
     this.host = host;
     this.song = null;
@@ -25,6 +25,7 @@ export class Playlist {
     this.row = null; // the chosen row's id
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.scroller = scroller;
+    this.surface.followPointer();
     this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
     onPinch(this.surface, (factor, x) => this.zoomBy(factor, x));
     scroller.addEventListener("dblclick", (e) => {
@@ -147,7 +148,7 @@ export class Playlist {
   #press(p, e) {
     const hit = this.#hit(p), { row, clip } = hit;
     if (hit.zone === "none") return null;
-    if (hit.zone === "ruler") return { tap: () => this.host.seek(Math.max(0, this.beatAt(p.x))), move: (at) => this.host.seek(Math.max(0, this.beatAt(at.x))) };
+    if (hit.zone === "ruler") return this.#rule(p, e);
     if (hit.zone === "mute" || hit.zone === "solo")
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
     if (hit.zone === "label") return { scrolls: e.touch, tap: () => this.host.choose(row.id) };
@@ -166,6 +167,33 @@ export class Playlist {
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
     return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
+  }
+
+  // A click goes there; a drag makes the loop range, or moves the end of it
+  // that it takes; a right click or a held finger clears it.
+  #rule(p, e) {
+    const beat = Math.max(0, this.beatAt(p.x)), { loop } = this.song, step = newId();
+    const clear = () => loop && this.host.edit([{ op: "song", set: { loopStart: null, loopEnd: null } }]);
+    if (e.right) return { tap: clear };
+    const near = (at) => Math.abs(this.xOf(at) - p.x) < (e.touch ? 14 : 5);
+    const anchor = loop && near(loop[1]) ? loop[0] : loop && near(loop[0]) ? loop[1] : this.#nearestBar(beat);
+    let made = false;
+    return {
+      tap: () => this.host.seek(beat),
+      hold: clear,
+      move: (at) => {
+        const to = this.#nearestBar(this.beatAt(at.x));
+        if (Math.abs(to - anchor) < 1e-6) return;
+        made = true;
+        this.host.edit([{ op: "song", set: { loopStart: Math.min(anchor, to), loopEnd: Math.max(anchor, to) } }], step);
+      },
+      up: () => {
+        if (!made) return;
+        this.host.end();
+        this.host.loop();
+      },
+      cancel: () => this.host.cancel(),
+    };
   }
 
   #select(row, clip) {
@@ -295,6 +323,21 @@ export class Playlist {
 
   remove(ids = [...this.selected]) {
     if (ids.length) this.host.edit([{ op: "clips", remove: ids }]);
+  }
+
+  copied() { return { clips: [...this.selected] }; }
+
+  // Clips off the clipboard, from the bar the mouse is over or the playhead's.
+  // False when none of them had a place to go.
+  paste(text) {
+    const hit = this.surface.pointer && this.#hit(this.surface.pointer), over = hit?.beat !== undefined;
+    const id = newId();
+    this.host.edit([{ op: "pasteClips", text, at: this.#barAt(over ? hit.beat : this.at)[0], row: over ? hit.row.id : null, id }]);
+    const made = this.song.rows.flatMap((r) => r.clips.map((c) => c.id).filter((c) => c.startsWith(id)));
+    if (!made.length) return false;
+    this.selected = new Set(made);
+    this.surface.draw();
+    return true;
   }
 
   // From the keyboard. Whether it was one of the playlist's.

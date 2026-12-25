@@ -10,6 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::clipboard;
 use crate::clips::Pattern;
 use crate::convert::instrument_state;
 use crate::files::key_of;
@@ -17,7 +18,7 @@ use crate::line::Sung;
 use crate::load;
 use crate::tables::{EffectType, GeneratorType};
 use crate::singer::{Bank, Style};
-use crate::tempo::{Tempo, song_bpm};
+use crate::tempo::{MAX_BPM, MIN_BPM, Tempo, song_bpm};
 use crate::tree::Tree;
 use crate::ust::{self, Ust};
 
@@ -110,6 +111,12 @@ enum Op {
         #[serde(default)]
         add: Vec<Props>,
     },
+    /// Notes off the clipboard, from `at` or where they were; text that is
+    /// none changes nothing (clipboard.rs).
+    PasteNotes { generator: String, pattern: String, text: String, at: Option<f64> },
+    PasteClips { text: String, at: f64, row: Option<String>, id: String },
+    /// The tempo in force at a beat: the song's, or the last change's.
+    Tempo { at: f64, bpm: f64 },
     /// The pitch pen's stroke over a UTAU singer's notes: (beat, MIDI) each,
     /// or with `reset` back to the singer's own line.
     Pitch {
@@ -375,6 +382,27 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         Op::Notes { generator, pattern, remove, change, add } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
             items(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, "NOTE", remove, change, add)
+        }
+        Op::PasteNotes { generator, pattern, text, at } => {
+            let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            clipboard::paste_notes(find(list(generator, "PATTERNS"), "PATTERN", &pattern)?, &text, at)
+        }
+        Op::PasteClips { text, at, row, id } => {
+            list(song, "PLAYLIST");
+            clipboard::paste_clips(song, &text, at, row.as_deref(), &id)
+        }
+        Op::Tempo { at, bpm } => {
+            if !bpm.is_finite() {
+                return Err("no tempo".into());
+            }
+            let bpm = bpm.clamp(MIN_BPM, MAX_BPM);
+            let changes = song.child_mut("TEMPOS").map(|t| &mut t.children[..]).unwrap_or_default();
+            let now = changes.iter_mut().filter(|t| t.name == "TEMPO" && t.number("start", 0.0) <= at).max_by(|a, b| a.number("start", 0.0).total_cmp(&b.number("start", 0.0)));
+            match now {
+                Some(change) => change.set("bpm", bpm),
+                None => song.set("tempo", bpm),
+            }
+            Ok(())
         }
         Op::Pitch { generator, pattern, path, reset } => {
             let bpm = song_bpm(song);
@@ -672,6 +700,13 @@ mod tests {
             assert!(d.edit(ops, "").is_err(), "{ops}");
         }
         assert_eq!((d.status(), d.tree().text("name")), (0, "A"));
+    }
+
+    #[test]
+    fn the_tempo_in_force_is_the_one_set() {
+        let mut d = Document::open(r#"<SONG name="" tempo="120"><TEMPOS><TEMPO start="8" bpm="90"/><TEMPO start="16" bpm="60"/></TEMPOS><GENERATORS/><PLAYLIST/></SONG>"#).unwrap();
+        d.edit(r#"[{"op":"tempo","at":4,"bpm":100},{"op":"tempo","at":8,"bpm":5000}]"#, "").unwrap();
+        assert_eq!((song_bpm(d.tree()), crate::tempo::tempo_changes(d.tree())), (100.0, vec![(8.0, 999.0), (16.0, 60.0)]));
     }
 
     #[test]

@@ -64,6 +64,13 @@ export class Surface {
     });
   }
 
+  // Where the mouse is over it, or null.
+  followPointer() {
+    this.pointer = null;
+    this.canvas.addEventListener("pointermove", (e) => (this.pointer = e.pointerType === "touch" ? null : this.point(e)));
+    this.canvas.addEventListener("pointerleave", () => (this.pointer = null));
+  }
+
   point(e) {
     const r = this.canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };

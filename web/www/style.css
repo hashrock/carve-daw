@@ -22,6 +22,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 select { max-width: 130px; }
 .play { width: 48px; background: var(--accent); border-color: var(--accent); color: #17171b; }
 output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim); min-width: 112px; }
+#position { min-width: 44px; }
+#tempo { color: var(--dim); white-space: nowrap; }
+#bpm { width: 46px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+#bpm:hover, #bpm:focus { border-color: var(--line); background: #232327; }
+/* A phone's browser zooms in on smaller ones. */
+@media (pointer: coarse) { #bpm { font-size: 16px; width: 60px; } }
 #singing { color: var(--dim); margin-left: auto; white-space: nowrap; }
 #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #message { margin: 0; padding: 8px 12px; background: #4a2420; }
@@ -124,6 +130,10 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .keys .solo[aria-pressed="true"] { background: #62b866; }
 #mixer-panel > .add { flex: none; align-self: flex-start; }
 @media (max-width: 560px) {
-  header { flex-wrap: wrap; }
+  header { flex-wrap: wrap; gap: 6px; }
+  /* All of the transport in one line. */
+  header button { padding: 0 9px; }
+  header .play { width: 40px; }
+  #position { min-width: 34px; }
   #name { flex-basis: 100%; order: 9; }
 }

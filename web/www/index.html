@@ -20,10 +20,13 @@
   <button id="save" disabled></button>
   <button id="undo" disabled>↶</button>
   <button id="redo" disabled>↷</button>
+  <button id="copy" disabled><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="5.5" width="8" height="9" rx="1.5"/><path d="M10.5 3V2.5A1.5 1.5 0 0 0 9 1H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5"/></svg></button>
+  <button id="paste" disabled><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="11.5" rx="1.5"/><path d="M5.5 1.5h5v3h-5zM5.5 8h5M5.5 11h5"/></svg></button>
   <button id="start" disabled>⏮</button>
   <button id="play" class="play" disabled></button>
   <button id="loop" aria-pressed="false" disabled>⟳</button>
   <output id="position"></output>
+  <label id="tempo"><input id="bpm" inputmode="decimal" autocomplete="off" disabled> BPM</label>
   <button id="export" disabled>WAV</button>
   <span id="name"></span>
   <output id="singing"></output>

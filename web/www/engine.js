@@ -91,6 +91,11 @@ export class Engine {
     const at = this.#with(text, (p, n) => this.w.wa_ust(p, n));
     return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
   }
+  // What is chosen as text for the clipboard, or null (web/src/clipboard.rs).
+  copy(what) {
+    const at = this.#with(encode(JSON.stringify(what)), (p, n) => this.w.wa_doc_copy(p, n));
+    return at ? new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len())) : null;
+  }
   // The pitch a UTAU singer's pattern is sung at (web/src/line.rs).
   sungLine(row, pattern, from, step, count) {
     const encoded = [row, pattern].map(encode);

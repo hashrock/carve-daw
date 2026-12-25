@@ -142,7 +142,7 @@ pub fn length(song: &Tree, tempo: &Tempo) -> f64 {
     generators(song).flat_map(|g| clips_of(song, g, tempo)).map(|c| end(&c)).fold(0.0, f64::max)
 }
 
-fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
+pub fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
     let Some(playlist) = song.child("PLAYLIST") else { return Vec::new() };
     let mut out = Vec::new();
     for clip in playlist.children.iter().filter(|c| c.text("generatorId") == generator.text("id")) {

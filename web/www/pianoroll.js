@@ -30,6 +30,7 @@ export class PianoRoll {
     this.sung = null; // the line as last asked for, and what it was asked by
     this.at = null; // the playhead, in the pattern's beats
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
+    this.surface.followPointer();
     this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
     onPinch(this.surface, (factor, x) => {
       const beat = this.beatAt(Math.max(KEYS, x));
@@ -299,6 +300,24 @@ export class PianoRoll {
     if (!notes.length) return;
     this.selected.clear();
     this.#edit({ remove: notes });
+  }
+
+  copied() { return { generator: this.row.id, pattern: this.id, notes: [...this.selected] }; }
+
+  // Notes off the clipboard: where the mouse is, or the playhead, or where
+  // they were copied from. They are what is chosen then.
+  paste(text) {
+    if (!this.pattern) return;
+    const over = this.surface.pointer, count = this.pattern.notes.length;
+    const beat = over && over.x >= KEYS ? this.beatAt(over.x) : this.at;
+    this.host.edit([{ op: "pasteNotes", generator: this.row.id, pattern: this.id, text, at: beat === null ? null : round6(Math.max(0, Math.floor(beat / this.grid + 1e-6) * this.grid)) }]);
+    const now = this.pattern.notes;
+    if (now.length === count) return;
+    this.selected = new Set(now.slice(count).map((_, i) => count + i));
+    // In view, up and down: another row's may be octaves away.
+    const keys = now.slice(count).map((n) => n[2]), [low, high] = [Math.min(...keys), Math.max(...keys)];
+    if (this.yOf(high) < RULER || this.yOf(low) + KEY > this.#lane()) this.scroller.scrollTop = (127 - (low + high) / 2) * KEY - (this.#lane() - RULER) / 2;
+    this.surface.draw();
   }
 
   // Types a note's lyric in place; Tab and shift + Tab go along the notes.
