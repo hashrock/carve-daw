@@ -590,7 +590,7 @@ set(CARVE_CORE_SOURCES
 # The modelled singer follows the web-voice prototype's JavaScript to rounding
 # (see src/voice/VocalModel.cpp), which needs each multiply and add rounded on
 # its own: no fused multiply-adds, which clang emits by default on arm64.
-set_source_files_properties(src/voice/VocalModel.cpp
+set_source_files_properties(src/voice/VocalModel.cpp src/voice/VoiceSynth.cpp
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 
 # Shift_JIS, for UTAU voicebanks written by Windows UTAU (src/voice). glibc
