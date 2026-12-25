@@ -415,6 +415,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         };
     }
 
+    emptyHint.onAddGenerator = [this] (juce::Rectangle<int> area) { generatorController->showAddGeneratorMenu (area); };
     emptyHint.onShowSampleSongs = [this] (juce::Rectangle<int> area) { showSampleSongMenu (area); };
     emptyHint.onOpenGuide = [this] { openGuide(); };
     emptyHint.onOpenUst = [this] { openUst(); };
