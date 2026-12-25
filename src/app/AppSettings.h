@@ -29,7 +29,8 @@ public:
     juce::PropertiesFile& getFile()  { return *file; }
 
     // The app's settings while one exists; otherwise (a test, the console
-    // renderer) one opened on first use and kept until the process ends.
+    // renderer) one opened on first use of its folder and kept until the
+    // process ends.
     static juce::PropertiesFile& get();
 
     // Where the settings files go: the user's Library/Application Support

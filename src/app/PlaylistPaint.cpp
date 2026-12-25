@@ -630,13 +630,11 @@ void PlaylistComponent::paintMarkerLane (juce::Graphics& g)
     juce::Graphics::ScopedSaveState clipped (g);
     g.reduceClipRegion (lane.toNearestInt());
 
-    // What the song opens with, dim and untouchable, so the lane says what it
+    // What the song opens with, dim and not to be dragged, so the lane says what it
     // holds in a song that never changes either. Dropped as soon as a change
     // of either kind sits on beat 0, which is where this would be drawn.
-    if (! hasChangeAt (true, 0.0) && ! hasChangeAt (false, 0.0))
+    if (const auto opening = openingText(); opening.isNotEmpty())
     {
-        const auto opening = formatBpm (song.getTempo()) + " " + formatTimeSig (song.getTimeSigAt (0.0));
-
         g.setFont (markerFont());
         g.setColour (juce::Colour (0xff5c5c66));
         g.drawText (opening, (int) beatToX (0.0) + 4, (int) lane.getY(), 90, (int) lane.getHeight(),

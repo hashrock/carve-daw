@@ -135,14 +135,14 @@ QuickVideoComponent::QuickVideoComponent (model::Song s, juce::UndoManager& um)
     viewport.setScrollBarsShown (true, false);
     addAndMakeVisible (viewport);
 
-    putButton.setButtonText (isThere ? TRANS ("Update the Song") : TRANS ("Put in the Song"));
-    setButtonRole (putButton, ButtonRole::primary);
+    putButton.setButtonText (isThere ? TRANS ("Update and Edit") : TRANS ("Edit in the Song"));
     cancelButton.onClick = [this] { if (onDone != nullptr) onDone (false, false); };
     putButton.onClick = [this] { done (false); };
     exportButton.onClick = [this] { done (true); };
     addAndMakeVisible (cancelButton);
     addAndMakeVisible (putButton);
     addAndMakeVisible (exportButton);
+    setCanExport (true);
 
     portraits->addListener (this);
     setSize (preferredWidth, preferredHeight);
@@ -172,6 +172,11 @@ juce::File QuickVideoComponent::getUsualPicture()
 void QuickVideoComponent::setCanExport (bool can)
 {
     exportButton.setVisible (can);
+
+    // Whoever comes here wants a video, which the rows alone are not: they are
+    // the main thing only where no file can be written.
+    setButtonRole (exportButton, can ? ButtonRole::primary : ButtonRole::normal);
+    setButtonRole (putButton, can ? ButtonRole::normal : ButtonRole::primary);
     resized();
 }
 
@@ -394,15 +399,17 @@ void QuickVideoComponent::resized()
     auto buttons = area.removeFromBottom (rowHeight);
     area.removeFromBottom (gap);
 
-    // Shared out where all three do not fit at their usual width.
-    const auto each = juce::jmin (130, (buttons.getWidth() - 2 * 8) / 3);
-    putButton.setBounds (buttons.removeFromRight (each));
-    buttons.removeFromRight (8);
+    // Each as wide as its words need, all three on the narrowest phone too.
+    const auto shared = juce::jmin (380, buttons.getWidth() - 2 * 8);
+    cancelButton.setBounds (buttons.removeFromLeft (shared * 28 / 100));
 
     if (exportButton.isVisible())
-        exportButton.setBounds (buttons.removeFromRight (each));
+    {
+        exportButton.setBounds (buttons.removeFromRight (shared * 32 / 100));
+        buttons.removeFromRight (8);
+    }
 
-    cancelButton.setBounds (buttons.removeFromLeft (each));
+    putButton.setBounds (buttons.removeFromRight (shared * 40 / 100));
 
     // The picture takes what the rows leave, but is never too small to judge.
     const int numRows = swatch.isVisible() ? 6 : 5;

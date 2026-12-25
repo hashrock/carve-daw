@@ -70,6 +70,26 @@ std::optional<PlaylistComponent::Marker> PlaylistComponent::markerAt (juce::Poin
     return std::nullopt;
 }
 
+// What the song opens with, which is drawn at beat 0 while no change is there:
+// the song's own tempo and signature, no marker.
+juce::String PlaylistComponent::openingText() const
+{
+    return hasChangeAt (true, 0.0) || hasChangeAt (false, 0.0)
+               ? juce::String()
+               : formatBpm (song.getTempo()) + " " + formatTimeSig (song.getTimeSigAt (0.0));
+}
+
+juce::Rectangle<float> PlaylistComponent::openingBounds() const
+{
+    const auto text = openingText();
+
+    if (text.isEmpty())
+        return {};
+
+    const auto lane = markerLaneBounds();
+    return { beatToX (0.0), lane.getY(), juce::GlyphArrangement::getStringWidth (markerFont(), text) + 12.0f, lane.getHeight() };
+}
+
 // Whether a change of this kind owns this beat, not counting `ignore` -- the
 // marker being dragged, which is allowed to sit where it already is.
 //
@@ -126,6 +146,9 @@ void PlaylistComponent::editTempoValue (juce::ValueTree existing, double beatFor
                                             : song.getTempoAt (beat);
     const auto bars = song.toBarsAndBeats (beat);
 
+    // The one the song opens with is a value of the song's, not a change.
+    const bool isOpening = ! existing.isValid() && beat <= 0.0 && ! hasChangeAt (true, 0.0);
+
     auto* window = new juce::AlertWindow (TRANS ("Tempo change"),
                                           TRANS ("Tempo in BPM from bar <n>").replace ("<n>", juce::String (bars.bar + 1)),
                                           juce::MessageBoxIconType::NoIcon, this);
@@ -140,7 +163,7 @@ void PlaylistComponent::editTempoValue (juce::ValueTree existing, double beatFor
     juce::Component::SafePointer<PlaylistComponent> safeThis (this);
 
     window->enterModalState (true, juce::ModalCallbackFunction::create (
-        [safeThis, window, existing, beat] (int result)
+        [safeThis, window, existing, beat, isOpening] (int result)
         {
             if (safeThis == nullptr || result == 0)
                 return;
@@ -161,6 +184,13 @@ void PlaylistComponent::editTempoValue (juce::ValueTree existing, double beatFor
                     model::TempoChange (existing).setBpm (bpm, &safeThis->undoManager);
                 }
 
+                return;
+            }
+
+            if (isOpening)
+            {
+                safeThis->undoManager.beginNewTransaction();
+                safeThis->song.setTempo (bpm, &safeThis->undoManager);
                 return;
             }
 
@@ -243,15 +273,18 @@ void PlaylistComponent::showLaneMenu (double beat, juce::Point<float> position)
 {
     // The two kinds land differently, so the beats are worked out here and the
     // menu says which bar each one would go on.
-    const auto tempoBeat = std::max (0.0, std::round (beat));
-    const auto sigBeat = nearestBar (std::max (0.0, beat));
+    // On the opening's own words, which run on past its beat, both are it.
+    const bool onOpening = openingBounds().contains (position);
+    const auto tempoBeat = onOpening ? 0.0 : std::max (0.0, std::round (beat));
+    const auto sigBeat = onOpening ? 0.0 : nearestBar (std::max (0.0, beat));
 
     juce::PopupMenu signatures;
     for (int i = 0; i < (int) std::size (commonTimeSignatures); ++i)
         signatures.addItem (10 + i, formatTimeSig (commonTimeSignatures[i]));
 
     juce::PopupMenu menu;
-    menu.addItem (1, TRANS ("Add tempo change at bar <n>...").replace ("<n>", juce::String (song.toBarsAndBeats (tempoBeat).bar + 1)));
+    menu.addItem (1, onOpening ? TRANS ("Edit tempo...")
+                               : TRANS ("Add tempo change at bar <n>...").replace ("<n>", juce::String (song.toBarsAndBeats (tempoBeat).bar + 1)));
     menu.addSubMenu (TRANS ("Add time signature at bar <n>").replace ("<n>", juce::String (song.toBarsAndBeats (sigBeat).bar + 1)),
                      signatures);
 

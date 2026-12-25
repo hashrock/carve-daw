@@ -1559,6 +1559,12 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
             else
                 chooseTimeSigValue (marker->state, 0.0, marker->bounds);
         }
+        else if (openingBounds().contains (e.position))
+        {
+            // Not the beat under the finger: a change there would leave the
+            // tempo meant to be put right as it was, for a beat or two.
+            editTempoValue ({}, 0.0);
+        }
         else
         {
             // Empty lane adds a tempo change, because that is the kind that can
