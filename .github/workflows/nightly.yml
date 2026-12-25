@@ -123,30 +123,22 @@ jobs:
   # and the audio thread meet. Fewer cases again: at full size TSan's took
   # ~25 minutes on a desk.
   #
-  # EXPERIMENT: on both systems, to see what stops it on Linux.
+  # On the Mac: under Xvfb JUCE's X11 windows end the process with an X error
+  # (BadWindow, BadAtom) part way through the suite.
   sync:
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
-        kind: [address, thread]
         include:
           - { kind: address, cases: 30 }
           - { kind: thread, cases: 20 }
     env:
       RC_PARAMS: max_success=${{ matrix.cases }}
-      CARVE_LINUX_DEPS: *juce-deps
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install JUCE dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y $CARVE_LINUX_DEPS xvfb
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -157,7 +149,7 @@ jobs:
           max-size: 2G
 
       - name: carve-sync-tests
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./run.sh --sanitize ${{ matrix.kind }} --sync-test
+        run: ./run.sh --sanitize ${{ matrix.kind }} --sync-test
 
   # The device callback is a realtime scope (CARVE_REALTIME_SCOPE): a lock,
   # an allocation or a blocking call in it, with its stack, fails here.

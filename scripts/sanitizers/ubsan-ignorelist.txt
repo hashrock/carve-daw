@@ -7,5 +7,8 @@
 # sanitize-env.sh puts this file's hash on the compile lines, so a change
 # here recompiles everything in build-sanitize on the next ./run.sh.
 
-# Nothing is left out at the moment: the one entry was the old audio engine's, and went
-# with it.
+# MemoryBlock::matches compares two empty blocks with memcmp (null, null, 0).
+# glibc declares memcmp's pointers never null; nothing is read. (A URL
+# compared with another compares their empty POST data this way.)
+[nonnull-attribute]
+src:*/juce_core/memory/juce_MemoryBlock.cpp
