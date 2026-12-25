@@ -926,6 +926,8 @@ private:
     // an undo could leave pointing at a change that has gone.
     std::vector<Marker> markers() const;
     std::optional<Marker> markerAt (juce::Point<float> position) const;
+    juce::String openingText() const;                // "120 4/4", empty when a change is there instead
+    juce::Rectangle<float> openingBounds() const;
 
     // Whether a change of the same kind already sits on this beat, ignoring
     // one tree (the marker being dragged). Two changes on the same beat would

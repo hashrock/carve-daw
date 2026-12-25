@@ -36,6 +36,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 
+#include "app/AppSettings.h"
 #include "model/SongModel.h"
 #include "sync/ClipContent.h"
 #include "sync/CoreSong.h"
@@ -1423,5 +1424,12 @@ TEST_CASE ("The song handed over as structs is the one JSON handed over", "[sync
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceState;
-    return Catch::Session().run (argc, argv);
+
+    // The user's own settings are the app's: no test reads or writes them,
+    // whether or not it thinks of having a folder of its own.
+    const auto settings = juce::File::createTempFile ("carve-settings");
+    carve::app::AppSettings::useFolder (settings);
+    const auto result = Catch::Session().run (argc, argv);
+    settings.deleteRecursively();
+    return result;
 }

@@ -32,6 +32,8 @@ namespace carve::app
 // message loop left free: the dialog shows its progress and can cancel it.
 //
 // Sized to its content -- put it in a window of preferredWidth x preferredHeight.
+// Given less (a small phone, under tabs), the choices scroll, and what the
+// dialog is for stays put under them: the result, and the buttons.
 class ExportComponent : public juce::Component,
                         private juce::Timer,
                         private juce::ValueTree::Listener,
@@ -235,6 +237,17 @@ private:
     void setToldRendering (bool);
 
     static constexpr int labelColumnWidth = 92;
+
+    // The choices, down to the summary, in a viewport; and how tall they are
+    // laid out at a width.
+    juce::Component form;
+    juce::Viewport formScroll;
+    int layOutForm (int width);
+
+    // What a label's words need at this width: more lines than it is usually
+    // given on a screen narrower than the dialog was made for, and no more
+    // than that elsewhere.
+    int heightFor (const juce::Label&, int width, int usual) const;
 
     juce::SharedResourcePointer<model::AudioFormats> formats;
     model::Song song;
