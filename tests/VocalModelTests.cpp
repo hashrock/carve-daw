@@ -19,6 +19,8 @@
 #include "voice/VocalScore.h"
 
 using namespace carve::voice::vocal;
+using carve::test::planScore;
+using carve::test::ScoreNote;
 
 namespace
 {
@@ -51,9 +53,9 @@ namespace
     }
 
     // The prototype's score text: "lyric:note:beats", r:beats for a rest.
-    std::vector<SungNote> parseScore (const std::string& text, double bpm, double& lengthSec)
+    std::vector<ScoreNote> parseScore (const std::string& text, double bpm, double& lengthSec)
     {
-        std::vector<SungNote> notes;
+        std::vector<ScoreNote> notes;
         std::istringstream in (text);
         std::string token;
         double beat = 0;
@@ -77,16 +79,7 @@ namespace
             const auto moras = parseLyrics (parts[0]);
             const double len = beats * beatSec;
 
-            for (size_t i = 0; i < moras.size(); ++i)
-            {
-                SungNote n;
-                n.t = beat * beatSec + (double) i * len / (double) moras.size();
-                n.dur = len / (double) moras.size();
-                n.midi = noteNumber (parts[1]);
-                n.mora = moras[i];
-                notes.push_back (n);
-            }
-
+            notes.push_back ({ beat * beatSec, len, noteNumber (parts[1]), moras });
             beat += beats;
         }
 
@@ -117,7 +110,7 @@ namespace
         {
             add (Event::vowel, v, midi, 0.01);
             add (Event::ramp, pitch, midi, 0.0);
-            add (Event::ramp, ps, pressureFor (midi, name, getCenter()), 0.07);
+            add (Event::ramp, ps, carve::test::pressureFor (midi, name, getCenter()), 0.07);
         }
     };
 
@@ -426,25 +419,16 @@ TEST_CASE ("a small tsu lengthens the fricative after it", "[voice]")
 TEST_CASE ("a held key sings, and letting go of it stops the voice", "[voice]")
 {
     Voice synth (getCharacter (defaultCharacter).toOptions());
-    PlanState state;
-    EventList events;
-
-    SungNote key;
-    key.t = 0.1;
-    key.dur = 1;
-    key.midi = 69;
-    key.open = true;
-    planNote (key, nullptr, nullptr, state, synth.getCenter(), events);
-    synth.schedule (events.events, events.size);
+    const auto down = carve::test::planKey (0.1, 69, Mora {}, synth.getCenter());
+    synth.schedule (down.data(), (int) down.size());
 
     std::vector<float> held ((size_t) (fs * 1.0));
     synth.process (held.data(), (int) held.size());
     REQUIRE (synth.isVoiced());
     CHECK (std::abs (1200.0 * std::log2 (synth.getMeasuredHz() / 440.0)) < 60.0);   // vibrato and drift on
 
-    events.size = 0;
-    planRelease (synth.time() + 0.12, 0.6, 9, state, events);
-    synth.schedule (events.events, events.size);
+    const auto up = carve::test::planKeyUp (synth.time() + 0.12);
+    synth.schedule (up.data(), (int) up.size());
 
     std::vector<float> after ((size_t) (fs * 1.5));
     synth.process (after.data(), (int) after.size());
@@ -767,29 +751,6 @@ TEST_CASE ("English: each sound described where the singer puts it", "[voice]")
     CHECK (phoneName (spans[0][1], true) == "t");
     CHECK (phoneName (spans[0].back(), true) == "r");
     CHECK (phoneName (spans[1].back(), true) == "z");
-
-    // Describing is planning: the same events whether or not the sounds are written down.
-    SungNote note;
-    note.t = 0.5;
-    note.dur = 0.6;
-    note.mora = parseEnglish ("friends")[0];
-    PlanState plainState, describedState;
-    EventList plain, described;
-    std::vector<PhoneSpan> sounds;
-    planNote (note, nullptr, nullptr, plainState, 60.0, plain);
-    planNote (note, nullptr, nullptr, describedState, 60.0, described, &sounds);
-    REQUIRE (plain.size == described.size);
-
-    for (int i = 0; i < plain.size; ++i)
-    {
-        CHECK (plain.events[i].t == described.events[i].t);
-        CHECK (plain.events[i].kind == described.events[i].kind);
-        CHECK (plain.events[i].target == described.events[i].target);
-        CHECK (plain.events[i].value == described.events[i].value);
-        CHECK (plain.events[i].duration == described.events[i].duration);
-    }
-
-    CHECK (sounds.size() == 6);   // f r eh n d z
 
     // Faster or slower moves into the notes move the consonants with them.
     const auto quick = describePart (part, 60.0, 1.0, 2.0, true);

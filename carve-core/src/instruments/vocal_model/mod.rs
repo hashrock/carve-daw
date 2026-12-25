@@ -1,12 +1,12 @@
 //! The Modelled Voice: the physically modelled singing voice (synth.rs) and
 //! the small room it sings in, as carve-daw's Modelled Voice plays them,
 //! and the kernel itself (kernel.rs), which plays natively: a part's notes
-//! from plans the app made ahead (src/voice/VocalScore.cpp's planPart, on
-//! its message thread), live keys planned here as they are pressed
-//! (score.rs, VocalScore.cpp's planNote and planRelease). The web
+//! from plans made ahead on the app's message thread (part.rs), live keys
+//! planned as they are pressed (score.rs). The web
 //! playground plays phrases the app planned ahead (www/generators.json).
 
 pub mod kernel;
+pub mod part;
 pub mod score;
 pub mod synth;
 

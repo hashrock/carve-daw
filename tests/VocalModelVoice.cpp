@@ -1,6 +1,9 @@
 #include "VocalModelVoice.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <memory>
 
 #include "carve_vocal.h"
 
@@ -110,6 +113,69 @@ double VocalModelVoice::getMeasuredHz() const
 void VocalModelVoice::render (float* left, float* right, int numSamples, float wet)
 {
     carve_vocal_render (port, left, right, numSamples, wet);
+}
+
+//==============================================================================
+namespace
+{
+    std::vector<vocal::Event> toEvents (const CarveVocalEvent* events, int count)
+    {
+        const auto* first = reinterpret_cast<const vocal::Event*> (events);
+        return { first, first + count };
+    }
+}
+
+double pressureFor (int midi, char vowel, double center)
+{
+    return carve_vocal_pressure_for (midi, (std::uint8_t) vowel, center, 1.0);
+}
+
+std::vector<vocal::Event> planKey (double t, int midi, const vocal::Mora& mora, double center)
+{
+    CarveVocalSungNote key {};
+    key.t = t;
+    key.dur = 1.0;
+    key.midi = midi;
+    key.mora = *reinterpret_cast<const CarveMora*> (&mora);
+    key.dyn = 1.0;
+    key.open = 1;
+    key.speed = 1.0;
+    CarveVocalPlanState state { -1, -1, 0, { -1, -1, -1, -1 } };
+    std::array<CarveVocalEvent, 128> events {};
+    return toEvents (events.data(), carve_vocal_plan_note (&key, nullptr, nullptr, &state, center, events.data()));
+}
+
+std::vector<vocal::Event> planKeyUp (double te)
+{
+    CarveVocalPlanState state { 'a', -1, 0, { -1, -1, -1, -1 } };
+    std::array<CarveVocalEvent, 128> events {};
+    return toEvents (events.data(), carve_vocal_plan_release (te, 0.6, 9.0, &state, -1, 0, events.data()));
+}
+
+std::vector<vocal::Event> planScore (const std::vector<ScoreNote>& notes, double start, double center)
+{
+    std::vector<CarveVocalPartNote> in;
+
+    for (const auto& n : notes)
+        in.push_back ({ n.t + start, n.dur, n.midi, 100, reinterpret_cast<const CarveMora*> (n.moras.data()), (int) n.moras.size() });
+
+    const std::unique_ptr<CarveVocalPart, decltype (&carve_vocal_part_free)> part (
+        carve_vocal_plan_part (in.data(), (int) in.size(), center, 1.0, 1.0, false, nullptr, 0), carve_vocal_part_free);
+    std::vector<vocal::Event> out;
+
+    for (int i = 0; i < (int) in.size(); ++i)
+    {
+        const CarveVocalEvent* first = nullptr;
+        const auto count = carve_vocal_part_events (part.get(), i, &first);
+        const auto events = toEvents (first, count);
+        out.insert (out.end(), events.begin(), events.end());
+    }
+
+    for (auto& e : out)
+        e.t = std::max (0.0, e.t);
+
+    std::stable_sort (out.begin(), out.end(), [] (const vocal::Event& a, const vocal::Event& b) { return a.t < b.t; });
+    return out;
 }
 
 } // namespace carve::test

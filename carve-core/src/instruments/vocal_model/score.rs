@@ -1,13 +1,14 @@
-//! What the body does for a sung mora, and when: the part of carve-daw's
-//! src/voice/VocalScore.cpp that plans a live key on the audio thread
-//! (`plan_note`, `plan_release`, `lead_time` and what they call), so the
-//! Modelled Voice's kernel (kernel.rs) can play natively. Reading lyrics
-//! and planning a whole part stay in the app, on its message thread: what
-//! reaches carve-core is the moras (a live lyric) and the finished events
-//! (a part's notes, planned ahead).
+//! What the body does for a sung mora, and when: one note's moves
+//! (`plan_note`) and the end of a phrase (`plan_release`). The live keys
+//! (kernel.rs) and a part's notes (part.rs) are both planned by these.
 //!
-//! Expression by expression as the C++, so the events agree to the bit
-//! (carve-daw's tests/VocalPlannerTests.cpp). Nothing here allocates.
+//! A mora is a consonant and a vowel. In singing the vowel starts on the
+//! beat, so the consonant goes before it, into the end of the note before.
+//! Every consonant is written as where the tongue or lips narrow the tract,
+//! how far, when, and whether the glottis opens: the hiss and the bursts are
+//! what the synth makes of that (synth.rs).
+//!
+//! From the web-voice prototype's voice-jp.js.
 
 use super::synth::{ABD, AIR, C_LAB, Event, GAIN, KIND_CLOSE, KIND_OPEN, KIND_RAMP, KIND_VOWEL, PITCH, PS, VELUM, VIB};
 
@@ -46,12 +47,14 @@ pub mod cons {
     pub const FL: u8 = 29;
 }
 
-/// How a phrase's end goes (VocalScore.h's Expression::End).
+/// How a phrase's end goes.
 pub const END_NONE: u8 = 0;
 pub const END_UP: u8 = 1;
 pub const END_FALL: u8 = 2;
 
-/// How a note is sung beyond its pitch (VocalScore.h's Expression).
+/// How a note is sung beyond its pitch (part.rs's auto_express makes one): a
+/// scoop up from below and an overshoot past the pitch [semitones], an
+/// accent, how the end of a phrase goes, the vibrato, and the dynamics.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Expression {
@@ -71,7 +74,9 @@ impl Default for Expression {
     }
 }
 
-/// One mora to sing, in seconds (VocalScore.h's SungNote, the same layout).
+/// One mora to sing, in seconds. `open` is a held key: it lasts until it is
+/// let go of. Without an expression it is sung as a live key is. `speed` is
+/// how quickly it moves into the note: 2 takes half the time.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SungNote {
@@ -102,8 +107,10 @@ impl Default for SungNote {
     }
 }
 
-/// What carries over from one mora to the next (VocalScore.h's PlanState,
-/// the same layout).
+/// What carries over from one mora to the next: the vowel last sung and the
+/// place a ん closed (-1 for none), and the places an English syllable's end
+/// left closed or narrowed (an l, the d of a held nd, a final fricative),
+/// opened at the next note's start.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlanState {
@@ -119,8 +126,33 @@ impl Default for PlanState {
     }
 }
 
-/// A fixed list of events (VocalScore.h's EventList): what will not fit is
-/// dropped, as the C++ does.
+/// A sound as the body sings it, for showing where it is: from when the
+/// tongue or lips start towards it to when the next takes over [s]. Recorded
+/// by the planning from the same arithmetic that times its moves, so what is
+/// shown is what is sung. VocalScore.h's PhoneSpan, the same layout.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhoneSpan {
+    pub kind: u8,
+    /// A consonant's.
+    pub c: u8,
+    /// A vowel's (Mora's v, v2); a held one, the vowel held on; Q for っ.
+    pub v: u8,
+    pub v2: u8,
+    pub start: f64,
+    pub end: f64,
+}
+
+pub const SPAN_CONSONANT: u8 = 0;
+pub const SPAN_VOWEL: u8 = 1;
+pub const SPAN_HELD: u8 = 2;
+
+fn consonant_span(c: u8, start: f64, end: f64) -> PhoneSpan {
+    PhoneSpan { kind: SPAN_CONSONANT, c, v: 0, v2: 0, start, end }
+}
+
+/// A fixed list of events: what will not fit is dropped (an English syllable
+/// with a cluster and a coda takes more than a mora, and fits).
 pub struct EventList {
     pub events: [Event; EventList::CAPACITY],
     pub size: usize,
@@ -224,7 +256,13 @@ const fn ci(place: i32, kind: Kind, voiceless: bool, area: f64, glide: u8, lead:
     ConsInfo { exists: true, place, kind, voiceless, area, glide, lead, vz }
 }
 
-// VocalScore.cpp's consInfo, by the Cons's value.
+// Consonants, by the Cons's value: where, what kind, voiceless or not, the
+// area it narrows to (a fricative's; は's glottal opening; what a ら's flick
+// leaves open) and how long it takes against its kind's (lead). The areas
+// and leads were tuned by ear in the prototype's phoneme lab. English's
+// voiced fricatives keep their voicing (vz): opened a little, as ざ is, the
+// air behind the narrowing soon stops the folds and v, dh, zh come out as
+// f, th, sh.
 fn cons_info(c: u8) -> ConsInfo {
     use Kind::*;
     match c {
@@ -263,6 +301,8 @@ fn cons_info(c: u8) -> ConsInfo {
     }
 }
 
+// How long each kind of consonant takes before the vowel [s]: a little longer
+// than in speech, to be heard.
 fn lead_of(k: Kind) -> f64 {
     match k {
         Kind::Stop => 0.1,
@@ -276,11 +316,14 @@ fn lead_of(k: Kind) -> f64 {
     }
 }
 
+// The glottis [m^2]: voicing, a voiceless consonant.
 const ADD: f64 = 0.05e-4;
 const OPEN: f64 = 0.30e-4;
+// The velum, for a nasal, and the little of it a voiced closure lets through.
 const VELUM_AREA: f64 = 1.0e-4;
 const VOICED_LEAK: f64 = 0.02;
 
+// How a phrase ends (voice -> breathy -> breath).
 const TAIL_FO: f64 = 0.5;
 const TAIL_FO0: f64 = 0.07;
 const TAIL_ABD: f64 = 0.085e-4;
@@ -289,6 +332,7 @@ const TAIL_AIR_NARROW: f64 = 1.0;
 const TAIL_PS_AT: f64 = 0.45;
 const TAIL_OVER: f64 = 0.1;
 
+// A consonant further from the vowel in a cluster (st, tw) is a little shorter.
 const CLUSTER_LEAD: f64 = 0.7;
 
 fn vowel_of(v: u8) -> u8 {
@@ -303,6 +347,7 @@ fn vowel_of(v: u8) -> u8 {
     }
 }
 
+// The narrow vowels: a phrase on one ends without a breathy tail.
 fn is_narrow(v: u8) -> bool {
     let v = i32::from(v);
     v == i32::from(b'i')
@@ -314,6 +359,7 @@ fn is_narrow(v: u8) -> bool {
         || v == en_vowel_char(V_ER)
 }
 
+// Live keys, where what comes next is unknown.
 fn live_expr(phrase_start: bool, up: f64) -> Expression {
     Expression {
         scoop: if phrase_start {
@@ -370,7 +416,15 @@ struct GestureContext<'a> {
     coda: CodaMode,
 }
 
-// VocalScore.cpp's consGesture.
+// One consonant's moves. t0 is when it opens into what follows (the vowel, or
+// the next consonant of a cluster), sc its time scale against its kind's
+// lead. `into` is a consonant straight after it (st, ts): then it holds its
+// narrowing until that one closes, and between two voiceless ones the glottis
+// stays open -- no vowel slips in between. `coda` is an English syllable's
+// end: no extra push of breath, a gentle release, and the last one neither
+// opens nor voices again (this, love: opened, it falls back into a vowel);
+// held is a stop after a nasal at its place (nd, mb): the mouth is shut
+// already, so the velum only rises.
 fn cons_gesture(ev: &mut EventList, c: &ConsInfo, t0: f64, sc: f64, o: &GestureContext) {
     let tt = |dt: f64| t0 - dt * sc;
     let dd = |d: f64| d * sc;
@@ -384,6 +438,8 @@ fn cons_gesture(ev: &mut EventList, c: &ConsInfo, t0: f64, sc: f64, o: &GestureC
                 ev.push(ramp(tt(0.1), VELUM, 0.0, dd(0.03)));
                 return;
             }
+            // Close, let the pressure build, and the release bursts. Pushed
+            // harder while closed, for a clearer release.
             ev.push(close_event(tt(0.1), pl, 0.0, dd(0.028)));
             let coda = o.coda != CodaMode::None;
             ev.push(open_event(if coda { tt(0.03) } else { tt(0.016) }, pl, if coda { 0.06 } else { dd(0.018) }));
@@ -396,12 +452,22 @@ fn cons_gesture(ev: &mut EventList, c: &ConsInfo, t0: f64, sc: f64, o: &GestureC
             if !o.phrase_start && o.coda == CodaMode::None {
                 ev.push(ramp(tt(0.085), PS, o.ps_note * 1.3, dd(0.04)));
             }
+            // A voiced one keeps voicing through the closure, as a singer
+            // does: closed off, the air behind the lips or tongue soon pushes
+            // as hard as the lungs, the folds stop, and だ・ば・が came out as
+            // a gap as silent as た・ぱ・か's -- every such note cut off from
+            // the one before. A little air let out through the nose keeps it
+            // flowing, a hum under the closure (and in が, the [ŋ] Japanese
+            // sings it with between vowels). Shut as the closure opens: shut
+            // any sooner, the pressure it traps pops.
             if !c.voiceless && !o.phrase_start {
                 ev.push(ramp(tt(0.1), VELUM, VELUM_AREA * VOICED_LEAK, dd(0.03)));
                 ev.push(ramp(t0, VELUM, 0.0, dd(0.015)));
             }
         }
         Kind::Fric => {
+            // Narrow with the air flowing. Voiced (ざ) opens the glottis a
+            // little; an English voiced one (vz) keeps it shut.
             ev.push(close_event(tt(0.17), pl, c.area, 0.028));
             if !last {
                 ev.push(if o.into.is_some() { open_event(t0 + 0.005, pl, 0.03) } else { open_event(tt(0.024), pl, dd(0.035)) });
@@ -417,6 +483,7 @@ fn cons_gesture(ev: &mut EventList, c: &ConsInfo, t0: f64, sc: f64, o: &GestureC
             }
         }
         Kind::Aff => {
+            // Close, then open part way and hiss.
             ev.push(close_event(tt(0.17), pl, 0.0, dd(0.03)));
             ev.push(ramp(tt(0.1), (C_LAB as i32 + pl) as usize, c.area, 0.012));
             ev.push(open_event(tt(0.02), pl, dd(0.03)));
@@ -428,6 +495,8 @@ fn cons_gesture(ev: &mut EventList, c: &ConsInfo, t0: f64, sc: f64, o: &GestureC
             } else {
                 ev.push(ramp(tt(0.1), ABD, 0.1e-4, 0.02));
                 ev.push(ramp(tt(0.03), ABD, ADD, 0.04));
+                // じ: hum through the closure, as a voiced stop does, until
+                // it opens into its hiss.
                 if !o.phrase_start {
                     ev.push(ramp(tt(0.17), VELUM, VELUM_AREA * VOICED_LEAK, dd(0.03)));
                     ev.push(ramp(tt(0.1), VELUM, 0.0, 0.02));
@@ -435,23 +504,31 @@ fn cons_gesture(ev: &mut EventList, c: &ConsInfo, t0: f64, sc: f64, o: &GestureC
             }
         }
         Kind::H => {
+            // は: the mouth keeps the vowel's shape, the glottis opens,
+            // breath only.
             ev.push(ramp(tt(0.12), ABD, c.area, dd(0.045)));
             ev.push(ramp(tt(0.028), ABD, ADD, 0.05));
         }
         Kind::Nas => {
+            // な・ま: close the mouth and lower the velum.
             ev.push(ramp(tt(0.12), VELUM, VELUM_AREA, dd(0.035)));
             ev.push(close_event(tt(0.11), pl, 0.0, dd(0.03)));
             ev.push(open_event(tt(0.012), pl, 0.022));
             ev.push(ramp(t0 - 0.005, VELUM, 0.0, 0.04));
         }
         Kind::Tap => {
+            // ら: the tongue tip flicks the ridge, shut (tuned by ear; the
+            // voice carrying through it is checked by the app's song tests).
             ev.push(close_event(tt(0.055), pl, c.area, dd(0.018)));
             ev.push(open_event(tt(0.022), pl, 0.02));
         }
         Kind::Gl => {
+            // や・わ: glide from い or う into the vowel.
             ev.push(vowel_event(tt(0.12), c.glide, 0.05, f64::from(o.m)));
         }
         Kind::Lat => {
+            // l: the tongue tip on the ridge, air past its sides; the voice
+            // goes on.
             ev.push(close_event(tt(0.08), pl, c.area, dd(0.03)));
             ev.push(open_event(if o.into.is_some() { t0 + 0.005 } else { tt(0.025) }, pl, 0.04));
         }
@@ -476,8 +553,11 @@ fn open_held(st: &mut PlanState, t: f64, d: f64, ev: &mut EventList) {
     }
 }
 
-/// The lung pressure for a note [Pa] (VocalScore.cpp's pressureFor).
+/// The lung pressure for a note [Pa]: higher notes push harder.
 pub fn pressure_for(midi: i32, vowel: u8, center: f64, dyn_: f64) -> f64 {
+    // Per vowel: the factor at the middle of the range, the least pressure
+    // that keeps a low note going, its increase per semitone below the
+    // middle. The last is a, and the fallback.
     let (k, lo, slope) = match vowel {
         b'o' => (1.0, 900.0, 50.0),
         b'e' => (0.92, 1500.0, 130.0),
@@ -489,7 +569,7 @@ pub fn pressure_for(midi: i32, vowel: u8, center: f64, dyn_: f64) -> f64 {
     smin(2400.0, smax((880.0 + 30.0 * (midi - center)) * k, lo + slope * smax(0.0, center - midi))) * dyn_
 }
 
-/// How long before the vowel the consonant takes (VocalScore.cpp's leadTime).
+/// How long before the vowel the consonant takes.
 pub fn lead_time(mora: &Mora) -> f64 {
     let c = cons_info(mora.c);
     let mut t = if c.exists { lead_of(c.kind) * c.lead } else { 0.03 };
@@ -500,9 +580,22 @@ pub fn lead_time(mora: &Mora) -> f64 {
     t
 }
 
-// VocalScore.cpp's planCoda (without the spans, which only the message
-// thread asks for).
-fn plan_coda(n: &SungNote, next: Option<&SungNote>, phrase_end: bool, st: &mut PlanState, ps_note: f64, narrow_v: bool, ev: &mut EventList) {
+// An English syllable's second half: where a diphthong goes, and the
+// consonants at the end, put at the end of the note (before the next note's
+// consonants), the vowel held until then. A nasal hums on into the next
+// note, as ん does; an l stays on the ridge; a nd's d is not released; the
+// last consonant neither opens nor voices again.
+#[allow(clippy::too_many_arguments)]
+fn plan_coda(
+    n: &SungNote,
+    next: Option<&SungNote>,
+    phrase_end: bool,
+    st: &mut PlanState,
+    ps_note: f64,
+    narrow_v: bool,
+    ev: &mut EventList,
+    mut sounds: Option<&mut Vec<PhoneSpan>>,
+) {
     let mora = &n.mora;
     let t0 = n.t;
     let te = t0 + n.dur;
@@ -522,8 +615,10 @@ fn plan_coda(n: &SungNote, next: Option<&SungNote>, phrase_end: bool, st: &mut P
         _ => 0.0,
     };
     let coda_end = te - next_lead - if phrase_end { 0.02 } else { 0.0 };
+    // Where the vowel ends.
     let mut tv = if open { t0 + 0.35 } else { coda_end - span0 * scd };
 
+    // The reduced vowel and an l (little, twinkle's -le): the syllable is the l.
     if i32::from(mora.v) == en_vowel_char(V_AX) && n_coda > 0 && cons_info(mora.coda[0]).kind == Kind::Lat {
         tv = smin(tv, t0 + 0.06);
     }
@@ -534,6 +629,12 @@ fn plan_coda(n: &SungNote, next: Option<&SungNote>, phrase_end: bool, st: &mut P
         st.vowel = i32::from(mora.v2);
     }
 
+    if let Some(sounds) = sounds.as_deref_mut() {
+        let kind = if mora.v == b'-' { SPAN_HELD } else { SPAN_VOWEL };
+        sounds.push(PhoneSpan { kind, c: cons::NONE, v: mora.v, v2: mora.v2, start: t0, end: if open { te } else { tv } });
+    }
+
+    // A live key: what comes after is unknown, so no final consonants.
     if open {
         return;
     }
@@ -576,6 +677,7 @@ fn plan_coda(n: &SungNote, next: Option<&SungNote>, phrase_end: bool, st: &mut P
                 cons_gesture(ev, &c, cur + span, csc, &o);
 
                 if held {
+                    // The nose shut here; the mouth opens at the next note.
                     st.nasal = -1;
                     hold(st, c.place);
                 } else if !has_next {
@@ -588,14 +690,31 @@ fn plan_coda(n: &SungNote, next: Option<&SungNote>, phrase_end: bool, st: &mut P
                 }
             }
         }
+        if let Some(sounds) = sounds.as_deref_mut() {
+            sounds.push(consonant_span(mora.coda[k], cur, cur + span));
+        }
         cur += span;
     }
 }
 
-/// One mora's moves into `ev` (VocalScore.cpp's planNote, without the
-/// spans): `prev` and `next` the notes around it, if any; `center` the
-/// voice's (Synth::center).
+/// One mora's moves into `ev`: `prev` and `next` the notes around it, if
+/// any; `center` the voice's (Synth::center). Allocates nothing: a live key
+/// is planned on the audio thread.
 pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>, st: &mut PlanState, center: f64, ev: &mut EventList) {
+    plan_and_describe(n, prev, next, st, center, ev, None);
+}
+
+/// `plan_note`, the note's sounds added to `sounds` in time order when it is
+/// given (off the audio thread only: it allocates).
+pub fn plan_and_describe(
+    n: &SungNote,
+    prev: Option<&SungNote>,
+    next: Option<&SungNote>,
+    st: &mut PlanState,
+    center: f64,
+    ev: &mut EventList,
+    mut sounds: Option<&mut Vec<PhoneSpan>>,
+) {
     let mora = &n.mora;
     let t0 = n.t;
     let m = n.midi;
@@ -604,7 +723,9 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
     let open = n.open != 0;
     let n_pre = usize::from(mora.n_pre).min(3);
     let r = |ev: &mut EventList, t: f64, p: usize, v: f64, d: f64| ev.push(ramp(t, p, v, d));
+    // The moves into the note start here (see `speed`), and the sounds.
     let onset_from = ev.size;
+    let sounds_from = sounds.as_deref().map_or(0, Vec::len);
 
     let gap_before = match prev {
         Some(p) => t0 - (p.t + p.dur),
@@ -624,6 +745,8 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
     let vowel = if special { 0 } else { mora.v };
     let mut c = if special { NO_CONS } else { cons_info(mora.c) };
 
+    // English: a t or d between vowels, starting a weak syllable, is a flap
+    // (little: the tongue flicks the ridge).
     let flapped = mora.en != 0
         && (mora.c == cons::T || mora.c == cons::D)
         && mora.stress == 0
@@ -634,7 +757,9 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         c = cons_info(cons::FL);
     }
 
+    // An English weak syllable: softer, unaccented.
     let weak = mora.en != 0 && mora.stress == 0;
+    // The vowel sounding in this mora.
     let sung = if vowel != 0 {
         vowel
     } else if st.vowel >= 0 {
@@ -648,6 +773,9 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         _ => 0,
     };
     let x = if n.has_expression != 0 { n.x } else { live_expr(phrase_start, f64::from(up)) };
+    // English stress: a primary-stressed syllable gets at least a middling
+    // accent. (A held note that ends an English word carries its end, not a
+    // syllable: no accent of its own.)
     let accent = if weak {
         0.0
     } else if mora.en != 0 && mora.stress == 1 && !special {
@@ -657,6 +785,11 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
     };
     let ps_note = pressure_for(m, sung, center, dyn_) * if weak { 0.85 } else { 1.0 + 0.12 * accent };
 
+    // After a short note the consonant shrinks (half of the vowel before is
+    // kept). The sibilants dig deep into the note before instead, to keep
+    // their hiss: a quarter longer after a long one, all but 75ms of a short
+    // one. After a consonant, a w, y or r glides quickly (tw, pl, fr): drawn
+    // out, it sounds as a vowel of its own.
     let lk = if c.exists { c.lead * if mora.n_pre > 0 && c.kind == Kind::Gl { 0.5 } else { 1.0 } } else { 1.0 };
     let mut lead = if c.exists { lead_of(c.kind) * lk } else { 0.03 };
     let sib = c.exists && (c.kind == Kind::Fric || c.kind == Kind::Aff);
@@ -671,8 +804,11 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         _ => 1.0,
     };
     lead *= sc0;
+    // The times within the consonant shrink from its kind's lead.
     let sc = sc0 * lk;
 
+    // With the consonants of a cluster before it, how long before t0 each
+    // opens, and how long before the vowel it all starts.
     let mut pre_at = [0.0f64; 4];
     let mut lead_all = lead;
     for j in (0..n_pre).rev() {
@@ -681,8 +817,10 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         lead_all += lead_of(pc.kind) * sc0 * CLUSTER_LEAD * pc.lead;
     }
 
+    // The consonant that comes first.
     let first = if n_pre > 0 { cons_info(mora.pre[0]) } else { c };
 
+    // Reopen what a ん closed (or carry on, into a nasal at the same place).
     if st.nasal >= 0 && mora.v != b'N' {
         let tn = t0 - lead_all - 0.01;
         if !(c.exists && c.kind == Kind::Nas && c.place == st.nasal) {
@@ -694,13 +832,18 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         st.nasal = -1;
     }
 
+    // Open what an English syllable's end left closed (an l, a held nd, a
+    // final fricative).
     open_held(st, t0 - lead_all - 0.01, 0.04, ev);
 
+    // Close the glottis a っ or a voiceless consonant opened.
     if st.abd_open != 0 && !(first.exists && first.voiceless) && mora.v != b'Q' {
         r(ev, t0 - smax(lead_all, 0.04), ABD, ADD, 0.04);
         st.abd_open = 0;
     }
 
+    // Consonants before the vowel's own (English st, tw): the furthest from
+    // the vowel first, a little shorter.
     for j in (0..n_pre).rev() {
         let pc = cons_info(mora.pre[j]);
         let psc = sc0 * CLUSTER_LEAD * pc.lead;
@@ -714,6 +857,15 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
             coda: CodaMode::None,
         };
         cons_gesture(ev, &pc, t0 - pre_at[j], psc, &o);
+        if let Some(sounds) = sounds.as_deref_mut() {
+            sounds.push(consonant_span(mora.pre[j], t0 - pre_at[j] - lead_of(pc.kind) * psc, t0 - pre_at[j]));
+        }
+    }
+
+    if let Some(sounds) = sounds.as_deref_mut()
+        && c.exists
+    {
+        sounds.push(consonant_span(if flapped { cons::FL } else { mora.c }, t0 - lead, t0));
     }
 
     if c.exists {
@@ -724,6 +876,8 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         }
     }
 
+    // The vowel: the tongue heads for it during the consonant. A contracted
+    // sound passes through い.
     if vowel != 0 {
         if c.exists && c.kind == Kind::Gl {
             ev.push(vowel_event(t0 - 0.035, vowel_of(vowel), 0.1, mf));
@@ -731,6 +885,7 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
             ev.push(vowel_event(t0 - smax(lead, 0.07), VI, 0.06, mf));
             ev.push(vowel_event(t0 - 0.03, vowel_of(vowel), 0.1, mf));
         } else {
+            // The same vowel again: ease the breath for a moment and say it anew.
             if !c.exists && !phrase_start && st.vowel == i32::from(vowel) && prev.is_some_and(|p| p.mora.v != b'Q') {
                 r(ev, t0 - 0.085, PS, pressure_for(m, vowel, center, dyn_) * 0.6, 0.04);
             }
@@ -740,15 +895,29 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         st.vowel = i32::from(vowel);
 
         if mora.en != 0 {
-            plan_coda(n, next, phrase_end, st, ps_note, narrow_v, ev);
+            plan_coda(n, next, phrase_end, st, ps_note, narrow_v, ev, sounds.as_deref_mut());
+        } else if let Some(sounds) = sounds.as_deref_mut() {
+            sounds.push(PhoneSpan { kind: SPAN_VOWEL, c: cons::NONE, v: vowel, v2: 0, start: t0, end: t0 + n.dur });
         }
     } else if mora.v == b'-' {
+        // An English word's last held note sings the end of the word too.
         let ends_word = mora.en != 0 && (mora.v2 != 0 || mora.n_coda > 0);
+        if let Some(sounds) = sounds.as_deref_mut()
+            && !ends_word
+        {
+            sounds.push(PhoneSpan { kind: SPAN_HELD, c: cons::NONE, v: sung, v2: 0, start: t0, end: t0 + n.dur });
+        }
+        // ー: refit the mouth to the pitch.
         ev.push(vowel_event(t0 - 0.03, vowel_of(sung), 0.08, mf));
         if ends_word {
-            plan_coda(n, next, phrase_end, st, ps_note, narrow_v, ev);
+            plan_coda(n, next, phrase_end, st, ps_note, narrow_v, ev, sounds.as_deref_mut());
         }
     } else if mora.v == b'N' {
+        if let Some(sounds) = sounds.as_deref_mut() {
+            sounds.push(PhoneSpan { kind: SPAN_VOWEL, c: cons::NONE, v: b'N', v2: 0, start: t0, end: t0 + n.dur });
+        }
+        // ん: close the mouth, into the nose, at the next consonant's place
+        // (さんぽ m, ほんと n, げんき ng).
         let mut pl = UVU;
         if let Some(nx) = next
             && !phrase_end
@@ -762,6 +931,12 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         ev.push(close_event(t0 - 0.03, pl, 0.0, 0.045));
         st.nasal = pl;
     } else if mora.v == b'Q' {
+        if let Some(sounds) = sounds.as_deref_mut() {
+            sounds.push(PhoneSpan { kind: SPAN_CONSONANT, c: cons::NONE, v: b'Q', v2: 0, start: t0, end: t0 + n.dur });
+        }
+        // っ: the next consonant lengthened by the beat. A fricative hisses
+        // through it (いっしょ), a stop holds its closure silent, anything
+        // else holds the breath.
         let nc = match next {
             Some(nx) => cons_info(nx.mora.c),
             None => NO_CONS,
@@ -786,7 +961,8 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         }
     }
 
-    // Pitch.
+    // Pitch: a scoop from below, an overshoot on a leap, both done within
+    // about 0.1s of the note's start.
     if mora.v == b'Q' {
         r(ev, t0 - 0.045, PITCH, mf, 0.075);
     } else if x.scoop > 0.0 && mora.v != b'-' {
@@ -807,7 +983,7 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         }
     }
 
-    // Dynamics.
+    // Dynamics: a short note leans on its start, a long one swells.
     if mora.v != b'Q' {
         let g = x.g * if weak { 0.85 } else { 1.0 };
         let bo = x.bounce;
@@ -817,6 +993,7 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
             r(ev, t0 - 0.035, GAIN, g * (1.0 + 0.14 * bo), 0.04);
             r(ev, t0 + 0.06, GAIN, g * (1.0 - 0.1 * bo), smin(0.2, smax(0.05, n.dur * 0.6)));
         } else {
+            // And swells, below.
             r(ev, t0 - 0.035, GAIN, g * (1.0 - 0.06 * bo), 0.04);
         }
     }
@@ -826,6 +1003,8 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         let psv = ps_note;
         if phrase_start {
             if gap_before > 0.7 && !open {
+                // A breath in before the phrase: glottis open, the pressure
+                // negative.
                 let tb = t0 - lead_all - 0.42;
                 r(ev, tb, ABD, 0.5e-4, 0.08);
                 r(ev, tb + 0.02, PS, -260.0, 0.08);
@@ -833,6 +1012,10 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
                 r(ev, tb + 0.26, ABD, if first.exists && first.voiceless { OPEN } else { ADD }, 0.08);
                 ev.push(vowel_event(tb, vowel_of(sung), 0.25, mf));
             }
+            // Starting on a consonant that closes or narrows the mouth, push
+            // only once it has: before, the vowel sounds first (measure as
+            // "i-measure"), and a flow cut off half way through closing
+            // clicks.
             let stop_start = first.exists
                 && (first.kind == Kind::Stop || first.kind == Kind::Aff || first.kind == Kind::Nas || first.kind == Kind::Lat || first.vz);
             r(
@@ -845,12 +1028,18 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         } else if mora.v == b'-' {
             r(ev, t0 - 0.03, PS, psv, 0.09);
         } else {
+            // A push on the start, to bounce.
             r(ev, t0 - 0.03, PS, psv * 1.1, 0.06);
             r(ev, t0 + 0.07, PS, psv, 0.14);
         }
     }
 
-    // `speed`: the move into the note, quicker or slower about its start.
+    // Everything so far is the move into the note: the consonant, the
+    // tongue heading for the vowel, the pitch's scoop and settle, the push
+    // of breath and the accent on the start. `speed` makes all of it quicker
+    // (or slower) about the note's start, together, so a fast song can have
+    // crisp consonants and quick slurs. Slowed, a consonant digs no further
+    // into the note before than 60% of it.
     if !same(n.speed, 1.0) && n.speed > 0.0 {
         let mut k = 1.0 / n.speed;
         if let Some(p) = prev
@@ -869,16 +1058,26 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
             e.t = t0 + (e.t - t0) * k;
             e.duration *= k;
         }
+        if let Some(sounds) = sounds.as_deref_mut() {
+            for span in &mut sounds[sounds_from..] {
+                if span.start < t0 {
+                    span.start = t0 + (span.start - t0) * k;
+                }
+                if span.end <= t0 {
+                    span.end = t0 + (span.end - t0) * k;
+                }
+            }
+        }
     }
 
-    // A long note swells and eases off.
+    // A long note swells and eases off, over its own length.
     if mora.v != b'Q' && mora.v != b'-' && !open && n.dur >= 0.5 {
         let gw = x.g * if weak { 0.85 } else { 1.0 };
         r(ev, t0 + 0.1, GAIN, gw * (1.0 + 0.12 * x.bounce), n.dur * 0.5);
         r(ev, t0 + n.dur * 0.68, GAIN, gw * (1.0 - 0.08 * x.bounce), n.dur * 0.3);
     }
 
-    // Vibrato.
+    // Vibrato, from part way through a held note.
     r(ev, t0 - 0.03, VIB, 0.0, 0.07);
     if !open && x.vib > 0.0 && mora.v != b'Q' {
         r(ev, t0 + 0.24, VIB, if n.dur > 1.2 { 30.0 } else { 20.0 } * x.vib, 0.4);
@@ -891,10 +1090,12 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         let te = t0 + n.dur;
         let d = x.end_depth;
         if x.end == END_UP {
+            // Flick the pitch up at the very end and stop.
             let w = smin(0.11, n.dur * 0.4);
             r(ev, te - w, PITCH, mf + 2.4 * d, w + 0.02);
             r(ev, te - w * 0.6, GAIN, 0.25, w * 0.6 + 0.03);
         } else if x.end == END_FALL {
+            // Fall away as the voice fades.
             let w = smin(0.24, n.dur * 0.3);
             r(ev, te - w, PITCH, mf - 3.0 * d, w + 0.08);
             r(ev, te - w, GAIN, 0.5, w + 0.05);
@@ -902,14 +1103,19 @@ pub fn plan_note(n: &SungNote, prev: Option<&SungNote>, next: Option<&SungNote>,
         let narrow = narrow_v || (st.vowel >= 0 && is_narrow(st.vowel as u8));
         plan_release_with(te, n.dur, gap_after, st, narrow, x.end == END_UP, ev);
     }
+
+    if let Some(sounds) = sounds {
+        sounds[sounds_from..].sort_by(|a, b| a.start.total_cmp(&b.start));
+    }
 }
 
-/// The end of a phrase (VocalScore.cpp's planRelease with every argument).
+/// The end of a phrase: the folds slacken into breath and the voice fades.
 pub fn plan_release_with(te: f64, dur: f64, gap_after: f64, st: &mut PlanState, narrow: bool, quick: bool, ev: &mut EventList) {
     let r = |ev: &mut EventList, t: f64, p: usize, v: f64, d: f64| ev.push(ramp(t, p, v, d));
 
     let rel = if quick { 0.06 } else { smin(0.5, smax(0.12, dur * 0.25)) };
     let fo = if quick { 0.05 } else { TAIL_FO * rel + TAIL_FO0 };
+    // Clear of the next breath or consonant.
     let over = smax(0.08, smin(TAIL_OVER, gap_after - if gap_after > 0.7 { 0.6 } else { 0.2 }));
 
     r(ev, te - fo, ABD, if narrow { 0.07e-4 } else { TAIL_ABD }, fo + over);
@@ -933,12 +1139,12 @@ pub fn plan_release_with(te: f64, dur: f64, gap_after: f64, st: &mut PlanState, 
 
     open_held(st, t2, 0.08, ev);
 
+    // A narrow vowel relaxes the mouth before the voice has gone.
     ev.push(vowel_event(if narrow { te - fo * 0.6 } else { te + rel * 0.5 }, VX, if narrow { 0.2 } else { 0.25 }, 0.0));
     st.abd_open = 0;
 }
 
-/// The end of a phrase, narrow from the last vowel (VocalScore.cpp's short
-/// planRelease).
+/// The end of a phrase, narrow from the last vowel.
 pub fn plan_release(te: f64, dur: f64, gap_after: f64, st: &mut PlanState, ev: &mut EventList) {
     let narrow = st.vowel >= 0 && is_narrow(st.vowel as u8);
     plan_release_with(te, dur, gap_after, st, narrow, false, ev);

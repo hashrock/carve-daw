@@ -1,7 +1,6 @@
 //! A C interface to the Modelled Voice's sound (instruments/vocal_model), for
-//! carve-daw's VocalModelKernel: the app keeps planning what is sung (a
-//! part's notes, the live keys) and hands the events here; the voice and
-//! its room are rendered by this code. Declared in include/carve_vocal.h;
+//! carve-daw: a part's notes planned ahead (the kernel plays them), and, for
+//! its tests, the voice and its room on their own. Declared in include/carve_vocal.h;
 //! keep the two in step.
 //!
 //! Every function catches panics: unwinding into C is undefined behaviour. A
@@ -9,10 +8,12 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::ffi::c_int;
+use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::instruments::vocal_model::score::{self, EventList, Mora, PlanState, SungNote};
+use crate::ffi_util::guard;
+use crate::instruments::vocal_model::part::{self, PartNote, PlannedPart};
+use crate::instruments::vocal_model::score::{self, EventList, Mora, PhoneSpan, PlanState, SungNote};
 use crate::instruments::vocal_model::{Event, Key, Options, Voice};
 
 /// The synth's settings, as include/carve_vocal.h lays them out.
@@ -201,10 +202,10 @@ pub extern "C" fn carve_vocal_measured_hz(voice: *const CarveVocal) -> f64 {
     read(voice, |v| v.synth.measured_hz())
 }
 
-// The live keys' planning (instruments/vocal_model/score.rs), for
-// carve-daw's tests/VocalPlannerTests.cpp to hold against the app's.
+// One note's planning (instruments/vocal_model/score.rs), for carve-daw's
+// tests to move the voice by.
 
-/// planNote into `out` (room for 128 events): how many it wrote.
+/// One note's moves into `out` (room for 128 events): how many it wrote.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_vocal_plan_note(
     note: *const SungNote,
@@ -226,7 +227,7 @@ pub extern "C" fn carve_vocal_plan_note(
     .unwrap_or(0)
 }
 
-/// planRelease into `out` (room for 128): `narrow` -1 for the short form.
+/// The end of a phrase into `out` (room for 128): `narrow` -1 for the short form.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_vocal_plan_release(
     te: f64,
@@ -252,12 +253,6 @@ pub extern "C" fn carve_vocal_plan_release(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_vocal_lead_time(mora: *const Mora) -> f64 {
-    // SAFETY: the caller passes a mora, or null.
-    unsafe { mora.as_ref() }.map_or(0.0, score::lead_time)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn carve_vocal_pressure_for(midi: c_int, vowel: u8, center: f64, dyn_: f64) -> f64 {
     score::pressure_for(midi, vowel, center, dyn_)
 }
@@ -270,4 +265,93 @@ fn copy_out(list: &EventList, out: *mut Event) -> c_int {
     let out = unsafe { std::slice::from_raw_parts_mut(out, EventList::CAPACITY) };
     out[..list.size].copy_from_slice(list.as_slice());
     list.size as c_int
+}
+
+/// A note of a part, as include/carve_vocal.h lays it out.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CarveVocalPartNote {
+    pub start: f64,
+    pub length: f64,
+    pub midi: i32,
+    pub velocity: i32,
+    pub moras: *const Mora,
+    pub mora_count: c_int,
+}
+
+pub struct CarveVocalPart(PlannedPart);
+
+/// A part planned (part.rs); null, with why in `err`, if it could not be. Not
+/// on the audio thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_plan_part(
+    notes: *const CarveVocalPartNote,
+    count: c_int,
+    center: f64,
+    strength: f64,
+    speed: f64,
+    describe: bool,
+    err: *mut c_char,
+    err_len: usize,
+) -> *mut CarveVocalPart {
+    guard(
+        || {
+            // SAFETY: the caller passes `count` notes, each with its moras.
+            let notes = unsafe { slice(notes, count) }
+                .iter()
+                .map(|n| PartNote {
+                    start: n.start,
+                    length: n.length,
+                    midi: n.midi,
+                    velocity: n.velocity,
+                    moras: unsafe { slice(n.moras, n.mora_count) }.to_vec(),
+                })
+                .collect::<Vec<_>>();
+            Ok(Box::into_raw(Box::new(CarveVocalPart(part::plan_part(&notes, center, strength, speed, describe)))))
+        },
+        err,
+        err_len,
+    )
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// A note's events: how many, and where they are in `out`, until the part is
+/// freed.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_part_events(part: *const CarveVocalPart, note: c_int, out: *mut *const Event) -> c_int {
+    // SAFETY: from carve_vocal_plan_part.
+    lend(unsafe { part.as_ref() }.map(|p| &p.0.events), note, out)
+}
+
+/// A note's sounds, as carve_vocal_part_events; none unless it was planned
+/// with `describe`.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_part_sounds(part: *const CarveVocalPart, note: c_int, out: *mut *const PhoneSpan) -> c_int {
+    // SAFETY: from carve_vocal_plan_part.
+    lend(unsafe { part.as_ref() }.map(|p| &p.0.sounds), note, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_part_free(part: *mut CarveVocalPart) {
+    if !part.is_null() {
+        // SAFETY: from carve_vocal_plan_part, freed once.
+        drop(unsafe { Box::from_raw(part) });
+    }
+}
+
+/// # Safety
+/// `p` points at `count` values, unless it is null or `count` is not positive.
+unsafe fn slice<'a, T>(p: *const T, count: c_int) -> &'a [T] {
+    match usize::try_from(count) {
+        Ok(n) if n > 0 && !p.is_null() => unsafe { std::slice::from_raw_parts(p, n) },
+        _ => &[],
+    }
+}
+
+fn lend<T>(lists: Option<&Vec<Vec<T>>>, note: c_int, out: *mut *const T) -> c_int {
+    let list = lists.zip(usize::try_from(note).ok()).and_then(|(l, i)| l.get(i));
+    // SAFETY: the caller passes somewhere to write the pointer, or null.
+    let (Some(list), Some(out)) = (list, unsafe { out.as_mut() }) else { return 0 };
+    *out = list.as_ptr();
+    list.len() as c_int
 }

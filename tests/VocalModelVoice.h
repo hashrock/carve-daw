@@ -1,6 +1,9 @@
 #pragma once
 
+#include <vector>
+
 #include "voice/VocalModel.h"
+#include "voice/VocalScore.h"
 
 struct CarveVocal;
 
@@ -37,5 +40,22 @@ public:
 private:
     CarveVocal* port = nullptr;
 };
+
+// carve-core's planning of what the tests sing without a part: the lung
+// pressure for a note, a key pressed, and let go of (te: when, on the voice's
+// clock).
+double pressureFor (int midi, char vowel, double center);
+std::vector<voice::vocal::Event> planKey (double t, int midi, const voice::vocal::Mora&, double center);
+std::vector<voice::vocal::Event> planKeyUp (double te);
+
+// A whole score's events in time order, its notes in seconds from `start`.
+struct ScoreNote
+{
+    double t = 0, dur = 0;
+    int midi = 60;
+    std::vector<voice::vocal::Mora> moras;
+};
+
+std::vector<voice::vocal::Event> planScore (const std::vector<ScoreNote>&, double start, double center);
 
 } // namespace carve::test
