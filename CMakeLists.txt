@@ -1217,6 +1217,7 @@ target_sources(carve PRIVATE
     src/app/MainComponentUpdates.cpp
     src/app/CoreSongBench.cpp
     src/app/TransportBar.h
+    src/app/AudioLoadView.h
     src/app/TransportBar.cpp
     src/app/Transport.h
     src/app/AudioInput.h
@@ -1881,6 +1882,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        # The CPU load at the top of the window.
+        tests/AudioLoadTests.cpp
         tests/TouchMenuTests.cpp
         tests/PortraitLibraryTests.cpp tests/VideoLogoTests.cpp
         tests/PortraitClipTests.cpp

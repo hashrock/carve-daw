@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "AudioLoadView.h"
 #include "CarveLogo.h"
 #include "FileMenu.h"
 #include "Fonts.h"
@@ -368,6 +369,11 @@ public:
     // Where the master meter reads (empty: it falls silent).
     void setPeakSource (PeakSource source)  { peakSource = std::move (source); }
 
+    // Where the CPU load is read (empty: it is not shown). It goes under the
+    // master meter, or under the document's name where there is no meter, so
+    // it takes no width from anything.
+    void setAudioLoadSource (AudioLoadSource);
+
     // Asked before the transport starts, from Play, Space and Record alike:
     // false and it stays stopped. The owner checks there is somewhere for
     // the sound to go and says so if there is not.
@@ -499,6 +505,10 @@ private:
     MeterClick meterClick;
     LevelMeterView masterMeter { LevelMeterView::Orientation::horizontal };
     PeakSource peakSource;
+    AudioLoadSource audioLoadSource;
+    AudioLoadView audioLoad;
+    // The name's place, and the load's under it if that is where it goes.
+    void layOutDocumentLabel (juce::Rectangle<int>, bool withLoad);
     juce::Label documentLabel;
 
 
