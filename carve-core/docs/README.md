@@ -32,6 +32,7 @@ UTAU の 1 ノートの合成 (`singing/utau.rs`) と高さの線 (`singing/pitc
 ボイスバンクの読み取りと録音の選び方 (`singing/voicebank.rs`、かなとローマ字は `singing/kana.rs`)、ノートの並べ方 (`singing/layout.rs`)、英語 (ARPAsing) と韓国語のフレーズの割り付け (`singing/arpasing.rs`、`singing/korean.rs`、
 両方の入口は `singing/phones.rs`) も同じ。C++ に残るのは、`Voicebank.cpp` のファイルを探すこと、文字コード、同じバンクの使い回しと、
 `Arpasing.cpp`・`Korean.cpp`・`UtauLayout.cpp` の、JUCE の型との受け渡しだけ。
+音ではないが、立ち絵の PSD の読み取りと合成 (`psd/`。グループ・マスク・クリッピング・合成モード、Display P3 から sRGB へ、PSDTool の `!` `*` `:flipx`) もここにある。
 
 ### Web で試す
 

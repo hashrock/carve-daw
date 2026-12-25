@@ -344,7 +344,7 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
 | `test.yml` / `carve-tests` (Ubuntu) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルなどの検査、`carve-tests`、`carve-playground` のビルド | 数分。ccache が冷えていると 10 分前後 |
-| `fuzz-replay.yml` (Ubuntu) | `fuzz/`・`patches/` と、読み込みのコードのある所 (`src/model`・`src/voice`・`src/visual`・`src/kernels/sfz`) を変える PR と main への push、手動 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
+| `fuzz-replay.yml` (Ubuntu) | `fuzz/`・`patches/` と、読み込みのコードのある所 (`src/model`・`src/voice`・`src/visual`・`src/kernels/sfz`・`carve-core/src/psd`) を変える PR と main への push、手動 | fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ | 同上 |
 | `specs.yml` (Ubuntu) | `spec/`・`scripts/check-specs.sh`・`mise.toml` を変える PR と main への push、手動 | `scripts/check-specs.sh` | 2〜5 分 |
 | `build-linux.yml` | `src/`・`tests/`・`CMakeLists.txt`・`patches/` などを変える PR と main への push、`v*` タグ、手動 | PCH なしの Release ビルド (Mac の PCH が隠す `#include` 漏れと、GCC の shadow の、全ソースでの確認)、`--check-core-export`、動画と AAC / MP3 の書き出し、配布物 | 5〜10 分 |
 | `carve-core-bridge.yml` | カーネル・プラグイン・`Core*` を変える PR、手動 | Windows で `carve-render` をビルドし、`--check-core-export` | 5 分前後 |
@@ -390,6 +390,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 | `gif` | `decodeGif` / `Flipbook::fromGif` / `importGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る。ほかの GIF は小さければ取り込みも通す |
 | `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン・韓国語 CVVC) と `utau::layoutNote` |
 | `sfz` | `kernels::sfz::parse` (`.sfz`。`\0\0` の後ろは `#include` されるファイル) | 全リージョンに短いサンプルを与えて、鍵盤の端から端まで・ペダル・ベンドで鳴らし、出力が有限か見る |
+| `psd` | `carve_psd_open` (`.psd`・`.psb`。レイヤーで描いた立ち絵、`carve-core/src/psd`) | レイヤーの名前と親子をたどり、最初の表示と選んだ表示で両端を描いて、色がアルファを超えないか見る。種は `CARVE_WRITE_PSD=<フォルダ> cargo test --release writes_seeds` で作る |
 | `zip` | `archive::readEntries` (ボイスバンクの zip、名前は Shift_JIS/UTF-8) | 名前から作るパスがフォルダの外に出ないこと、各エントリーを展開できるか、宣言サイズが小さければ `archive::install` まで通して読み込む |
 
 `voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。
