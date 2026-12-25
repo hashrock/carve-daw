@@ -1,0 +1,37 @@
+"""Serves www/ on this machine only, never cached, so a rebuilt wasm or an
+edited page is what the next fetch gets. The app's sample songs are at
+/songs/, from assets/songs: one copy of them in the repository."""
+
+import http.server
+import sys
+from functools import partial
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm", ".js": "text/javascript"}
+
+    def translate_path(self, path):
+        if path.startswith("/songs/"):
+            return str(HERE.parent / "assets/songs" / Path(super().translate_path(path)).name)
+        return super().translate_path(path)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def log_message(self, *args):
+        pass  # the build's lines are the ones worth reading
+
+
+def main():
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(HERE / "www")))
+    print(f"http://127.0.0.1:{port}/", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

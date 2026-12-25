@@ -1,0 +1,43 @@
+name: web-app
+
+# The web version of Carve (web/README.md): its tests, then the wasm its page
+# loads, checked headless in node. Nothing is published: only pages.yml does
+# that, and it takes nothing from web/.
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "carve-core/**", "assets/songs/**", ".github/workflows/web-app.yml"]
+  pull_request:
+    paths: ["web/**", "carve-core/**", "assets/songs/**", ".github/workflows/web-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/carve-core/target
+    steps:
+      - uses: actions/checkout@v4
+      # Edition 2024 and let chains: stable 1.88 or later.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web -> ../carve-core/target
+      - name: Test
+        working-directory: web
+        run: cargo test --release
+      - name: Build the page's wasm and check it
+        run: |
+          scripts/web-app.sh --once
+          node web/check.mjs

@@ -1,0 +1,91 @@
+//! The song as the page draws it: JSON, in beats, with everything looked up.
+
+use serde_json::{Map, Value, json};
+
+use crate::clips::{Pattern, Placement};
+use crate::convert::{Problem, generators};
+use crate::tables::GeneratorType;
+use crate::tempo::{Tempo, song_bpm, tempo_changes};
+use crate::tree::Tree;
+
+/// More bar lines than any ruler shows.
+const MAX_BARS: usize = 20_000;
+
+pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
+    let tempo = Tempo::of(song);
+    let length = length(song, &tempo);
+    let mut rows: Vec<Value> = generators(song)
+        .map(|g| {
+            json!({
+                "id": g.text("id"),
+                "name": g.text("name"),
+                "type": g.text("type"),
+                "family": GeneratorType::of(g.text("type")).map_or("instrument", GeneratorType::family),
+                "mute": g.flag("mute", false),
+                "solo": g.flag("solo", false),
+                "clips": clips_of(song, g, &tempo),
+                "patterns": patterns_of(g),
+            })
+        })
+        .collect();
+    for row in &mut rows {
+        let why: Vec<&str> = problems.iter().filter(|p| row["id"] == p.0.as_str()).map(|p| p.2.name()).collect();
+        row["problems"] = why.into();
+    }
+    let (from, to) = (song.number("loopStart", 0.0), song.number("loopEnd", 0.0));
+    let bars: Vec<[f64; 2]> = tempo.bars(length + 64.0, MAX_BARS).into_iter().map(|b| [b.0, b.1]).collect();
+    json!({
+        "name": song.text("name"),
+        "bpm": song_bpm(song),
+        "tempoChanges": tempo_changes(song),
+        "bars": bars,
+        "length": length,
+        "seconds": tempo.to_seconds(length),
+        "loop": (to > from).then_some([from, to]),
+        "rows": rows,
+        "otherProblems": problems.iter().filter(|p| !generators(song).any(|g| g.text("id") == p.0)).map(|p| p.2.name()).collect::<Vec<_>>(),
+    })
+}
+
+/// Where the last placement ends, in beats.
+pub fn length(song: &Tree, tempo: &Tempo) -> f64 {
+    let end = |c: &Value| c["start"].as_f64().unwrap_or(0.0) + c["length"].as_f64().unwrap_or(0.0);
+    generators(song).flat_map(|g| clips_of(song, g, tempo)).map(|c| end(&c)).fold(0.0, f64::max)
+}
+
+fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
+    let Some(playlist) = song.child("PLAYLIST") else { return Vec::new() };
+    let mut out = Vec::new();
+    for clip in playlist.children.iter().filter(|c| c.text("generatorId") == generator.text("id")) {
+        let start = clip.number("start", 0.0);
+        match clip.name.as_str() {
+            "CLIP" => {
+                let Some(pattern) = generator.list("PATTERNS", "PATTERN").find(|p| p.text("id") == clip.text("patternId")) else { continue };
+                let p = Placement::of(clip, pattern.number("lengthBeats", 0.0));
+                out.push(json!({
+                    "id": p.id, "kind": "pattern", "start": p.start, "length": p.length, "played": p.played, "offset": p.offset,
+                    "transpose": p.transpose, "pattern": clip.text("patternId"), "name": pattern.text("name"),
+                }));
+            }
+            // A file's length is in seconds.
+            "AUDIOCLIP" => {
+                let end = tempo.to_beats(tempo.to_seconds(start) + clip.number("length", 0.0));
+                let name = clip.text("file").rsplit(['/', '\\']).next().unwrap_or_default();
+                out.push(json!({ "id": clip.text("id"), "kind": "audio", "start": start, "length": end - start, "name": name }));
+            }
+            "VISUALCLIP" => out.push(json!({ "id": clip.text("id"), "kind": "visual", "start": start, "length": clip.number("length", 0.0), "name": clip.text("name") })),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn patterns_of(generator: &Tree) -> Value {
+    let mut out = Map::new();
+    for tree in generator.list("PATTERNS", "PATTERN") {
+        let p = Pattern::of(tree);
+        let notes: Vec<Value> = p.notes.iter().map(|n| json!([n.start, n.length, n.pitch, n.velocity, n.lyric])).collect();
+        out.insert(tree.text("id").into(), json!({ "name": tree.text("name"), "length": p.length, "notes": notes }));
+    }
+    out.into()
+}

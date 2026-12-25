@@ -12,6 +12,8 @@
 #                                     (docs/ui-playground.md: --story, --snapshot)
 #   ./run.sh --web                    carve-core's generators in the browser, rebuilt
 #                                     on change (scripts/web-playground.sh, carve-core/docs/web.md)
+#   ./run.sh --web-app                the web version of Carve, on this machine
+#                                     (scripts/web-app.sh, web/README.md)
 #   ./run.sh --check                  the fast checks: scripts, what only
 #                                     Linux/Windows compilers would catch (no-PCH
 #                                     compile, shadowing), the property tests and,
@@ -33,7 +35,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-usage() { sed -n '3,26p' "$0" | cut -c3-; }
+usage() { sed -n '3,28p' "$0" | cut -c3-; }
 
 # --- --check / --check-full ---
 #
@@ -175,6 +177,7 @@ while [[ $# -gt 0 ]]; do
         --sync-test) mode=sync-test; target=carve-sync-tests; shift; break ;;
         --playground) target=carve-playground; shift; break ;;
         --web)      shift; exec scripts/web-playground.sh "$@" ;;
+        --web-app)  shift; exec scripts/web-app.sh "$@" ;;
         --check|--check-full) run_checks "$1"; exit ;;
         -h|--help)  usage; exit 0 ;;
         *)          break ;;

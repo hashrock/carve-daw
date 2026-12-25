@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <iostream>
 #include <span>
+#include <vector>
 
 #include "kernels/wavetable/WavetableDsp.h"
 #include "kernels/wavetable/WavetableKernel.h"
 #include "kernels/wavetable/WavetableParams.h"
 #include "kernels/slate/Slate.h"
+#include "model/GeneratorTypes.h"
+#include "model/SongModel.h"
 #include "plugins/DrumSynthKernel.h"
 #include "plugins/AcousticDrumsKernel.h"
 #include "kernels/sampler/Sampler.h"
@@ -21,7 +24,9 @@
 #include "plugins/EditorLayouts.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTargets.h"
+#include "plugins/EffectTypes.h"
 #include "plugins/FactoryPresets.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/ModelInstances.h"
 
 
@@ -525,6 +530,161 @@ int dumpWebGenerators (const juce::File& file)
     }
 
     std::cout << "Wrote " << file.getFullPathName() << "\n";
+    return 0;
+}
+
+namespace
+{
+    const char* contentName (sync::NoteContent content)
+    {
+        switch (content)
+        {
+            case sync::NoteContent::notes:              return "notes";
+            case sync::NoteContent::voicebankTriggers:  return "voicebank";
+            case sync::NoteContent::modelledTriggers:   return "modelled";
+            case sync::NoteContent::breakTriggers:      return "break";
+            case sync::NoteContent::bassTriggers:       return "bass";
+        }
+        return "";
+    }
+
+    const char* familyName (model::GeneratorFamily family)
+    {
+        switch (family)
+        {
+            case model::GeneratorFamily::instrument:  return "instrument";
+            case model::GeneratorFamily::audio:       return "audio";
+            case model::GeneratorFamily::visual:      return "visual";
+        }
+        return "";
+    }
+
+    // A tree's properties, as a file says them.
+    juce::var propertiesOf (const juce::ValueTree& tree)
+    {
+        auto o = object();
+        for (int i = 0; i < tree.getNumProperties(); ++i)
+            o.getDynamicObject()->setProperty (tree.getPropertyName (i), tree[tree.getPropertyName (i)]);
+        return o;
+    }
+}
+
+int dumpWebTables (const juce::File& file)
+{
+    using G = model::Generator;
+    auto plugins = object();
+
+    auto addPlugin = [&plugins] (const juce::String& type)
+    {
+        const auto* info = plugins::corePluginInfo (type);
+        if (info == nullptr || plugins.getDynamicObject()->hasProperty (type))
+            return;
+
+        const auto* native = info->instrument ? plugins::nativeInstrument (type) : plugins::nativeEffect (type);
+        juce::Array<juce::var> list;
+        for (const auto& p : plugins::corePluginParameters (type))
+        {
+            auto o = object();
+            auto* d = o.getDynamicObject();
+            d->setProperty ("id", p.id);
+            d->setProperty ("property", p.property);
+            d->setProperty ("min", p.start);
+            d->setProperty ("max", p.end);
+            d->setProperty ("default", p.defaultValue);
+            if (p.narrowerStart)
+                d->setProperty ("narrowerMin", *p.narrowerStart);
+            list.add (o);
+        }
+
+        auto o = object();
+        auto* d = o.getDynamicObject();
+        d->setProperty ("instrument", info->instrument);
+        d->setProperty ("readsTempo", native != nullptr && native->readsTempo);
+        d->setProperty ("inputChannels", native != nullptr ? native->inputChannels : 2);
+        // Whether it is told, beside its audio, that a sidechain feeds it,
+        // and with how many values (NativePlugin::inputs).
+        if (native != nullptr && native->inputs != nullptr)
+        {
+            auto values = [] (const std::vector<float>& from)
+            {
+                juce::Array<juce::var> to;
+                for (const auto v : from)
+                    to.add (v);
+                return juce::var (to);
+            };
+            if (! native->inputs (false).empty())
+            {
+                d->setProperty ("inputs", values (native->inputs (false)));
+                d->setProperty ("inputsWithSidechain", values (native->inputs (true)));
+            }
+        }
+        d->setProperty ("params", list);
+        plugins.getDynamicObject()->setProperty (type, o);
+    };
+
+    juce::Array<juce::var> generators;
+    auto addGenerator = [&generators] (const char* type, const sync::InstrumentPlugin* row)
+    {
+        const auto& info = model::getGeneratorTypeInfo (type);
+        auto o = object();
+        auto* d = o.getDynamicObject();
+        d->setProperty ("type", type);
+        d->setProperty ("family", familyName (info.family));
+        d->setProperty ("heardInMix", info.heardInMix);
+        d->setProperty ("keepsState", info.keepsPluginState);
+        d->setProperty ("pitchBend", info.readsPitchBend);
+        d->setProperty ("modWheel", info.readsModWheel);
+        d->setProperty ("singDynamics", info.readsSingDynamics);
+        d->setProperty ("singsLyrics", info.singsLyrics);
+        if (row != nullptr)
+        {
+            d->setProperty ("plugin", row->pluginType);
+            d->setProperty ("content", contentName (row->content));
+            d->setProperty ("english", row->englishLyrics);
+            d->setProperty ("newState", propertiesOf (sync::newInstrumentState (row->pluginType)));
+        }
+        generators.add (o);
+    };
+
+    for (const auto& row : sync::getInstrumentPlugins())
+    {
+        addGenerator (row.generatorType, &row);
+        addPlugin (row.pluginType);
+    }
+    for (const auto* type : { G::audioType, G::referenceType, G::visualSamplerType, G::visualPianoRollType, G::visualSpectrumType,
+                              G::visualTextType, G::visualColourType, G::visualPortraitType })
+        addGenerator (type, nullptr);
+
+    juce::Array<juce::var> effects;
+    for (const auto& row : plugins::getEffectDescriptors())
+    {
+        auto o = object();
+        auto* d = o.getDynamicObject();
+        const auto engine = plugins::getEngineEffectType (row.type);
+        d->setProperty ("type", row.type);
+        d->setProperty ("name", row.menuName);
+        if (row.legacyType != nullptr)
+            d->setProperty ("legacy", row.legacyType);
+        d->setProperty ("plugin", engine);
+        d->setProperty ("followsKick", row.sidechain == plugins::EffectSidechain::kickTrigger);
+        d->setProperty ("newState", propertiesOf (plugins::newEffectState (row.type)));
+        effects.add (o);
+        addPlugin (engine);
+    }
+
+    auto root = object();
+    root.getDynamicObject()->setProperty ("note", "Written by carve-render --dump-web-tables; do not edit by hand.");
+    root.getDynamicObject()->setProperty ("generators", generators);
+    root.getDynamicObject()->setProperty ("effects", effects);
+    root.getDynamicObject()->setProperty ("plugins", plugins);
+
+    if (! file.replaceWithText (juce::JSON::toString (root) + "\n", false, false, "\n"))
+    {
+        std::cerr << "dump-web-tables: cannot write " << file.getFullPathName() << "\n";
+        return 1;
+    }
+
+    std::cout << generators.size() << " generator types, " << effects.size() << " effect types -> " << file.getFullPathName() << "\n";
     return 0;
 }
 

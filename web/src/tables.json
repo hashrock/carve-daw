@@ -1,0 +1,4146 @@
+{
+  "note": "Written by carve-render --dump-web-tables; do not edit by hand.",
+  "generators": [
+    {
+      "type": "internal-synth",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": true,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveSlate",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveSlate",
+        "waveShape1": 2.0,
+        "ampAttack": 0.001000000047497,
+        "ampRelease": 0.001000000047497,
+        "filterType": 1.0,
+        "filterFreq": 135.07623291015625
+      }
+    },
+    {
+      "type": "wavetable",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": true,
+      "modWheel": true,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveWavetable",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveWavetable"
+      }
+    },
+    {
+      "type": "drum-synth",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveDrumSynth",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveDrumSynth"
+      }
+    },
+    {
+      "type": "gabber-kick",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveGabberKick",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveGabberKick"
+      }
+    },
+    {
+      "type": "acoustic-drums",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveAcousticDrums",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveAcousticDrums"
+      }
+    },
+    {
+      "type": "electric-bass",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveElectricBass",
+      "content": "bass",
+      "english": false,
+      "newState": {
+        "type": "carveElectricBass"
+      }
+    },
+    {
+      "type": "piano",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carvePiano",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carvePiano"
+      }
+    },
+    {
+      "type": "bass-model",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveBassModel",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveBassModel"
+      }
+    },
+    {
+      "type": "vocal-model",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": true,
+      "plugin": "carveVocalModel",
+      "content": "modelled",
+      "english": false,
+      "newState": {
+        "type": "carveVocalModel"
+      }
+    },
+    {
+      "type": "vocal-model-en",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": true,
+      "plugin": "carveVocalModel",
+      "content": "modelled",
+      "english": true,
+      "newState": {
+        "type": "carveVocalModel"
+      }
+    },
+    {
+      "type": "sampler",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveSampler",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveSampler"
+      }
+    },
+    {
+      "type": "drum-sampler",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveSampler",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveSampler"
+      }
+    },
+    {
+      "type": "soundfont",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": true,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveSoundFont",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveSoundFont"
+      }
+    },
+    {
+      "type": "sfz",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": true,
+      "pitchBend": true,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveSfz",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveSfz"
+      }
+    },
+    {
+      "type": "utau",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": true,
+      "singsLyrics": true,
+      "plugin": "carveUtau",
+      "content": "voicebank",
+      "english": false,
+      "newState": {
+        "type": "carveUtau"
+      }
+    },
+    {
+      "type": "break",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveBreak",
+      "content": "break",
+      "english": false,
+      "newState": {
+        "type": "carveBreak"
+      }
+    },
+    {
+      "type": "plugin",
+      "family": "instrument",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": true,
+      "modWheel": true,
+      "singDynamics": false,
+      "singsLyrics": false,
+      "plugin": "carveHosted",
+      "content": "notes",
+      "english": false,
+      "newState": {
+        "type": "carveHosted"
+      }
+    },
+    {
+      "type": "audio",
+      "family": "audio",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "reference",
+      "family": "audio",
+      "heardInMix": false,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "visual-sampler",
+      "family": "visual",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "visual-piano-roll",
+      "family": "visual",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "visual-spectrum",
+      "family": "visual",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "visual-text",
+      "family": "visual",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "visual-colour",
+      "family": "visual",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    },
+    {
+      "type": "visual-portrait",
+      "family": "visual",
+      "heardInMix": true,
+      "keepsState": false,
+      "pitchBend": false,
+      "modWheel": false,
+      "singDynamics": false,
+      "singsLyrics": false
+    }
+  ],
+  "effects": [
+    {
+      "type": "compressor",
+      "name": "Compressor",
+      "plugin": "carveCompressor",
+      "followsKick": false,
+      "newState": {
+        "type": "carveCompressor"
+      }
+    },
+    {
+      "type": "carveBusCompressor",
+      "name": "Bus Compressor (parallel)",
+      "plugin": "carveBusCompressor",
+      "followsKick": false,
+      "newState": {
+        "type": "carveBusCompressor"
+      }
+    },
+    {
+      "type": "carveLimiter",
+      "name": "Limiter",
+      "plugin": "carveLimiter",
+      "followsKick": false,
+      "newState": {
+        "type": "carveLimiter"
+      }
+    },
+    {
+      "type": "carveMultibandComp",
+      "name": "Multiband Compressor",
+      "plugin": "carveMultibandComp",
+      "followsKick": false,
+      "newState": {
+        "type": "carveMultibandComp"
+      }
+    },
+    {
+      "type": "carveMultibandLimiter",
+      "name": "Multiband Limiter",
+      "plugin": "carveMultibandLimiter",
+      "followsKick": false,
+      "newState": {
+        "type": "carveMultibandLimiter"
+      }
+    },
+    {
+      "type": "carveOvertop",
+      "name": "Overtop (multiband)",
+      "plugin": "carveOvertop",
+      "followsKick": false,
+      "newState": {
+        "type": "carveOvertop"
+      }
+    },
+    {
+      "type": "4bandEq",
+      "name": "4-Band EQ",
+      "plugin": "carveEq",
+      "followsKick": false,
+      "newState": {
+        "type": "carveEq"
+      }
+    },
+    {
+      "type": "carveStereoImager",
+      "name": "Stereo Imager",
+      "plugin": "carveStereoImager",
+      "followsKick": false,
+      "newState": {
+        "type": "carveStereoImager"
+      }
+    },
+    {
+      "type": "lowpass",
+      "name": "Low / High Pass",
+      "plugin": "carveFilter",
+      "followsKick": false,
+      "newState": {
+        "type": "carveFilter"
+      }
+    },
+    {
+      "type": "carveDistortion",
+      "name": "Distortion",
+      "plugin": "carveDistortion",
+      "followsKick": false,
+      "newState": {
+        "type": "carveDistortion",
+        "outputDb": -11.0
+      }
+    },
+    {
+      "type": "carveSaturation",
+      "name": "Saturation",
+      "plugin": "carveSaturation",
+      "followsKick": false,
+      "newState": {
+        "type": "carveSaturation",
+        "outputDb": -9.5
+      }
+    },
+    {
+      "type": "carveBitcrusher",
+      "name": "Bitcrusher",
+      "plugin": "carveBitcrusher",
+      "followsKick": false,
+      "newState": {
+        "type": "carveBitcrusher"
+      }
+    },
+    {
+      "type": "carveDucker",
+      "name": "Ducker (Kick Designer)",
+      "plugin": "carveDucker",
+      "followsKick": true,
+      "newState": {
+        "type": "carveDucker"
+      }
+    },
+    {
+      "type": "reverb",
+      "name": "Reverb",
+      "plugin": "carveReverb",
+      "followsKick": false,
+      "newState": {
+        "type": "carveReverb"
+      }
+    },
+    {
+      "type": "carveDelay",
+      "name": "Delay",
+      "plugin": "carveDelay",
+      "followsKick": false,
+      "newState": {
+        "type": "carveDelay"
+      }
+    },
+    {
+      "type": "chorus",
+      "name": "Chorus",
+      "plugin": "carveChorus",
+      "followsKick": false,
+      "newState": {
+        "type": "carveChorus"
+      }
+    },
+    {
+      "type": "phaser",
+      "name": "Phaser",
+      "plugin": "carvePhaser",
+      "followsKick": false,
+      "newState": {
+        "type": "carvePhaser"
+      }
+    },
+    {
+      "type": "carvePitchShifter",
+      "name": "Pitch Shifter",
+      "legacy": "pitchShifter",
+      "plugin": "carvePitchShifter",
+      "followsKick": false,
+      "newState": {
+        "type": "carvePitchShifter"
+      }
+    }
+  ],
+  "plugins": {
+    "carveSlate": {
+      "instrument": true,
+      "readsTempo": true,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "waveShape1",
+          "property": "waveShape1",
+          "min": 0.0,
+          "max": 5.0,
+          "default": 1.0
+        },
+        {
+          "id": "tune1",
+          "property": "tune1",
+          "min": -36.0,
+          "max": 36.0,
+          "default": 0.0
+        },
+        {
+          "id": "fineTune1",
+          "property": "fineTune1",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "level1",
+          "property": "level1",
+          "min": -100.0,
+          "max": 0.0,
+          "default": 0.0
+        },
+        {
+          "id": "pulseWidth1",
+          "property": "pulseWidth1",
+          "min": 0.009999999776483,
+          "max": 0.990000009536743,
+          "default": 0.5
+        },
+        {
+          "id": "voices1",
+          "property": "voices1",
+          "min": 1.0,
+          "max": 8.0,
+          "default": 1.0
+        },
+        {
+          "id": "detune1",
+          "property": "detune1",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "spread1",
+          "property": "spread1",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "pan1",
+          "property": "pan1",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "waveShape2",
+          "property": "waveShape2",
+          "min": 0.0,
+          "max": 5.0,
+          "default": 0.0
+        },
+        {
+          "id": "tune2",
+          "property": "tune2",
+          "min": -36.0,
+          "max": 36.0,
+          "default": 0.0
+        },
+        {
+          "id": "fineTune2",
+          "property": "fineTune2",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "level2",
+          "property": "level2",
+          "min": -100.0,
+          "max": 0.0,
+          "default": 0.0
+        },
+        {
+          "id": "pulseWidth2",
+          "property": "pulseWidth2",
+          "min": 0.009999999776483,
+          "max": 0.990000009536743,
+          "default": 0.5
+        },
+        {
+          "id": "voices2",
+          "property": "voices2",
+          "min": 1.0,
+          "max": 8.0,
+          "default": 1.0
+        },
+        {
+          "id": "detune2",
+          "property": "detune2",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "spread2",
+          "property": "spread2",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "pan2",
+          "property": "pan2",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "waveShape3",
+          "property": "waveShape3",
+          "min": 0.0,
+          "max": 5.0,
+          "default": 0.0
+        },
+        {
+          "id": "tune3",
+          "property": "tune3",
+          "min": -36.0,
+          "max": 36.0,
+          "default": 0.0
+        },
+        {
+          "id": "fineTune3",
+          "property": "fineTune3",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "level3",
+          "property": "level3",
+          "min": -100.0,
+          "max": 0.0,
+          "default": 0.0
+        },
+        {
+          "id": "pulseWidth3",
+          "property": "pulseWidth3",
+          "min": 0.009999999776483,
+          "max": 0.990000009536743,
+          "default": 0.5
+        },
+        {
+          "id": "voices3",
+          "property": "voices3",
+          "min": 1.0,
+          "max": 8.0,
+          "default": 1.0
+        },
+        {
+          "id": "detune3",
+          "property": "detune3",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "spread3",
+          "property": "spread3",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "pan3",
+          "property": "pan3",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "waveShape4",
+          "property": "waveShape4",
+          "min": 0.0,
+          "max": 5.0,
+          "default": 0.0
+        },
+        {
+          "id": "tune4",
+          "property": "tune4",
+          "min": -36.0,
+          "max": 36.0,
+          "default": 0.0
+        },
+        {
+          "id": "fineTune4",
+          "property": "fineTune4",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "level4",
+          "property": "level4",
+          "min": -100.0,
+          "max": 0.0,
+          "default": 0.0
+        },
+        {
+          "id": "pulseWidth4",
+          "property": "pulseWidth4",
+          "min": 0.009999999776483,
+          "max": 0.990000009536743,
+          "default": 0.5
+        },
+        {
+          "id": "voices4",
+          "property": "voices4",
+          "min": 1.0,
+          "max": 8.0,
+          "default": 1.0
+        },
+        {
+          "id": "detune4",
+          "property": "detune4",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "spread4",
+          "property": "spread4",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "pan4",
+          "property": "pan4",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "ampAttack",
+          "property": "ampAttack",
+          "min": 0.001000000047497,
+          "max": 60.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "ampDecay",
+          "property": "ampDecay",
+          "min": 0.001000000047497,
+          "max": 60.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "ampSustain",
+          "property": "ampSustain",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 80.0
+        },
+        {
+          "id": "ampRelease",
+          "property": "ampRelease",
+          "min": 0.001000000047497,
+          "max": 60.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "ampVelocity",
+          "property": "ampVelocity",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 100.0
+        },
+        {
+          "id": "ampAnalog",
+          "property": "ampAnalog",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "filterType",
+          "property": "filterType",
+          "min": 0.0,
+          "max": 4.0,
+          "default": 0.0
+        },
+        {
+          "id": "filterSlope",
+          "property": "filterSlope",
+          "min": 12.0,
+          "max": 24.0,
+          "default": 12.0
+        },
+        {
+          "id": "filterFreq",
+          "property": "filterFreq",
+          "min": 0.0,
+          "max": 135.07623291015625,
+          "default": 69.0
+        },
+        {
+          "id": "filterResonance",
+          "property": "filterResonance",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 0.5
+        },
+        {
+          "id": "filterAmount",
+          "property": "filterAmount",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "filterKey",
+          "property": "filterKey",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "filterVelocity",
+          "property": "filterVelocity",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "filterAttack",
+          "property": "filterAttack",
+          "min": 0.0,
+          "max": 60.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "filterDecay",
+          "property": "filterDecay",
+          "min": 0.0,
+          "max": 60.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "filterSustain",
+          "property": "filterSustain",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 80.0
+        },
+        {
+          "id": "filterRelease",
+          "property": "filterRelease",
+          "min": 0.0,
+          "max": 60.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "voiceMode",
+          "property": "voiceMode",
+          "min": 0.0,
+          "max": 2.0,
+          "default": 2.0
+        },
+        {
+          "id": "voices",
+          "property": "voices",
+          "min": 1.0,
+          "max": 32.0,
+          "default": 32.0
+        },
+        {
+          "id": "legato",
+          "property": "legato",
+          "min": 0.0,
+          "max": 500.0,
+          "default": 0.0
+        },
+        {
+          "id": "masterLevel",
+          "property": "masterLevel",
+          "min": -100.0,
+          "max": 0.0,
+          "default": 0.0
+        },
+        {
+          "id": "lfoWaveShape1",
+          "property": "lfoWaveShape1",
+          "min": 0.0,
+          "max": 6.0,
+          "default": 1.0
+        },
+        {
+          "id": "lfoSync1",
+          "property": "lfoSync1",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "lfoRate1",
+          "property": "lfoRate1",
+          "min": 0.0,
+          "max": 500.0,
+          "default": 1.0
+        },
+        {
+          "id": "lfoDepth1",
+          "property": "lfoDepth1",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "lfoBeat1",
+          "property": "lfoBeat1",
+          "min": 0.25,
+          "max": 8.0,
+          "default": 1.0
+        },
+        {
+          "id": "lfoDestination1",
+          "property": "lfoDestination1",
+          "min": 0.0,
+          "max": 3.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveWavetable": {
+      "instrument": true,
+      "readsTempo": true,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "aPos",
+          "property": "aPos",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.666666686534882
+        },
+        {
+          "id": "aSemi",
+          "property": "aSemi",
+          "min": -36.0,
+          "max": 36.0,
+          "default": 0.0
+        },
+        {
+          "id": "aFine",
+          "property": "aFine",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "aLevel",
+          "property": "aLevel",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.75
+        },
+        {
+          "id": "aPan",
+          "property": "aPan",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "aDetune",
+          "property": "aDetune",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.25
+        },
+        {
+          "id": "aBlend",
+          "property": "aBlend",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.75
+        },
+        {
+          "id": "aWidth",
+          "property": "aWidth",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "aPhase",
+          "property": "aPhase",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "aRand",
+          "property": "aRand",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "aWarpAmt",
+          "property": "aWarpAmt",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "bPos",
+          "property": "bPos",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "bSemi",
+          "property": "bSemi",
+          "min": -36.0,
+          "max": 36.0,
+          "default": 0.0
+        },
+        {
+          "id": "bFine",
+          "property": "bFine",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "bLevel",
+          "property": "bLevel",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.75
+        },
+        {
+          "id": "bPan",
+          "property": "bPan",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "bDetune",
+          "property": "bDetune",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.25
+        },
+        {
+          "id": "bBlend",
+          "property": "bBlend",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.75
+        },
+        {
+          "id": "bWidth",
+          "property": "bWidth",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "bPhase",
+          "property": "bPhase",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "bRand",
+          "property": "bRand",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "bWarpAmt",
+          "property": "bWarpAmt",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "subLevel",
+          "property": "subLevel",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "noiseLevel",
+          "property": "noiseLevel",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.25
+        },
+        {
+          "id": "noiseColour",
+          "property": "noiseColour",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "cutoff",
+          "property": "cutoff",
+          "min": 20.0,
+          "max": 20000.0,
+          "default": 2000.0
+        },
+        {
+          "id": "resonance",
+          "property": "resonance",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.100000001490116
+        },
+        {
+          "id": "drive",
+          "property": "drive",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "keyTrack",
+          "property": "keyTrack",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "filterEnv",
+          "property": "filterEnv",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "ampA",
+          "property": "ampA",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.001000000047497
+        },
+        {
+          "id": "ampD",
+          "property": "ampD",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.5
+        },
+        {
+          "id": "ampS",
+          "property": "ampS",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "ampR",
+          "property": "ampR",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.050000000745058
+        },
+        {
+          "id": "env2A",
+          "property": "env2A",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.001000000047497
+        },
+        {
+          "id": "env2D",
+          "property": "env2D",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "env2S",
+          "property": "env2S",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "env2R",
+          "property": "env2R",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.300000011920929
+        },
+        {
+          "id": "env3A",
+          "property": "env3A",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.001000000047497
+        },
+        {
+          "id": "env3D",
+          "property": "env3D",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "env3S",
+          "property": "env3S",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "env3R",
+          "property": "env3R",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 0.300000011920929
+        },
+        {
+          "id": "lfo1Rate",
+          "property": "lfo1Rate",
+          "min": 0.009999999776483,
+          "max": 30.0,
+          "default": 2.0
+        },
+        {
+          "id": "lfo2Rate",
+          "property": "lfo2Rate",
+          "min": 0.009999999776483,
+          "max": 30.0,
+          "default": 0.5
+        },
+        {
+          "id": "m1Amt",
+          "property": "m1Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m2Amt",
+          "property": "m2Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m3Amt",
+          "property": "m3Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m4Amt",
+          "property": "m4Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m5Amt",
+          "property": "m5Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m6Amt",
+          "property": "m6Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m7Amt",
+          "property": "m7Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "m8Amt",
+          "property": "m8Amt",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "glide",
+          "property": "glide",
+          "min": 0.0,
+          "max": 2.0,
+          "default": 0.0
+        },
+        {
+          "id": "velocity",
+          "property": "velocity",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "volume",
+          "property": "volume",
+          "min": 0.0,
+          "max": 4.0,
+          "default": 0.5
+        }
+      ]
+    },
+    "carveDrumSynth": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "kickTune",
+          "property": "kickTune",
+          "min": 30.0,
+          "max": 90.0,
+          "default": 50.0
+        },
+        {
+          "id": "kickDecay",
+          "property": "kickDecay",
+          "min": 0.100000001490116,
+          "max": 2.0,
+          "default": 0.5
+        },
+        {
+          "id": "kickSweep",
+          "property": "kickSweep",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "kickDrive",
+          "property": "kickDrive",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.200000002980232
+        },
+        {
+          "id": "kickClick",
+          "property": "kickClick",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.25
+        },
+        {
+          "id": "snareSnappy",
+          "property": "snareSnappy",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "snareDecay",
+          "property": "snareDecay",
+          "min": 0.050000000745058,
+          "max": 0.600000023841858,
+          "default": 0.050000000745058
+        },
+        {
+          "id": "clapDecay",
+          "property": "clapDecay",
+          "min": 0.009999999776483,
+          "max": 0.800000011920929,
+          "default": 0.050000000745058,
+          "narrowerMin": 0.050000000745058
+        },
+        {
+          "id": "closedHatDecay",
+          "property": "closedHatDecay",
+          "min": 0.019999999552965,
+          "max": 0.300000011920929,
+          "default": 0.059999998658895
+        },
+        {
+          "id": "openHatDecay",
+          "property": "openHatDecay",
+          "min": 0.100000001490116,
+          "max": 1.5,
+          "default": 0.5
+        },
+        {
+          "id": "tomDecay",
+          "property": "tomDecay",
+          "min": 0.100000001490116,
+          "max": 1.0,
+          "default": 0.349999994039536
+        },
+        {
+          "id": "kickLevel",
+          "property": "kickLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "rimLevel",
+          "property": "rimLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "snareLevel",
+          "property": "snareLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "clapLevel",
+          "property": "clapLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "closedHatLevel",
+          "property": "closedHatLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "openHatLevel",
+          "property": "openHatLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "tomLevel",
+          "property": "tomLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "cowbellLevel",
+          "property": "cowbellLevel",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveGabberKick": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": []
+    },
+    "carveAcousticDrums": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "compThreshold",
+          "property": "compThreshold",
+          "min": -40.0,
+          "max": 0.0,
+          "default": -18.0
+        },
+        {
+          "id": "compRatio",
+          "property": "compRatio",
+          "min": 1.0,
+          "max": 20.0,
+          "default": 4.0
+        },
+        {
+          "id": "compAttack",
+          "property": "compAttack",
+          "min": 0.100000001490116,
+          "max": 100.0,
+          "default": 10.0
+        },
+        {
+          "id": "compRelease",
+          "property": "compRelease",
+          "min": 10.0,
+          "max": 1000.0,
+          "default": 120.0
+        },
+        {
+          "id": "compMakeup",
+          "property": "compMakeup",
+          "min": 0.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "compMix",
+          "property": "compMix",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        }
+      ]
+    },
+    "carveElectricBass": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "pick",
+          "property": "pick",
+          "min": 0.0,
+          "max": 0.400000005960464,
+          "default": 0.0
+        },
+        {
+          "id": "mute",
+          "property": "mute",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "attack",
+          "property": "attack",
+          "min": -30.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "attackEq",
+          "property": "attackEq",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "tone",
+          "property": "tone",
+          "min": -6.0,
+          "max": 6.0,
+          "default": 0.0
+        },
+        {
+          "id": "body",
+          "property": "body",
+          "min": -12.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "buzz",
+          "property": "buzz",
+          "min": -61.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "sustain",
+          "property": "sustain",
+          "min": 0.25,
+          "max": 3.0,
+          "default": 1.0
+        },
+        {
+          "id": "slideTime",
+          "property": "slideTime",
+          "min": 0.029999999329448,
+          "max": 0.600000023841858,
+          "default": 0.119999997317791
+        },
+        {
+          "id": "tap",
+          "property": "tap",
+          "min": -40.0,
+          "max": 0.0,
+          "default": -14.0
+        },
+        {
+          "id": "slideHold",
+          "property": "slideHold",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.800000011920929
+        },
+        {
+          "id": "outFrets",
+          "property": "outFrets",
+          "min": 1.0,
+          "max": 12.0,
+          "default": 7.0
+        },
+        {
+          "id": "tune",
+          "property": "tune",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "level",
+          "property": "level",
+          "min": -24.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "ampDrive",
+          "property": "ampDrive",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.300000011920929
+        },
+        {
+          "id": "ampBlend",
+          "property": "ampBlend",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "ampBass",
+          "property": "ampBass",
+          "min": -15.0,
+          "max": 15.0,
+          "default": 0.0
+        },
+        {
+          "id": "ampMid",
+          "property": "ampMid",
+          "min": -15.0,
+          "max": 15.0,
+          "default": 0.0
+        },
+        {
+          "id": "ampMidFreq",
+          "property": "ampMidFreq",
+          "min": 200.0,
+          "max": 3000.0,
+          "default": 700.0
+        },
+        {
+          "id": "ampTreble",
+          "property": "ampTreble",
+          "min": -15.0,
+          "max": 15.0,
+          "default": 0.0
+        },
+        {
+          "id": "ampLevel",
+          "property": "ampLevel",
+          "min": -24.0,
+          "max": 12.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carvePiano": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "hardness",
+          "property": "hardness",
+          "min": -2.0,
+          "max": 2.0,
+          "default": 0.0
+        },
+        {
+          "id": "knock",
+          "property": "knock",
+          "min": 0.0,
+          "max": 4.0,
+          "default": 1.0
+        },
+        {
+          "id": "detune",
+          "property": "detune",
+          "min": 0.0,
+          "max": 5.0,
+          "default": 1.0
+        },
+        {
+          "id": "sympathetic",
+          "property": "sympathetic",
+          "min": 0.0,
+          "max": 3.0,
+          "default": 1.0
+        },
+        {
+          "id": "brightness",
+          "property": "brightness",
+          "min": 0.0,
+          "max": 2.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "board",
+          "property": "board",
+          "min": 0.0,
+          "max": 2.0,
+          "default": 1.0
+        },
+        {
+          "id": "reverb",
+          "property": "reverb",
+          "min": 0.0,
+          "max": 0.600000023841858,
+          "default": 0.180000007152557
+        },
+        {
+          "id": "volume",
+          "property": "volume",
+          "min": 0.0,
+          "max": 1.5,
+          "default": 0.800000011920929
+        },
+        {
+          "id": "pedal",
+          "property": "pedal",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveBassModel": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "style",
+          "property": "style",
+          "min": 0.0,
+          "max": 4.0,
+          "default": 0.0
+        },
+        {
+          "id": "pluck",
+          "property": "pluck",
+          "min": 0.059999998658895,
+          "max": 0.449999988079071,
+          "default": 0.200000002980232
+        },
+        {
+          "id": "pickup",
+          "property": "pickup",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "height",
+          "property": "height",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "tone",
+          "property": "tone",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.699999988079071
+        },
+        {
+          "id": "action",
+          "property": "action",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "sustain",
+          "property": "sustain",
+          "min": 0.200000002980232,
+          "max": 2.0,
+          "default": 1.0
+        },
+        {
+          "id": "bright",
+          "property": "bright",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "mute",
+          "property": "mute",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "slide",
+          "property": "slide",
+          "min": 0.019999999552965,
+          "max": 0.400000005960464,
+          "default": 0.090000003576279
+        },
+        {
+          "id": "fretless",
+          "property": "fretless",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "legato",
+          "property": "legato",
+          "min": 0.0,
+          "max": 2.0,
+          "default": 1.0
+        },
+        {
+          "id": "drive",
+          "property": "drive",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.200000002980232
+        },
+        {
+          "id": "amp",
+          "property": "amp",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.400000005960464
+        },
+        {
+          "id": "volume",
+          "property": "volume",
+          "min": 0.0,
+          "max": 1.5,
+          "default": 0.800000011920929
+        }
+      ]
+    },
+    "carveVocalModel": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "tractLength",
+          "property": "tractLength",
+          "min": 10.5,
+          "max": 15.0,
+          "default": 10.800000190734863
+        },
+        {
+          "id": "fold",
+          "property": "fold",
+          "min": 0.600000023841858,
+          "max": 0.850000023841858,
+          "default": 0.699999988079071
+        },
+        {
+          "id": "resonance",
+          "property": "resonance",
+          "min": 0.5,
+          "max": 2.5,
+          "default": 2.140000104904175
+        },
+        {
+          "id": "breath",
+          "property": "breath",
+          "min": 0.0,
+          "max": 6.0,
+          "default": 2.599999904632568
+        },
+        {
+          "id": "press",
+          "property": "press",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.819999992847443
+        },
+        {
+          "id": "register",
+          "property": "register",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.740000009536743
+        },
+        {
+          "id": "jitter",
+          "property": "jitter",
+          "min": 0.0,
+          "max": 3.0,
+          "default": 0.0
+        },
+        {
+          "id": "shimmer",
+          "property": "shimmer",
+          "min": 0.0,
+          "max": 8.0,
+          "default": 0.0
+        },
+        {
+          "id": "throat",
+          "property": "throat",
+          "min": 0.5,
+          "max": 2.0,
+          "default": 0.5
+        },
+        {
+          "id": "pharynx",
+          "property": "pharynx",
+          "min": 0.550000011920929,
+          "max": 1.100000023841858,
+          "default": 0.689999997615814
+        },
+        {
+          "id": "twang",
+          "property": "twang",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.209999993443489
+        },
+        {
+          "id": "nasal",
+          "property": "nasal",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.569999992847443
+        },
+        {
+          "id": "clarity",
+          "property": "clarity",
+          "min": 0.600000023841858,
+          "max": 1.299999952316284,
+          "default": 0.910000026226044
+        },
+        {
+          "id": "vowelPreset",
+          "property": "vowelPreset",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "vibrato",
+          "property": "vibrato",
+          "min": 0.0,
+          "max": 2.5,
+          "default": 0.5
+        },
+        {
+          "id": "vibratoRate",
+          "property": "vibratoRate",
+          "min": 3.0,
+          "max": 8.0,
+          "default": 5.800000190734863
+        },
+        {
+          "id": "drift",
+          "property": "drift",
+          "min": 0.0,
+          "max": 3.0,
+          "default": 1.0
+        },
+        {
+          "id": "brightness",
+          "property": "brightness",
+          "min": -0.5,
+          "max": 2.0,
+          "default": 0.5
+        },
+        {
+          "id": "body",
+          "property": "body",
+          "min": -12.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "ring",
+          "property": "ring",
+          "min": -12.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "air",
+          "property": "air",
+          "min": -6.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "reverb",
+          "property": "reverb",
+          "min": 0.0,
+          "max": 0.600000023841858,
+          "default": 0.159999996423721
+        },
+        {
+          "id": "volume",
+          "property": "volume",
+          "min": 0.0,
+          "max": 1.5,
+          "default": 0.800000011920929
+        },
+        {
+          "id": "strength",
+          "property": "strength",
+          "min": 0.0,
+          "max": 2.0,
+          "default": 1.0
+        },
+        {
+          "id": "speed",
+          "property": "speed",
+          "min": 0.5,
+          "max": 2.0,
+          "default": 1.0
+        }
+      ]
+    },
+    "carveSampler": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "level",
+          "property": "level",
+          "min": -60.0,
+          "max": 12.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveSoundFont": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": []
+    },
+    "carveSfz": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "level",
+          "property": "level",
+          "min": -60.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "attack",
+          "property": "attack",
+          "min": 0.0,
+          "max": 5.0,
+          "default": 0.0
+        },
+        {
+          "id": "release",
+          "property": "release",
+          "min": -100.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "velocity",
+          "property": "velocity",
+          "min": 0.0,
+          "max": 200.0,
+          "default": 100.0
+        },
+        {
+          "id": "tune",
+          "property": "tune",
+          "min": -1200.0,
+          "max": 1200.0,
+          "default": 0.0
+        },
+        {
+          "id": "cc0",
+          "property": "cc0",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc1",
+          "property": "cc1",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc2",
+          "property": "cc2",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc3",
+          "property": "cc3",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc4",
+          "property": "cc4",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc5",
+          "property": "cc5",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc6",
+          "property": "cc6",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc7",
+          "property": "cc7",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc8",
+          "property": "cc8",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc9",
+          "property": "cc9",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc10",
+          "property": "cc10",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc11",
+          "property": "cc11",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc12",
+          "property": "cc12",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc13",
+          "property": "cc13",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc14",
+          "property": "cc14",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc15",
+          "property": "cc15",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc16",
+          "property": "cc16",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc17",
+          "property": "cc17",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc18",
+          "property": "cc18",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc19",
+          "property": "cc19",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc20",
+          "property": "cc20",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc21",
+          "property": "cc21",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc22",
+          "property": "cc22",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc23",
+          "property": "cc23",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc24",
+          "property": "cc24",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc25",
+          "property": "cc25",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc26",
+          "property": "cc26",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc27",
+          "property": "cc27",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc28",
+          "property": "cc28",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc29",
+          "property": "cc29",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc30",
+          "property": "cc30",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc31",
+          "property": "cc31",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc32",
+          "property": "cc32",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc33",
+          "property": "cc33",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc34",
+          "property": "cc34",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc35",
+          "property": "cc35",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc36",
+          "property": "cc36",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc37",
+          "property": "cc37",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc38",
+          "property": "cc38",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc39",
+          "property": "cc39",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc40",
+          "property": "cc40",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc41",
+          "property": "cc41",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc42",
+          "property": "cc42",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc43",
+          "property": "cc43",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc44",
+          "property": "cc44",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc45",
+          "property": "cc45",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc46",
+          "property": "cc46",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc47",
+          "property": "cc47",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc48",
+          "property": "cc48",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc49",
+          "property": "cc49",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc50",
+          "property": "cc50",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc51",
+          "property": "cc51",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc52",
+          "property": "cc52",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc53",
+          "property": "cc53",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc54",
+          "property": "cc54",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc55",
+          "property": "cc55",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc56",
+          "property": "cc56",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc57",
+          "property": "cc57",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc58",
+          "property": "cc58",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc59",
+          "property": "cc59",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc60",
+          "property": "cc60",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc61",
+          "property": "cc61",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc62",
+          "property": "cc62",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc63",
+          "property": "cc63",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc64",
+          "property": "cc64",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc65",
+          "property": "cc65",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc66",
+          "property": "cc66",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc67",
+          "property": "cc67",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc68",
+          "property": "cc68",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc69",
+          "property": "cc69",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc70",
+          "property": "cc70",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc71",
+          "property": "cc71",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc72",
+          "property": "cc72",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc73",
+          "property": "cc73",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc74",
+          "property": "cc74",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc75",
+          "property": "cc75",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc76",
+          "property": "cc76",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc77",
+          "property": "cc77",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc78",
+          "property": "cc78",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc79",
+          "property": "cc79",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc80",
+          "property": "cc80",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc81",
+          "property": "cc81",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc82",
+          "property": "cc82",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc83",
+          "property": "cc83",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc84",
+          "property": "cc84",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc85",
+          "property": "cc85",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc86",
+          "property": "cc86",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc87",
+          "property": "cc87",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc88",
+          "property": "cc88",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc89",
+          "property": "cc89",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc90",
+          "property": "cc90",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc91",
+          "property": "cc91",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc92",
+          "property": "cc92",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc93",
+          "property": "cc93",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc94",
+          "property": "cc94",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc95",
+          "property": "cc95",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc96",
+          "property": "cc96",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc97",
+          "property": "cc97",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc98",
+          "property": "cc98",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc99",
+          "property": "cc99",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc100",
+          "property": "cc100",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc101",
+          "property": "cc101",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc102",
+          "property": "cc102",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc103",
+          "property": "cc103",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc104",
+          "property": "cc104",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc105",
+          "property": "cc105",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc106",
+          "property": "cc106",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc107",
+          "property": "cc107",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc108",
+          "property": "cc108",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc109",
+          "property": "cc109",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc110",
+          "property": "cc110",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc111",
+          "property": "cc111",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc112",
+          "property": "cc112",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc113",
+          "property": "cc113",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc114",
+          "property": "cc114",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc115",
+          "property": "cc115",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc116",
+          "property": "cc116",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc117",
+          "property": "cc117",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc118",
+          "property": "cc118",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc119",
+          "property": "cc119",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc120",
+          "property": "cc120",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc121",
+          "property": "cc121",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc122",
+          "property": "cc122",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc123",
+          "property": "cc123",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc124",
+          "property": "cc124",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc125",
+          "property": "cc125",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc126",
+          "property": "cc126",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        },
+        {
+          "id": "cc127",
+          "property": "cc127",
+          "min": 0.0,
+          "max": 127.0,
+          "default": -1.0
+        }
+      ]
+    },
+    "carveUtau": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": []
+    },
+    "carveBreak": {
+      "instrument": true,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": []
+    },
+    "carveCompressor": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 3,
+      "inputs": [
+        0.0
+      ],
+      "inputsWithSidechain": [
+        1.0
+      ],
+      "params": [
+        {
+          "id": "threshold",
+          "property": "threshold",
+          "min": 0.009999999776483,
+          "max": 1.0,
+          "default": 0.501187026500702
+        },
+        {
+          "id": "ratio",
+          "property": "ratio",
+          "min": 0.0,
+          "max": 0.949999988079071,
+          "default": 0.5
+        },
+        {
+          "id": "attack",
+          "property": "attack",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "default": 100.0
+        },
+        {
+          "id": "release",
+          "property": "release",
+          "min": 10.0,
+          "max": 300.0,
+          "default": 100.0
+        },
+        {
+          "id": "output gain",
+          "property": "outputDb",
+          "min": -10.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "input gain",
+          "property": "inputDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveBusCompressor": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "threshold",
+          "property": "threshold",
+          "min": -40.0,
+          "max": 0.0,
+          "default": -18.0
+        },
+        {
+          "id": "ratio",
+          "property": "ratio",
+          "min": 1.0,
+          "max": 20.0,
+          "default": 4.0
+        },
+        {
+          "id": "attack",
+          "property": "attack",
+          "min": 0.100000001490116,
+          "max": 100.0,
+          "default": 10.0
+        },
+        {
+          "id": "release",
+          "property": "release",
+          "min": 10.0,
+          "max": 1000.0,
+          "default": 120.0
+        },
+        {
+          "id": "makeup",
+          "property": "makeup",
+          "min": 0.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "mix",
+          "property": "mix",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        }
+      ]
+    },
+    "carveLimiter": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "input",
+          "property": "inputDb",
+          "min": -12.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "ceiling",
+          "property": "ceilingDb",
+          "min": -12.0,
+          "max": 0.0,
+          "default": -0.300000011920929
+        },
+        {
+          "id": "release",
+          "property": "releaseMs",
+          "min": 10.0,
+          "max": 1000.0,
+          "default": 150.0
+        }
+      ]
+    },
+    "carveMultibandComp": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 3,
+      "inputs": [
+        0.0,
+        0.0
+      ],
+      "inputsWithSidechain": [
+        1.0,
+        0.0
+      ],
+      "params": [
+        {
+          "id": "lowMid",
+          "property": "lowMidHz",
+          "min": 30.0,
+          "max": 500.0,
+          "default": 120.0
+        },
+        {
+          "id": "midHigh",
+          "property": "midHighHz",
+          "min": 500.0,
+          "max": 12000.0,
+          "default": 2500.0
+        },
+        {
+          "id": "lowThreshold",
+          "property": "lowThresholdDb",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -20.0
+        },
+        {
+          "id": "lowRatio",
+          "property": "lowRatio",
+          "min": 1.0,
+          "max": 20.0,
+          "default": 2.0
+        },
+        {
+          "id": "lowAttack",
+          "property": "lowAttackMs",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "default": 10.0
+        },
+        {
+          "id": "lowRelease",
+          "property": "lowReleaseMs",
+          "min": 10.0,
+          "max": 500.0,
+          "default": 120.0
+        },
+        {
+          "id": "lowGain",
+          "property": "lowGainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "lowSidechain",
+          "property": "lowSidechain",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "midThreshold",
+          "property": "midThresholdDb",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -20.0
+        },
+        {
+          "id": "midRatio",
+          "property": "midRatio",
+          "min": 1.0,
+          "max": 20.0,
+          "default": 2.0
+        },
+        {
+          "id": "midAttack",
+          "property": "midAttackMs",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "default": 10.0
+        },
+        {
+          "id": "midRelease",
+          "property": "midReleaseMs",
+          "min": 10.0,
+          "max": 500.0,
+          "default": 100.0
+        },
+        {
+          "id": "midGain",
+          "property": "midGainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "midSidechain",
+          "property": "midSidechain",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "highThreshold",
+          "property": "highThresholdDb",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -20.0
+        },
+        {
+          "id": "highRatio",
+          "property": "highRatio",
+          "min": 1.0,
+          "max": 20.0,
+          "default": 2.0
+        },
+        {
+          "id": "highAttack",
+          "property": "highAttackMs",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "default": 5.0
+        },
+        {
+          "id": "highRelease",
+          "property": "highReleaseMs",
+          "min": 10.0,
+          "max": 500.0,
+          "default": 80.0
+        },
+        {
+          "id": "highGain",
+          "property": "highGainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "highSidechain",
+          "property": "highSidechain",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "sidechainGain",
+          "property": "sidechainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "output",
+          "property": "outputDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveMultibandLimiter": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "input",
+          "property": "inputDb",
+          "min": -12.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "ceiling",
+          "property": "ceilingDb",
+          "min": -12.0,
+          "max": 0.0,
+          "default": -0.300000011920929
+        },
+        {
+          "id": "release",
+          "property": "releaseMs",
+          "min": 10.0,
+          "max": 1000.0,
+          "default": 100.0
+        },
+        {
+          "id": "lowMid",
+          "property": "lowMidHz",
+          "min": 30.0,
+          "max": 500.0,
+          "default": 120.0
+        },
+        {
+          "id": "midHigh",
+          "property": "midHighHz",
+          "min": 500.0,
+          "max": 12000.0,
+          "default": 2500.0
+        },
+        {
+          "id": "lowThreshold",
+          "property": "lowThresholdDb",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -6.0
+        },
+        {
+          "id": "midThreshold",
+          "property": "midThresholdDb",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -6.0
+        },
+        {
+          "id": "highThreshold",
+          "property": "highThresholdDb",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -6.0
+        },
+        {
+          "id": "lowGain",
+          "property": "lowGainDb",
+          "min": -12.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "midGain",
+          "property": "midGainDb",
+          "min": -12.0,
+          "max": 12.0,
+          "default": 0.0
+        },
+        {
+          "id": "highGain",
+          "property": "highGainDb",
+          "min": -12.0,
+          "max": 12.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveOvertop": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "depth",
+          "property": "depth",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 25.0
+        },
+        {
+          "id": "lowMid",
+          "property": "lowMidHz",
+          "min": 30.0,
+          "max": 500.0,
+          "default": 90.0
+        },
+        {
+          "id": "midHigh",
+          "property": "midHighHz",
+          "min": 500.0,
+          "max": 12000.0,
+          "default": 2500.0
+        },
+        {
+          "id": "threshold",
+          "property": "thresholdDb",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -30.0
+        },
+        {
+          "id": "downRatio",
+          "property": "downwardRatio",
+          "min": 1.0,
+          "max": 40.0,
+          "default": 20.0
+        },
+        {
+          "id": "upRatio",
+          "property": "upwardRatio",
+          "min": 1.0,
+          "max": 20.0,
+          "default": 4.0
+        },
+        {
+          "id": "attack",
+          "property": "attackMs",
+          "min": 1.0,
+          "max": 100.0,
+          "default": 10.0
+        },
+        {
+          "id": "release",
+          "property": "releaseMs",
+          "min": 10.0,
+          "max": 500.0,
+          "default": 100.0
+        },
+        {
+          "id": "lowGain",
+          "property": "lowGainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "midGain",
+          "property": "midGainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "highGain",
+          "property": "highGainDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        },
+        {
+          "id": "maxUpward",
+          "property": "maxUpwardDb",
+          "min": 6.0,
+          "max": 48.0,
+          "default": 30.0
+        },
+        {
+          "id": "output",
+          "property": "outputDb",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveEq": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 3,
+      "inputs": [
+        0.0
+      ],
+      "inputsWithSidechain": [
+        1.0
+      ],
+      "params": [
+        {
+          "id": "Low-pass freq",
+          "property": "loFreq",
+          "min": 20.0,
+          "max": 20000.0,
+          "default": 80.0
+        },
+        {
+          "id": "Low-pass gain",
+          "property": "loGain",
+          "min": -20.0,
+          "max": 20.0,
+          "default": 0.0
+        },
+        {
+          "id": "Low-pass Q",
+          "property": "loQ",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "default": 0.5
+        },
+        {
+          "id": "Mid freq 1",
+          "property": "midFreq1",
+          "min": 20.0,
+          "max": 20000.0,
+          "default": 3000.0
+        },
+        {
+          "id": "Mid gain 1",
+          "property": "midGain1",
+          "min": -20.0,
+          "max": 20.0,
+          "default": 0.0
+        },
+        {
+          "id": "Mid Q 1",
+          "property": "midQ1",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "default": 0.5
+        },
+        {
+          "id": "Mid freq 2",
+          "property": "midFreq2",
+          "min": 20.0,
+          "max": 20000.0,
+          "default": 5000.0
+        },
+        {
+          "id": "Mid gain 2",
+          "property": "midGain2",
+          "min": -20.0,
+          "max": 20.0,
+          "default": 0.0
+        },
+        {
+          "id": "Mid Q 2",
+          "property": "midQ2",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "default": 0.5
+        },
+        {
+          "id": "High-pass freq",
+          "property": "hiFreq",
+          "min": 20.0,
+          "max": 20000.0,
+          "default": 17000.0
+        },
+        {
+          "id": "High-pass gain",
+          "property": "hiGain",
+          "min": -20.0,
+          "max": 20.0,
+          "default": 0.0
+        },
+        {
+          "id": "High-pass Q",
+          "property": "hiQ",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "default": 0.5
+        },
+        {
+          "id": "Low duck",
+          "property": "loDuck",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "Low duck range",
+          "property": "loDuckRange",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -9.0
+        },
+        {
+          "id": "Low duck threshold",
+          "property": "loDuckThreshold",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -48.0
+        },
+        {
+          "id": "Mid 1 duck",
+          "property": "mid1Duck",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "Mid 1 duck range",
+          "property": "mid1DuckRange",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -9.0
+        },
+        {
+          "id": "Mid 1 duck threshold",
+          "property": "mid1DuckThreshold",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -48.0
+        },
+        {
+          "id": "Mid 2 duck",
+          "property": "mid2Duck",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "Mid 2 duck range",
+          "property": "mid2DuckRange",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -9.0
+        },
+        {
+          "id": "Mid 2 duck threshold",
+          "property": "mid2DuckThreshold",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -48.0
+        },
+        {
+          "id": "High duck",
+          "property": "hiDuck",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "High duck range",
+          "property": "hiDuckRange",
+          "min": -24.0,
+          "max": 0.0,
+          "default": -9.0
+        },
+        {
+          "id": "High duck threshold",
+          "property": "hiDuckThreshold",
+          "min": -60.0,
+          "max": 0.0,
+          "default": -48.0
+        },
+        {
+          "id": "Duck attack",
+          "property": "duckAttackMs",
+          "min": 0.5,
+          "max": 100.0,
+          "default": 5.0
+        },
+        {
+          "id": "Duck release",
+          "property": "duckReleaseMs",
+          "min": 10.0,
+          "max": 1000.0,
+          "default": 80.0
+        }
+      ]
+    },
+    "carveStereoImager": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "width",
+          "property": "width",
+          "min": 0.0,
+          "max": 200.0,
+          "default": 100.0
+        },
+        {
+          "id": "monoBelow",
+          "property": "monoBelow",
+          "min": 20.0,
+          "max": 500.0,
+          "default": 20.0
+        }
+      ]
+    },
+    "carveFilter": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "frequency",
+          "property": "frequency",
+          "min": 10.0,
+          "max": 22000.0,
+          "default": 4000.0
+        },
+        {
+          "id": "highPass",
+          "property": "highPass",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveDistortion": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "drive",
+          "property": "driveDb",
+          "min": 0.0,
+          "max": 48.0,
+          "default": 12.0
+        },
+        {
+          "id": "tone",
+          "property": "tone",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.699999988079071
+        },
+        {
+          "id": "mix",
+          "property": "mix",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "output",
+          "property": "outputDb",
+          "min": -24.0,
+          "max": 12.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveSaturation": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "drive",
+          "property": "driveDb",
+          "min": 0.0,
+          "max": 36.0,
+          "default": 8.0
+        },
+        {
+          "id": "tone",
+          "property": "tone",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        {
+          "id": "mix",
+          "property": "mix",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "output",
+          "property": "outputDb",
+          "min": -24.0,
+          "max": 12.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveBitcrusher": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "bits",
+          "property": "bits",
+          "min": 1.0,
+          "max": 16.0,
+          "default": 8.0
+        },
+        {
+          "id": "rate",
+          "property": "rateHz",
+          "min": 200.0,
+          "max": 48000.0,
+          "default": 11025.0
+        },
+        {
+          "id": "mix",
+          "property": "mix",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "output",
+          "property": "outputDb",
+          "min": -24.0,
+          "max": 12.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveDucker": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "depth",
+          "property": "depth",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 80.0
+        },
+        {
+          "id": "attack",
+          "property": "attack",
+          "min": 0.5,
+          "max": 50.0,
+          "default": 3.0
+        },
+        {
+          "id": "hold",
+          "property": "hold",
+          "min": 0.0,
+          "max": 250.0,
+          "default": 0.0
+        },
+        {
+          "id": "release",
+          "property": "release",
+          "min": 10.0,
+          "max": 1000.0,
+          "default": 200.0
+        },
+        {
+          "id": "sync",
+          "property": "sync",
+          "min": 0.0,
+          "max": 7.0,
+          "default": 0.0
+        },
+        {
+          "id": "curve",
+          "property": "curve",
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveReverb": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "room size",
+          "property": "roomSize",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.300000011920929
+        },
+        {
+          "id": "damping",
+          "property": "damp",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "wet level",
+          "property": "wet",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.333333343267441
+        },
+        {
+          "id": "dry level",
+          "property": "dry",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "width",
+          "property": "width",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 1.0
+        },
+        {
+          "id": "mode",
+          "property": "mode",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveDelay": {
+      "instrument": false,
+      "readsTempo": true,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "sync",
+          "property": "sync",
+          "min": 0.0,
+          "max": 8.0,
+          "default": 3.0
+        },
+        {
+          "id": "time",
+          "property": "timeMs",
+          "min": 10.0,
+          "max": 2000.0,
+          "default": 375.0
+        },
+        {
+          "id": "offset",
+          "property": "offset",
+          "min": 50.0,
+          "max": 150.0,
+          "default": 100.0
+        },
+        {
+          "id": "feedback",
+          "property": "feedback",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 35.0
+        },
+        {
+          "id": "pingPong",
+          "property": "pingPong",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "lowCut",
+          "property": "lowCut",
+          "min": 20.0,
+          "max": 2000.0,
+          "default": 120.0
+        },
+        {
+          "id": "highCut",
+          "property": "highCut",
+          "min": 200.0,
+          "max": 20000.0,
+          "default": 6000.0
+        },
+        {
+          "id": "modRate",
+          "property": "modRate",
+          "min": 0.019999999552965,
+          "max": 8.0,
+          "default": 0.600000023841858
+        },
+        {
+          "id": "modDepth",
+          "property": "modDepth",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 0.0
+        },
+        {
+          "id": "width",
+          "property": "width",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 100.0
+        },
+        {
+          "id": "mix",
+          "property": "mix",
+          "min": 0.0,
+          "max": 100.0,
+          "default": 25.0
+        },
+        {
+          "id": "output",
+          "property": "outputDb",
+          "min": -24.0,
+          "max": 6.0,
+          "default": 0.0
+        }
+      ]
+    },
+    "carveChorus": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "depth",
+          "property": "depthMs",
+          "min": 0.0,
+          "max": 10.0,
+          "default": 3.0
+        },
+        {
+          "id": "speed",
+          "property": "speedHz",
+          "min": 0.050000000745058,
+          "max": 5.0,
+          "default": 1.0
+        },
+        {
+          "id": "width",
+          "property": "width",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        },
+        {
+          "id": "mix",
+          "property": "mixProportion",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.5
+        }
+      ]
+    },
+    "carvePhaser": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "depth",
+          "property": "depth",
+          "min": 0.0,
+          "max": 7.0,
+          "default": 5.0
+        },
+        {
+          "id": "rate",
+          "property": "rate",
+          "min": 0.019999999552965,
+          "max": 5.0,
+          "default": 0.400000005960464
+        },
+        {
+          "id": "feedback",
+          "property": "feedback",
+          "min": 0.0,
+          "max": 0.899999976158142,
+          "default": 0.699999988079071
+        }
+      ]
+    },
+    "carvePitchShifter": {
+      "instrument": false,
+      "readsTempo": false,
+      "inputChannels": 2,
+      "params": [
+        {
+          "id": "semitones up",
+          "property": "semitonesUp",
+          "min": -24.0,
+          "max": 24.0,
+          "default": 0.0
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+[package]
+name = "carve-web-app"
+version = "0.1.0"
+edition = "2024"
+description = "The web version of Carve DAW: a .carve read, turned into carve-core's song and played, as WebAssembly for the page in www/"
+publish = false
+
+# Its own workspace: carve-core's builds and tests never see this crate.
+[workspace]
+
+[lib]
+# cdylib: the .wasm the page loads. rlib: the host tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# No audio device (cpal); the FFT JUCE uses off macOS, since wasm has no vDSP.
+carve-core = { path = "../carve-core", default-features = false, features = ["portable-fft"] }
+# The playground's crate, for how it reads a PLUGIN's properties (patch.rs).
+carve-web = { path = "../carve-core/web" }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "abort"
+debug = false

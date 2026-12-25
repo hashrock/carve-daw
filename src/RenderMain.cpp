@@ -107,6 +107,9 @@ void printUsage()
                  "  carve-render --dump-web-generators <out.json>\n"
                  "        write what the web playground needs about the generators carve-core plays:\n"
                  "        parameters, choices and factory presets (see tests/WebGenerators.cpp)\n"
+                 "  carve-render --dump-web-tables <out.json>\n"
+                 "        write the tables the web version (web/) reads a .carve by: generator and\n"
+                 "        effect types and every built-in plugin's parameters (see tests/WebGenerators.cpp)\n"
                  "  carve-render --list-device-types\n"
                  "        list the audio device types this build offers and the outputs each finds\n"
                  "  carve-render --check-video <out.mp4>\n"
@@ -637,6 +640,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--sing-utau"                               ? 4
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--dump-web-generators"                     ? 2
+                           : args[0] == "--dump-web-tables"                         ? 2
                            : args[0] == "--check-video"                             ? 2
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
@@ -768,6 +772,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--dump-web-generators")
         return carve::test::dumpWebGenerators (resolveFile (args[1]));
+
+    if (args[0] == "--dump-web-tables")
+        return carve::test::dumpWebTables (resolveFile (args[1]));
 
     if (args[0] == "--analyse-wavetables")
         return carve::test::runWavetableAnalysis (resolveFile (args[1]));

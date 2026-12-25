@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made by hand for scripts/check-web-song.sh: every instrument and effect the
+     web version plays, and every rule web/src/clips.rs and convert.rs port, in
+     one short song. It is not music. -->
+<SONG name="Everything &amp; more" tempo="133.7" panLaw="equalPower" loopStart="4" loopEnd="12">
+  <TEMPOS><TEMPO start="16" bpm="87.3"/><TEMPO start="7.5" bpm="171.25"/><TEMPO start="16" bpm="101.1"/></TEMPOS>
+  <TIMESIGS><TIMESIG start="6" numerator="3" denominator="4"/><TIMESIG start="9" numerator="7" denominator="8"/></TIMESIGS>
+  <GENERATORS>
+    <GENERATOR id="g0" name="internal-synth" type="internal-synth" volumeDb="-9.30" pan="0.00" solo="0" groupId="grp1">
+      <INSTRUMENT><PLUGIN type="carveSlate" /></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p0" name="A0" lengthBeats="4">
+          <CTRL kind="bend" beat="1" value="0"/>
+          <CTRL kind="bend" beat="0.5" value="0.0"/>
+          <CTRL kind="bend" beat="2.0" value="1.0"/>
+          <CTRL kind="bend" beat="2.0" value="-0.5"/>
+          <CTRL kind="bend" beat="3.25" value="0.3"/>
+          <CTRL kind="mod" beat="0" value="0.2"/>
+          <CTRL kind="mod" beat="3" value="0.9"/>
+          <NOTE start="0" length="0.5" pitch="60" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="63" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="62" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="60" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="60" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="67" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="72" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="65" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <AUTOMATION>
+        <AUTOCURVE target="volume" param=""><PT beat="8" value="0.5" curve="0.3"/><PT beat="0" value="0.8" curve="0"/></AUTOCURVE>
+        <AUTOCURVE target="pan" param=""><PT beat="0" value="-1" curve="0"/><PT beat="17" value="1" curve="-0.5"/></AUTOCURVE>
+        <AUTOCURVE target="instrument" param="filterFreq"><PT beat="0" value="20" curve="0"/><PT beat="17" value="100" curve="0.2"/></AUTOCURVE>
+        <AUTOCURVE target="g0e1" param="ratio"><PT beat="0" value="1" curve="0"/><PT beat="17" value="4" curve="0.2"/></AUTOCURVE>
+      </AUTOMATION>
+      <SENDS><SEND returnId="ret1" gainDb="-7.5"/><SEND returnId="ret2"/></SENDS>
+      <EFFECTS>
+        <EFFECT id="g0e0" type="compressor" sidechainSource="g2"><PLUGIN type="carveCompressor" threshold="0.2556"/></EFFECT>
+        <EFFECT id="g0e1" type="carveBusCompressor"><PLUGIN type="carveBusCompressor" threshold="-29.0000"/></EFFECT>
+        <EFFECT id="g0e2" type="carveLimiter"><PLUGIN type="carveLimiter" inputDb="-6.0000"/></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g1" name="wavetable" type="wavetable" volumeDb="-10.00" pan="-0.13" groupId="grp1">
+      <INSTRUMENT><PLUGIN type="carveWavetable" aTable="12" bTable="5" bOn="1" aVoices="5" aDetune="0.3" lfo1Sync="6" lfo1Retrig="0" m1Src="3" m1Dst="1" m1Amt="0.5" polyphony="6" bendRange="7" subOn="1"/></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p1" name="A1" lengthBeats="4">
+          <CTRL kind="bend" beat="1" value="0"/>
+          <CTRL kind="bend" beat="0.5" value="0.0"/>
+          <CTRL kind="bend" beat="2.0" value="1.0"/>
+          <CTRL kind="bend" beat="2.0" value="-0.5"/>
+          <CTRL kind="bend" beat="3.25" value="0.3"/>
+          <CTRL kind="mod" beat="0" value="0.2"/>
+          <CTRL kind="mod" beat="3" value="0.9"/>
+          <NOTE start="0" length="0.5" pitch="60" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="63" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="62" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="60" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="60" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="67" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="72" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="65" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g1e0" type="carveMultibandComp" sidechainSource="g2"><PLUGIN type="carveMultibandComp" lowMidHz="75.0000"/></EFFECT>
+        <EFFECT id="g1e1" type="carveMultibandLimiter"><PLUGIN type="carveMultibandLimiter" inputDb="-6.0000"/></EFFECT>
+        <EFFECT id="g1e2" type="carveOvertop"></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g2" name="drum-synth" type="drum-synth" volumeDb="-10.70" pan="0.26">
+      <PATTERNS>
+        <PATTERN id="p2" name="A2" lengthBeats="4">
+          <NOTE start="0" length="0.5" pitch="36" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="39" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="38" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="36" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="36" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="43" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="48" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="41" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g2e0" type="4bandEq" duckSource="g3"><PLUGIN type="carveEq" loFreq="50.0000"/></EFFECT>
+        <EFFECT id="g2e1" type="carveStereoImager"><PLUGIN type="carveStereoImager" width="50.0000"/></EFFECT>
+        <EFFECT id="g2e2" type="lowpass"><PLUGIN type="carveFilter" frequency="2005.0000"/></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g3" name="gabber-kick" type="gabber-kick" volumeDb="-11.40" pan="-0.39">
+      <INSTRUMENT><PLUGIN type="carveGabberKick" base="48.1" sweep="310.7" duration="0.33" stages="[{&quot;enabled&quot;:true,&quot;startFreq&quot;:500.1,&quot;endFreq&quot;:900.7,&quot;startGain&quot;:6.0,&quot;endGain&quot;:-3.0,&quot;q&quot;:1.1,&quot;drive&quot;:9.3,&quot;mix&quot;:0.7,&quot;output&quot;:-2.0,&quot;shape&quot;:&quot;Wavefold&quot;,&quot;points&quot;:[[-1.0,-0.9],[0.0,0.0],[1.0,0.9]]}]"/></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p3" name="A3" lengthBeats="4">
+          <NOTE start="0" length="0.5" pitch="36" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="39" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="38" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="36" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="36" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="43" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="48" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="41" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g3e0" type="carveDistortion"><PLUGIN type="carveDistortion" driveDb="6.0000"/></EFFECT>
+        <EFFECT id="g3e1" type="carveSaturation"><PLUGIN type="carveSaturation" driveDb="4.0000"/></EFFECT>
+        <EFFECT id="g3e2" type="carveBitcrusher"></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g4" name="acoustic-drums" type="acoustic-drums" volumeDb="-12.10" pan="0.52">
+      <INSTRUMENT><PLUGIN type="carveAcousticDrums" compOn="1"/></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p4" name="A4" lengthBeats="4">
+          <NOTE start="0" length="0.5" pitch="36" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="39" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="38" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="36" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="36" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="43" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="48" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="41" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g4e0" type="carveDucker" sidechainSource="g3"><PLUGIN type="carveDucker" depth="40.0000"/></EFFECT>
+        <EFFECT id="g4e1" type="reverb" enabled="0"><PLUGIN type="carveReverb" roomSize="0.1500"/></EFFECT>
+        <EFFECT id="g4e2" type="carveDelay"><PLUGIN type="carveDelay" sync="1.5000"/></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g5" name="electric-bass" type="electric-bass" volumeDb="-12.80" pan="-0.65">
+      <INSTRUMENT><PLUGIN type="carveElectricBass" technique="hammer" mono="1" fretless="1" ampOn="1"/></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p5" name="A5" lengthBeats="4">
+          <NOTE start="0" length="0.5" pitch="36" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="39" velocity="90" tech="pluck"/>
+          <NOTE start="0.75" length="1.5" pitch="38" velocity="64" tech="hammer"/>
+          <NOTE start="1.0" length="0.25" pitch="36" velocity="127" tech="slide" slideLen="0.5"/>
+          <NOTE start="1.0" length="2.0" pitch="36" velocity="33" slideOut="-0.7"/>
+          <NOTE start="2.9" length="0.4" pitch="43" velocity="71" tech="hammer" slideOut="1.5"/>
+          <NOTE start="3.5" length="1.0" pitch="48" velocity="99" tech="slide"/>
+          <NOTE start="3.96875" length="0.03125" pitch="41" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g5e0" type="chorus"><PLUGIN type="carveChorus" depthMs="1.5000"/></EFFECT>
+        <EFFECT id="g5e1" type="phaser"><PLUGIN type="carvePhaser" depth="2.5000"/></EFFECT>
+        <EFFECT id="g5e2" type="carvePitchShifter"></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g6" name="piano" type="piano" volumeDb="-13.50" pan="0.78" groupId="nowhere" mute="1">
+      <INSTRUMENT><PLUGIN type="carvePiano" /></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p6" name="A6" lengthBeats="4">
+          <NOTE start="0" length="0.5" pitch="60" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="63" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="62" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="60" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="60" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="67" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="72" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="65" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g6e0" type="compressor" sidechainSource="g2"><PLUGIN type="carveCompressor" threshold="0.2556"/></EFFECT>
+        <EFFECT id="g6e1" type="carveBusCompressor"><PLUGIN type="carveBusCompressor" threshold="-29.0000"/></EFFECT>
+        <EFFECT id="g6e2" type="carveLimiter"><PLUGIN type="carveLimiter" inputDb="-6.0000"/></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g7" name="bass-model" type="bass-model" volumeDb="-14.20" pan="-0.91">
+      <INSTRUMENT><PLUGIN type="carveBassModel" /></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p7" name="A7" lengthBeats="4">
+          <NOTE start="0" length="0.5" pitch="36" velocity="100"/>
+          <NOTE start="0" length="0.5" pitch="39" velocity="90"/>
+          <NOTE start="0.75" length="1.5" pitch="38" velocity="64"/>
+          <NOTE start="1.0" length="0.25" pitch="36" velocity="127"/>
+          <NOTE start="1.0" length="2.0" pitch="36" velocity="33"/>
+          <NOTE start="2.9" length="0.4" pitch="43" velocity="71"/>
+          <NOTE start="3.5" length="1.0" pitch="48" velocity="99"/>
+          <NOTE start="3.96875" length="0.03125" pitch="41" velocity="20"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g7e0" type="carveMultibandComp" sidechainSource="g2"><PLUGIN type="carveMultibandComp" lowMidHz="75.0000"/></EFFECT>
+        <EFFECT id="g7e1" type="carveMultibandLimiter"><PLUGIN type="carveMultibandLimiter" inputDb="-6.0000"/></EFFECT>
+        <EFFECT id="g7e2" type="carveOvertop"></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="g8" name="vocal-model" type="vocal-model" volumeDb="-14.90" pan="1.04">
+      <INSTRUMENT><PLUGIN type="carveVocalModel" fold="1.2" strength="0.8"/></INSTRUMENT>
+      <PATTERNS>
+        <PATTERN id="p8" name="A8" lengthBeats="4">
+          <NOTE start="0" length="1" pitch="60" velocity="100" lyric="か"/>
+          <NOTE start="1" length="0.5" pitch="62" velocity="110" lyric="き"/>
+          <NOTE start="1.5" length="0.5" pitch="64" velocity="80" lyric=""/>
+          <NOTE start="2.25" length="1.5" pitch="65" velocity="100" lyric="さあ"/>
+          <NOTE start="3.75" length="0.5" pitch="62" velocity="100" lyric="ん"/>
+        </PATTERN>
+      </PATTERNS>
+      <EFFECTS>
+        <EFFECT id="g8e0" type="4bandEq" duckSource="g3"><PLUGIN type="carveEq" loFreq="50.0000"/></EFFECT>
+        <EFFECT id="g8e1" type="carveStereoImager"><PLUGIN type="carveStereoImager" width="50.0000"/></EFFECT>
+        <EFFECT id="g8e2" type="lowpass"><PLUGIN type="carveFilter" frequency="2005.0000"/></EFFECT>
+      </EFFECTS>
+    </GENERATOR>
+    <GENERATOR id="pic" name="A picture" type="visual-colour"/>
+  </GENERATORS>
+  <GROUPS><GROUP id="grp1" name="Synths" volumeDb="-2.5" pan="0.2"><EFFECTS>
+    <EFFECT id="b1" type="carveDucker" sidechainSource="g3"><PLUGIN type="carveDucker"/></EFFECT>
+    <EFFECT id="b2" type="compressor" sidechainSource="g2"/></EFFECTS></GROUP></GROUPS>
+  <RETURNS><RETURN id="ret1" name="Room" busNumber="0" volumeDb="-3"><EFFECTS><EFFECT id="r1" type="reverb"/></EFFECTS></RETURN>
+    <RETURN id="ret2" name="Echo" busNumber="1" mute="0"><EFFECTS><EFFECT id="r2" type="carveDelay"/></EFFECTS></RETURN></RETURNS>
+  <MASTER volumeDb="-1.25"><EFFECTS><EFFECT id="m1" type="carveBusCompressor"/><EFFECT id="m2" type="carveDucker" sidechainSource="g3"/></EFFECTS>
+    <MASTERING><EFFECTS><EFFECT id="m3" type="carveLimiter"/></EFFECTS></MASTERING></MASTER>
+  <PLAYLIST>
+    <CLIP id="c0b" generatorId="g0" patternId="p0" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c0a" generatorId="g0" patternId="p0" start="0"/>
+    <CLIP id="c0c" generatorId="g0" patternId="p0" start="14.00" length="2.6"/>
+    <CLIP id="c0d" generatorId="g0" patternId="p0" start="14.00" length="1.1" transpose="1"/>
+    <CLIP id="c1b" generatorId="g1" patternId="p1" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c1a" generatorId="g1" patternId="p1" start="0"/>
+    <CLIP id="c1c" generatorId="g1" patternId="p1" start="14.01" length="2.6"/>
+    <CLIP id="c1d" generatorId="g1" patternId="p1" start="14.01" length="1.1" transpose="1"/>
+    <CLIP id="c2b" generatorId="g2" patternId="p2" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c2a" generatorId="g2" patternId="p2" start="0"/>
+    <CLIP id="c2c" generatorId="g2" patternId="p2" start="14.02" length="2.6"/>
+    <CLIP id="c2d" generatorId="g2" patternId="p2" start="14.02" length="1.1" transpose="1"/>
+    <CLIP id="c3b" generatorId="g3" patternId="p3" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c3a" generatorId="g3" patternId="p3" start="0"/>
+    <CLIP id="c3c" generatorId="g3" patternId="p3" start="14.03" length="2.6"/>
+    <CLIP id="c3d" generatorId="g3" patternId="p3" start="14.03" length="1.1" transpose="1"/>
+    <CLIP id="c4b" generatorId="g4" patternId="p4" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c4a" generatorId="g4" patternId="p4" start="0"/>
+    <CLIP id="c4c" generatorId="g4" patternId="p4" start="14.04" length="2.6"/>
+    <CLIP id="c4d" generatorId="g4" patternId="p4" start="14.04" length="1.1" transpose="1"/>
+    <CLIP id="c5b" generatorId="g5" patternId="p5" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c5a" generatorId="g5" patternId="p5" start="0"/>
+    <CLIP id="c5c" generatorId="g5" patternId="p5" start="14.05" length="2.6"/>
+    <CLIP id="c5d" generatorId="g5" patternId="p5" start="14.05" length="1.1" transpose="1"/>
+    <CLIP id="c6b" generatorId="g6" patternId="p6" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c6a" generatorId="g6" patternId="p6" start="0"/>
+    <CLIP id="c6c" generatorId="g6" patternId="p6" start="14.06" length="2.6"/>
+    <CLIP id="c6d" generatorId="g6" patternId="p6" start="14.06" length="1.1" transpose="1"/>
+    <CLIP id="c7b" generatorId="g7" patternId="p7" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c7a" generatorId="g7" patternId="p7" start="0"/>
+    <CLIP id="c7c" generatorId="g7" patternId="p7" start="14.07" length="2.6"/>
+    <CLIP id="c7d" generatorId="g7" patternId="p7" start="14.07" length="1.1" transpose="1"/>
+    <CLIP id="c8b" generatorId="g8" patternId="p8" start="4.3" length="9.1" offset="1.2" transpose="-2"/>
+    <CLIP id="c8a" generatorId="g8" patternId="p8" start="0"/>
+    <CLIP id="c8c" generatorId="g8" patternId="p8" start="14.08" length="2.6"/>
+    <CLIP id="c8d" generatorId="g8" patternId="p8" start="14.08" length="1.1" transpose="1"/>
+    <CLIP id="lost" generatorId="g0" patternId="gone" start="2"/>
+  </PLAYLIST>
+</SONG>
