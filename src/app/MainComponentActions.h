@@ -33,7 +33,7 @@ public:
     // application's MenuBarModel (Main.cpp) needs nothing else from here.
     enum class Action
     {
-        newSong, openSong, openUst, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
+        newSong, openSong, openUst, openDemoSong, save, saveAs, exportWav, exportBundle, quickVideo, importMidi,
         closeSong,          // back to the empty song the app opens on
         closeFrontWindow,   // or the song, when the main window is in front (CloseShortcut.h)
         undo, redo,

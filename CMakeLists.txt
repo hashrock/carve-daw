@@ -425,6 +425,7 @@ set(CARVE_CORE_SOURCES
     src/model/VisualNotes.h
     src/model/GeneratorTypes.cpp
     src/model/VisualSampler.cpp
+    src/model/QuickVideo.cpp
     src/model/VisualNotes.cpp
     src/visual/Flipbook.h
     src/visual/Flipbook.cpp
@@ -1227,6 +1228,7 @@ target_sources(carve PRIVATE
     src/app/ExportComponent.h
     src/app/ExportComponent.cpp
     src/app/PortraitSettings.cpp
+    src/app/QuickVideoComponent.cpp
     src/app/Portraits.cpp
     src/app/PortraitChooser.cpp
     src/app/RenderThread.h
@@ -1643,6 +1645,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
+        src/model/QuickVideo.cpp
         src/model/VisualNotes.cpp
         src/visual/Flipbook.cpp
         src/visual/FlipbookImport.cpp
@@ -1855,9 +1858,11 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/TouchMenuTests.cpp
         tests/ShortVideoTests.cpp
         tests/PortraitClipTests.cpp
+        tests/QuickVideoTests.cpp
         src/app/MissingMediaWindow.cpp
         src/app/ExportComponent.cpp
         src/app/PortraitSettings.cpp
+        src/app/QuickVideoComponent.cpp
         src/app/Portraits.cpp
         src/app/PortraitChooser.cpp
         src/app/RenderJob.cpp
@@ -2013,6 +2018,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/PhonemeBand.cpp
         src/app/FlipbookEditor.cpp
         src/app/PortraitSettings.cpp
+        src/app/QuickVideoComponent.cpp
         src/app/Portraits.cpp
         src/app/PortraitChooser.cpp
         src/app/MissingMediaWindow.cpp
@@ -2085,6 +2091,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split
         src/model/VisualSampler.cpp
+        src/model/QuickVideo.cpp
         src/model/VisualNotes.cpp
         src/model/SampleSongs.cpp
         src/model/DemoSong.cpp
@@ -2113,9 +2120,10 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/voice/Korean.cpp
         src/voice/VocalScore.cpp)
     if(APPLE)
-        target_sources(carve-playground PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm)
+        target_sources(carve-playground PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm src/app/PictureFileApple.mm)
+        target_link_libraries(carve-playground PRIVATE "-framework ImageIO")
     else()
-        target_sources(carve-playground PRIVATE src/app/SandboxAccess.cpp)
+        target_sources(carve-playground PRIVATE src/app/SandboxAccess.cpp src/app/PictureFile.cpp)
     endif()
     target_include_directories(carve-playground PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)

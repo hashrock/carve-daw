@@ -507,6 +507,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     effectWindows.closeAll();
     videoWindow.reset();
     exportWindow.reset();
+    quickVideoWindow.reset();
     missingMediaWindow.reset();   // it was about the song that just went away
     undoManager.clearUndoHistory();
     lastSoloedReference.clear();   // an id from the song going away
@@ -1080,6 +1081,7 @@ void MainComponent::perform (Action action)
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
         case Action::exportBundle:      exportSongBundle(); break;
+        case Action::quickVideo:        openQuickVideo(); break;
         case Action::openUst:           openUst(); break;
         case Action::importMidi:        importMidiSong(); break;
         case Action::closeSong:         closeSong(); break;

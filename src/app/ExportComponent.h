@@ -79,6 +79,10 @@ public:
     // Under tabs (WindowHost) it is given its size, and lays out in that.
     int getWantedHeight() const;
 
+    // The MP4 of the song's video, as the format box chooses it: nothing where
+    // there is none to write.
+    void chooseVideo();
+
     // The choice of a short video, as the format box makes it.
     void chooseShortVideo();
 

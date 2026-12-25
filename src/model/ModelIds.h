@@ -33,7 +33,9 @@
 // │     │                          type: "internal-synth" | "drum-synth" | "gabber-kick" | "plugin" | "sampler"
 // │     │                                | "drum-sampler" | "soundfont" | "utau" | "vocal-model" | "break" | "audio"
 // │     │                                | "visual-sampler" | "visual-piano-roll" | "visual-spectrum"
-// │     │                                | "visual-text"
+// │     │                                | "visual-text" | "visual-colour" | "visual-portrait"
+// │     │                                  quickVideo: "roll" | "portrait" | "background" on the
+// │     │                                  rows the Quick Video window made (QuickVideo.h)
 // │     │                                  mixer properties are optional; see
 // │     │                                  Generator for their defaults
 // │     ├─ PLUGIN {desc, state}             desc: PluginDescription XML, state: base64 blob
@@ -338,6 +340,7 @@ CARVE_DECLARE_ID (visualAlign)
 CARVE_DECLARE_ID (visualLyrics)
 CARVE_DECLARE_ID (visualColour)
 CARVE_DECLARE_ID (visualFit)
+CARVE_DECLARE_ID (quickVideo)
 CARVE_DECLARE_ID (visualAcross)
 CARVE_DECLARE_ID (portraitHash)
 CARVE_DECLARE_ID (portraitBytes)

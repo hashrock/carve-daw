@@ -474,6 +474,14 @@ int ExportComponent::getWantedHeight() const
     return preferredHeight + (videoNoteLabel.isVisible() ? videoNoteHeight : 0);
 }
 
+void ExportComponent::chooseVideo()
+{
+    refreshOptions();
+
+    if (! isRendering() && songHasVideo() && canEncodeVideo())
+        formatBox.setSelectedId ((int) Format::mp4, juce::sendNotificationSync);
+}
+
 void ExportComponent::chooseShortVideo()
 {
     formatBox.setSelectedId ((int) Format::shortVideo, juce::sendNotificationSync);

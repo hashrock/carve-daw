@@ -305,6 +305,11 @@ EffectRound effectRoundAt (const Song& song, double beat, VisualLook::Interval i
     return within (from, std::numeric_limits<double>::infinity(), sig).value_or (EffectRound {});
 }
 
+bool outlastsSong (const Generator& generator)
+{
+    return generator.state.hasProperty (ids::quickVideo);
+}
+
 std::vector<VisualHit> getVisualHits (const Song& song, const Generator& generator)
 {
     std::vector<VisualHit> hits;

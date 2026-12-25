@@ -76,7 +76,7 @@ TEST_CASE ("The File menu is in one order in both its places", "[filemenu]")
     const juce::StringArray shared { "New", "Open...", "Open Recent", "  A.carve", "  -", "  Clear Menu", "Open Sample Song", "Close", "-",
                                      "Save", "Save As...", "-",
                                      "Import", "  UST and Backing...", "  MIDI as Song...",
-                                     "Export", "  Export...", "  Export Song with Media..." };
+                                     "Export", "  Export...", "  Export Song with Media...", "Quick Video..." };
     const juce::StringArray onlyLogo { "-", "Video Preview...", "Tools", "  Analyzer...", "  Mix Check...", "Reset Sound", "Sound Library...", "Settings..." };
     const juce::StringArray help { "-", "Help", "  Quick Start Guide", "  Check for Updates...", "  -", "  About Carve DAW", "  Third-Party Notices..." };
 
