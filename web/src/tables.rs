@@ -91,6 +91,24 @@ impl EffectType {
         self.0["name"].as_str().unwrap_or_default()
     }
     /// It pumps to a kick's notes, not to a track's sound (the Ducker).
+    /// What it can listen to beside its own track: a kick's notes, another
+    /// track, or nothing.
+    pub fn hears(self) -> Option<&'static str> {
+        let another = PluginType::of(self.plugin()).is_some_and(|p| p.inputs(true).is_some());
+        if self.follows_kick() { Some("kick") } else { another.then_some("track") }
+    }
+    /// The property that names it. The EQ's is its own: versions before it
+    /// would play the other track through a sidechainSource
+    /// (Effect::getSidechainSourceId).
+    pub fn source_key(self) -> &'static str {
+        if self.plugin() == "carveEq" { "duckSource" } else { "sidechainSource" }
+    }
+    pub fn type_name(self) -> &'static str {
+        self.0["type"].as_str().unwrap_or_default()
+    }
+    pub fn all() -> impl Iterator<Item = EffectType> {
+        tables()["effects"].as_array().into_iter().flatten().map(EffectType)
+    }
     pub fn follows_kick(self) -> bool {
         self.0["followsKick"].as_bool().unwrap_or(false)
     }

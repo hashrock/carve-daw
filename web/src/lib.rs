@@ -68,7 +68,16 @@ impl App {
     /// instruments it is playing on.
     pub fn update(&mut self, xml: &str) -> Result<(), String> {
         let beat = self.rendered_beat();
-        self.load(load::song_from_xml(xml)?)?;
+        let tree = load::song_from_xml(xml)?;
+        // The plans a voice may still be singing cannot be told from the old
+        // ones: all go, and the instruments with them. A cut, but a rare one.
+        if self.live.running_out() {
+            self.live.clear();
+            self.session.start_over();
+            self.load(tree)?;
+            return self.seek(beat);
+        }
+        self.load(tree)?;
         // The engine keeps the sample it is at. Another tempo puts another
         // beat there; the song goes on from the beat.
         if (self.rendered_beat() - beat).abs() > 1.0e-3 { self.seek(beat) } else { Ok(()) }
@@ -381,4 +390,42 @@ pub extern "C" fn wa_export(a: *mut App, rate: f64) -> *const f32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_audio_len() -> usize {
     OUT.with_borrow(|o| o.audio.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Turning a singer's knob plans every note again, and there is room for only
+    /// so many plans. None may go
+    /// without one: it would lose its lyric.
+    #[test]
+    fn a_singers_knob_turned_for_long_leaves_room_for_its_plans() {
+        let xml = |speed: f64| {
+            let notes: String = (0..64).map(|i| format!(r#"<NOTE start="{}" length="0.25" pitch="{}" velocity="100" lyric="ら"/>"#, i as f64 * 0.25, 60 + i % 5)).collect();
+            format!(
+                r#"<SONG tempo="120" loopStart="0" loopEnd="16"><GENERATORS><GENERATOR id="v" type="vocal-model"><INSTRUMENT><PLUGIN type="carveVocalModel" speed="{speed}"/></INSTRUMENT>
+                <PATTERNS><PATTERN id="p" lengthBeats="16">{notes}</PATTERN></PATTERNS></GENERATOR></GENERATORS><PLAYLIST><CLIP id="c" generatorId="v" patternId="p" start="0"/></PLAYLIST></SONG>"#
+            )
+        };
+        let mut app = App::new(48000.0);
+        app.open(&xml(0.5)).unwrap();
+        app.set_loop(0.0, 16.0).unwrap();
+        app.play().unwrap();
+        let mut quietest = f32::MAX;
+        for turn in 0..1500 {
+            app.update(&xml(0.5 + f64::from(turn) * 0.001)).unwrap();
+            let mut peak: f32 = 0.0;
+            for _ in 0..if turn % 100 == 99 { 100 } else { 1 } {
+                let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+                app.process(&mut l, &mut r);
+                peak = l.iter().fold(peak, |p, x| p.max(x.abs()));
+            }
+            if turn % 100 == 99 {
+                quietest = quietest.min(peak);
+            }
+        }
+        assert!(!app.live.running_out());
+        assert!(app.is_playing() && quietest > 0.01, "at its quietest {quietest}");
+    }
 }

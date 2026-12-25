@@ -23,7 +23,7 @@
   <button id="play" class="play" disabled></button>
   <button id="loop" aria-pressed="false" disabled>⟳</button>
   <output id="position"></output>
-  <button id="edit" aria-pressed="false" disabled></button>
+  <button id="export" disabled>WAV</button>
   <span id="name"></span>
 </header>
 <p id="message" role="alert" hidden></p>
@@ -33,7 +33,14 @@
   <div class="space"></div>
   <p id="welcome"></p>
 </main>
-<section id="editor" hidden>
+<nav id="tabs">
+  <button id="edit" aria-pressed="false" disabled>Piano Roll</button>
+  <button id="generator" aria-pressed="false" disabled>Generator</button>
+  <button id="mixer" aria-pressed="false" disabled>Mixer</button>
+</nav>
+<section id="generator-panel" class="lower" hidden></section>
+<section id="mixer-panel" class="lower" hidden></section>
+<section id="editor" class="lower" hidden>
   <div class="bar">
     <strong id="row-name"></strong>
     <select id="pattern"></select>

@@ -62,6 +62,10 @@ impl Plans {
         Some(id as i32)
     }
 
+    fn running_out(&self) -> bool {
+        self.kept.len() > MAX_PLANS / 2
+    }
+
     fn table(&self) -> *const PlanTable {
         // The lyric and its pointer live as long as the table that names them.
         debug_assert!(ptr::eq(self.live.load(Relaxed), &*self.lyric));
@@ -114,6 +118,12 @@ impl LiveTable {
         });
         plugins.insert(key, live.clone());
         live
+    }
+
+    /// Whether a voice has been given so many plans that it could run out
+    /// before long: every turn of a singer's knob plans all its notes again.
+    pub fn running_out(&self) -> bool {
+        self.plugins.borrow().values().filter_map(|l| l.plans.as_ref()).any(|p| p.borrow().running_out())
     }
 
     /// For another song: nothing of this one's is taken over.

@@ -3,8 +3,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::clips::{Pattern, Placement};
-use crate::convert::{Problem, generators};
-use crate::tables::{Content, GeneratorType};
+use crate::convert::{Problem, generators, instrument_state};
+use crate::tables::{Content, EffectType, GeneratorType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
 use crate::tree::Tree;
 
@@ -18,6 +18,11 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
         .map(|g| {
             let (patterns, order) = patterns_of(g);
             json!({
+                "pan": g.float("pan", 0.0),
+                "group": g.text("groupId"),
+                "sends": g.list("SENDS", "SEND").map(|s| (s.text("returnId").to_string(), s.float("gainDb", -12.0).into())).collect::<Map<_, _>>(),
+                "effects": effects_of(g),
+                "instrument": instrument_of(g),
                 "id": g.text("id"),
                 "name": g.text("name"),
                 "type": g.text("type"),
@@ -47,8 +52,70 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
         "seconds": tempo.to_seconds(length),
         "loop": (to > from).then_some([from, to]),
         "rows": rows,
+        "groups": song.list("GROUPS", "GROUP").map(bus).collect::<Vec<_>>(),
+        "returns": song.list("RETURNS", "RETURN").map(bus).collect::<Vec<_>>(),
+        "master": master(song.child("MASTER")),
+        "effectTypes": EffectType::all().map(|t| json!([t.type_name(), t.name()])).collect::<Vec<_>>(),
         "otherProblems": problems.iter().filter(|p| !generators(song).any(|g| g.text("id") == p.0)).map(|p| p.2.name()).collect::<Vec<_>>(),
     })
+}
+
+fn bus(b: &Tree) -> Value {
+    json!({
+        "id": b.text("id"),
+        "name": b.text("name"),
+        "volumeDb": b.float("volumeDb", 0.0),
+        "pan": b.float("pan", 0.0),
+        "mute": b.flag("mute", false),
+        "solo": b.flag("solo", false),
+        "effects": effects_of(b),
+    })
+}
+
+/// The master, and the mastering chain after its own.
+fn master(m: Option<&Tree>) -> Value {
+    json!({
+        "volumeDb": m.map_or(0.0, |m| m.float("volumeDb", 0.0)),
+        "effects": m.map(effects_of).unwrap_or_default(),
+        "mastering": m.and_then(|m| m.child("MASTERING")).map(effects_of).unwrap_or_default(),
+    })
+}
+
+/// A plugin's numbers and choices as its editor reads them; what is not here
+/// is at its default.
+fn values(state: &Tree) -> Value {
+    state.props().filter(|(k, _)| *k != "type").map(|(k, v)| (k.to_string(), v.into())).collect::<Map<_, _>>().into()
+}
+
+/// The instrument's knobs; null for one this version has none for.
+fn instrument_of(g: &Tree) -> Value {
+    let Some(kind) = GeneratorType::of(g.text("type")).filter(|k| k.keeps_state()) else { return Value::Null };
+    let Some(plugin) = kind.plugin() else { return Value::Null };
+    let made = kind.new_state();
+    json!({ "plugin": plugin, "values": values(instrument_state(g, plugin).unwrap_or(&made)) })
+}
+
+fn effects_of(owner: &Tree) -> Vec<Value> {
+    let effects = owner.list("EFFECTS", "EFFECT").filter(|e| !e.text("id").is_empty());
+    effects
+        .map(|e| {
+            let kind = EffectType::of(e.text("type"));
+            let made = kind.map(EffectType::new_state).unwrap_or_default();
+            let state = e.child("PLUGIN").unwrap_or(&made);
+            // A plugin of the user's own has a state no page can read.
+            let known = kind.is_some();
+            json!({
+                "id": e.text("id"),
+                "name": kind.map_or(e.text("type"), |k| k.name()),
+                "plugin": known.then(|| engine_effect_type(state.text("type"))),
+                "values": if known { values(state) } else { json!({}) },
+                "enabled": e.flag("enabled", true),
+                "hears": kind.and_then(EffectType::hears),
+                "source": e.get("duckSource").unwrap_or(e.text("sidechainSource")),
+                "sourceKey": kind.map(EffectType::source_key),
+            })
+        })
+        .collect()
 }
 
 /// Where the last placement ends, in beats.

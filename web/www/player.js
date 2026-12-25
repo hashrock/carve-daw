@@ -17,7 +17,7 @@ export class Player {
     this.engine.start(rate);
     this.send = send;
     this.tell = tell;
-    this.rows = []; // the ids levels are asked for by, as bytes
+    this.rows = []; // whose levels are asked for: rows' ids, busses', "master", as bytes
     this.end = Infinity; // the beat to stop at
     this.looping = false;
     this.waiting = 0; // blocks sent and not yet heard

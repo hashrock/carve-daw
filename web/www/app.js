@@ -4,6 +4,8 @@
 
 import { newId } from "./draw.js";
 import { Engine } from "./engine.js";
+import { GeneratorPanel } from "./generator.js";
+import { Mixer, levelIds } from "./mixer.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
 import { keep, kept } from "./store.js";
@@ -33,12 +35,25 @@ const host = {
   patternOf: (r) => (r.patterns[patterns.get(r.id)] ? patterns.get(r.id) : r.patternOrder[0]),
   openPattern: (r) => {
     choose(r.id);
-    showRoll(true);
+    showPanel("edit");
   },
   sound, lyric: askLyric,
+  song: () => song,
+  rate: () => audio?.context.sampleRate ?? 48000,
+  // A strip's knobs; a bus has no row to choose.
+  openStrip: (of, atEnd) => {
+    if (of.generator) choose(of.generator);
+    strip = of;
+    showPanel("generator");
+    if (atEnd) $("generator-panel").scrollTop = $("generator-panel").scrollHeight;
+  },
 };
+let strip = null; // whose knobs the Generator panel shows
+const panels = { edit: $("editor"), generator: $("generator-panel"), mixer: $("mixer-panel") };
 const playlist = new Playlist($("playlist"), host);
 const roll = new PianoRoll($("roll"), host);
+const generator = new GeneratorPanel($("generator-panel"), host, wasm);
+const mixer = new Mixer($("mixer-panel"), host);
 
 function say(message) {
   $("message").textContent = message ?? "";
@@ -65,7 +80,7 @@ async function open(name, bytes, unsaved = false) {
   refresh(true);
   choose(song.rows.find((r) => r.patternOrder.length)?.id ?? null);
   show({ beat: 0, playing: false, peaks: [] });
-  for (const id of ["play", "start", "loop", "save", "edit"]) $(id).disabled = false;
+  for (const id of ["play", "start", "loop", "save", "export", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
   return true;
 }
@@ -76,6 +91,10 @@ function refresh(isNew = false) {
   playlist.setSong(song, isNew);
   showProblems();
   showRow();
+  // A bus undone out of the song leaves its row's.
+  if (strip && strip !== "master" && !strip.generator && !song[strip.group ? "groups" : "returns"].some((b) => b.id === (strip.group ?? strip.return))) strip = null;
+  generator.show(strip ?? (row && { generator: row }));
+  mixer.refresh();
   showStatus();
 }
 
@@ -136,15 +155,41 @@ async function keepSong() {
   }
 }
 
-function save() {
-  const file = new Blob([engine.file()], { type: "application/octet-stream" });
-  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: fileName });
+function download(bytes, type, name) {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([bytes], { type })), download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function save() {
+  download(engine.file(), "application/octet-stream", fileName);
   engine.markSaved();
   neverSaved = false;
   showStatus();
   keepSong();
+}
+
+// The song as it is now, as the app exports it. Pressed again, it is given up.
+let exporting = null;
+async function exportWav() {
+  const done = (message) => {
+    exporting?.terminate();
+    exporting = null;
+    $("export").textContent = "WAV";
+    $("export").removeAttribute("aria-busy");
+    if (message !== undefined) say(message);
+  };
+  if (exporting) return done();
+  exporting = new Worker("export.js", { type: "module" });
+  $("export").textContent = words.exporting;
+  $("export").setAttribute("aria-busy", "true");
+  const name = fileName.replace(/\.carve$/, "") + ".wav";
+  exporting.onmessage = ({ data }) => {
+    if (data.file) download(data.file, "audio/wav", name);
+    done(data.error && words.cannotExport(data.error));
+  };
+  exporting.onerror = (e) => done(words.cannotExport(e.message));
+  exporting.postMessage({ module: await wasm, song: engine.file(), rate: audio?.context.sampleRate ?? 44100 });
 }
 
 function showProblems() {
@@ -161,6 +206,9 @@ function choose(id, pattern) {
   row = id;
   if (pattern) patterns.set(id, pattern);
   playlist.setRow(id);
+  mixer.setRow(id);
+  if (strip?.generator !== id) strip = id && { generator: id };
+  generator.show(strip);
   showRow();
 }
 
@@ -185,14 +233,18 @@ function showRow() {
   roll.show(now?.row ?? null, now?.index ?? 0, now?.id, barLength());
 }
 
-function showRoll(on) {
-  $("editor").hidden = !on;
-  $("edit").setAttribute("aria-pressed", on);
-  focus = on ? "roll" : "playlist";
-  if (on) {
+// One at a time under the playlist, or none.
+function showPanel(name) {
+  for (const [id, panel] of Object.entries(panels)) {
+    panel.hidden = id !== name;
+    $(id).setAttribute("aria-pressed", id === name);
+  }
+  focus = name === "edit" ? "roll" : "playlist";
+  if (name === "edit") {
     roll.id = null; // finds its notes again at its new size
     showRow();
-  }
+  } else if (name === "generator") generator.show(strip);
+  else mixer.refresh();
 }
 
 // Bass 1, Bass 2...: after the last pattern's name, or the row's first letters.
@@ -280,7 +332,7 @@ async function wake() {
 const send = (message) => audio.player.postMessage(message);
 
 function sendSong(type) {
-  send({ type, song: engine.file(), rows: song.rows.map((r) => encode(r.id)), loop: looping ? song.loop : null, end: song.length });
+  send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? song.loop : null, end: song.length });
 }
 
 // Until blocks rendered before the last seek have gone by, their position is
@@ -338,6 +390,7 @@ function show({ beat, playing, peaks }) {
   }
   state = { beat, playing };
   playlist.setPosition(beat, playing, peaks);
+  mixer.setLevels(peaks);
   $("position").textContent = positionText(beat);
   if (!$("editor").hidden) roll.setPosition(playing ? inPattern(beat) : null);
 }
@@ -363,7 +416,6 @@ function positionText(beat) {
 for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).ariaLabel = text;
 $("open-label").textContent = words.open;
 $("save").textContent = words.save;
-$("edit").textContent = words.edit;
 $("samples").options[0].textContent = words.samples;
 $("welcome").textContent = words.welcome;
 for (const option of $("grid").options) if (option.value === "bar") option.textContent = words.bar;
@@ -402,7 +454,8 @@ const actions = {
     playlist.surface.draw();
     if (audio) sendSong("update");
   },
-  edit: () => showRoll($("editor").hidden),
+  export: exportWav,
+  ...Object.fromEntries(Object.entries(panels).map(([id, panel]) => [id, () => showPanel(panel.hidden ? id : null)])),
   "new-pattern": () => addPattern(null),
   clone: () => addPattern(chosen().id),
   shorter: () => resizePattern(-1),
@@ -421,6 +474,8 @@ $("grid").addEventListener("change", (e) => {
 });
 $("playlist").addEventListener("pointerdown", () => (focus = "playlist"), true);
 $("editor").addEventListener("pointerdown", () => (focus = "roll"), true);
+// Nothing there is moved or deleted from the keyboard.
+for (const id of ["generator-panel", "mixer-panel"]) $(id).addEventListener("pointerdown", () => (focus = null), true);
 
 document.addEventListener("keydown", (e) => {
   if (!song || e.target.closest("input, select, textarea")) return;
@@ -430,7 +485,7 @@ document.addEventListener("keydown", (e) => {
   else if (command && key === "s") save();
   else if (e.code === "Space" && !command && !e.altKey) togglePlay();
   else if ((e.key === "Home" || (e.key === "Enter" && !e.target.closest("button"))) && !command) actions.start();
-  else if (!(focus === "roll" && !$("editor").hidden ? roll : playlist).key(e)) return;
+  else if (!focus || !(focus === "roll" ? roll : playlist).key(e)) return;
   e.preventDefault();
 });
 // The space bar is the transport's even with a button focused.

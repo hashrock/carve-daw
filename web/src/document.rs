@@ -10,7 +10,9 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::convert::instrument_state;
 use crate::load;
+use crate::tables::{EffectType, GeneratorType};
 use crate::tree::Tree;
 
 /// Steps kept to go back.
@@ -66,6 +68,57 @@ enum Op {
         from: Option<String>,
         set: Props,
     },
+    /// A strip: its level, pan, mute, solo, group; a bus's name too.
+    Strip { of: Strip, set: Props },
+    /// The level a row sends to a return; none takes the send away.
+    Send { generator: String, to: String, db: Option<f64> },
+    AddBus { of: Strip, name: String },
+    /// With it go its members' routing and the sends into it.
+    RemoveBus { of: Strip },
+    /// `kind` is an effect's type; it goes to the chain's end.
+    AddEffect { of: Strip, id: String, kind: String },
+    RemoveEffect { of: Strip, id: String },
+    MoveEffect { of: Strip, id: String, to: usize },
+    /// An effect's own properties: whether it is on, what it listens to.
+    Effect { of: Strip, id: String, set: Props },
+    /// Knobs: the row's instrument's, or those of the effect `effect`.
+    Knobs {
+        of: Strip,
+        #[serde(default)]
+        effect: Option<String>,
+        set: Props,
+    },
+}
+
+/// Whose strip and whose chain of effects.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Strip {
+    Generator(String),
+    Group(String),
+    Return(String),
+    Master,
+    /// The master's second chain.
+    Mastering,
+}
+
+impl Strip {
+    fn list_and_item(&self) -> Option<(&'static str, &'static str, &str)> {
+        match self {
+            Strip::Generator(id) => Some(("GENERATORS", "GENERATOR", id)),
+            Strip::Group(id) => Some(("GROUPS", "GROUP", id)),
+            Strip::Return(id) => Some(("RETURNS", "RETURN", id)),
+            Strip::Master | Strip::Mastering => None,
+        }
+    }
+
+    fn of<'a>(&self, song: &'a mut Tree) -> Result<&'a mut Tree, String> {
+        match (self.list_and_item(), self) {
+            (Some((name, item, id)), _) => find(list(song, name), item, id),
+            (None, Strip::Mastering) => Ok(list(list(song, "MASTER"), "MASTERING")),
+            (None, _) => Ok(list(song, "MASTER")),
+        }
+    }
 }
 
 impl Document {
@@ -235,6 +288,116 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             patterns.children.push(pattern);
             Ok(())
         }
+        Op::Strip { of, set } => write(of.of(song)?, &set),
+        Op::Send { generator, to, db } => {
+            find(list(song, "RETURNS"), "RETURN", &to)?;
+            let sends = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "SENDS");
+            let at = sends.children.iter().position(|s| s.text("returnId") == to);
+            match (at, db) {
+                (Some(i), Some(db)) => sends.children[i].set("gainDb", db),
+                (Some(i), None) => drop(sends.children.remove(i)),
+                (None, Some(db)) => {
+                    let mut send = Tree::new("SEND");
+                    send.set("returnId", to);
+                    send.set("gainDb", db);
+                    sends.children.push(send);
+                }
+                (None, None) => {}
+            }
+            Ok(())
+        }
+        Op::AddBus { of, name } => {
+            let Some((list_name, item, id)) = of.list_and_item().filter(|_| !matches!(of, Strip::Generator(_))) else {
+                return Err("not a bus".into());
+            };
+            let busses = list(song, list_name);
+            if id.is_empty() || find(busses, item, id).is_ok() {
+                return Err("a bus needs an id of its own".into());
+            }
+            let mut bus = Tree::new(item);
+            bus.set("id", id);
+            bus.set("name", name);
+            if matches!(of, Strip::Return(_)) {
+                // The lowest number free: older versions' sends find it by that.
+                let free = (1..).find(|n| busses.children.iter().all(|b| b.int("busNumber", 0) != *n));
+                bus.set("busNumber", free.unwrap_or(1));
+            }
+            busses.children.push(bus);
+            Ok(())
+        }
+        Op::RemoveBus { of } => {
+            let Some((list_name, item, id)) = of.list_and_item().filter(|_| !matches!(of, Strip::Generator(_))) else {
+                return Err("not a bus".into());
+            };
+            find(list(song, list_name), item, id)?;
+            list(song, list_name).children.retain(|b| b.text("id") != id);
+            for generator in &mut list(song, "GENERATORS").children {
+                if generator.text("groupId") == id {
+                    generator.remove("groupId");
+                }
+                for sends in generator.children.iter_mut().filter(|c| c.name == "SENDS") {
+                    sends.children.retain(|s| s.text("returnId") != id);
+                }
+            }
+            Ok(())
+        }
+        Op::AddEffect { of, id, kind } => {
+            let effects = list(of.of(song)?, "EFFECTS");
+            let known = EffectType::of(&kind).ok_or_else(|| format!("no effect {kind}"))?;
+            if id.is_empty() || find(effects, "EFFECT", &id).is_ok() {
+                return Err("an effect needs an id of its own".into());
+            }
+            let mut effect = Tree::new("EFFECT");
+            effect.set("id", id);
+            effect.set("type", kind);
+            effect.children.push(known.new_state());
+            effects.children.push(effect);
+            Ok(())
+        }
+        Op::RemoveEffect { of, id } => {
+            let owner = of.of(song)?;
+            find(list(owner, "EFFECTS"), "EFFECT", &id)?;
+            list(owner, "EFFECTS").children.retain(|e| e.text("id") != id);
+            // What moves its knobs goes with it (EffectChain::removeEffect).
+            for held in &mut owner.children {
+                match held.name.as_str() {
+                    "AUTOMATION" => held.children.retain(|lane| lane.text("target") != id),
+                    "MODIFIERS" => held.children.iter_mut().for_each(|m| m.children.retain(|a| a.name != "ASSIGN" || a.text("target") != id)),
+                    _ => {}
+                }
+            }
+            Ok(())
+        }
+        Op::MoveEffect { of, id, to } => {
+            let effects = &mut list(of.of(song)?, "EFFECTS").children;
+            let from = effects.iter().position(|e| e.text("id") == id).ok_or_else(|| format!("no effect {id}"))?;
+            let effect = effects.remove(from);
+            effects.insert(to.min(effects.len()), effect);
+            Ok(())
+        }
+        Op::Effect { of, id, set } => write(find(list(of.of(song)?, "EFFECTS"), "EFFECT", &id)?, &set),
+        Op::Knobs { of, effect: Some(id), set } => {
+            let effect = find(list(of.of(song)?, "EFFECTS"), "EFFECT", &id)?;
+            let kind = EffectType::of(effect.text("type")).ok_or("a plugin's knobs are its own")?;
+            if effect.child("PLUGIN").is_none() {
+                effect.children.push(kind.new_state());
+            }
+            write(list(effect, "PLUGIN"), &set)
+        }
+        Op::Knobs { of, effect: None, set } => {
+            let generator = of.of(song)?;
+            let kind = GeneratorType::of(generator.text("type")).filter(|k| k.keeps_state()).ok_or("no knobs")?;
+            let plugin = kind.plugin().ok_or("no knobs")?;
+            if instrument_state(generator, plugin).is_none() {
+                let mut holder = Tree::new("INSTRUMENT");
+                holder.children.push(kind.new_state());
+                generator.children.push(holder);
+            }
+            // The last there is, as instrument_state reads it.
+            let holders = generator.children.iter_mut().rev().filter(|c| c.name == "INSTRUMENT");
+            let state = holders.flat_map(|h| &mut h.children).find(|p| p.name == "PLUGIN" && p.text("type") == plugin);
+            write(state.ok_or("no knobs")?, &set)
+        }
     }
 }
 
@@ -311,6 +474,34 @@ mod tests {
         let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
         let p: Vec<_> = g.list("PATTERNS", "PATTERN").collect();
         assert_eq!((p[1].text("id"), p[1].text("name"), &p[1].children), ("q", "Two", &p[0].children));
+    }
+
+    #[test]
+    fn a_strip_and_its_chain() {
+        let mut d = Document::open(&SONG.replace(r#"type="plugin""#, r#"type="internal-synth""#)).unwrap();
+        d.edit(
+            r#"[{"op":"addBus","of":{"group":"b"},"name":"Group 1"},{"op":"addBus","of":{"return":"r"},"name":"Return 1"},
+            {"op":"strip","of":{"generator":"g"},"set":{"volumeDb":-3.5,"groupId":"b"}},{"op":"send","generator":"g","to":"r","db":-9},
+            {"op":"addEffect","of":{"return":"r"},"id":"v","kind":"reverb"},{"op":"addEffect","of":{"generator":"g"},"id":"c","kind":"compressor"},
+            {"op":"addEffect","of":"master","id":"l","kind":"carveLimiter"},{"op":"addEffect","of":{"generator":"g"},"id":"e","kind":"4bandEq"},
+            {"op":"moveEffect","of":{"generator":"g"},"id":"e","to":0},{"op":"effect","of":{"generator":"g"},"id":"e","set":{"enabled":false}},
+            {"op":"knobs","of":{"generator":"g"},"set":{"filterFreq":90}},{"op":"knobs","of":{"return":"r"},"effect":"v","set":{"roomSize":0.25}}]"#,
+            "",
+        )
+        .unwrap();
+        d.end();
+        let view: Value = serde_json::from_str(&crate::describe(d.tree()).unwrap()).unwrap();
+        let row = &view["rows"][0];
+        assert_eq!((&row["volumeDb"], &row["group"], &row["sends"]), (&serde_json::json!(-3.5), &"b".into(), &serde_json::json!({ "r": -9.0 })));
+        assert_eq!((&row["effects"][0]["id"], &row["effects"][0]["enabled"], &row["effects"][1]["id"]), (&"e".into(), &false.into(), &"c".into()));
+        assert_eq!((&row["instrument"]["plugin"], &row["instrument"]["values"]["filterFreq"]), (&"carveSlate".into(), &"90".into()));
+        assert_eq!((&view["returns"][0]["effects"][0]["values"]["roomSize"], &view["master"]["effects"][0]["plugin"]), (&"0.25".into(), &"carveLimiter".into()));
+
+        d.edit(r#"[{"op":"removeBus","of":{"group":"b"}},{"op":"removeBus","of":{"return":"r"}},{"op":"removeEffect","of":{"generator":"g"},"id":"c"}]"#, "").unwrap();
+        let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
+        assert_eq!((g.get("groupId"), g.list("SENDS", "SEND").count(), g.list("EFFECTS", "EFFECT").count()), (None, 0, 1));
+        assert!(d.undo() && d.undo() && !d.undo());
+        assert_eq!(d.status() & 4, 0);
     }
 
     #[test]

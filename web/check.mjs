@@ -54,6 +54,21 @@ reader.undo();
 check(startNow() === clip.start && !reader.status().unsaved && !reader.status().canUndo && reader.status().canRedo, "one undo does not take a drag back");
 check(!edit([{ op: "clips", remove: ["none"] }]) && decode(reader.error()).includes("no clip"), "an edit of nothing is not refused");
 
+// Every effect the page offers can be added, has knobs the editors' table
+// (carve-core/web/www/generators.json) knows, and is heard of by the engine.
+const table = JSON.parse(readFileSync(join(here, "../carve-core/web/www/generators.json"), "utf8"));
+const drawn = new Map([...table.generators, ...table.effects].map((p) => [p.type, new Set(p.params.map((k) => k.property))]));
+check(edit(song.effectTypes.map(([kind]) => ({ op: "addEffect", of: "master", id: `check ${kind}`, kind }))), decode(reader.error()));
+for (const e of view().master.effects.filter((e) => e.id.startsWith("check"))) {
+  const knob = [...(drawn.get(e.plugin) ?? [])][0];
+  check(knob, `${e.name}: no knobs to draw`);
+  for (const value of [1, null]) check(edit([{ op: "knobs", of: "master", effect: e.id, set: { [knob]: value } }]), `${e.name}: ${decode(reader.error())}`);
+}
+for (const r of song.rows) check(!r.instrument || drawn.has(r.instrument.plugin), `${r.name}: no editor for ${r.instrument?.plugin}`);
+check(view().otherProblems.length === 0, `effects the engine lacks: ${view().otherProblems}`);
+const allEffects = reader.file().slice();
+reader.openDocument(bytes);
+
 // The player and the worklet, as a browser runs them, but for the threads:
 // what one posts the other has at once.
 const RATE = 48000;
@@ -130,6 +145,13 @@ engine.start(RATE);
 check(engine.open(bytes), "not opened");
 const exported = engine.export(RATE);
 check(exported && peak(exported) > 0.1 && exported.every(Number.isFinite), "the export is silent or broken");
+
+check(engine.open(allEffects) && peak(engine.export(RATE)) > 0.01, "silent through every effect");
+const { wav } = await import("./www/export.js");
+const file = new DataView(wav(Float32Array.of(0, 1, -1, 0.5), RATE));
+check(file.byteLength === 56 && file.getUint32(24, true) === RATE && file.getUint32(40, true) === 12, "the WAV's header");
+const sample = (i) => (file.getInt8(46 + i * 3) << 16) | file.getUint16(44 + i * 3, true);
+check([0, 1, 2, 3].map(sample).join() === "0,8388607,-8388607,4194304", `the WAV's samples: ${[0, 1, 2, 3].map(sample)}`);
 
 console.log(failed ? `${failed} failed` : `OK: ${files.length} songs`);
 process.exit(failed ? 1 : 0);
