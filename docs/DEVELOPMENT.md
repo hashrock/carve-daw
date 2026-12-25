@@ -631,8 +631,8 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
 - モードを保存したことのない曲は、いつも Song モードで開く (メインの画面が Playlist なので)。保存してある曲はそのモードで開く
 - `PianoRollContent::setCompact` で音素の帯、Sing バー、Quantise を隠す。Velocity のレーンはボタンで開く。
   ピッチの線を描くツールは歌う Generator ならいつも出す (UTAU から来る人に要る)
-- まだ: ほかのウィンドウ (Mixer、Sound Library、書き出しなど) は iPad と同じく別に開く。
-  `TARGETED_DEVICE_FAMILY` は iPad だけのまま
+- アプリは iPhone と iPad の両方に入る (`TARGETED_DEVICE_FAMILY "1,2"`)。`scripts/appstore-ios.sh` が、
+  できたアプリの対象端末・向き・アイコンを確かめる
 
 見た目は `cmake -B build-touch -DCARVE_FORCE_TOUCH_UI=ON` の Playground の Song/Phone で確かめる。
 
