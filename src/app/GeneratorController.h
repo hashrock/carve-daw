@@ -162,6 +162,15 @@ public:
     // delete -- hung off screenArea, which is its row label on the playlist.
     void showGeneratorMenu (const juce::String& generatorId, juce::Rectangle<int> screenArea);
 
+    // The menu itself, and what a choice in it does, apart from the showing:
+    // so a test can choose. Nothing in it for a generator that is gone.
+    struct GeneratorMenu
+    {
+        juce::PopupMenu menu;
+        std::function<void (int result)> chosen;
+    };
+    GeneratorMenu buildGeneratorMenu (const juce::String& generatorId);
+
     // The plain sampler's "one sample across the whole keyboard" chooser, for
     // the generator window's Load Sample button. Ignored unless the selected
     // generator is a plain sampler -- a drum kit's sounds are its pads.

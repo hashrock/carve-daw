@@ -64,7 +64,6 @@ namespace
 // reference) sit on the menu itself, under the groups.
 struct GeneratorChoice
 {
-    int menuId;
     const char* group;
     const char* name;
     const char* hint;
@@ -75,30 +74,30 @@ struct GeneratorChoice
 
 constexpr GeneratorChoice generatorChoices[]
 {
-    { 1,  NEEDS_TRANS ("Synth & Keys"), "Slate Synth",    NEEDS_TRANS ("subtractive synth"),     model::Generator::synthType,         "Slate",       false },
-    { 19, NEEDS_TRANS ("Synth & Keys"), "Wavetable Synth", NEEDS_TRANS ("wavetable synth"),      model::Generator::wavetableType,     "Wavetable",   false },
-    { 14, NEEDS_TRANS ("Synth & Keys"), "Modelled Piano", NEEDS_TRANS ("acoustic piano"),        model::Generator::pianoType,         "Piano",       false },
-    { 12, NEEDS_TRANS ("Synth & Keys"), "Electric Bass",  NEEDS_TRANS ("resynthesized Jazz Bass"), model::Generator::electricBassType,  "Bass",        false },
-    { 17, NEEDS_TRANS ("Synth & Keys"), "Modelled Bass",  NEEDS_TRANS ("electric bass, strings computed"), model::Generator::bassModelType, "Bass Model",  false },
-    { 6,  NEEDS_TRANS ("Drums"),        "Drum Synth",     NEEDS_TRANS ("analog-style kit"),      model::Generator::drumSynthType,     "Drums",       false },
-    { 11, NEEDS_TRANS ("Drums"),        "Acoustic Drums", NEEDS_TRANS ("resynthesized kit"),     model::Generator::acousticDrumsType, "Drums",       false },
-    { 4,  NEEDS_TRANS ("Drums"),        "Drum Sampler",   NEEDS_TRANS ("64 pads"),               model::Generator::drumKitType,       "Drum Kit",    false },
-    { 10, NEEDS_TRANS ("Drums"),        "Kick Designer",  NEEDS_TRANS ("gabber / hard kicks"),   model::Generator::gabberKickType,    "Gabber Kick", true },
-    { 15, NEEDS_TRANS ("Voice"),        "Modelled Voice (JP)", NEEDS_TRANS ("Japanese singer"),  model::Generator::vocalModelType,    "Vocal",       false },
-    { 16, NEEDS_TRANS ("Voice"),        "Modelled Voice (EN)", NEEDS_TRANS ("English singer"),   model::Generator::vocalModelEnType,  "Vocal EN",    false },
-    { 8,  NEEDS_TRANS ("Voice"),        "UTAU Singer",    NEEDS_TRANS ("voicebank"),             model::Generator::utauType,          "Singer",      true },
-    { 3,  "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
-    { 7,  "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
-    { 21, "Sampler",      "SFZ Player",     NEEDS_TRANS ("sample library (.sfz)"), model::Generator::sfzType,  "SFZ",         true },
-    { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
-    { 20, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      false },
-    { 22, NEEDS_TRANS ("Visual"),       "Piano Roll",     NEEDS_TRANS ("the song's notes going by"), model::Generator::visualPianoRollType, "Piano Roll", false },
-    { 23, NEEDS_TRANS ("Visual"),       "Spectrum",       NEEDS_TRANS ("the mix, as bars or a line"), model::Generator::visualSpectrumType, "Spectrum",   false },
-    { 24, NEEDS_TRANS ("Visual"),       "Text",           NEEDS_TRANS ("words over the picture"), model::Generator::visualTextType, "Text",       false },
-    { 25, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Solid Colour"), NEEDS_TRANS ("a plain background"), model::Generator::visualColourType, "Colour", false },
-    { 26, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Character"), NEEDS_TRANS ("a drawing that sings the words"), model::Generator::visualPortraitType, "Character", false },
-    { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
-    { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
+    { NEEDS_TRANS ("Synth & Keys"), "Slate Synth",    NEEDS_TRANS ("subtractive synth"),     model::Generator::synthType,         "Slate",       false },
+    { NEEDS_TRANS ("Synth & Keys"), "Wavetable Synth", NEEDS_TRANS ("wavetable synth"),      model::Generator::wavetableType,     "Wavetable",   false },
+    { NEEDS_TRANS ("Synth & Keys"), "Modelled Piano", NEEDS_TRANS ("acoustic piano"),        model::Generator::pianoType,         "Piano",       false },
+    { NEEDS_TRANS ("Synth & Keys"), "Electric Bass",  NEEDS_TRANS ("resynthesized Jazz Bass"), model::Generator::electricBassType,  "Bass",        false },
+    { NEEDS_TRANS ("Synth & Keys"), "Modelled Bass",  NEEDS_TRANS ("electric bass, strings computed"), model::Generator::bassModelType, "Bass Model",  false },
+    { NEEDS_TRANS ("Drums"),        "Drum Synth",     NEEDS_TRANS ("analog-style kit"),      model::Generator::drumSynthType,     "Drums",       false },
+    { NEEDS_TRANS ("Drums"),        "Acoustic Drums", NEEDS_TRANS ("resynthesized kit"),     model::Generator::acousticDrumsType, "Drums",       false },
+    { NEEDS_TRANS ("Drums"),        "Drum Sampler",   NEEDS_TRANS ("64 pads"),               model::Generator::drumKitType,       "Drum Kit",    false },
+    { NEEDS_TRANS ("Drums"),        "Kick Designer",  NEEDS_TRANS ("gabber / hard kicks"),   model::Generator::gabberKickType,    "Gabber Kick", true },
+    { NEEDS_TRANS ("Voice"),        "Modelled Voice (JP)", NEEDS_TRANS ("Japanese singer"),  model::Generator::vocalModelType,    "Vocal",       false },
+    { NEEDS_TRANS ("Voice"),        "Modelled Voice (EN)", NEEDS_TRANS ("English singer"),   model::Generator::vocalModelEnType,  "Vocal EN",    false },
+    { NEEDS_TRANS ("Voice"),        "UTAU Singer",    NEEDS_TRANS ("voicebank"),             model::Generator::utauType,          "Singer",      true },
+    { "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
+    { "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
+    { "Sampler",      "SFZ Player",     NEEDS_TRANS ("sample library (.sfz)"), model::Generator::sfzType,  "SFZ",         true },
+    { "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
+    { NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      false },
+    { NEEDS_TRANS ("Visual"),       "Piano Roll",     NEEDS_TRANS ("the song's notes going by"), model::Generator::visualPianoRollType, "Piano Roll", false },
+    { NEEDS_TRANS ("Visual"),       "Spectrum",       NEEDS_TRANS ("the mix, as bars or a line"), model::Generator::visualSpectrumType, "Spectrum",   false },
+    { NEEDS_TRANS ("Visual"),       "Text",           NEEDS_TRANS ("words over the picture"), model::Generator::visualTextType, "Text",       false },
+    { NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Solid Colour"), NEEDS_TRANS ("a plain background"), model::Generator::visualColourType, "Colour", false },
+    { NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Character"), NEEDS_TRANS ("a drawing that sings the words"), model::Generator::visualPortraitType, "Character", false },
+    { nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
+    { nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
 
 const GeneratorChoice* findChoiceForType (const juce::String& type)
@@ -138,13 +137,35 @@ juce::String givenNameStem (const juce::String& name, const juce::String& type)
     return {};
 }
 
-const GeneratorChoice* findChoice (int menuId)
+// What the add menu's and a row's menu's items give back, all in one place:
+// the instruments are in both, among each one's own lines, and a number used
+// twice does the wrong one's work.
+enum MenuItem
 {
-    for (const auto& choice : generatorChoices)
-        if (choice.menuId == menuId)
-            return &choice;
+    renameItem = 1,
+    duplicateItem,
+    newFlipbookItem,
+    loadGifItem,
+    chooseVoicebankItem,
+    setOffsetItem,
+    bounceToSlicerItem,
+    bounceToFileItem,
+    deleteItem,
+    managePluginsItem,
+    browseLibraryItem,
+    firstChoiceItem,   // + the index in generatorChoices
+    firstPluginItem = firstChoiceItem + (int) std::size (generatorChoices),
+    firstLibraryItem = 100000   // past any plugin list
+};
 
-    return nullptr;
+int menuItemFor (const GeneratorChoice& choice)
+{
+    return firstChoiceItem + (int) (&choice - generatorChoices);
+}
+
+const GeneratorChoice* findChoice (int menuItem)
+{
+    return menuItem >= firstChoiceItem && menuItem < firstPluginItem ? &generatorChoices[menuItem - firstChoiceItem] : nullptr;
 }
 
 // What Replace Instrument may turn a generator into: another instrument.
@@ -167,10 +188,6 @@ juce::Array<juce::PluginDescription> instrumentPlugins()
 
     return instruments;
 }
-
-constexpr int firstPluginItem = 100;
-constexpr int browseLibraryItem = 99;       // below the plugins, above every built-in choice
-constexpr int firstLibraryItem = 100000;   // past any plugin list
 
 // The instruments as submenus of `menu`: a submenu a group of the built-in
 // ones, then the plugins, by maker when there are several makers. The
@@ -199,7 +216,7 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
 
             holdsCurrent = holdsCurrent || current;
             juce::PopupMenu::Item item (choice.name);
-            item.setID (choice.menuId).setTicked (current);
+            item.setID (menuItemFor (choice)).setTicked (current);
             item.shortcutKeyDescription = TRANS (choice.hint);   // drawn dimmed on the right
             sub.addItem (std::move (item));
         }
@@ -318,17 +335,17 @@ void GeneratorController::showAddGeneratorMenu (juce::Rectangle<int> screenArea)
 
     for (const auto& choice : generatorChoices)
         if (choice.group == nullptr)
-            menu.addItem (choice.menuId, TRANS (choice.name));   // these two are not names elsewhere (see above)
+            menu.addItem (menuItemFor (choice), TRANS (choice.name));   // these two are not names elsewhere (see above)
 
    #if CARVE_PLUGIN_HOSTING
     menu.addSeparator();
-    menu.addItem (2, TRANS ("Scan / manage plugins..."));
+    menu.addItem (managePluginsItem, TRANS ("Scan / manage plugins..."));
    #endif
 
     showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, instruments, libraryItems] (int result)
     {
-        if (result == 2)
+        if (result == managePluginsItem)
         {
             if (onManagePlugins)
                 onManagePlugins();
@@ -2542,34 +2559,40 @@ void GeneratorController::duplicatePattern (const juce::String& generatorId,
 void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
                                              juce::Rectangle<int> screenArea)
 {
+    if (auto built = buildGeneratorMenu (generatorId); built.chosen)
+        showMenuForThisPlatform (built.menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea), std::move (built.chosen));
+}
+
+GeneratorController::GeneratorMenu GeneratorController::buildGeneratorMenu (const juce::String& generatorId)
+{
     auto generator = song.findGenerator (generatorId);
 
     if (! generator)
-        return;
+        return {};
 
     juce::PopupMenu menu;
     menu.addSectionHeader (generator->getName());
-    menu.addItem (1, TRANS ("Rename..."));
-    menu.addItem (3, TRANS ("Duplicate"));
+    menu.addItem (renameItem, TRANS ("Rename..."));
+    menu.addItem (duplicateItem, TRANS ("Duplicate"));
 
     // A video track's one thing to make here: its pictures come from the
     // browser or a file, but a flipbook is drawn from nothing.
     if (generator->showsPictures())
     {
-        menu.addItem (6, TRANS ("New Flipbook..."));
-        menu.addItem (9, TRANS ("Load GIF..."));
+        menu.addItem (newFlipbookItem, TRANS ("New Flipbook..."));
+        menu.addItem (loadGifItem, TRANS ("Load GIF..."));
     }
 
     // What a sung part and its backing need when they are out of time, or
     // sung by the wrong voice.
     if (generator->getTypeInfo().readsSingParams)
-        menu.addItem (8, TRANS ("Choose Voicebank..."));
+        menu.addItem (chooseVoicebankItem, TRANS ("Choose Voicebank..."));
 
     const auto items = song.getPlaylist().getItems();
 
     if (onSetOffset && std::any_of (items.begin(), items.end(), [&generatorId] (const model::PlaylistItem& item)
                                     { return item.getGeneratorId() == generatorId && item.getKind() != model::PlaylistItem::Kind::visual; }))
-        menu.addItem (7, TRANS ("Set Offset in Seconds..."));
+        menu.addItem (setOffsetItem, TRANS ("Set Offset in Seconds..."));
 
     // Every instrument the add menu offers, the one it has now ticked: the
     // patterns, clips, effects and mixer stay, and only what plays the
@@ -2600,8 +2623,8 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
         if (range.isNotEmpty())
         {
             bounceMenu.addSectionHeader (range);
-            bounceMenu.addItem (4, TRANS ("To New Slicer"));
-            bounceMenu.addItem (5, TRANS ("To File"));
+            bounceMenu.addItem (bounceToSlicerItem, TRANS ("To New Slicer"));
+            bounceMenu.addItem (bounceToFileItem, TRANS ("To File"));
         }
         else
             bounceMenu.addItem (-1, whyNot.isNotEmpty() ? whyNot : TRANS ("Nothing to bounce"), false);
@@ -2611,31 +2634,30 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
     }
 
     menu.addSeparator();
-    menu.addItem (2, TRANS ("Delete"));
+    menu.addItem (deleteItem, TRANS ("Delete"));
 
     // Looked up again inside: the menu is asynchronous, and the song may have
     // been replaced by then.
-    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
-                        [this, generatorId, instruments] (int result)
+    return { menu, [this, generatorId, instruments] (int result)
     {
-        if ((result == 4 || result == 5) && onBounceRequested)
-            onBounceRequested (generatorId, result == 4);
-        else if (result == 1)
+        if ((result == bounceToSlicerItem || result == bounceToFileItem) && onBounceRequested)
+            onBounceRequested (generatorId, result == bounceToSlicerItem);
+        else if (result == renameItem)
             renameGenerator (generatorId);
-        else if (result == 2)
+        else if (result == deleteItem)
             deleteGenerator (generatorId);
-        else if (result == 3)
+        else if (result == duplicateItem)
             duplicateGenerator (generatorId);
-        else if (result == 6)
+        else if (result == newFlipbookItem)
         {
             if (auto target = song.findGenerator (generatorId))
                 newFlipbook (*target, getPlayheadBeat ? getPlayheadBeat() : 0.0);
         }
-        else if (result == 9)
+        else if (result == loadGifItem)
             loadGif (generatorId);
-        else if (result == 7 && onSetOffset)
+        else if (result == setOffsetItem && onSetOffset)
             onSetOffset (generatorId);
-        else if (result == 8)
+        else if (result == chooseVoicebankItem)
         {
             voiceTargets = juce::StringArray { generatorId };
 
@@ -2649,7 +2671,7 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
             const auto& description = instruments.getReference (result - firstPluginItem);
             replaceInstrument (generatorId, "plugin", description.name, &description, false);
         }
-    });
+    } };
 }
 
 void GeneratorController::duplicateGenerator (const juce::String& generatorId)

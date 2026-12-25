@@ -53,6 +53,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | `juce::String` の `begin()` / `end()` を `std::all_of` などに渡さない (イテレーターの型情報がなく、libstdc++ では通らない)。範囲 for か `containsOnly` を使う | 手元では**なし** (Mac の libc++ では通る)。CI の `build-linux.yml` |
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
 | 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
+| 行のメニューと追加メニューの項目番号は `GeneratorController.cpp` の `MenuItem` に足す。数字を直に書かない (重なると、選んだものと別の操作が動く) | `carve-sync-tests "[generator-menu]"` (行のメニューだけ。番号の重なりと、選んだ楽器になること) |
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
 | オーディオスレッドのコールバックの先頭に `CARVE_REALTIME_SCOPE` | 今あるのは `CorePlayback::audioDeviceIOCallbackWithContext` だけで、そこには書いてある。新しいコールバックには**なし** (RTSan は nightly だけ) |
 | テストで「何 ms 待ったからタイマーやメッセージが来たはず」としない (遅い CI では来ない) | **なし**。指の待ち時間と長押しは `tests/ManualGestureClock.h` で時計を進め、メッセージは `tests/MessagePump.h`、ほかは起きるまで待つ。`taskpolicy -b` を付けて回すと、遅い機械での失敗が手元で出る |

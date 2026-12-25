@@ -1823,6 +1823,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/StuckNoteTests.cpp
         # What stopped people making their first song.
         tests/FirstSongTests.cpp
+        tests/GeneratorMenuTests.cpp
         src/app/GeneratorController.cpp
         tests/ShortcutsTests.cpp
         # Settings > Editing on its own: a list scrolled by its buttons.
