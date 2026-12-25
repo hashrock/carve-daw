@@ -9,7 +9,6 @@
 
 #include "Fonts.h"
 #include "Palette.h"
-#include "PhoneLayout.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -19,8 +18,8 @@ namespace carve::app
 // under its rows. The app opens on an empty song, and an empty grid with a
 // "+ Generator" button in the corner did not say where to begin.
 //
-//   noGenerators   the first steps, as three short numbered lines, a way
-//                  into the sample songs for anyone who would rather take
+//   noGenerators   the first steps, as three short numbered lines, of which
+//                  the first is the button that does it, a way into the sample songs for anyone who would rather take
 //                  one apart than start from nothing, and the website's
 //                  Quick Start for the longer walk through. Over those, the
 //                  other way a song begins: from a UST and its backing
@@ -28,13 +27,16 @@ namespace carve::app
 //                  line saying how a pattern gets onto the playlist, since
 //                  Song mode plays nothing until one does
 //
-// Quiet on purpose: dim text, no box, the button an ordinary one. It is in
+// Quiet on purpose: dim text, no box, one button that stands out. It is in
 // the way of nothing, takes no clicks but the buttons', and goes as soon as
 // what it describes has happened.
 class PlaylistEmptyHint : public juce::Component
 {
 public:
     enum class State { hidden, noGenerators, noClips };
+
+    // Step 1: the same menu as the playlist's add button, off this one.
+    std::function<void (juce::Rectangle<int>)> onAddGenerator;
 
     // The buttons: the host shows the sample song menu off the first (screen
     // area), and opens the website's Quick Start for the second.
@@ -50,6 +52,13 @@ public:
         for (auto* button : getButtons())
             addChildComponent (*button);
 
+        addButton.setColour (juce::TextButton::buttonColourId, palette::accent());
+        addButton.setColour (juce::TextButton::textColourOffId, palette::onAccent());
+        addButton.onClick = [this]
+        {
+            if (onAddGenerator)
+                onAddGenerator (addButton.getScreenBounds());
+        };
         ustButton.onClick = [this]
         {
             if (onOpenUst)
@@ -100,32 +109,27 @@ public:
         if (state != State::noGenerators)
             return;
 
-        auto area = stepsArea();
+        auto area = blockArea();
 
-        g.setColour (juce::Colour (titleColour));
-        g.setFont (uiFont (fonts::title, juce::Font::bold));
-        g.drawText (TRANS ("Start a song"), area.removeFromTop (titleHeight), juce::Justification::centred);
-        area.removeFromTop (titleGap);
+        if (hasRoomForTitle())
+        {
+            g.setColour (juce::Colour (titleColour));
+            g.setFont (uiFont (fonts::title, juce::Font::bold));
+            g.drawText (TRANS ("Start a song"), area.removeFromTop (titleHeight), juce::Justification::centred);
+            area.removeFromTop (titleGap);
+        }
 
         if (! hasRoomForSteps())
             return;
 
-        // The steps as one block, centred as a whole and left-aligned inside
-        // it, so the numbers line up down its left edge: centred line by
-        // line, three lines of different lengths read as a ragged shape.
         const auto font = uiFont (fonts::normal);
         const auto steps = getSteps();
-        float widest = 0.0f;
+        auto block = stepsColumn (area);
 
-        for (const auto& step : steps)
-            widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidth (font, step));
-
-        const auto blockWidth = juce::jmin (area.getWidth(), badgeSize + badgeGap + (int) std::ceil (widest) + 2);
-        auto block = area.withSizeKeepingCentre (blockWidth, area.getHeight());
-
-        for (int i = 0; i < (int) steps.size(); ++i)
+        // The first one's words are on its button.
+        for (int i = 0; i <= (int) steps.size(); ++i)
         {
-            auto row = block.removeFromTop (lineHeight);
+            auto row = block.removeFromTop (i == 0 ? addHeight : lineHeight);
             const auto badge = row.removeFromLeft (badgeSize).withSizeKeepingCentre (badgeSize, badgeSize).toFloat();
             row.removeFromLeft (badgeGap);
 
@@ -135,17 +139,38 @@ public:
             g.setFont (uiFont (fonts::small, juce::Font::bold));
             g.drawText (juce::String (i + 1), badge, juce::Justification::centred);
 
-            g.setColour (juce::Colour (hintColour));
-            g.setFont (font);
-            g.drawFittedText (steps[(size_t) i], row, juce::Justification::centredLeft, 1, 0.8f);
-            block.removeFromTop (stepGap);
+            if (i > 0)
+            {
+                g.setColour (juce::Colour (hintColour));
+                g.setFont (font);
+                g.drawFittedText (steps[(size_t) i - 1], row, juce::Justification::centredLeft, 1, 0.8f);
+            }
+
+            block.removeFromTop (i == 0 ? rowGap : stepGap);
         }
     }
 
     void resized() override
     {
-        auto area = stepsArea();
-        area.removeFromTop (titleHeight + titleGap + (hasRoomForSteps() ? stepsHeight : 0));
+        auto area = blockArea();
+
+        if (hasRoomForTitle())
+            area.removeFromTop (titleHeight + titleGap);
+
+        const auto steps = stepsColumn (area);
+        const auto addRow = area.removeFromTop (addHeight);
+        area.removeFromTop (rowGap);
+
+        if (hasRoomForSteps())
+        {
+            addButton.setBounds (addRow.withLeft (steps.getX() + badgeSize + badgeGap).withWidth (addWidth()));
+            area.removeFromTop (linesHeight);
+        }
+        else
+        {
+            addButton.setBounds (addRow.withSizeKeepingCentre (addWidth(), addHeight));
+        }
+
         ustButton.setBounds (area.removeFromTop (buttonHeight).withSizeKeepingCentre (widthOf (ustButton), buttonHeight));
         area.removeFromTop (rowGap);
         layOutPair (area, sampleButton, guideButton);
@@ -163,11 +188,28 @@ private:
     static constexpr int buttonGap = 10;
     static constexpr int buttonHeight = forTouch (26, touchTarget::button);
     static constexpr int rowGap = 8;
-    static constexpr int stepsHeight = 3 * (lineHeight + stepGap) + 12;
+    static constexpr int addHeight = forTouch (32, touchTarget::button);
+    static constexpr int linesHeight = 2 * (lineHeight + stepGap) + 12;   // steps 2 and 3
 
-    std::array<juce::TextButton*, 3> getButtons()  { return { &ustButton, &sampleButton, &guideButton }; }
+    std::array<juce::TextButton*, 4> getButtons()  { return { &addButton, &ustButton, &sampleButton, &guideButton }; }
 
     static int widthOf (juce::TextButton& b)  { return juce::jmax (140, b.getBestWidthForHeight (buttonHeight) + 24); }
+
+    int addWidth()  { return addButton.getBestWidthForHeight (addHeight) + 24; }
+
+    // The steps as one block, centred as a whole and left-aligned inside it,
+    // so the numbers line up down its left edge: centred line by line, three
+    // lines of different lengths read as a ragged shape.
+    juce::Rectangle<int> stepsColumn (juce::Rectangle<int> area)
+    {
+        const auto font = uiFont (fonts::normal);
+        auto widest = (float) addWidth();
+
+        for (const auto& step : getSteps())
+            widest = juce::jmax (widest, juce::GlyphArrangement::getStringWidth (font, step));
+
+        return area.withSizeKeepingCentre (juce::jmin (area.getWidth(), badgeSize + badgeGap + (int) std::ceil (widest) + 2), area.getHeight());
+    }
 
     bool isStacked (juce::TextButton& a, juce::TextButton& b) const
     {
@@ -199,39 +241,37 @@ private:
 
     int heightOfButtons()
     {
-        return buttonHeight + rowGap + (isStacked (sampleButton, guideButton) ? 2 * buttonHeight + 6 : buttonHeight);
+        return addHeight + rowGap + buttonHeight + rowGap + (isStacked (sampleButton, guideButton) ? 2 * buttonHeight + 6 : buttonHeight);
     }
 
     // The buttons are what can be acted on here: in a low window it is the
-    // steps that give way.
-    bool hasRoomForSteps()
-    {
-        return titleHeight + titleGap + stepsHeight + heightOfButtons() <= getHeight() - 16;
-    }
+    // lines that give way, and then the title.
+    bool hasRoomForTitle()  { return titleHeight + titleGap + heightOfButtons() <= getHeight() - 16; }
+    bool hasRoomForSteps()  { return titleHeight + titleGap + linesHeight + heightOfButtons() <= getHeight() - 16; }
 
-    std::vector<juce::String> getSteps() const
+    // What follows the button. Its pattern is at bar 1 in Song mode and by
+    // itself in the row in Pattern mode: placed, in either.
+    static std::vector<juce::String> getSteps()
     {
         return {
-            // As the button is labelled: a phone's has no room for the word.
-            PhoneLayout::appliesTo (getWidth()) ? TRANS ("+: add an instrument or a singer")
-                                                : TRANS ("+ Generator: add an instrument or a singer"),
-            isTouchUi ? TRANS ("Double tap its pattern, then tap or drag to draw notes in the Piano Roll")
-                      : TRANS ("Double-click its pattern, then click or drag to draw notes in the Piano Roll"),
+            isTouchUi ? TRANS ("Double tap the pattern it places, and draw notes")
+                      : TRANS ("Double-click the pattern it places, and draw notes in the Piano Roll"),
             isTouchUi ? TRANS ("Play to hear it") : TRANS ("Space to play")
         };
     }
 
-    // The block of steps, centred in what there is, or at the top when that
-    // is too short for it.
-    juce::Rectangle<int> stepsArea()
+    // All of it, centred in what there is, or at the top when that is too
+    // short for it.
+    juce::Rectangle<int> blockArea()
     {
-        const auto blockHeight = titleHeight + titleGap + (hasRoomForSteps() ? stepsHeight : 0) + heightOfButtons();
+        const auto blockHeight = (hasRoomForTitle() ? titleHeight + titleGap : 0) + (hasRoomForSteps() ? linesHeight : 0) + heightOfButtons();
         const auto bounds = getLocalBounds().reduced (16, 8);
         const auto top = bounds.getY() + juce::jmax (0, (bounds.getHeight() - blockHeight) / 2);
         return { bounds.getX(), top, bounds.getWidth(), blockHeight };
     }
 
     State state = State::hidden;
+    juce::TextButton addButton { TRANS ("+ Add an Instrument or a Singer") };
     juce::TextButton ustButton { TRANS ("Start from a UST and a Backing...") };
     juce::TextButton sampleButton { TRANS ("Open a Sample Song...") };
     juce::TextButton guideButton { TRANS ("Quick Start Guide") };

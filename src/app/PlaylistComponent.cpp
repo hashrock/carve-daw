@@ -473,8 +473,9 @@ void PlaylistComponent::setCompact (bool shouldBeCompact)
     zoomOutButton.setVisible (! compact);
     zoomInButton.setVisible (! compact);
 
-    // The plus alone: with its word the button runs out over the first bar.
-    addTrackButton.setButtonText (compact ? juce::String() : TRANS ("Generator"));
+    // A shorter word there: with its own the button runs out over the first
+    // bar, and a plus alone did not say what it was for.
+    addTrackButton.setButtonText (compact ? TRANS ("Add") : TRANS ("Generator"));
     addTrackButton.setTitle (TRANS ("Generator"));
     updateSize();
     layOutToolStrip();
