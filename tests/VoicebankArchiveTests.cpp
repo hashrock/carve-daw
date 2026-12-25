@@ -154,20 +154,22 @@ std::vector<archive::Entry> entriesOf (const ZipBuilder& zip)
 
 } // namespace
 
-TEST_CASE ("a zip's names are Shift_JIS without the UTF-8 flag, and UTF-8 with it", "[voicebank-archive]")
+TEST_CASE ("a zip's names are read as the UTF-8 or Shift_JIS they are, whatever the UTF-8 flag says", "[voicebank-archive]")
 {
     const auto entries = entriesOf (ZipBuilder()
                                         .add (sjisKa + ".wav", "x")
                                         .add (std::string (ka.toRawUTF8()) + ".wav", "x", utf8Flag)
                                         .add (std::string (a.toRawUTF8()) + ".wav", "x")   // UTF-8, flag forgotten
-                                        .add ("plain/oto.ini", "x"));
+                                        .add ("plain/oto.ini", "x")
+                                        .add (sjisKa + ".wav", "x", utf8Flag));            // flagged, and not UTF-8
 
-    REQUIRE (entries.size() == 4);
+    REQUIRE (entries.size() == 5);
     CHECK (entries[0].path == ka + ".wav");
     CHECK (entries[1].path == ka + ".wav");
     CHECK (entries[2].path == a + ".wav");
     CHECK (entries[3].path == "plain/oto.ini");
     CHECK (entries[3].index == 3);
+    CHECK (entries[4].path == ka + ".wav");
     CHECK (entries[0].size == 1);
 }
 
