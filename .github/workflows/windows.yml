@@ -1,10 +1,12 @@
 name: Windows
 
-# The Windows build, as a downloadable artifact. Run by hand from the Actions
-# tab, and on a pushed version tag (and on a PR that changes this file). x64 only: the x64 binary runs
-# on Windows on ARM under emulation.
+# The Windows build, as a downloadable artifact. Every night (nightly.yml), by
+# hand from the Actions tab, and on a pushed version tag (and on a PR that
+# changes this file). x64 only: the x64 binary runs on Windows on ARM under
+# emulation.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     tags: ['v*']
   # A change to this file is tried on its PR: workflow_dispatch only offers a
