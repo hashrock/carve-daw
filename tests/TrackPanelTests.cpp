@@ -198,6 +198,44 @@ TEST_CASE ("The track panel wires its effects, and outlives its track", "[track-
     CHECK (allIn<juce::Slider> (p.panel).empty());
 }
 
+TEST_CASE ("A video track's panel turns the video upright and across", "[track-panel][video-shape]")
+{
+    using Shape = model::Song::VideoShape;
+    Panel p;
+    const auto bass = p.song.addGenerator ("Bass", model::Generator::synthType, nullptr);
+    const auto pictures = p.song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+    pump();
+
+    const auto shapeSwitches = allIn<app::VideoShapeSwitch> (p.panel);
+    REQUIRE (shapeSwitches.size() == 1);
+    auto& shapes = *shapeSwitches.front();
+
+    p.panel.setGenerator (bass.getId());
+    CHECK (! shapes.isVisible());
+    p.panel.setGenerator (pictures.getId());
+    CHECK (shapes.isVisible());
+
+    const auto halves = allIn<juce::Button> (shapes);
+    REQUIRE (halves.size() == 2);
+    auto& hd = *halves[0];
+    auto& shorts = *halves[1];
+    CHECK (shorts.getToggleState());
+    CHECK (! hd.getToggleState());
+
+    if (app::isTouchUi)
+        CHECK (hd.getHeight() >= app::touchTarget::minimum);
+
+    // Pressed, it is the song that is written, in one step.
+    hd.onClick();
+    CHECK (p.song.getVideoShape() == Shape::landscape);
+    CHECK (hd.getToggleState());
+    CHECK (! shorts.getToggleState());
+    hd.onClick();   // on already: no step of its own
+    p.undo.undo();
+    CHECK (p.song.getVideoShape() == Shape::portrait);
+    CHECK (shorts.getToggleState());
+}
+
 TEST_CASE ("The track panel's meter asks as the panel, and drops the peak from before", "[track-panel]")
 {
     Panel p;

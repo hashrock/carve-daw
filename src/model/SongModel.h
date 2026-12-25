@@ -1922,26 +1922,30 @@ public:
     static constexpr const char* linearPanLawName = "linear";
     static constexpr const char* equalPowerPanLawName = "equalPower";
 
-    // Which way up the song's video is: 16:9 across, as every song had
-    // before the choice existed (so a song without the property keeps it),
-    // or 9:16 upright for a phone's short-video feed. The pictures are laid
-    // out in whichever frame it is; the preview and the export both follow.
+    // Which way up the song's video is: 9:16 upright for a phone's
+    // short-video feed, which a song's first video track asks for
+    // (addGenerator), or 16:9 across. The pictures are laid out in whichever
+    // frame it is; the preview and the export both follow.
+    //
+    // A song with a video track and no property is from when 16:9 went
+    // unwritten, and keeps it.
     enum class VideoShape { landscape, portrait };
 
     VideoShape getVideoShape() const
     {
-        return state[ids::videoShape].toString() == portraitVideoShapeName ? VideoShape::portrait : VideoShape::landscape;
+        if (state.hasProperty (ids::videoShape))
+            return state[ids::videoShape].toString() == portraitVideoShapeName ? VideoShape::portrait : VideoShape::landscape;
+
+        return hasVisualGenerator() ? VideoShape::landscape : VideoShape::portrait;
     }
 
     void setVideoShape (VideoShape shape, juce::UndoManager* um)
     {
-        if (shape == VideoShape::portrait)
-            state.setProperty (ids::videoShape, portraitVideoShapeName, um);
-        else
-            state.removeProperty (ids::videoShape, um);
+        state.setProperty (ids::videoShape, shape == VideoShape::portrait ? portraitVideoShapeName : landscapeVideoShapeName, um);
     }
 
     static constexpr const char* portraitVideoShapeName = "portrait";
+    static constexpr const char* landscapeVideoShapeName = "landscape";
 
     // Playback loop range in beats, set from the playlist ruler. An empty
     // range means "loop the whole song", which is what playback did before
@@ -1984,6 +1988,7 @@ public:
     // the generators with a track in the engine and a strip in the mixer.
     // The engine's generator tracks are these, one each, in this order.
     std::vector<Generator> getSoundingGenerators() const;
+    bool hasVisualGenerator() const;
     std::optional<Generator> findGenerator (const juce::String& generatorId) const;
 
     Generator addGenerator (const juce::String& name, const juce::String& type, juce::UndoManager* um);

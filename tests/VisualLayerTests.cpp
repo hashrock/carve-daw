@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "ModelAssertions.h"
 #include "model/VisualSampler.h"
@@ -57,6 +58,7 @@ struct Fixture
 
     Fixture()
     {
+        song.setVideoShape (Song::VideoShape::landscape, nullptr);   // the frame the pictures are made for
         song.getPlaylist().addVisualClip (upper, writePicture (folder, "square", juce::Colours::red, { 540, 260, 200, 200 }),
                                           0.0, 4.0, &um);
         song.getPlaylist().addVisualClip (lower, writePicture (folder, "backdrop", juce::Colours::blue,
@@ -134,7 +136,6 @@ TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "
 {
     Fixture f;
 
-    // Every song before the choice existed is across, and stays so.
     CHECK (f.song.getVideoShape() == Song::VideoShape::landscape);
     CHECK (visual::VisualScene::build (f.song, nullptr).size == visual::VideoSize { 1280, 720 });
 
@@ -157,7 +158,7 @@ TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "
     CHECK (image.getPixelAt (360, 100).getBrightness() < 0.05f);
     CHECK (image.getPixelAt (360, 1180).getBrightness() < 0.05f);
 
-    // Saved with the song, and back across without a trace when undone.
+    // Saved with the song, and back across when undone.
     const auto reloaded = Song::fromXml (f.song.toXmlString());
     REQUIRE (reloaded);
     CHECK (carve::test::describeModelProblems (*reloaded).toStdString() == "");
@@ -165,7 +166,54 @@ TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "
 
     f.um.undo();
     CHECK (f.song.getVideoShape() == Song::VideoShape::landscape);
-    CHECK (! f.song.state.hasProperty (ids::videoShape));
+}
+
+TEST_CASE ("A song's first video track makes its video upright, and an older song keeps its own", "[visual][undo]")
+{
+    using Shape = Song::VideoShape;
+    const auto type = GENERATE (Generator::visualSamplerType, Generator::visualPianoRollType,
+                                Generator::visualSpectrumType, Generator::visualTextType);
+    const auto reload = [] (const Song& song)
+    {
+        auto again = Song::fromXml (song.toXmlString());
+        REQUIRE (again);
+        CHECK (carve::test::describeModelProblems (*again).toStdString() == "");
+        return *again;
+    };
+
+    Song song = Song::create ("New");
+    juce::UndoManager um;
+    song.addGenerator ("Bass", Generator::synthType, &um);
+    CHECK (! song.state.hasProperty (ids::videoShape));
+
+    // Upright, and written down with the track: one undo takes both.
+    um.beginNewTransaction();
+    song.addGenerator ("Video", type, &um);
+    CHECK (song.getVideoShape() == Shape::portrait);
+    CHECK (reload (song).getVideoShape() == Shape::portrait);
+    um.undo();
+    CHECK (! song.hasVisualGenerator());
+    CHECK (! song.state.hasProperty (ids::videoShape));
+    um.redo();
+    CHECK (song.getVideoShape() == Shape::portrait);
+
+    // Turned across it stays across, saved, and with another track.
+    um.beginNewTransaction();
+    song.setVideoShape (Shape::landscape, &um);
+    song.addGenerator ("More", Generator::visualSamplerType, &um);
+    CHECK (reload (song).getVideoShape() == Shape::landscape);
+    um.undo();
+    CHECK (song.getVideoShape() == Shape::portrait);
+
+    // From before 16:9 was written down: a video track, and nothing said.
+    song.state.removeProperty (ids::videoShape, nullptr);
+    auto old = reload (song);
+    CHECK (old.getVideoShape() == Shape::landscape);
+    CHECK (visual::VisualScene::build (old, nullptr).size == visual::VideoSize { 1280, 720 });
+    CHECK (! old.state.hasProperty (ids::videoShape));   // opening it changes nothing
+    old.addGenerator ("More", type, nullptr);
+    CHECK (old.getVideoShape() == Shape::landscape);
+    CHECK (reload (old).getVideoShape() == Shape::landscape);
 }
 
 //==============================================================================

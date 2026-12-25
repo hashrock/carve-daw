@@ -92,8 +92,7 @@ namespace
             if (options.backdropOnTop)
                 song.moveGenerator (back, 0, nullptr);
 
-            if (options.portrait)
-                song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+            song.setVideoShape (options.portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
 
             scene = visual::VisualScene::build (song, nullptr);
             view.getScene = [this]() -> const visual::VisualScene& { return scene; };
@@ -110,6 +109,34 @@ namespace
         app::VideoView view;
     };
 
+    // The Video window's content: the switch over the picture.
+    class PanelHarness : public juce::Component
+    {
+    public:
+        explicit PanelHarness (bool portrait)
+        {
+            auto back = song.addGenerator ("Backdrop", model::Generator::visualSamplerType, nullptr);
+            const auto shape = portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape;
+            song.getPlaylist().addVisualClip (back, backdrop (visual::getVideoSize (shape)), 0.0, 4.0, nullptr);
+            song.setVideoShape (shape, nullptr);
+            scene = visual::VisualScene::build (song, nullptr);
+
+            panel = std::make_unique<app::VideoPanel> (scene.size);
+            panel->getView().getScene = [this]() -> const visual::VisualScene& { return scene; };
+            panel->getView().getPositionSeconds = [] { return 0.5; };
+            addAndMakeVisible (*panel);
+            const auto size = panel->getSizeFor (640);
+            setSize (size.x, size.y);
+        }
+
+        void resized() override  { panel->setBounds (getLocalBounds()); }
+
+    private:
+        model::Song song = model::Song::create ("Video");
+        visual::VisualScene scene;
+        std::unique_ptr<app::VideoPanel> panel;
+    };
+
     // Every effect across a beat and into the next: a row each, a column a
     // sixteenth, from a clip that starts part way into the beat before.
     class EffectSheet : public juce::Component
@@ -120,6 +147,7 @@ namespace
             auto titles = song.addGenerator ("Titles", model::Generator::visualSamplerType, nullptr);
             clip = song.getPlaylist().addVisualClip (titles, backdrop(), 0.7, 8.0, nullptr).state;
             clip.setProperty (model::ids::amount, amount, nullptr);
+            song.setVideoShape (model::Song::VideoShape::landscape, nullptr);
 
             if (withTempoChange)
                 song.addTempoChange (1.5, 63.0, nullptr);
@@ -185,8 +213,7 @@ namespace
                                                                                                                 : model::Song::VideoShape::landscape)),
                                                            0.0, 8.0, nullptr);
 
-            if (o.portrait)
-                demo.song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+            demo.song.setVideoShape (o.portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
 
             if (o.what == What::singer || o.what == What::shortVideo)
                 demo.addOverlay (Type::visualPianoRollType).setSourceId (demo.singer.getId(), nullptr);
@@ -260,6 +287,12 @@ namespace
     {
         return [options] { return std::make_unique<VideoHarness> (options); };
     }
+}
+
+CARVE_STORY ("Video", "VideoPanel")
+{
+    story.add ("Shorts", [] { return std::make_unique<PanelHarness> (true); });
+    story.add ("HD", [] { return std::make_unique<PanelHarness> (false); });
 }
 
 CARVE_STORY ("Video", "VideoView")
