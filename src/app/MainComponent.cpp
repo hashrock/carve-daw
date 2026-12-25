@@ -13,10 +13,12 @@
 #include <utility>
 
 #include "Shortcuts.h"
+#include "AppFiles.h"
 #include "AppSettings.h"
 #include "AppSetup.h"
 #include "base/PerfProbe.h"
 #include "MenuRise.h"
+#include "MessageBoxes.h"
 #include "ReducedMotion.h"
 #include "SampleSongMenu.h"
 #include "sync/ModelInstances.h"
@@ -38,7 +40,7 @@ namespace
         explicit CoreTransport (sync::CorePlayback& p) : playback (p) {}
 
         bool isPlaying() const override              { return playback.isPlaying(); }
-        void play() override                         { playback.play(); }
+        void play() override                         { playback.playCountedIn (countInBars); }
         void stop() override                         { playback.stop(); }
         double getPositionBeat() override            { return playback.getPositionBeat(); }
         void setPositionBeat (double beat) override  { playback.setPositionBeat (beat); }
@@ -59,6 +61,8 @@ namespace
         {
             playback.playLive (generatorId, pitch, velocity);
         }
+
+        int countInBars = 0;   // before the next play()
 
     private:
         sync::CorePlayback& playback;
@@ -98,11 +102,17 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         transportBar->setRecording (isRecording);
         playlist.setRecording (isRecording);
     };
+    transportBar->onRecordAudio = [this]
+    {
+        if (audioRecording->isActive())
+            audioRecording->finish();
+        else
+            audioRecording->start (selectedGeneratorId);
+    };
     transportBar->onRecordToggled = [this] (bool shouldRecord)
     {
         midiInput->setRecording (shouldRecord);
     };
-    transportBar->setRecordAvailable (midiInput->hasMidiInput());
     transportBar->onCapture = [this] { capturePlayed(); };
 
     soundLibrary = std::make_unique<SoundLibrary>();
@@ -441,6 +451,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     // chose it ("corePlayback" in the settings) is gone; a stored value is
     // ignored.
     startCorePlayback();
+    makeAudioRecording();
     wireEffectWindows();
 
     // An empty song, not the demo: the app opens on the user's next piece,
@@ -464,6 +475,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
 MainComponent::~MainComponent()
 {
+    audioRecording.reset();
     portraits->removeListener (this);
     AppSettings::get().removeChangeListener (this);
     song.state.removeListener (this);
@@ -478,6 +490,8 @@ MainComponent::~MainComponent()
 
 void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 {
+    if (audioRecording != nullptr)
+        audioRecording->finish();
     transportBar->getTransport().stop();
 
     // Nothing of the old song plays on into this one, not even an instrument
@@ -527,6 +541,8 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // Before the sync: a recording still running would otherwise write its
     // last note into a pattern that has just been replaced.
     midiInput->setSong (song);
+    if (audioRecording != nullptr)
+        audioRecording->setSong (song);
 
     // The old sync first: it lets go of what it kept for the old song's
     // plugins (plugins::LiveShared) before the new one keeps its own, which
@@ -603,6 +619,92 @@ void MainComponent::coreSongChanged()
     });
 }
 
+void MainComponent::makeAudioRecording()
+{
+    if constexpr (! AudioInput::available)
+        return;
+
+    auto& settings = AppSettings::get();
+    audioInput = std::make_unique<AudioInput> (devices.getDeviceManager(), settings, audioRecorder);
+
+    AudioRecording::Host host;
+    host.isPlaying = [this] { return transportBar->getTransport().isPlaying(); };
+    host.getPositionBeat = [this] { return transportBar->getTransport().getPositionBeat(); };
+    host.play = [this] (int bars)
+    {
+        auto* transport = static_cast<CoreTransport*> (coreTransport.get());
+        if (transport == nullptr)
+            return;
+        transport->countInBars = bars;
+        transportBar->togglePlay();
+        transport->countInBars = 0;
+    };
+    host.setMetronome = [this] (bool on)
+    {
+        if (corePlayback != nullptr)
+            corePlayback->setMetronome (on);
+    };
+    host.stop = [this] { transportBar->getTransport().stop(); };
+    host.setStraightOn = [this] (bool on) { transportBar->setStraightOn (on); };
+    host.tell = [] (const juce::String& title, const juce::String& message)
+    {
+        showMessage (juce::MessageBoxIconType::InfoIcon, title, message);
+    };
+    host.newFile = [] (const juce::String& trackName)
+    {
+        return appfiles::freshChild (appfiles::recordings(),
+                                     trackName + juce::Time::getCurrentTime().formatted (" %Y-%m-%d %H.%M.%S"), ".wav");
+    };
+    audioRecording = std::make_unique<AudioRecording> (*audioInput, audioRecorder, settings, undoManager, song, std::move (host));
+    audioRecording->onChanged = [this] { audioRecordingChanged(); };
+
+    trackPanel.setRecordSource ({
+        [this] { return audioInput->getDeviceNames(); },
+        [this] { return audioInput->isOpen() ? audioInput->describe() : juce::String(); },
+        [this] { return audioInput->getDeviceName(); },
+        [this] (const juce::String& name) { audioInput->setDeviceName (name); },
+        [this] { return audioRecording->getChannels(); },
+        [this] (int channels) { audioRecording->setChannels (channels); },
+        [this] { return audioRecording->getOffsetMs(); },
+        [this] (double ms) { audioRecording->setOffsetMs (ms); },
+        [this] { return audioRecording->isCountedIn(); },
+        [this] (bool on) { audioRecording->setCountedIn (on); },
+        [this] { return audioRecording->hasMetronome(); },
+        [this] (bool on) { audioRecording->setMetronome (on); },
+        [this] { return audioRecording->isListening(); },
+        [this] (bool on) { audioRecording->setListening (on); },
+        [this] { return audioRecording->isInputOpen(); },
+        [this] (int channel) { return audioRecorder.takePeak (channel); } });
+
+    // A take the last run did not get to put in its song: it is a file like
+    // any other, once the user knows of it.
+    if (const auto left = AudioRecording::takeLeftBehind (settings))
+        juce::MessageManager::callAsync ([file = *left]
+        {
+            showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("A recording was cut short"),
+                         TRANS ("Carve DAW closed while recording. What was recorded until then is kept here; import it onto an audio track to use it:")
+                             + "\n\n" + appfiles::describe (file));
+        });
+}
+
+void MainComponent::audioRecordingChanged()
+{
+    transportBar->setRecording (audioRecording->isActive() || midiInput->isRecording());
+    playlist.setTake ({ audioRecording->getTrackId(), audioRecording->getStartBeat() });
+    trackPanel.recordSourceChanged();
+    updateRecordButton();
+}
+
+void MainComponent::updateRecordButton()
+{
+    using Records = TransportBar::Records;
+    const auto selected = song.findGenerator (selectedGeneratorId);
+    // What is being recorded is what the button ends, whatever is selected.
+    const bool audio = audioRecording != nullptr
+                         && (audioRecording->isActive() || (! midiInput->isRecording() && selected && selected->isAudio()));
+    transportBar->setRecords (audio ? Records::audio : midiInput->hasMidiInput() ? Records::midi : Records::nothing);
+}
+
 bool MainComponent::startCorePlayback()
 {
     juce::String error;
@@ -615,6 +717,7 @@ bool MainComponent::startCorePlayback()
         return false;
     }
 
+    corePlayback->setTap (&audioRecorder);
     corePlayback->onLoaded = [this] { corePlaybackLoaded(); };
     coreTransport = std::make_unique<CoreTransport> (*corePlayback);
     transportBar->getTransport().use (coreTransport.get());
@@ -848,6 +951,10 @@ void MainComponent::redo()
 
 void MainComponent::undoOrRedo (bool isUndo)
 {
+    // A take still running is the last thing done: an undo takes that.
+    if (audioRecording != nullptr)
+        audioRecording->finish();
+
     // An undo or redo that changes a generator's instrument has the sync
     // build another one, from what the song keeps for it. Carve's plugins keep
     // every setting in the song already (#153; spec/document.qnt, knobsKept);
@@ -1319,7 +1426,9 @@ void MainComponent::timerCallback()
 
     // A keyboard plugged in while the app is running: the device list is
     // watched, but the button that greys itself out on it is here.
-    transportBar->setRecordAvailable (midiInput->hasMidiInput());
+    updateRecordButton();
+    if (audioRecording != nullptr && audioRecording->isListening() && ! trackPanel.isShowingRecordPanel())
+        audioRecording->setListening (false);
     transportBar->setCaptureAvailable (midiInput->canCapture());
     updateEmptyHint();
 

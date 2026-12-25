@@ -686,7 +686,7 @@ juce::Range<double> TransportBar::wantedLoopRange() const
 void TransportBar::syncLoopRange (bool wrapPlayhead)
 {
     // Pattern mode always loops; Song mode as the LOOP box says.
-    const bool shouldLoop = songLoopChecked || isPatternMode();
+    const bool shouldLoop = ! straightOn && (songLoopChecked || isPatternMode());
 
     if (transport.isLooping() != shouldLoop)
         transport.setLooping (shouldLoop);
@@ -775,6 +775,13 @@ void TransportBar::toggleRecord()
     if (! recordButton.isEnabled())
         return;
 
+    if (records == Records::audio)
+    {
+        if (onRecordAudio != nullptr)
+            onRecordAudio();
+        return;
+    }
+
     const bool wanted = ! recording;
 
     // Recording needs the transport moving, so pressing record starts it --
@@ -790,19 +797,31 @@ void TransportBar::setRecording (bool isRecording)
 {
     recording = isRecording;
     recordButton.setToggleState (recording, juce::dontSendNotification);
+    showWhatFits();
 }
 
-void TransportBar::setRecordAvailable (bool available)
+void TransportBar::setRecords (Records what)
 {
-    if (recordButton.isEnabled() == available && ! recordButton.getTooltip().isEmpty())
+    if (std::exchange (records, what) == what && ! recordButton.getTooltip().isEmpty())
         return;
 
-    recordButton.setEnabled (available);
+    recordButton.setEnabled (what != Records::nothing);
 
     // A disabled button's tooltip still shows: the one place to say why it
     // is grey and what would light it.
-    recordButton.setTooltip (keynames::forPlatform (available ? TRANS ("Record MIDI into the playing pattern (<record>)")
-                                                              : TRANS ("Connect a MIDI keyboard, or play the computer keyboard (<typingKeyboard>), to record")));
+    recordButton.setTooltip (keynames::forPlatform (what == Records::midi    ? TRANS ("Record MIDI into the playing pattern (<record>)")
+                                                    : what == Records::audio ? TRANS ("Record the microphone, or what is plugged in, onto this track (<record>)")
+                                                                             : TRANS ("Connect a MIDI keyboard, or play the computer keyboard (<typingKeyboard>), to record")));
+    showWhatFits();
+}
+
+void TransportBar::setStraightOn (bool on)
+{
+    if (std::exchange (straightOn, on) == on)
+        return;
+    if (on && isPatternMode())
+        setPatternMode (false);
+    syncLoopRange (false);
 }
 
 void TransportBar::setMasteringMode (bool on)
@@ -992,9 +1011,10 @@ void TransportBar::showWhatFits()
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &browserButton, &mixerButton, &keyboardButton, &masterKnob, &masterMeter, &saveButton,
-             &stopButton, &recordButton, &captureButton, &forwardButton, &followButton,
+             &stopButton, &captureButton, &forwardButton, &followButton,
              &bpmDisplay, &loopStartDisplay, &loopLengthDisplay })
         c->setVisible (! phone);
+    recordButton.setVisible (! phone || recording || records == Records::audio);
 }
 
 void TransportBar::layOutForPhone()
@@ -1037,6 +1057,8 @@ void TransportBar::layOutStripForPhone()
     const auto middle = area.withSizeKeepingCentre (playWidth, touchTarget::minimum);
     playButton.setBounds (middle);
     rewindButton.setBounds (middle.withWidth (touchTarget::minimum).withRightX (middle.getX()));
+
+    recordButton.setBounds (middle.withWidth (touchTarget::minimum).withX (middle.getRight()));
 
     auto left = area.withRight (rewindButton.getX());
     strip.captions.emplace_back (left.removeFromLeft (captionWidth), TRANS ("BAR"));

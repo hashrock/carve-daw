@@ -72,6 +72,10 @@
 // unit s and released at unit e. Positions past the song's end (END) play
 // nothing more. The player has no latency here, so a stop stops where it is.
 //
+// The count-in (Command::PlayAfter) is not here: until it is over the player
+// is a stopped one, and its start is a Play that came late. A stop before
+// then takes it back (player.rs, count_in_tests).
+//
 // Constants select the old code each of the bugs lived in (QCAP is the
 // queue's size: small so that it fills, or as good as endless for the traces
 // replayed through the app's own CorePlayback, transportApp):

@@ -129,6 +129,23 @@ pub extern "C" fn carve_engine_set_playing(e: *mut CarveEngine, playing: c_int) 
         .map_or(-1, |_| 0)
 }
 
+/// Plays once `seconds` have gone by, to the sample: a count-in. Nothing if
+/// it plays already; a stop before then takes it back. UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_play_after(e: *mut CarveEngine, seconds: f64) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let samples = (seconds.max(0.0) * e.rate).round() as usize;
+    guard(|| e.session.controller().play_after(samples), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
+}
+
+/// Samples of a count-in still to go after the last `carve_engine_process`,
+/// 0 for none. The audio thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_audio_counting(a: *const CarveEngineAudio) -> i64 {
+    let Some(a) = (unsafe { a.as_ref() }) else { return 0 };
+    a.player.counting() as i64
+}
+
 /// Moves playback to `seconds` into the song, releasing what sounds. UI
 /// thread. 0 on success.
 #[unsafe(no_mangle)]

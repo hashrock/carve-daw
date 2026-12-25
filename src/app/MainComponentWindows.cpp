@@ -492,7 +492,7 @@ void MainComponent::setScreenKeyboardShown (bool shown)
     screenKeyboard->setVisible (shown);
     midiInput->setScreenKeyboardShown (shown);
     transportBar->setKeyboardShown (shown);
-    transportBar->setRecordAvailable (midiInput->hasMidiInput());
+    updateRecordButton();
     resized();
 }
 

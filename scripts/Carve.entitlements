@@ -7,10 +7,12 @@
     about a plugin host. Third-party AU/VST3 bundles are signed by their own
     teams, and with library validation on, the loader refuses every one of
     them; this is the entitlement that lets a host load code it did not sign.
-    Nothing else is opened up: the app never records, so no audio-input
-    entitlement, and no JIT or unsigned executable memory is used.
+    Audio input is for recording onto an audio track, which asks the user
+    first. Nothing else is opened up: no JIT or unsigned executable memory.
     -->
     <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
     <true/>
 </dict>
 </plist>

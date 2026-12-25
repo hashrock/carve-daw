@@ -27,8 +27,11 @@ public:
     {
         std::function<bool()> isPlaying;
         std::function<double()> getPositionBeat;
-        // Runs the song from where it is; not a promise that it does.
-        std::function<void()> play;
+        // Runs the song from where it is, `bars` of clicks counted in first;
+        // not a promise that it does.
+        std::function<void (int bars)> play;
+        // A click on the beats, from now on or no more.
+        std::function<void (bool)> setMetronome;
         std::function<void()> stop;
         // While true the song runs straight on past its loop, in Song mode.
         std::function<void (bool)> setStraightOn;
@@ -41,6 +44,8 @@ public:
 
     static constexpr double longestSeconds = 600.0;   // a clip is played from memory
     static constexpr const char* channelsKey = "recordChannels";
+    static constexpr const char* countInKey = "recordCountIn";
+    static constexpr const char* metronomeKey = "recordMetronome";
     static constexpr const char* offsetKey = "recordOffsetMs";
     // The file of the take running now: one found here at launch is a take
     // the app never got to put in its song.
@@ -70,6 +75,10 @@ public:
 
     int getChannels() const;
     void setChannels (int);
+    bool isCountedIn() const             { return settings.getBoolValue (countInKey, true); }
+    void setCountedIn (bool on)          { settings.setValue (countInKey, on); }
+    bool hasMetronome() const            { return settings.getBoolValue (metronomeKey, true); }
+    void setMetronome (bool on);
     // Moves every take from now on, in ms: later is more.
     double getOffsetMs() const;
     void setOffsetMs (double);
@@ -106,6 +115,12 @@ private:
     double startBeat = 0.0;
     bool listening = false;
     int turn = 0;   // which start() an answer that comes later belongs to
+    // How far the song has run since: not at all while it is counted in. Sent
+    // elsewhere (by more than the time gone by), it has not run.
+    enum class Ran { no, yes, sentElsewhere };
+    Ran ran = Ran::no;
+    double startMs = 0.0;
+    Ran lookAtSong();
     // Where the song was at the last tick, by its own clock and the wall's.
     double lastSeconds = 0.0, lastMs = 0.0;
 

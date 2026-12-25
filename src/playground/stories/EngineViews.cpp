@@ -522,7 +522,7 @@ namespace
                 bar->setPeakSource (peaksOf (o.levelDb, o.levelDb - 3.0f));
             bar->getTransport().use (&engine);
             bar->setDocumentState (o.document, o.unsaved);
-            bar->setRecordAvailable (o.recordAvailable);
+            bar->setRecords (o.recordAvailable ? app::TransportBar::Records::midi : app::TransportBar::Records::nothing);
             bar->setRecording (o.recording);
             bar->setCaptureAvailable (o.capture);
             bar->setBrowserShown (o.browserShown);

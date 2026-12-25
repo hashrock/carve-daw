@@ -636,25 +636,26 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
 
 見た目は `cmake -B build-touch -DCARVE_FORCE_TOUCH_UI=ON` の Playground の Song/Phone で確かめる。
 
-### オーディオ入力を開かない理由 (MIDI 入力は開く)
+### オーディオ入力の開きかた
 
-MIDI 録音はするが、オーディオは録音しない。`src/app/AudioDevices.cpp` はオーディオ入力を
-開かないままにしてある (入力チャンネル 0)。設定画面の
-オーディオ選択も入力チャンネル 0 で作ってあるので、ここからも開かない。MIDI 入力は
-別のドライバなのでこの話とは無関係で、`MidiInputController` が初めて見た物理 MIDI
-入力を 1 度だけ有効にし、以後は設定画面のチェックに従う。
+オーディオ入力は、録音するときと、詳細の **Level** を点けている間だけ開く (`src/app/AudioInput.cpp`)。
+`src/app/AudioDevices.cpp` の出力の機器は、入力チャンネル 0 のまま。設定画面のオーディオ選択も同じ。
+Windows と Linux では、まだ録音できない (`AudioInput::available`)。
 
-オーディオ入力を開かないのは、JUCE 8.0.6 の CoreAudio バックエンドにある (8.0.17 でも同じ書き方のまま)
-境界外書き込みを避けるためでもある:
+- **Mac**: 入力は、出力とは別の `juce::AudioDeviceManager` で開く。1 つのマネージャーで別々の機器を
+  入出力にすると、JUCE は `AudioIODeviceCombiner` を作る。これは使わない。要求したブロックサイズで
+  確保したバッファに、機器の実際のサイズで書き込む (8.0.17 で確認)。2 つの機器の時計のずれも直さないので、
+  再生まで途切れる。
+- **iPhone / iPad**: セッションは 1 つなので、出力の機器を入力つきで開き直す。切り替えの間は音が
+  途切れるため、曲が止まっているときだけ行う。Bluetooth のマイク (HFP) は、JUCE のパッチで使わせない
+  (`patches/juce-ios-no-bluetooth-microphone.patch`。使うと再生も通話の音質になる)。
 
-`CoreAudioInternal::reopen()` はデインターリーブ用 temp バッファをデバイスの
-実ブロックサイズで確保した後、`bufferSize` を要求値に上書きするが再確保しない。
-要求サイズを受け付けないデバイス (例: Bluetooth ヘッドセットの 16kHz/320 フレーム
-入力に 512 を要求) があると、コールバックがバッファを溢れてヒープを壊す。
-既定の入出力が別デバイスだと JUCE が AudioIODeviceCombiner を作るため踏みやすい。
-
-オーディオ入力を開くように変える場合は、`getAvailableBufferSizes()` から要求サイズを
-選ぶか、JUCE 側にパッチを当てること。
+録った音の位置は `src/sync/AudioRecorder` が決める。Mac では、入力と出力のコールバックの時刻
+(`hostTimeNs`) を突き合わせ、機器の device latency と stream latency だけを引く
+(JUCE の `getInputLatencyInSamples` はバッファと safety offset も足すので、時刻と一緒には使えない)。
+iPhone / iPad では、同じブロックで出入りするので、往復の遅れをまとめて引く。
+どちらも、エフェクトの遅れは `carve_engine_audio_heard` が計算に入れている。
+録音の進み方は `src/app/AudioRecording`、そのモデルは `spec/recording.qnt`。
 
 ## ジェネレーターの型を足す
 

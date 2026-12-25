@@ -157,7 +157,8 @@ set(CARVE_JUCE_PATCHES
     juce-xml-processing-instruction-in-text.patch
     juce-number-parsing-overflow.patch
     juce-xml-hex-entity-at-end.patch
-    juce-popup-menu-for-touch.patch)
+    juce-popup-menu-for-touch.patch
+    juce-ios-no-bluetooth-microphone.patch)
 
 # The checkout (~300MB) is kept outside any one build directory, in a
 # directory every checkout of this repository shares: a new worktree or
@@ -989,7 +990,8 @@ set_source_files_properties(src/kernels/sfz/SfzKernel.cpp src/plugins/SoundFontK
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
 # The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
 target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp
-    src/sync/ClipCache.h src/sync/ClipCache.cpp src/sync/AudioRecorder.h src/sync/AudioRecorder.cpp)
+    src/sync/ClipCache.h src/sync/ClipCache.cpp src/sync/AudioRecorder.h src/sync/AudioRecorder.cpp
+    src/sync/Click.h src/sync/Click.cpp)
 target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so
 # the headers' own warnings stay out of a build with JUCE's flags on.
@@ -1166,6 +1168,7 @@ set(CARVE_DOCUMENT_EXTENSIONS "")
 if(APPLE AND NOT CARVE_IOS)
     set(CARVE_DOCUMENT_EXTENSIONS carve)
 endif()
+set(CARVE_MICROPHONE_TEXT "Records your voice or instrument onto an audio track of your song.")
 juce_add_gui_app(carve
     PRODUCT_NAME "Carve DAW"
     BUNDLE_ID    "com.hashrock.carve"
@@ -1177,10 +1180,10 @@ juce_add_gui_app(carve
     BUILD_VERSION "${CARVE_BUILD_NUMBER}"
     PLIST_TO_MERGE "${CARVE_PLIST_TO_MERGE}"
     DOCUMENT_EXTENSIONS ${CARVE_DOCUMENT_EXTENSIONS}
-    # Never: the app opens no audio input on either system (see
-    # src/app/AudioDevices.cpp), and an Info.plist that says why it wants the microphone
-    # is a claim that it does -- one App Review holds an app to.
-    MICROPHONE_PERMISSION_ENABLED FALSE
+    # Asked for when a recording is started, and not before (AudioRecording).
+    # In Japanese: assets/ja.lproj/InfoPlist.strings.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "${CARVE_MICROPHONE_TEXT}"
     # iOS only. An iPad any way up, an iPhone upright, and the app's Documents
     # folder shows in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
@@ -1218,6 +1221,7 @@ target_sources(carve PRIVATE
     src/app/AudioInput.h
     src/app/AudioInput.cpp
     src/app/AudioRecording.h
+    src/app/RecordPanel.h
     src/app/AudioRecording.cpp
     src/app/ClipPropertiesPanel.h
     src/app/ClipPropertiesPanel.cpp
@@ -1285,6 +1289,7 @@ target_sources(carve PRIVATE
     src/app/TrackLabel.h
     src/app/TrackPanel.h
     src/app/TrackPanel.cpp
+    src/app/RecordPanel.cpp
     src/app/DetailsPane.h
     src/app/DetailsPane.cpp
     src/app/SongPanes.h
@@ -1543,6 +1548,13 @@ if(APPLE)
                 "${CMAKE_CURRENT_SOURCE_DIR}/assets/PrivacyInfo.xcprivacy"
                 "${CARVE_RESOURCE_DIR}/PrivacyInfo.xcprivacy"
         COMMENT "Copying the privacy manifest into the app")
+    # Why the app asks for what it asks for, in Japanese.
+    add_custom_command(TARGET carve POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CARVE_RESOURCE_DIR}/ja.lproj"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/assets/ja.lproj/InfoPlist.strings"
+                "${CARVE_RESOURCE_DIR}/ja.lproj/InfoPlist.strings"
+        COMMENT "Copying the Japanese permission texts into the app")
 endif()
 
 # --- Headless renderer CLI ---
@@ -1912,6 +1924,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The plain one on macOS too: a test is in no sandbox.
         src/app/SandboxAccess.cpp
         src/app/TrackPanel.cpp
+    src/app/RecordPanel.cpp
         src/app/DetailsPane.cpp
         src/app/SongPanes.cpp
         src/app/ChannelStrip.cpp
@@ -2040,6 +2053,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         # The track panel, with a stand-in for the effects' table, which
         # brings every effect's plugin with it (StandInEffectTypes.cpp).
         src/app/TrackPanel.cpp
+    src/app/RecordPanel.cpp
         src/app/DetailsPane.cpp
         src/app/PhoneLayout.cpp
         src/app/PatternPicker.cpp

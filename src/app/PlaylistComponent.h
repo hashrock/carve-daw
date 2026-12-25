@@ -241,6 +241,23 @@ public:
             repaint();
     }
 
+    // While audio is recorded, a dot on the track's row and a red clip from
+    // the beat the take began at to the playhead. No track: no take.
+    struct Take
+    {
+        juce::String generatorId;
+        std::optional<double> startBeat;   // none until the song runs
+        bool operator== (const Take&) const = default;
+    };
+    void setTake (const Take& next)
+    {
+        if (take != next)
+        {
+            take = next;
+            repaint();
+        }
+    }
+
     // After setPlayheadBeats, once a tick: scrolls to keep the playhead on
     // screen while `active` (playing, with following on).
     void followPlayhead (bool active);
@@ -702,6 +719,7 @@ private:
 
     RowMeters rowMeters;
     bool recording = false;
+    Take take;
 
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.

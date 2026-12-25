@@ -760,6 +760,10 @@ bool MainComponent::writeSongTo (const juce::File& file)
 
 void MainComponent::confirmDiscardChanges (std::function<void (bool)> onResolved)
 {
+    // What is being recorded is part of what would be lost.
+    if (audioRecording != nullptr)
+        audioRecording->finish();
+
     // Asked now, not as of the last tick: a knob may have moved since.
     refreshUnsavedChanges();
 

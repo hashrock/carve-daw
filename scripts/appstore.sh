@@ -169,9 +169,12 @@ check_app()
         [[ -n $(plist "$info" "$key") ]] || die "Info.plist has no $key"
     done
 
-    # Nothing in it claims a microphone, a camera or anything else the app
-    # does not use. An NS...UsageDescription is a claim that it does.
-    ! grep -q "UsageDescription" "$info" || die "Info.plist carries a usage description: $(grep UsageDescription "$info")"
+    # It says why it wants the microphone, in both languages, and claims no
+    # camera or anything else the app does not use. An NS...UsageDescription
+    # is a claim that it does.
+    [[ -n $(plist "$info" NSMicrophoneUsageDescription) ]] || die "Info.plist does not say what the microphone is for"
+    [[ -n $(plist "$res/ja.lproj/InfoPlist.strings" NSMicrophoneUsageDescription) ]] || die "the microphone's reason is not there in Japanese"
+    ! grep "UsageDescription" "$info" | grep -qv NSMicrophoneUsageDescription || die "Info.plist carries another usage description: $(grep UsageDescription "$info")"
     plutil -lint "$info" > /dev/null || die "Info.plist does not parse"
 
     # The privacy manifest, the notices About shows, and the factory kit.
@@ -196,13 +199,13 @@ check_app()
 
     # The signature, and the entitlements: the sandbox, the files the user
     # picks, bookmarks to them, outgoing connections for the Sound Library,
-    # and nothing else. No incoming network, no audio input, no exception to
-    # library validation.
+    # audio input for recording, and nothing else. No incoming network, no
+    # exception to library validation.
     codesign --verify --deep --strict "$app" || die "the signature does not verify"
     entitlements_of "$app" "$ent"
     [[ $(plist "$ent" com.apple.security.app-sandbox) == true ]] || die "the App Sandbox is not on"
 
-    local wanted="com.apple.security.app-sandbox com.apple.security.files.user-selected.read-write com.apple.security.files.bookmarks.app-scope com.apple.security.network.client"
+    local wanted="com.apple.security.app-sandbox com.apple.security.files.user-selected.read-write com.apple.security.files.bookmarks.app-scope com.apple.security.network.client com.apple.security.device.audio-input"
     local signing="com.apple.application-identifier com.apple.developer.team-identifier"
 
     for key in $(plutil -convert json -o - "$ent" | /usr/bin/python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)))'); do

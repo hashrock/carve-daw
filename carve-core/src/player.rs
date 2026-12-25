@@ -1419,6 +1419,8 @@ fn push_event(t: &mut TrackState, e: TimedEvent) {
 //==============================================================================
 enum Command {
     Play,
+    /// Plays once this many samples have gone by.
+    PlayAfter(usize),
     Stop,
     Seek(u64),
     SetLoop(Option<(u64, u64)>),
@@ -1485,6 +1487,8 @@ pub struct Player {
     garbage: rtrb::Producer<Box<Arrangement>>,
     status: Arc<Status>,
     playing: bool,
+    /// Samples until a count-in is over and the song starts; 0 for none.
+    counting: usize,
     position: u64,
     looping: Option<(u64, u64)>,
     max_block: usize,
@@ -1545,6 +1549,7 @@ pub(crate) fn with_capacity(max_block: usize, capacity: usize) -> (Controller, P
         garbage: gp,
         status: status.clone(),
         playing: false,
+        counting: 0,
         position: 0,
         looping: None,
         max_block,
@@ -1606,6 +1611,11 @@ impl Controller {
     pub fn play(&mut self) -> Result<(), String> {
         self.send(Command::Play)
     }
+    /// Plays once `samples` have gone by: a count-in. At least a block's
+    /// worth, so it never ends in the block it is asked for in.
+    pub fn play_after(&mut self, samples: usize) -> Result<(), String> {
+        self.send(Command::PlayAfter(samples.max(SCRATCH)))
+    }
     pub fn stop(&mut self) -> Result<(), String> {
         self.send(Command::Stop)
     }
@@ -1665,18 +1675,27 @@ impl Player {
         }
     }
 
+    fn start(&mut self) {
+        self.counting = 0;
+        if !self.playing {
+            self.mark_count = 0;
+            self.mark();
+            self.jumped = true;
+        }
+        self.playing = true;
+    }
+
     fn apply_commands(&mut self, block_len: usize) {
         while let Ok(c) = self.commands.pop() {
             match c {
-                Command::Play => {
+                Command::Play => self.start(),
+                Command::PlayAfter(samples) => {
                     if !self.playing {
-                        self.mark_count = 0;
-                        self.mark();
-                        self.jumped = true;
+                        self.counting = samples;
                     }
-                    self.playing = true;
                 }
                 Command::Stop => {
+                    self.counting = 0;
                     // Stopped where it is heard: playing again goes on from
                     // there, as tracktion's transport does.
                     if self.playing {
@@ -1786,7 +1805,33 @@ impl Player {
     /// Renders one block, writing (not adding) both outputs. At most
     /// `max_block` samples. Never allocates.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        // A count-in that ends inside the block: the song starts there, to
+        // the sample.
+        let (mut l, mut r) = (left, right);
+        if 0 < self.counting && self.counting < l.len() {
+            let (before_l, after_l) = l.split_at_mut(self.counting);
+            let (before_r, after_r) = r.split_at_mut(self.counting);
+            self.process_part(before_l, before_r);
+            (l, r) = (after_l, after_r);
+        }
+        self.process_part(l, r);
+    }
+
+    fn process_part(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.process_with_stems(left, right, &mut [], &mut []);
+        // One asked for in this block is never shorter than it
+        // (`Controller::play_after`).
+        if self.counting > 0 {
+            self.counting = self.counting.saturating_sub(left.len());
+            if self.counting == 0 {
+                self.start();
+            }
+        }
+    }
+
+    /// Samples of a count-in still to go, as of the last block's end.
+    pub fn counting(&self) -> usize {
+        self.counting
     }
 
     /// `process`, also writing each track's contribution to the mix (after
@@ -2397,6 +2442,63 @@ mod halt_tests {
         for _ in 0..4 {
             assert!(!block(&mut p).contains(&Event::Halt));
         }
+    }
+}
+
+#[cfg(test)]
+mod count_in_tests {
+    //! A count-in is a stopped player until its last sample, and a playing
+    //! one from the next.
+
+    use super::*;
+
+    const BLOCK: usize = 256;
+
+    fn counted(samples: usize) -> (Session, Player) {
+        let song = Song::from_json(r#"{ "bpm": 120, "tail": 0, "tracks": [ { "instrument": { "type": "testTone" } } ] }"#).unwrap();
+        let (controller, player) = new(BLOCK);
+        let mut session = Session::new(controller, 44100.0, BLOCK);
+        session.load(&song).unwrap();
+        session.controller().seek(1000).unwrap();
+        session.controller().play_after(samples).unwrap();
+        (session, player)
+    }
+
+    fn block(player: &mut Player) {
+        player.process(&mut [0.0; BLOCK], &mut [0.0; BLOCK]);
+    }
+
+    #[test]
+    fn the_song_starts_to_the_sample() {
+        for samples in [600, 768, 769, 1023, 1024, 5000] {
+            let (_session, mut player) = counted(samples);
+            for blocks in 1..30 {
+                block(&mut player);
+                let gone = blocks * BLOCK;
+                assert_eq!(player.position, 1000 + gone.saturating_sub(samples) as u64, "{samples}, {gone} gone");
+                assert_eq!(player.counting(), samples.saturating_sub(gone));
+                assert_eq!(player.heard().is_some(), gone >= samples);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_takes_it_back_and_a_play_ends_it() {
+        let (mut session, mut player) = counted(5000);
+        block(&mut player);
+        session.controller().stop().unwrap();
+        for _ in 0..40 {
+            block(&mut player);
+        }
+        assert_eq!((player.position, player.counting(), player.heard()), (1000, 0, None));
+
+        session.controller().play_after(5000).unwrap();
+        block(&mut player);
+        session.controller().play().unwrap();
+        for _ in 0..40 {
+            block(&mut player);
+        }
+        assert_eq!(player.position, 1000 + 40 * BLOCK as u64);
     }
 }
 

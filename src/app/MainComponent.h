@@ -45,6 +45,8 @@
 #include "plugins/ReferencePlayer.h"
 #include "plugins/MasterAnalyzer.h"
 #include "AnalyzerWindow.h"
+#include "AudioInput.h"
+#include "AudioRecording.h"
 #include "MixCheckWindow.h"
 #include "MainComponentActions.h"
 
@@ -529,6 +531,14 @@ private:
     // Live MIDI in, and recording it into whatever is playing. Declared after
     // the Edit it plays into and before the windows that can outlive a song.
     std::unique_ptr<MidiInputController> midiInput;
+
+    // Recording from a microphone, onto the selected audio track.
+    sync::AudioRecorder audioRecorder;
+    std::unique_ptr<AudioInput> audioInput;
+    std::unique_ptr<AudioRecording> audioRecording;   // after both
+    void makeAudioRecording();
+    void audioRecordingChanged();
+    void updateRecordButton();
     std::unique_ptr<MissingMediaWindow> missingMediaWindow;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

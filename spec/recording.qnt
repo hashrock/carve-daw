@@ -17,7 +17,7 @@
 //   isIn            RecordingInput::isOpen
 //   listening       the same there
 //   playing         the transport
-//   heard, kept     blocks in the take now running, and takes placed
+//   heard, kept     blocks of the song (after the count-in, if any) in the take now running, and takes placed
 //   owed            takes that had something in them when they ended
 //
 // Constants:

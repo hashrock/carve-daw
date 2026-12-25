@@ -19,6 +19,7 @@ TrackPanel::TrackPanel (juce::UndoManager& um) : undoManager (um)
     note.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     note.setText (TRANS ("The frame of the whole video: every video track, the preview and the export"), juce::dontSendNotification);
     shapeSwitch.onChoose = [this] (model::Song::VideoShape shape) { chooseVideoShape (song, shape, &undoManager); };
+    addChildComponent (recordPanel);
     addChildComponent (title);
     addChildComponent (shapeSwitch);
     addChildComponent (note);
@@ -63,6 +64,8 @@ void TrackPanel::rebuild()
     shapeSwitch.setVisible (silent);
     shapeSwitch.setShape (song.getVideoShape());
 
+    recordPanel.setVisible (canRecord && generator && generator->isAudio());
+
     if (silent)
         title.setText (generator->getName(), juce::dontSendNotification);
 
@@ -87,6 +90,19 @@ void TrackPanel::rebuild()
     }
 
     resized();
+}
+
+void TrackPanel::setRecordSource (RecordPanel::Source source)
+{
+    canRecord = true;
+    recordPanel.setSource (std::move (source));
+    rebuild();
+}
+
+bool TrackPanel::isShowingRecordPanel() const
+{
+    const auto* pane = getParentComponent();
+    return recordPanel.isVisible() && isVisible() && (pane == nullptr || pane->isVisible());
 }
 
 void TrackPanel::showGroup()
@@ -140,6 +156,9 @@ void TrackPanel::childListChanged (const juce::ValueTree& parent)
 
 void TrackPanel::updateMeter (const PeakSource& source)
 {
+    if (isShowingRecordPanel())
+        recordPanel.tick();
+
     // Out of sight with the pane it is in, too.
     if (const auto* pane = getParentComponent(); strip == nullptr || ! isVisible() || (pane != nullptr && ! pane->isVisible()))
     {
@@ -166,6 +185,8 @@ void TrackPanel::paint (juce::Graphics& g)
 void TrackPanel::resized()
 {
     auto area = getLocalBounds().withTrimmedLeft (1);
+    if (recordPanel.isVisible())
+        recordPanel.setBounds (area.removeFromTop (RecordPanel::preferredHeight));
     viewport.setBounds (area);
 
     if (strip != nullptr)

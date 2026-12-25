@@ -12,6 +12,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include "Click.h"
 #include "ClipCache.h"
 #include "CoreSong.h"
 #include "TempoMap.h"
@@ -416,6 +417,13 @@ public:
     // and released 100 ms after.
     void playGuideNote (const juce::String& generatorId, int note, int velocity);
 
+    // Plays once `bars` have been counted in with a click, in the time where
+    // it starts; at once with none.
+    void playCountedIn (int bars);
+    // A click on the song's beats, for whoever plays along. The device's: no
+    // render has it.
+    void setMetronome (bool on);
+
     // Tells `tap` of every block from here on; nullptr for none. Not owned;
     // once this returns, the one before it is not called again.
     void setTap (PlaybackTap* tap);
@@ -459,6 +467,11 @@ private:
     ::CarveEngineAudio* audio = nullptr;   // the device's; freed only once it is off the device
     double rate = 0.0;
     std::atomic<double> deviceRate { 0.0 };
+    void updateClick();
+    std::unique_ptr<Click> click;             // made with the engine, at its rate
+    std::unique_ptr<Click::Beats> clickBeats;
+    bool metronome = false;
+    int countInBars = 0;
     PlaybackTap* tap = nullptr;   // under the device manager's callback lock
     std::vector<float> spare;   // a second channel for a mono device
     // The song handed over last and how it is listened to, taken or not: what

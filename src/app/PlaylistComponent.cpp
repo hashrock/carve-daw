@@ -211,9 +211,16 @@ void PlaylistComponent::setPlayheadBeats (double beats)
             return juce::Rectangle<int> ((int) std::floor (beatToX (beat)) - 6, 0, 13, getHeight());
         };
 
-        repaint (column (playheadBeats));
+        const auto before = column (playheadBeats);
         playheadBeats = beats;
-        repaint (column (playheadBeats));
+        const auto after = column (playheadBeats);
+        if (take.startBeat)
+            repaint (before.getUnion (after));   // the take grows between them
+        else
+        {
+            repaint (before);
+            repaint (after);
+        }
     }
 }
 

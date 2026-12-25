@@ -1,0 +1,31 @@
+No Bluetooth microphone on iOS
+
+With an input open JUCE lets the session use a Bluetooth headset's
+microphone (HFP). The system then takes it, and the headset plays in the
+quality of a phone call, both ways, for as long as the input is open.
+Without the option a Bluetooth headset goes on playing as it was (A2DP) and
+the device's own microphone, or a wired one, is recorded.
+
+The file has CRLF line endings, and so does the diff below.
+
+diff --git a/modules/juce_audio_devices/native/juce_Audio_ios.cpp b/modules/juce_audio_devices/native/juce_Audio_ios.cpp
+--- a/modules/juce_audio_devices/native/juce_Audio_ios.cpp
++++ b/modules/juce_audio_devices/native/juce_Audio_ios.cpp
+@@ -371,16 +371,9 @@
+ 
+         if (category == AVAudioSessionCategoryPlayAndRecord)
+         {
+-           #if JUCE_IOS_API_VERSION_CAN_BE_BUILT (26, 0)
+-            constexpr auto bluetoothOption = AVAudioSessionCategoryOptionAllowBluetoothHFP;
+-           #else
+-            constexpr auto bluetoothOption = AVAudioSessionCategoryOptionAllowBluetooth;
+-           #endif
+-
+             options |= AVAudioSessionCategoryOptionDefaultToSpeaker
+                      | AVAudioSessionCategoryOptionAllowAirPlay
+-                     | AVAudioSessionCategoryOptionAllowBluetoothA2DP
+-                     | bluetoothOption;
++                     | AVAudioSessionCategoryOptionAllowBluetoothA2DP;
+         }
+ 
+         JUCE_NSERROR_CHECK ([[AVAudioSession sharedInstance] setCategory: category

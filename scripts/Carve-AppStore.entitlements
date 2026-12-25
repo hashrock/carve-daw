@@ -21,13 +21,15 @@
         carve-library Worker, when the user asks it to. See
         src/app/SoundLibrary.h.
 
+      * audio input, to record a microphone or an instrument onto an audio
+        track. The user is asked first, by the system, and what is recorded
+        stays on the Mac.
+
     What is deliberately absent:
 
       * disable-library-validation. The other entitlements file has it so
         that a plugin host can load other vendors' AU/VST3 bundles. This
         build hosts none, and the store does not take that exception.
-      * audio input. The app never records audio. MIDI input needs no
-        entitlement.
       * incoming network connections. The app serves nothing.
     -->
     <key>com.apple.security.app-sandbox</key>
@@ -37,6 +39,8 @@
     <key>com.apple.security.files.bookmarks.app-scope</key>
     <true/>
     <key>com.apple.security.network.client</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
     <true/>
 </dict>
 </plist>

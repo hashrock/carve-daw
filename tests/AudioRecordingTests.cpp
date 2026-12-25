@@ -3,6 +3,7 @@
 // spec/recording.qnt is the same machine).
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <rapidcheck.h>
 
 #include "MessagePump.h"
@@ -26,7 +27,7 @@ struct Studio final : app::RecordingInput
         audio = song.addGenerator ("Vocal", model::Generator::audioType, nullptr).getId();
         synth = song.addGenerator ("Synth", model::Generator::synthType, nullptr).getId();
         recording = std::make_unique<AudioRecording> (*this, recorder, settings, undo, song, AudioRecording::Host {
-            [this] { return playing; }, [this] { return position / rate * 2.0; }, [this] { playing = playable; }, [this] { playing = false; },
+            [this] { return playing; }, [this] { return position / rate * 2.0; }, [this] (int bars) { playing = playable; counting = playable ? bars * 5 : 0; }, [this] (bool on) { clicks = on; }, [this] { playing = false; },
             [this] (bool on) { straightOn = on; }, [this] (const juce::String&, const juce::String&) { ++told; },
             [this] (const juce::String& name) { return folder.getNonexistentChildFile (name, ".wav"); } });
     }
@@ -69,9 +70,21 @@ struct Studio final : app::RecordingInput
     {
         std::vector<float> in (400, 0.25f);
         const float* channels[] = { in.data() };
-        if (playing)
+        const bool runs = playing && counting == 0;
+        if (runs)
             position += 400;
-        recorder.blockPlayed ({ playing ? position : -1, rate, 400, -1.0, isIn ? channels : nullptr, isIn ? 1 : 0 });
+        counting = playing ? std::max (0, counting - 1) : 0;
+        recorder.blockPlayed ({ runs ? position : -1, rate, 400, -1.0, isIn ? channels : nullptr, isIn ? 1 : 0 });
+    }
+
+    // The timer looks as often as a block goes by.
+    void run (int blocks)
+    {
+        for (int i = 0; i < blocks; ++i)
+        {
+            block();
+            recording->tick();
+        }
     }
 
     void unplug()
@@ -83,6 +96,8 @@ struct Studio final : app::RecordingInput
 
     int numClips() const  { return (int) song.getPlaylist().getAudioClips().size(); }
     int numFiles() const  { return folder.getNumberOfChildFiles (juce::File::findFiles); }
+
+    void setCountedIn (bool on)  { recording->setCountedIn (on); }
 
     // Asked, answered and opened: from the button to the song running.
     void record()
@@ -103,7 +118,8 @@ struct Studio final : app::RecordingInput
 
     Permission permission = Permission::undecided;
     std::function<void (bool)> answer;
-    bool plugged = true, isIn = false, oneSession = true, playing = false, playable = true, straightOn = false;
+    bool plugged = true, isIn = false, oneSession = true, playing = false, playable = true, straightOn = false, clicks = false;
+    int counting = 0;   // blocks before the song runs
     bool openedWhilePlaying = false;
     std::int64_t position = 0;
     int told = 0;
@@ -113,14 +129,17 @@ struct Studio final : app::RecordingInput
 TEST_CASE ("A take becomes one clip where it was played, and one undo takes it away", "[recording]")
 {
     Studio s;
+    const int count = GENERATE (0, 1);
+    s.setCountedIn (count > 0);
     s.position = 8000;   // a second, beat 2
     s.record();
     CHECK (s.straightOn);
     CHECK (s.settings.getValue (AudioRecording::runningKey).isNotEmpty());
-    for (int i = 0; i < 20; ++i)
-        s.block();
+    CHECK (s.clicks);
+    s.run (20 + 5 * count);
     s.recording->finish();
 
+    CHECK_FALSE (s.clicks);
     CHECK_FALSE (s.straightOn);
     CHECK (s.settings.getValue (AudioRecording::runningKey).isEmpty());
     REQUIRE (s.numClips() == 1);
@@ -142,12 +161,12 @@ TEST_CASE ("A take becomes one clip where it was played, and one undo takes it a
 TEST_CASE ("A take over what the track already holds goes on a track of its own", "[recording]")
 {
     Studio s;
+    s.setCountedIn (false);
     for (int take = 0; take < 2; ++take)
     {
         s.position = 0;
         s.record();
-        for (int i = 0; i < 20; ++i)
-            s.block();
+        s.run (20);
         s.recording->finish();
         s.playing = false;
         s.block();
@@ -159,6 +178,20 @@ TEST_CASE ("A take over what the track already holds goes on a track of its own"
     s.undo.undo();
     CHECK (s.numClips() == 1);
     CHECK (s.song.getNumGenerators() == 2);
+}
+
+TEST_CASE ("Stopped while it is counted in, a take leaves nothing", "[recording]")
+{
+    Studio s;
+    s.record();
+    s.block();
+    s.block();
+    s.recording->tick();
+    CHECK (s.recording->getState() == AudioRecording::State::recording);
+    s.recording->finish();
+    CHECK (s.numClips() == 0);
+    CHECK (s.numFiles() == 0);
+    CHECK_FALSE (s.undo.canUndo());
 }
 
 TEST_CASE ("A take the app never finished is found once", "[recording]")
@@ -190,6 +223,7 @@ TEST_CASE ("Whatever happens to a recording, it ends, and what was played is kep
         for (const auto op : ops)
         {
             const bool was = s.recording->getState() == AudioRecording::State::recording;
+            bool movedAway = false;
             switch (op)
             {
                 case 0: case 1: s.recording->start (s.audio); break;
@@ -203,14 +237,19 @@ TEST_CASE ("Whatever happens to a recording, it ends, and what was played is kep
                 case 9:  s.plugged = true; break;
                 case 10: s.recording->setListening (! s.recording->isListening()); break;
                 case 11: s.playable = ! s.playable; break;
-                case 12: s.position = 80000; break;   // the user moves the playhead
+                case 12: movedAway = std::exchange (s.position, 80000) != 80000; break;   // the user moves the playhead
                 default: break;
             }
             if (op >= 12)
             {
+                const int before = s.counting;
                 s.block();
                 s.block();
-                blocks += was && s.playing ? 2 : 0;
+                const int blocksBefore = blocks;
+                blocks += was && s.playing ? std::max (0, 2 - before) : 0;
+                // Sent elsewhere before it ran: nothing was played along with it.
+                if (movedAway && blocksBefore == 0)
+                    blocks = 0;
             }
             else if (s.recording->getState() == AudioRecording::State::opening)
                 test::deliverMessages();

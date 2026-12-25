@@ -8,6 +8,7 @@
 #include "ChannelStrip.h"
 #include "FaderLookAndFeel.h"
 #include "PanelTooltipWindow.h"
+#include "RecordPanel.h"
 #include "VideoShapeSwitch.h"
 #include "model/SongModel.h"
 
@@ -39,6 +40,13 @@ public:
     // (EffectWindows::wire). Set before a song is.
     std::function<void (EffectSlotList&, const juce::String& ownerId)> onWireEffects;
 
+    // Over an audio track's strip: what it is recorded from. Without a source
+    // there is none. Told when what it shows has changed.
+    void setRecordSource (RecordPanel::Source);
+    void recordSourceChanged()  { recordPanel.refresh(); }
+    // The panel is in sight: when it goes, so does a level looked at in it.
+    bool isShowingRecordPanel() const;
+
     // The name was double-clicked, as on the playlist and in the mixer.
     std::function<void (const juce::String& generatorId)> onOpenGenerator;
 
@@ -67,6 +75,8 @@ private:
     model::Song song { model::Song::create ("Untitled") };
     juce::String shownId;
 
+    RecordPanel recordPanel;
+    bool canRecord = false;
     juce::Viewport viewport;
     std::unique_ptr<ChannelStrip> strip;
     // Of a track with no strip, a video track: what is the whole video's

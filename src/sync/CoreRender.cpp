@@ -1722,6 +1722,8 @@ bool CorePlayback::open (double sampleRate, juce::String& error)
         error = "carve-core would not start";
         return false;
     }
+    click = std::make_unique<Click> (sampleRate);
+    clickBeats.reset();
     if (! suspended)
         devices.addAudioCallback (this);
     return true;
@@ -1832,6 +1834,8 @@ bool CorePlayback::handSongOver (juce::String& error)
     const bool wasEmpty = loadedTempo == nullptr;
     loadedTempo = std::make_unique<TempoMap> (songToPlay);
     sendLoop();
+    if (metronome || countInBars > 0)
+        updateClick();
     if (wasEmpty && movedTo)
         setPositionBeat (*movedTo);
     host->host.resetHosted = false;
@@ -1888,6 +1892,8 @@ void CorePlayback::stop()
     host->host.playing = false;
     plugins::UtauSinger::setTransportPlaying (false);
     carve_engine_set_playing (engine, 0);
+    if (std::exchange (countInBars, 0) > 0)
+        updateClick();
 }
 
 void CorePlayback::setPositionBeat (double beat)
@@ -2029,6 +2035,43 @@ void CorePlayback::handleAsyncUpdate()
         stop();
 }
 
+void CorePlayback::setMetronome (bool on)
+{
+    if (std::exchange (metronome, on) != on)
+        updateClick();
+}
+
+void CorePlayback::playCountedIn (int bars)
+{
+    if (bars <= 0 || playing || engine == nullptr || loadedTempo == nullptr || ! wantedSong)
+    {
+        play();
+        return;
+    }
+
+    countInBars = bars;
+    updateClick();
+    playing = true;
+    host->host.playing = true;
+    plugins::UtauSinger::setTransportPlaying (true);
+    // Heard late by the song's effects, so let go that much early: the beat
+    // after the last one counted is the song's first.
+    const auto seconds = Click::countInSeconds (*wantedSong, *loadedTempo, getPositionBeat(), bars);
+    carve_engine_play_after (engine, seconds - carve_engine_latency (engine) / rate);
+}
+
+void CorePlayback::updateClick()
+{
+    std::unique_ptr<Click::Beats> next;
+    if ((metronome || countInBars > 0) && loadedTempo != nullptr && wantedSong)
+        next = std::make_unique<Click::Beats> (Click::beatsOf (*wantedSong, *loadedTempo, getPositionBeat(), rate, metronome, countInBars));
+
+    const juce::ScopedLock sl (devices.getAudioCallbackLock());
+    clickBeats.swap (next);
+    if (click != nullptr)
+        click->setBeats (clickBeats.get());
+}
+
 void CorePlayback::setTap (PlaybackTap* newTap)
 {
     // Held around every callback the manager makes.
@@ -2056,6 +2099,9 @@ void CorePlayback::audioDeviceIOCallbackWithContext (const float* const* inputs,
         right = spare.data();
     }
     carve_engine_process (audio, outputs[0], right, (uint32_t) numSamples);
+
+    if (click != nullptr)
+        click->process (outputs[0], numOutputs > 1 ? right : nullptr, numSamples, carve_engine_audio_heard (audio), carve_engine_audio_counting (audio));
 
     if (tap != nullptr)
         tap->blockPlayed ({ carve_engine_audio_heard (audio), rate, numSamples,

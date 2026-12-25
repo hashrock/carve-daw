@@ -285,3 +285,69 @@ TEST_CASE ("A take is a file that opens before it is finished", "[recorder]")
     CHECK (take->clipped);
     CHECK_FALSE (recorder.finish());
 }
+
+namespace
+{
+// Where a click begins in `out`: a sample after 30 ms of silence.
+std::vector<int> onsets (const std::vector<float>& out)
+{
+    std::vector<int> found;
+    int quiet = 100000;
+    for (int i = 0; i < (int) out.size(); ++i)
+    {
+        if (std::abs (out[(size_t) i]) > 1.0e-3f)
+        {
+            if (quiet > (int) (0.03 * rate))
+                found.push_back (i);
+            quiet = 0;
+        }
+        else
+            ++quiet;
+    }
+    return found;
+}
+} // namespace
+
+TEST_CASE ("A bar is counted in, and the song's first beat is the one after it", "[recorder]")
+{
+    for (const bool late : { false, true })
+        for (const int block : { 128, 480, 1024 })
+        {
+            INFO ("block " << block << (late ? ", heard late" : ""));
+            Rig rig ({ block, block, 0, 0, 0, 0 }, false);
+            // Silent but for the clicks, 3/4 at 150 BPM: a beat is 19200 samples.
+            auto song = tune (150.0, late);
+            song.getGenerator (0).setMuted (true, nullptr);
+            song.addTimeSigChange (0.0, { 3, 4 }, nullptr);
+            rig.load (song);
+            rig.run (2);
+            rig.playback->setMetronome (true);
+            rig.playback->setPositionBeat (6.0);
+            rig.playback->playCountedIn (1);
+            CHECK (rig.playback->isPlaying());
+            rig.heard.clear();
+            rig.run ((int) (3.4 * rate / block));
+
+            const auto clicks = onsets (rig.heard);
+            REQUIRE (clicks.size() == 9);
+            for (size_t i = 0; i < clicks.size(); ++i)
+                CHECK (std::abs (clicks[i] - (int) i * 19200 - clicks[0]) <= 1);
+            CHECK (clicks[0] <= 2);
+
+            // Taken back while it is counted in: the song stays where it was.
+            rig.playback->stop();
+            rig.playback->setPositionBeat (3.0);
+            rig.playback->playCountedIn (1);
+            rig.run (20);
+            rig.playback->stop();
+            rig.run (4);
+            rig.heard.clear();
+            rig.run ((int) (2.0 * rate / block));
+            CHECK (onsets (rig.heard).empty());
+            CHECK (std::abs (rig.playback->getPositionBeat() - 3.0) < 1.0e-6);
+
+            // And none of it without being asked for.
+            rig.playback->setMetronome (false);
+            CHECK (onsets (rig.play (3.0, (int) (1.0 * rate / block))).empty());
+        }
+}

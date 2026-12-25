@@ -258,6 +258,11 @@ void carve_engine_load_times (CarveEngine*, double* read, double* prepare, doubl
 // share ids with this one's (the same file opened again, or a copy).
 void carve_engine_start_over (CarveEngine*);
 int carve_engine_set_playing (CarveEngine*, int playing);
+// Plays once `seconds` have gone by, to the sample: a count-in. Nothing if it
+// plays already; a stop before then takes it back.
+int carve_engine_play_after (CarveEngine*, double seconds);
+// Samples of it still to go after the last block. The audio thread.
+int64_t carve_engine_audio_counting (const CarveEngineAudio*);
 // Playback to `seconds` into the song, releasing what sounds.
 int carve_engine_seek (CarveEngine*, double seconds);
 // Loops start..end (seconds) while `looping` is not 0, else plays straight

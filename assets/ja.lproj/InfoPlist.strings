@@ -1,0 +1,3 @@
+/* Why the app asks, where the system shows it. English is in Info.plist (CMakeLists.txt). */
+"NSMicrophoneUsageDescription" = "声や楽器の音を、曲のオーディオトラックに録音するために使います。";
+"NSPhotoLibraryAddUsageDescription" = "書き出した動画を写真ライブラリに保存するために使います。";

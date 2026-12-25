@@ -190,7 +190,8 @@ juce::Rectangle<float> PlaylistComponent::rowButtonBounds (int row) const
 
     const auto need = rowNeed (song.getGenerator (row));
 
-    if (need == RowNeed::nothing)
+    // Being recorded onto, it needs nothing: the take is where the button was.
+    if (need == RowNeed::nothing || take.generatorId == song.getGenerator (row).getId())
         return {};
 
     const auto height = juce::jmin ((float) forTouch (24, 36), (float) rowHeight() - 6.0f);
@@ -441,7 +442,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
 
         paintVolumeKnob (g, row, generator);
 
-        if (recording && isSelectedRow && generator.playsPatterns())
+        if ((recording && isSelectedRow && generator.playsPatterns()) || take.generatorId == generator.getId())
         {
             g.setColour (juce::Colour (0xffe5484d));
             // A finger's switches leave it no room beside them: up in the corner.
@@ -1012,6 +1013,18 @@ void PlaylistComponent::paint (juce::Graphics& g)
             }
 
             fadeIfSilenced (r, selected);
+        }
+
+        // What is being recorded, as far as it has got. Its waveform is drawn
+        // once it is a clip.
+        if (take.startBeat && take.generatorId == generator.getId() && playheadBeats > *take.startBeat)
+        {
+            const auto r = slotBounds (row, *take.startBeat, playheadBeats - *take.startBeat);
+            g.setColour (juce::Colour (0xffb8403a));
+            g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.setFont (uiFont (timelineTextHeight));
+            g.drawText (TRANS ("Recording"), r.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
         }
 
         paintRowButton (g, row);

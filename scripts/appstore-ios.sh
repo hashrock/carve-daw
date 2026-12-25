@@ -138,9 +138,14 @@ check_app()
         [[ -n $(plist "$info" "$key") ]] || die "Info.plist has no $key"
     done
 
-    # The app records nothing, so it asks for nothing: no microphone, no
+    # What it asks for: the microphone, to record, and to put an exported
+    # video in the photo library. Both in both languages, and nothing else: no
     # Bluetooth, no camera.
-    ! grep -q "UsageDescription" "$info" || die "Info.plist carries a usage description: $(grep UsageDescription "$info")"
+    for key in NSMicrophoneUsageDescription NSPhotoLibraryAddUsageDescription; do
+        [[ -n $(plist "$info" "$key") ]] || die "Info.plist has no $key"
+        [[ -n $(plist "$app/ja.lproj/InfoPlist.strings" "$key") ]] || die "$key is not there in Japanese"
+    done
+    [[ $(plutil -convert xml1 -o - "$info" | grep -c UsageDescription) == 2 ]] || die "Info.plist carries another usage description"
 
     # Background audio is declared, and is only worth declaring for audio:
     # the playing song goes on when the app is switched away from.

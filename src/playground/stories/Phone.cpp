@@ -29,6 +29,7 @@ namespace
         bool pattern = false;    // Pattern mode, so the rack
         bool lyrics = false;     // the lyrics panel open on the roll
         bool length = false;     // scrolled to the pattern's end, the length panel open on its handle
+        bool recording = false;  // onto the audio track, and it selected
         bool video = false;      // a video track, and the one selected
         bool modelled = false;   // tracks named as the app names the modelled instruments
         double selectAtZoom = 0.0;   // the first clip selected, at this much of the zoom it opens at
@@ -76,6 +77,9 @@ namespace
             if (o.video)
                 selected = song.addGenerator ("Video", model::Generator::visualSamplerType, nullptr).getId();
 
+            if (o.recording)
+                selected = song.getGenerator (1).getId();
+
             bar.setSong (song);
             bar.setPhoneLayout (true);
             bar.setPatternMode (o.pattern);
@@ -109,6 +113,14 @@ namespace
                 roll.setTool (PianoRollComponent::Tool::pitch);
             }
 
+
+            if (o.recording)
+            {
+                bar.setRecords (TransportBar::Records::audio);
+                bar.setRecording (true);
+                playlist.setTake ({ selected, 4.0 });
+                playlist.setPlayheadBeats (11.0);
+            }
 
             trackPanel.setSong (song);
             trackPanel.setGenerator (selected);
@@ -210,6 +222,7 @@ namespace
 CARVE_STORY ("Song", "Phone")
 {
     story.add ("Playlist", phone ({}));
+    story.add ("Recording", phone ({ .recording = true }));
     story.add ("Piano Roll", phone ({ .view = PhoneView::pianoRoll }));
     story.add ("Pitch and velocity", phone ({ .view = PhoneView::pianoRoll, .lane = true }));
     story.add ("Lyrics panel", phone ({ .view = PhoneView::pianoRoll, .lyrics = true }));

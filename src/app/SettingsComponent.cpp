@@ -87,7 +87,7 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& deviceManager, M
     // are about recording into the device manager rather than about this app).
     audioSelector = std::make_unique<juce::AudioDeviceSelectorComponent> (
         deviceManager,
-        0, 0,     // input channels: none, ever
+        0, 0,     // input channels: none (RecordPanel chooses that one)
         1, 2,     // output channels
         false,    // no MIDI input list of its own
         false,    // no MIDI output selector

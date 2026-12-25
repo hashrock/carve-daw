@@ -18,7 +18,21 @@ namespace
         bool heard = true;
         bool across = false;   // the video 16:9
         int height = 540;
+        bool stereoInput = false;   // an audio track's
+        bool phoneInput = false;    // the system chooses it
     };
+
+    // An input that is open, and as loud as it is.
+    app::RecordPanel::Source recordSource (const Setup& setup)
+    {
+        const bool phone = setup.phoneInput, wide = setup.stereoInput;
+        return { [phone] { return phone ? juce::StringArray() : juce::StringArray { "MacBook Pro Microphone", "USB Audio Interface" }; },
+                 [phone] { return juce::String (phone ? "iPhone Microphone" : "USB Audio Interface"); },
+                 [phone] { return juce::String (phone ? "" : "USB Audio Interface"); }, [] (const juce::String&) {},
+                 [wide] { return wide ? 2 : 1; }, [] (int) {}, [] { return 0.0; }, [] (double) {},
+                 [] { return true; }, [] (bool) {}, [] { return true; }, [] (bool) {}, [] { return true; }, [] (bool) {},
+                 [] { return true; }, [wide] (int channel) { return channel == 0 ? 0.4f : wide ? 1.0f : 0.0f; } };
+    }
 
     class TrackPanelHarness : public juce::Component
     {
@@ -42,6 +56,7 @@ namespace
 
             track.setPan (-0.3f, nullptr);
             panel.setSong (song);
+            panel.setRecordSource (recordSource (setup));
             panel.setGenerator (track.getId());
             addAndMakeVisible (panel);
             setSize (app::forTouch (210, 260), setup.height);
@@ -72,6 +87,8 @@ CARVE_STORY ("Song", "TrackPanel")
     story.add ("In a group, long names", panel ({ .name = "Sub bass with sidechain from the kick", .grouped = true }));
     story.add ("Nothing on it", panel ({ .effects = 0, .returns = 0, .heard = false }));
     story.add ("Many effects and sends", panel ({ .effects = 14, .returns = 5 }));
+    story.add ("Audio track", panel ({ .type = model::Generator::audioType, .name = "Vocal", .effects = 1, .height = 720 }));
+    story.add ("Audio track, too loud in stereo", panel ({ .type = model::Generator::audioType, .name = "Vocal", .effects = 1, .height = 720, .stereoInput = true, .phoneInput = true }));
     story.add ("Reference track", panel ({ .type = model::Generator::referenceType, .name = "Reference", .effects = 0 }));
     story.add ("Video track", panel ({ .type = model::Generator::visualSamplerType, .name = "Pictures", .effects = 0, .returns = 0 }));
     story.add ("Video track, HD", panel ({ .type = model::Generator::visualSamplerType, .name = "Pictures", .effects = 0, .returns = 0, .across = true }));

@@ -44,6 +44,19 @@ inline juce::File flipbooks()
     return folder;
 }
 
+// Where recordings go: with the user's own music, except in a build that may
+// only write in a place of its own (the Mac App Store's).
+inline juce::File recordings()
+{
+   #if JUCE_IOS
+    return documents().getChildFile ("Carve Recordings");
+   #elif CARVE_APP_STORE
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Application Support/Carve DAW/Recordings");
+   #else
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Carve DAW Recordings");
+   #endif
+}
+
 // `name` (with `extension`, dot and all, or none for a folder) in `folder`,
 // numbered rather than writing over something already there.
 inline juce::File freshChild (const juce::File& folder, const juce::String& name, const juce::String& extension)

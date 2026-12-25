@@ -5,6 +5,13 @@
 namespace carve::app
 {
 
+namespace
+{
+    // The song further on than the time gone by by this much has been sent
+    // there. More than any device's block or a window dragged about.
+    constexpr double jumpSeconds = 0.5;
+}
+
 AudioRecording::AudioRecording (RecordingInput& i, sync::AudioRecorder& r, juce::PropertiesFile& p, juce::UndoManager& um,
                                 model::Song s, Host h)
     : input (i), recorder (r), settings (p), undoManager (um), song (std::move (s)), host (std::move (h))
@@ -46,6 +53,25 @@ std::optional<juce::File> AudioRecording::takeLeftBehind (juce::PropertiesFile& 
     settings.saveIfNeeded();
     const juce::File file (path);
     return file.existsAsFile() ? std::optional (file) : std::nullopt;
+}
+
+void AudioRecording::setMetronome (bool on)
+{
+    settings.setValue (metronomeKey, on);
+    if (state == State::recording)
+        host.setMetronome (on);
+}
+
+AudioRecording::Ran AudioRecording::lookAtSong()
+{
+    if (ran == Ran::no)
+    {
+        const auto moved = secondsAt (host.getPositionBeat()) - secondsAt (startBeat);
+        const auto passed = (juce::Time::getMillisecondCounterHiRes() - startMs) * 0.001;
+        if (std::abs (moved) > 1.0e-6)
+            ran = moved > 0.0 && moved < passed + jumpSeconds ? Ran::yes : Ran::sentElsewhere;
+    }
+    return ran;
 }
 
 void AudioRecording::setState (State next)
@@ -160,9 +186,10 @@ void AudioRecording::run()
     settings.saveIfNeeded();
 
     host.setStraightOn (true);
-    startBeat = host.getPositionBeat();
+    host.setMetronome (hasMetronome());
+    ran = Ran::no;
     if (! host.isPlaying())
-        host.play();
+        host.play (isCountedIn() ? 1 : 0);
     // Refused, as by a song that did not load, which has said so.
     if (! host.isPlaying())
     {
@@ -172,7 +199,7 @@ void AudioRecording::run()
 
     startBeat = host.getPositionBeat();
     lastSeconds = secondsAt (startBeat);
-    lastMs = juce::Time::getMillisecondCounterHiRes();
+    lastMs = startMs = juce::Time::getMillisecondCounterHiRes();
     setState (State::recording);
     startTimerHz (20);
 }
@@ -184,10 +211,12 @@ void AudioRecording::tick()
     {
         const auto seconds = secondsAt (host.getPositionBeat());
         const auto ms = juce::Time::getMillisecondCounterHiRes();
-        const auto ran = seconds - lastSeconds, passed = (ms - lastMs) * 0.001;
+        const auto moved = seconds - lastSeconds, passed = (ms - lastMs) * 0.001;
         lastSeconds = seconds;
         lastMs = ms;
 
+        const bool wasRunning = ran == Ran::yes;
+        const auto now = lookAtSong();
         if (! host.isPlaying())
             finish();
         else if (recorder.hasFailed())
@@ -204,7 +233,7 @@ void AudioRecording::tick()
         }
         // The song was sent elsewhere: what is played now is not what this
         // take belongs beside.
-        else if (std::abs (ran - passed) > 0.5)
+        else if (now == Ran::sentElsewhere || (wasRunning && std::abs (moved - passed) > jumpSeconds))
             finish();
     }
     else if (state == State::idle)
@@ -217,17 +246,21 @@ void AudioRecording::finish()
         return;
 
     ++turn;
+    // Ended while it was counted in, there is nothing: the song never ran.
+    const bool hasRun = state == State::recording && lookAtSong() == Ran::yes;
     const auto take = recorder.finish();
     settings.removeValue (runningKey);
-    const bool ran = state == State::recording;
-    if (ran || take)
-        host.setStraightOn (false);
     if (take)
     {
-        if (ran)
+        host.setStraightOn (false);
+        host.setMetronome (false);
+    }
+    if (take)
+    {
+        if (hasRun)
             place (*take);
         else
-            take->file.deleteFile();   // made a moment ago, for a song that never ran
+            take->file.deleteFile();   // only what came in before a song that never ran
     }
 
     setState (State::idle);
@@ -238,9 +271,11 @@ void AudioRecording::place (const sync::AudioRecorder::Take& take)
 {
     const auto startSeconds = secondsAt (startBeat);
     auto where = sync::placeTake (take, startSeconds, getOffsetMs() * 0.001);
-    // Nothing to place it by. It is still what was played: where it began,
-    // for the player to move.
-    if (! where && ! take.songAtStart && take.seconds >= model::AudioClip::minLengthSeconds)
+    // Nothing to place it by, from a device that does not say. It is still
+    // what was played along with the song: where that began, for the player
+    // to move.
+    if (! where && ! take.songAtStart
+        && secondsAt (host.getPositionBeat()) - startSeconds >= model::AudioClip::minLengthSeconds - 1.0e-6)
         where = sync::TakePlacement { startSeconds, 0.0, take.seconds };
     if (! where)
         return;

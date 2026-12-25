@@ -242,12 +242,23 @@ public:
     // The record button, pressed from anywhere (the button itself, Cmd+R).
     void toggleRecord();
 
+    // Record pressed for an audio track: the recorder runs the song itself,
+    // once the microphone is open.
+    std::function<void()> onRecordAudio;
+
+    // While something is recorded the song runs straight on: Song mode, past
+    // the loop's end. The loop is as it was afterwards.
+    void setStraightOn (bool);
+
     // What the recorder is actually doing, which is what the button shows.
     void setRecording (bool);
 
-    // Greys the button out when there is no MIDI input to record from, so
-    // "nothing happens" is visible before it is pressed rather than after.
-    void setRecordAvailable (bool);
+    // What pressing record would record now, with the selected track as it is.
+    // Greyed out with nothing to record from, so "nothing happens" is visible
+    // before it is pressed rather than after. A phone has the button only for
+    // an audio track: it has no keyboard to play.
+    enum class Records { nothing, midi, audio };
+    void setRecords (Records);
 
     // Capture, beside record: makes a pattern of what was just played,
     // whether or not anything was recording (see model/Capture.h). Lit while
@@ -450,6 +461,8 @@ private:
                forwardButton { "", Icon::fastForward },
                followButton { "", Icon::followPlayhead };
     NumberDisplay barDisplay { 3 };
+    Records records = Records::nothing;
+    bool straightOn = false;
     juce::ToggleButton loopCheck { TRANS ("LOOP") };
     NumberDisplay loopStartDisplay { 3 }, loopLengthDisplay { 3 };
 
