@@ -168,15 +168,18 @@ public:
 
     // What one finger does on the piano roll's grid and the playlist's rows
     // (FingerEdit.h), in the same words for both; what a double tap does is
-    // each one's own. `drawing`: the switch for drawing along a drag is on.
-    static std::vector<Entry> fingerEntries (bool drawing)
+    // each one's own.
+    static std::vector<Entry> fingerEntries (bool selecting)
     {
         std::vector<Entry> all;
-        all.push_back ({ "tap", "add or select" });
+        all.push_back (selecting ? Entry { "tap", "select" } : Entry { "tap", "add or select" });
         all.push_back ({ "drag selected", "move" });
-        all.push_back (drawing ? Entry { "drag", "keep drawing" } : Entry { "drag", "move the view" });
-        all.push_back ({ "long press", "open its menu" });
-        all.push_back ({ "long press and drag", "select a range" });
+        all.push_back (selecting ? Entry { "drag", "select a range" } : Entry { "drag", "move the view" });
+        all.push_back ({ "long press", "delete" });
+
+        if (! selecting)
+            all.push_back ({ "long press and drag", "select a range" });
+
         all.push_back ({ "two-finger tap", "undo" });
         return all;
     }

@@ -48,9 +48,9 @@ void MainComponent::introduceTouchEditing()
         return;
 
     showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Editing by touch has changed"),
-                 juce::StringArray { TRANS ("Drag to move the view. What is selected moves when you drag it."),
-                                     TRANS ("Tap to add or to select. Hold for a menu, or hold and drag to select a range."),
-                                     TRANS ("To draw along a drag as before, turn on the pencil.") }.joinIntoString ("\n\n"));
+                 juce::StringArray { TRANS ("With the pen, drag to move the view. What is selected moves when you drag it."),
+                                     TRANS ("Tap to add or to select. Hold to delete, undo to get it back."),
+                                     TRANS ("To select a range, drag with the select tool.") }.joinIntoString ("\n\n"));
 }
 
 void MainComponent::askAboutUpdateChecks()

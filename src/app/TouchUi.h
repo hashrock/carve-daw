@@ -104,7 +104,6 @@ public:
     void setEditor (FingerEditor& editor)  { oneFinger.editor = &editor; }
 
     // The next drag picks a range, wherever it starts.
-    void pickRangeNext()  { oneFinger.pickRangeNext(); }
 
     // The editor's own drag was called off with the finger still down.
     void editCalledOff()  { oneFinger.editCalledOff(); }

@@ -30,8 +30,8 @@ struct FingerEditor
 
     struct Place
     {
-        On on = On::empty;
-        juce::ValueTree item;   // invalid on empty grid
+        On on = On::empty;      // for a drag, which has hold of what is selected from a little way off
+        juce::ValueTree under;  // for a tap or a long press: what is drawn there, if anything
     };
 
     virtual ~FingerEditor() = default;
@@ -41,8 +41,8 @@ struct FingerEditor
     // the mouse calls as it comes.
     virtual std::optional<Place> fingerIsOn (const juce::MouseEvent&) const = 0;
 
-    // Whether the toolbar's switch for laying things down along a drag is on.
-    virtual bool drawsAlongDrags() const = 0;
+    // Whether the select tool is up, whose drags pick a range.
+    virtual bool selectsWithDrags() const = 0;
 
     // A press was taken, before anything is known of it.
     virtual void fingerCameDown() {}
@@ -50,8 +50,12 @@ struct FingerEditor
     // The mouse calls from here to the next of these are this gesture.
     virtual void setFingerDoes (Does) = 0;
 
-    // Held still: what is under the finger is picked out, and put back if a
-    // second finger makes nothing of it.
+    // Held still on something: it goes, as a step of undo, by the rules of a
+    // right click.
+    virtual void fingerErases (const juce::MouseEvent& press) = 0;
+
+    // Held still on empty grid: where is shown, until the finger lifts or
+    // drags, or a second one makes nothing of it.
     virtual void fingerHeld (const juce::MouseEvent& press) = 0;
     virtual void fingerHoldTakenBack() = 0;
 
@@ -66,7 +70,7 @@ struct FingerEditor
 
     virtual Edges edgesFor (Does) const = 0;
 
-    // The held finger lifted where it was.
+    // The finger held on empty grid lifted where it was.
     virtual void fingerMenu (const juce::MouseEvent& press) = 0;
 };
 
@@ -98,7 +102,7 @@ public:
         onlyStops = stoppedTheView;
         pressedAt = now();
         editor->fingerCameDown();
-        edit.press (where.on, isPencil || editor->drawsAlongDrags(), isPencil);
+        edit.press (where.on, editor->selectsWithDrags() ? Does::band : isPencil ? Does::draw : Does::scroll, isPencil);
         startTimer (tickMs);
     }
 
@@ -106,13 +110,16 @@ public:
     {
         const auto before = std::exchange (lastAt, e.getScreenPosition());
 
+        if (edit.isSpent())
+            return;
+
         if (edit.isStill() || edit.isHeld())
         {
             if (e.getScreenPosition().getDistanceFrom (pressedOnScreen) <= FirstFingerWait::slopPixels)
                 return;
 
             ring.hide();
-            lastTapped = {};
+            forgetTap();
             const auto does = edit.movedOff();
 
             // From here, not from where the finger came down: the view would
@@ -157,8 +164,11 @@ public:
 
         const bool wasScrolling = edit.isScrolling(), wasEditing = edit.isEditing();
         const auto does = edit.lift();
-        secondTap = does == Does::tap && ! onlyStops && lastTapped.isValid() && lastTapped == place.item;
-        lastTapped = does == Does::tap && ! onlyStops ? place.item : juce::ValueTree();
+        const bool taps = does == Does::tap && ! onlyStops;
+        const bool onEmpty = taps && ! place.under.isValid();
+        secondTap = taps && lastTapped == place.under && (! onEmpty || (tappedEmpty && editor->selectsWithDrags()));
+        lastTapped = taps ? place.under : juce::ValueTree();
+        tappedEmpty = onEmpty;
 
         if (wasScrolling)
         {
@@ -222,13 +232,18 @@ public:
 
     // Whether the last tap was the second on the same thing, which was there
     // before the first: only then is a double click JUCE reports one of
-    // something. What the first tap put down is not opened by the next.
+    // something. What the first tap put down is not opened by the next. With
+    // the select tool, which puts nothing down, two on empty grid count too.
     bool wasSecondTap() const  { return secondTap; }
-
-    void pickRangeNext()  { edit.pickRangeNext(); }
 
 private:
     static constexpr int tickMs = 16;
+
+    void forgetTap()
+    {
+        lastTapped = {};
+        tappedEmpty = false;
+    }
 
     void begin (Does does)
     {
@@ -249,7 +264,7 @@ private:
         edit.cancel();
         waiting.clear();
         velocity = {};
-        lastTapped = {};
+        forgetTap();
         secondTap = false;
     }
 
@@ -320,20 +335,19 @@ private:
 
         if (held < HoldRing::holdMs)
         {
-            if (place.on == FingerEditor::On::grip)
-                return;   // nothing comes of it to announce
-
             ring.update (pressed->eventComponent, pressed->position, held);
             return;
         }
 
         ring.hide();
 
-        if (edit.heldStill() == Does::hold)
-        {
-            hapticTap();
+        forgetTap();
+        hapticTap();
+
+        if (edit.heldStill (place.under.isValid()) == Does::erase)
+            editor->fingerErases (*pressed);
+        else
             editor->fingerHeld (*pressed);
-        }
     }
 
     // The finger is still, but what is under it is not: it is where it was
@@ -375,7 +389,7 @@ private:
     std::vector<juce::MouseEvent> waiting;
     juce::uint32 pressedAt = 0, glidedAt = 0;
     HoldRing ring;
-    bool onlyStops = false, secondTap = false, keepsToView = false;
+    bool onlyStops = false, secondTap = false, tappedEmpty = false, keepsToView = false;
     juce::ValueTree lastTapped;
     std::vector<Sample> samples;
     juce::Point<float> velocity, gliding;

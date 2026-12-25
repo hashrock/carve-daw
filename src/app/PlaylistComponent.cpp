@@ -108,9 +108,10 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         addChildComponent (*rackBar);
     }
 
-    paintToolButton.setTooltip (isTouchUi ? TRANS ("Keep drawing: drag to lay the Pattern along the way")
+    paintToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to place the Pattern, drag to move the view")
                                           : TRANS ("Paint (<paintTool>): drag to lay the selected pattern into empty bars"));
-    selectToolButton.setTooltip (TRANS ("Select (<selectTool>): click and drag clips, or rubber-band empty space"));
+    selectToolButton.setTooltip (isTouchUi ? TRANS ("Select: drag across what to select")
+                                           : TRANS ("Select (<selectTool>): click and drag clips, or rubber-band empty space"));
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
     // juce::String.
     zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (<zoomOut> key, or cmd-scroll)")));
@@ -129,35 +130,14 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         addAndMakeVisible (b);
     }
 
-    // A finger selects without a tool for it, so there the pencil is a switch
-    // of its own (setDrawsAlongDrags).
-    selectToolButton.setVisible (! isTouchUi);
-
-    if (! isTouchUi)
-    {
-        paintToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-        selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    }
-
+    paintToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     zoomOutButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     zoomInButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     latchedKeys.addTo (*this);
-    latchedKeys.onChanged = [this] (juce::ModifierKeys mods)
-    {
-        setTouchModifiers (mods);
+    latchedKeys.onChanged = [this] (juce::ModifierKeys mods) { setTouchModifiers (mods); };
 
-        // One of the two at a time: a drag cannot do both.
-        if (mods.isAltDown())
-            setDrawsAlongDrags (false);
-    };
-
-    paintToolButton.onClick = [this]
-    {
-        if (isTouchUi)
-            setDrawsAlongDrags (! drawsAlong);
-        else
-            setTool (Tool::paint);
-    };
+    paintToolButton.onClick = [this] { setTool (Tool::paint); };
     selectToolButton.onClick = [this] { setTool (Tool::select); };
     zoomOutButton.onClick = [this] { zoomBy (1.0 / 1.5); };
     zoomInButton.onClick = [this] { zoomBy (1.5); };
@@ -169,12 +149,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
 
     addAndMakeVisible (rowMeters);
     setWantsKeyboardFocus (true);
-
-    if (isTouchUi)
-        setDrawsAlongDrags (false);
-    else
-        setTool (tool);
-
+    setTool (tool);
     updateSize();
 }
 
@@ -221,31 +196,11 @@ void PlaylistComponent::setSelection (const juce::String& generatorId, const juc
     repaint();
 }
 
-void PlaylistComponent::setDrawsAlongDrags (bool shouldDraw)
-{
-    drawsAlong = shouldDraw;
-
-    if (drawsAlong)
-    {
-        latchedKeys.release();
-        setTouchModifiers ({});
-    }
-
-    if (isTouchUi)
-        paintToolButton.setToggleState (drawsAlong, juce::dontSendNotification);
-
-    updateShortcutHelp();
-}
-
 void PlaylistComponent::setTool (Tool newTool)
 {
-    // The keys of a keyboard beside a touch screen work its switch. An iPad's
-    // mouse always has the paint tool, and Shift for the other.
-    if (isTouchUi)
-    {
-        setDrawsAlongDrags (newTool == Tool::paint);
-        return;
-    }
+    // Picking a tool puts the eraser away: it is what the next drag is to do.
+    latchedKeys.release();
+    setTouchModifiers ({});
 
     tool = newTool;
     paintToolButton.setToggleState (tool == Tool::paint, juce::dontSendNotification);
@@ -324,7 +279,7 @@ void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juc
         rackBarGeneratorId = {};
 
         paintToolButton.setVisible (! rackMode);
-        selectToolButton.setVisible (! rackMode && ! isTouchUi);
+        selectToolButton.setVisible (! rackMode);
         latchedKeys.setVisible (! rackMode);
     }
 
@@ -577,7 +532,7 @@ void PlaylistComponent::layOutToolStrip()
     selectToolButton.setBounds (paintToolButton.getRight(), y, iconToolWidth, h);
 
     // The rack has no tools to pick, so zoom takes their place.
-    auto toolsRight = isTouchUi ? paintToolButton.getRight() : selectToolButton.getRight();
+    auto toolsRight = selectToolButton.getRight();
 
     if (latchedKeys.isVisible())
     {
@@ -1261,7 +1216,7 @@ void PlaylistComponent::updateShortcutHelp()
 
     if (isTouchUi && ! hoverMarkerLane && hoverLaneRow < 0)
     {
-        entries = ShortcutHelpBar::fingerEntries (drawsAlong);
+        entries = ShortcutHelpBar::fingerEntries (tool == Tool::select);
         entries.push_back ({ "double click", "edit pattern" });
 
         if (onShortcutHelpChanged)

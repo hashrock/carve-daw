@@ -4,12 +4,13 @@
 //
 // A mouse aims and has two buttons; a finger covers what it is on and has
 // neither, and a phone's screen shows little enough that it has to be moved
-// all the time. So nothing changes that is not selected first: a drag that
-// starts on empty grid, or on a note or clip that is not selected, moves the
-// view, and only what is selected moves under the finger. A tap puts
-// something new down or selects what is there, and holding still opens its
-// menu -- or, dragged on from there, picks up what was not selected, or a
-// range of the empty grid.
+// all the time. So only what is selected moves under a finger. A drag that
+// starts on anything else moves the view with the pen, and picks a range with
+// the select tool. A tap selects what is there, and beside it the pen puts
+// something new down; holding still on a thing
+// deletes it, there and then. Nothing asks first or stands in the way of the
+// next tap: undo is the way back. Held on empty grid there is a menu, or,
+// dragged on from there, a range.
 //
 // Only the deciding is here, told of the press, its moving and lifting and the
 // time by OneFinger (OneFinger.h), and free of JUCE so the tests can play any
@@ -21,33 +22,30 @@ namespace carve::app::gestures
 class FingerEdit
 {
 public:
-    // What the finger came down on. The grip is the edge of something
-    // selected that sets its length.
-    enum class On { empty, item, selected, grip };
+    // What the finger came down on, for a drag.
+    enum class On { empty, item, selected };
 
     // What that turned out to mean. `scroll` changes the view alone; `tap`,
-    // `move`, `stretch`, `band` and `draw` are the editor's to carry out;
-    // `hold` picks out what is under a finger held still, and `menu` is that
-    // finger lifted.
-    enum class Does { nothing, tap, hold, menu, scroll, move, stretch, band, draw };
+    // `move`, `band` and `draw` are the editor's to carry out, and so is
+    // `erase`, of what is under a finger held still; `hold` is one held on
+    // empty grid, and `menu` is that finger lifted.
+    enum class Does { nothing, tap, erase, hold, menu, scroll, move, band, draw };
 
     static constexpr bool isEdit (Does does)
     {
-        return does == Does::move || does == Does::stretch || does == Does::band || does == Does::draw;
+        return does == Does::move || does == Does::band || does == Does::draw;
     }
 
-    // `draws`: dragging lays things down, the switch in the toolbar being on
-    // or this being a pencil. `alone`: there is no second finger to wait for.
-    void press (On where, bool draws, bool alone)
+    // `otherwise`: what a drag does that starts on nothing selected, which is
+    // the tool's to say -- scroll, band, or for a pencil draw. `alone`: there
+    // is no second finger to wait for.
+    void press (On where, Does otherwise, bool alone)
     {
         on = where;
-        drawing = draws;
+        dragOtherwise = otherwise;
         isAlone = alone;
         phase = Phase::pressed;
         doing = Does::nothing;
-        band = rangeNext;
-        rangeNext = false;
-        hasRested = false;
     }
 
     // It has moved too far to be a tap or to be held still.
@@ -60,10 +58,9 @@ public:
         }
         else if (phase == Phase::held)
         {
-            // Picked out by the hold, so it moves as if it had been selected.
             phase = Phase::moving;
             isAlone = true;
-            doing = on == On::empty ? Does::band : Does::move;
+            doing = Does::band;
         }
         else
         {
@@ -85,23 +82,16 @@ public:
         return phase == Phase::moving && isEdit (doing) ? doing : Does::nothing;
     }
 
-    // Held still for the length of a long press.
-    Does heldStill()
+    // Held still for the length of a long press; `overItem`: on something as
+    // it is drawn, which is less than a drag has hold of. What was there is
+    // gone then, and the finger means nothing more until it lifts.
+    Does heldStill (bool overItem)
     {
         if (phase != Phase::pressed)
             return Does::nothing;
 
-        // The grip is a thing to drag: a finger resting on it before it does
-        // is not asking for a menu. Nor is it tapping what lies under it any
-        // more, if it lifts after all.
-        if (on == On::grip)
-        {
-            hasRested = true;
-            return Does::nothing;
-        }
-
-        phase = Phase::held;
-        return Does::hold;
+        phase = overItem ? Phase::spent : Phase::held;
+        return overItem ? Does::erase : Does::hold;
     }
 
     // An edit lifted before the wait was over has not begun: it is returned
@@ -113,7 +103,7 @@ public:
         phase = Phase::none;
 
         if (was == Phase::pressed)
-            return hasRested ? Does::nothing : Does::tap;
+            return Does::tap;
 
         if (was == Phase::held)
             return Does::menu;
@@ -127,32 +117,24 @@ public:
     bool isDown() const       { return phase != Phase::none; }
     bool isHeld() const       { return phase == Phase::held; }
     bool isStill() const      { return phase == Phase::pressed; }
+    bool isSpent() const      { return phase == Phase::spent; }
     bool isScrolling() const  { return phase == Phase::moving && doing == Does::scroll; }
     bool isEditing() const    { return phase == Phase::moving && isEdit (doing) && isAlone; }
 
     // The edit under way, while isEditing.
     Does whatItDoes() const   { return doing; }
 
-    // The next drag picks a range, wherever it starts: asked for in a menu.
-    void pickRangeNext()      { rangeNext = true; }
-
 private:
-    enum class Phase { none, pressed, held, moving };
+    enum class Phase { none, pressed, held, spent, moving };
 
-    Does dragMeaning() const
-    {
-        if (band)               return Does::band;
-        if (on == On::grip)     return Does::stretch;
-        if (on == On::selected) return Does::move;
-        return drawing ? Does::draw : Does::scroll;
-    }
+    Does dragMeaning() const  { return on == On::selected ? Does::move : dragOtherwise; }
 
     Does started() const  { return isAlone || doing == Does::scroll ? doing : Does::nothing; }
 
     Phase phase = Phase::none;
     On on = On::empty;
-    Does doing = Does::nothing;
-    bool drawing = false, isAlone = false, band = false, rangeNext = false, hasRested = false;
+    Does doing = Does::nothing, dragOtherwise = Does::scroll;
+    bool isAlone = false;
 };
 
 } // namespace carve::app::gestures
