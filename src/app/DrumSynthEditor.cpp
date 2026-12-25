@@ -18,10 +18,15 @@ DrumSynthEditor::DrumSynthEditor (plugins::PluginRef ref)
     };
 
     addAndMakeVisible (page);
-    setSize (page.getPreferredWidth(), PresetBar::height + page.getPreferredHeight());
+    setNaturalSize (page.getPreferredWidth(), PresetBar::height + page.getPreferredHeight());
 
     page.resetPadActivity (activityOf (drums));
     startPolling (refreshHz);
+}
+
+int DrumSynthEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + page.getHeightFor (width);
 }
 
 void DrumSynthEditor::resized()

@@ -98,6 +98,9 @@ public:
 
         setAccentColours();
         detail::accentListeners().add (this);
+
+        // Every menu there is, the ones JUCE opens itself included.
+        juce::PopupMenu::setOptimisedForTouch (isTouchUi);
     }
 
     ~CarveLookAndFeel() override  { detail::accentListeners().remove (this); }

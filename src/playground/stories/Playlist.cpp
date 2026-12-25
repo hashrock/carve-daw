@@ -92,6 +92,7 @@ namespace
         Gesture gesture;             // played in once the playlist is laid out
         bool volumePopup = app::isTouchUi;   // a knob pressed brings up its fader
         double playhead = -1.0;
+        bool zoomedOut = false;      // pinched in by two fifths
         int scrollX = 0;             // the viewport scrolled this far right, as a song is after zooming in
         int width = 1100, height = 420;
     };
@@ -255,6 +256,10 @@ namespace
                 const auto x = PlaylistComponent::labelWidth + (int) (2.0 * 14.0);
                 carve::playground::clickAt (playlist, { x, y });
             }
+
+            if (std::exchange (options.zoomedOut, false))
+                playlist.mouseMagnify ({ juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                         &playlist, &playlist, {}, {}, {}, 0, false }, 0.6f);
 
             // A finger on the top-right corner of the first clip, where a
             // selected clip's chevron is. Not selected, so the chevron is not
@@ -522,6 +527,7 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Clip nudged, undone", playlist ({ .selectClip = true, .selectTool = true, .gesture = nudgeRight + undoOnce }));
     story.add ("Row dropped, undone", playlist ({ .dragRow = 2, .gesture = undoOnce }));
 
+    story.add ("Zoomed out, narrow clips", playlist ({ .selectClip = true, .selectTool = true, .zoomedOut = true }));
     story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));
     story.add ("Pattern mode (rack)", playlist ({ .rack = true, .playhead = 2.0 }));

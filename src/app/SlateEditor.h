@@ -34,6 +34,8 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     void refreshFromPlugin (plugins::SlateTarget&) override;
 
     LayoutPage page;

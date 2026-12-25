@@ -50,7 +50,7 @@ public:
     void resized() override;
 
     juce::Point<int> getPreferredSize() const override  { return { 560, 556 }; }
-    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override  { fill (area, scrollBarThickness, { 420, 400 }); }
+    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override  { fill (area, scrollBarThickness, { 260, area.getWidth() < 420 ? 500 : 400 }); }
 
     static bool isSfzFile (const juce::File&);
 

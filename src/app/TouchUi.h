@@ -353,6 +353,35 @@ inline void scrollByBarsOnly (juce::Viewport& viewport)
     leaveDragsToContent (viewport);
 }
 
+// The same, but where the content is taller than a phone's screen and has
+// room between its controls: a drag that starts there scrolls. One on a
+// control is the control's. Call it again when the content has changed.
+inline void letBackgroundScroll (juce::Viewport& viewport)
+{
+    if (! isTouchUi || viewport.getViewedComponent() == nullptr)
+        return;
+
+    // A control is whatever takes the mouse and has nothing in it, or one of
+    // JUCE's that is built out of others; the rest are the panels they are on.
+    const auto keep = [] (auto&& self, juce::Component& parent) -> void
+    {
+        for (auto* child : parent.getChildren())
+        {
+            const bool isText = dynamic_cast<juce::Label*> (child) != nullptr;
+
+            if (dynamic_cast<juce::Slider*> (child) != nullptr || dynamic_cast<juce::ListBox*> (child) != nullptr
+                || dynamic_cast<juce::TextEditor*> (child) != nullptr || dynamic_cast<juce::ComboBox*> (child) != nullptr
+                || (child->getNumChildComponents() == 0 && ! isText))
+                child->setViewportIgnoreDragFlag (true);
+            else
+                self (self, *child);
+        }
+    };
+
+    keep (keep, *viewport.getViewedComponent());
+    viewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
+}
+
 struct BarScrolledViewport : juce::Viewport
 {
     BarScrolledViewport() { scrollByBarsOnly (*this); }

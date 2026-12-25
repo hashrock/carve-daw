@@ -133,6 +133,8 @@ public:
         page.setBounds (getLocalBounds());
     }
 
+    int getHeightFor (int width) const  { return page.getHeightFor (width); }
+
 private:
     std::shared_ptr<LayoutParameters> makeParameters (const kernels::layout::EditorLayout& layout, bool withGraphs)
     {
@@ -276,6 +278,199 @@ struct EffectWindowSource
     std::optional<SidechainPicker> sidechainPicker;
 };
 
+// What an effect's window holds. The preset strip has to stay put while the
+// parameters scroll, so the viewport is a child here rather than the window's
+// content itself.
+//
+// The window never makes it narrower than its parameters ask for, but a phone
+// does, where a window is the screen: the parameters then break into more
+// lines and scroll.
+class EffectWindowContent : public juce::Component
+{
+public:
+    EffectWindowContent (plugins::EffectTarget& target, EffectWindowSource source)
+        : presetBar (target)
+    {
+        auto& picker = source.sidechainPicker;
+
+        if (picker)
+        {
+            sidechain = std::move (picker);
+
+            sidechainBox = std::make_unique<juce::ComboBox>();
+            sidechainBox->addItem (sidechain->noneText, 1);
+
+            int itemId = 2, selected = 1;
+
+            for (const auto& [id, name] : sidechain->sources)
+            {
+                sidechainBox->addItem (sidechain->prefix + name, itemId);
+                if (id == sidechain->currentSourceId)
+                    selected = itemId;
+                ++itemId;
+            }
+
+            sidechainBox->setSelectedId (selected, juce::dontSendNotification);
+            sidechainBox->onChange = [this]
+            {
+                const auto index = sidechainBox->getSelectedId() - 2;
+                const auto& sources = sidechain->sources;
+
+                if (sidechain->onSourceChanged)
+                    sidechain->onSourceChanged (index >= 0 && index < (int) sources.size()
+                                                    ? sources[(size_t) index].first
+                                                    : juce::String());
+            };
+
+            addAndMakeVisible (*sidechainBox);
+        }
+
+        // The effects that pull a level down and say by how much, as the
+        // type table has it (the compressors and the limiter).
+        const auto* row = plugins::findBuiltEffectDescriptor (target.getPluginType());
+
+        if (row != nullptr && row->gainReductionOf != nullptr)
+        {
+            auto isActive = [&target, active = source.context.isActive]
+            {
+                return target.isInSong() && (active == nullptr || active());
+            };
+            meter = std::make_unique<GainReductionMeter> (row->gainReductionOf (target.getKey()), std::move (isActive));
+            addAndMakeVisible (*meter);
+        }
+
+        // A picture for the few that say what they do better as one: the
+        // ones a user drags, or that show a live meter or history (the
+        // EQ's handles, the Bus Compressor's curve, the Ducker's shape,
+        // the Stereo Imager's and Overtop's meters), which a layout's
+        // graphs do not do. Under it the editor a type's layout table
+        // describes, or else a slider list. Where there is a picture, the
+        // table's own graphs are left out: the picture draws the same
+        // thing, and more.
+        std::unique_ptr<juce::Component> panel;
+
+        graph = createEffectGraph (source.ref, source.context);
+
+        if (graph)
+            addAndMakeVisible (*graph.component);
+
+        if (graph.previewed != nullptr)
+        {
+            graph.previewed->followWindow ([this] { return isWindowSeen (*this); });
+            graph.previewed->onTurned = [this, keep = std::move (graph.previewed->onTurned)] (bool on)
+            {
+                if (keep != nullptr)
+                    keep (on);
+                graph.height = graph.previewed->getWantedHeight();
+                if (onWantsAnotherSize != nullptr)
+                    onWantsAnotherSize();
+            };
+        }
+
+        if (graph.beside != nullptr)
+            addAndMakeVisible (*graph.beside);
+
+        if (const auto* layout = plugins::findEditorLayout (target.getPluginType()))
+        {
+            auto page = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph && graph.beside == nullptr);
+            layoutPanel = page.get();
+            panel = std::move (page);
+        }
+        else
+            panel = std::make_unique<EffectParameterPanel> (target);
+
+        panelHeight = panel->getHeight();
+        panelWidth = panel->getWidth();
+
+        viewport.setViewedComponent (panel.release(), true);
+        viewport.setScrollBarsShown (true, false);
+        letBackgroundScroll (viewport);
+
+        addAndMakeVisible (presetBar);
+        addAndMakeVisible (viewport);
+    }
+
+    std::function<void()> onWantsAnotherSize;
+
+    int getPanelHeight() const  { return panelHeight; }
+    // The parameters' width, with the picture beside them.
+    int getPanelWidth() const   { return panelWidth + graph.besideWidth; }
+    int getWantedWidth() const
+    {
+        return juce::jmax (getPanelWidth(), graph.previewed != nullptr && graph.previewed->isOn() ? previewWindowWidth (panelWidth) : 0);
+    }
+    int getExtraRowsHeight() const
+    {
+        return (sidechainBox != nullptr ? sidechainRowHeight : 0)
+             + (meter != nullptr ? GainReductionMeter::height : 0)
+             + graph.height;
+    }
+
+    static constexpr int sidechainRowHeight = 28;
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        presetBar.setBounds (area.removeFromTop (PresetBar::height));
+
+        if (sidechainBox != nullptr)
+            sidechainBox->setBounds (area.removeFromTop (sidechainRowHeight).reduced (6, 3));
+
+        if (graph)
+        {
+            // Short of room (a window the iPad's screen cut down, or one
+            // dragged shorter), the picture gives up height before the
+            // knobs do.
+            const auto meterHeight = meter != nullptr ? GainReductionMeter::height : 0;
+            const auto room = area.getHeight() - meterHeight - juce::jmin (heightAt (area.getWidth()), maxPanelHeight);
+            const auto shown = fittedGraphHeight (graph.height, room, minGraphHeight);
+            graph.component->setBounds (area.removeFromTop (shown));
+        }
+
+        if (meter != nullptr)
+            meter->setBounds (area.removeFromTop (GainReductionMeter::height));
+
+        // Beside the knobs, and no taller than they are. It stays put
+        // when they scroll.
+        // Above them on a phone, where the knobs need the width.
+        if (graph.beside != nullptr && area.getWidth() < getPanelWidth())
+            graph.beside->setBounds (area.removeFromTop (graph.besideWidth).reduced (6, 6));
+        else if (graph.beside != nullptr)
+            graph.beside->setBounds (besideBounds (area.removeFromLeft (graph.besideWidth), panelHeight));
+
+        viewport.setBounds (area);
+
+        // The panel is as tall as its parameters are at the width there is,
+        // beside the scroll bar where they need one.
+        if (auto* panel = viewport.getViewedComponent())
+        {
+            const bool scrolls = heightAt (area.getWidth()) > area.getHeight();
+            const auto width = area.getWidth() - (scrolls ? viewport.getScrollBarThickness() : 0);
+            panel->setSize (width, heightAt (width));
+        }
+    }
+
+    static constexpr int maxPanelHeight = 620;
+
+private:
+    int heightAt (int width) const
+    {
+        return layoutPanel != nullptr && width < panelWidth ? layoutPanel->getHeightFor (width) : panelHeight;
+    }
+
+    PresetBar presetBar;
+    std::optional<SidechainPicker> sidechain;
+    std::unique_ptr<juce::ComboBox> sidechainBox;
+    std::unique_ptr<GainReductionMeter> meter;
+    EffectGraph graph;
+    juce::Viewport viewport;
+    EffectLayoutPanel* layoutPanel = nullptr;   // the viewport's, where the type has a layout table
+    int panelHeight = 0, panelWidth = EffectParameterPanel::width;
+
+    // The least a picture is cut down to: its plot still a plot.
+    static constexpr int minGraphHeight = 120;
+};
+
 // The panel above in a floating window, matching PluginEditorWindow's
 // behaviour so the mixer can own both through one pointer.
 class EffectParameterWindow : public juce::DocumentWindow
@@ -328,7 +523,7 @@ private:
         content.onWantsAnotherSize = [this] { fitToContent(); };
     }
 
-    static constexpr int maxHeight = 620;
+    static constexpr int maxHeight = EffectWindowContent::maxPanelHeight;
 
     int getWantedContentHeight() const
     {
@@ -369,179 +564,11 @@ private:
         setResizeLimits (content.getPanelWidth() + sides, 60 + chrome, content.getWantedWidth() + sides, maxHeight + chrome + content.getExtraRowsHeight());
     }
 
-    // The preset strip has to stay put while the parameters scroll, so the
-    // viewport is a child here rather than the window's content itself.
-    class Content : public juce::Component
-    {
-    public:
-        Content (plugins::EffectTarget& target, EffectWindowSource source)
-            : presetBar (target)
-        {
-            auto& picker = source.sidechainPicker;
-
-            if (picker)
-            {
-                sidechain = std::move (picker);
-
-                sidechainBox = std::make_unique<juce::ComboBox>();
-                sidechainBox->addItem (sidechain->noneText, 1);
-
-                int itemId = 2, selected = 1;
-
-                for (const auto& [id, name] : sidechain->sources)
-                {
-                    sidechainBox->addItem (sidechain->prefix + name, itemId);
-                    if (id == sidechain->currentSourceId)
-                        selected = itemId;
-                    ++itemId;
-                }
-
-                sidechainBox->setSelectedId (selected, juce::dontSendNotification);
-                sidechainBox->onChange = [this]
-                {
-                    const auto index = sidechainBox->getSelectedId() - 2;
-                    const auto& sources = sidechain->sources;
-
-                    if (sidechain->onSourceChanged)
-                        sidechain->onSourceChanged (index >= 0 && index < (int) sources.size()
-                                                        ? sources[(size_t) index].first
-                                                        : juce::String());
-                };
-
-                addAndMakeVisible (*sidechainBox);
-            }
-
-            // The effects that pull a level down and say by how much, as the
-            // type table has it (the compressors and the limiter).
-            const auto* row = plugins::findBuiltEffectDescriptor (target.getPluginType());
-
-            if (row != nullptr && row->gainReductionOf != nullptr)
-            {
-                auto isActive = [&target, active = source.context.isActive]
-                {
-                    return target.isInSong() && (active == nullptr || active());
-                };
-                meter = std::make_unique<GainReductionMeter> (row->gainReductionOf (target.getKey()), std::move (isActive));
-                addAndMakeVisible (*meter);
-            }
-
-            // A picture for the few that say what they do better as one: the
-            // ones a user drags, or that show a live meter or history (the
-            // EQ's handles, the Bus Compressor's curve, the Ducker's shape,
-            // the Stereo Imager's and Overtop's meters), which a layout's
-            // graphs do not do. Under it the editor a type's layout table
-            // describes, or else a slider list. Where there is a picture, the
-            // table's own graphs are left out: the picture draws the same
-            // thing, and more.
-            std::unique_ptr<juce::Component> panel;
-
-            graph = createEffectGraph (source.ref, source.context);
-
-            if (graph)
-                addAndMakeVisible (*graph.component);
-
-            if (graph.previewed != nullptr)
-            {
-                graph.previewed->followWindow ([this] { return isWindowSeen (*this); });
-                graph.previewed->onTurned = [this, keep = std::move (graph.previewed->onTurned)] (bool on)
-                {
-                    if (keep != nullptr)
-                        keep (on);
-                    graph.height = graph.previewed->getWantedHeight();
-                    if (onWantsAnotherSize != nullptr)
-                        onWantsAnotherSize();
-                };
-            }
-
-            if (graph.beside != nullptr)
-                addAndMakeVisible (*graph.beside);
-
-            if (const auto* layout = plugins::findEditorLayout (target.getPluginType()))
-                panel = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph && graph.beside == nullptr);
-            else
-                panel = std::make_unique<EffectParameterPanel> (target);
-
-            panelHeight = panel->getHeight();
-            panelWidth = panel->getWidth();
-
-            viewport.setViewedComponent (panel.release(), true);
-            viewport.setScrollBarsShown (true, false);
-
-            addAndMakeVisible (presetBar);
-            addAndMakeVisible (viewport);
-        }
-
-        std::function<void()> onWantsAnotherSize;
-
-        int getPanelHeight() const  { return panelHeight; }
-        // The parameters' width, with the picture beside them.
-        int getPanelWidth() const   { return panelWidth + graph.besideWidth; }
-        int getWantedWidth() const
-        {
-            return juce::jmax (getPanelWidth(), graph.previewed != nullptr && graph.previewed->isOn() ? previewWindowWidth (panelWidth) : 0);
-        }
-        int getExtraRowsHeight() const
-        {
-            return (sidechainBox != nullptr ? sidechainRowHeight : 0)
-                 + (meter != nullptr ? GainReductionMeter::height : 0)
-                 + graph.height;
-        }
-
-        static constexpr int sidechainRowHeight = 28;
-
-        void resized() override
-        {
-            auto area = getLocalBounds();
-            presetBar.setBounds (area.removeFromTop (PresetBar::height));
-
-            if (sidechainBox != nullptr)
-                sidechainBox->setBounds (area.removeFromTop (sidechainRowHeight).reduced (6, 3));
-
-            if (graph)
-            {
-                // Short of room (a window the iPad's screen cut down, or one
-                // dragged shorter), the picture gives up height before the
-                // knobs do.
-                const auto meterHeight = meter != nullptr ? GainReductionMeter::height : 0;
-                const auto room = area.getHeight() - meterHeight - juce::jmin (panelHeight, maxHeight);
-                const auto shown = fittedGraphHeight (graph.height, room, minGraphHeight);
-                graph.component->setBounds (area.removeFromTop (shown));
-            }
-
-            if (meter != nullptr)
-                meter->setBounds (area.removeFromTop (GainReductionMeter::height));
-
-            // Beside the knobs, and no taller than they are. It stays put
-            // when they scroll.
-            if (graph.beside != nullptr)
-                graph.beside->setBounds (besideBounds (area.removeFromLeft (graph.besideWidth), panelHeight));
-
-            viewport.setBounds (area);
-
-            // The panel is as tall as its parameter list; only the viewport
-            // follows the window.
-            if (auto* panel = viewport.getViewedComponent())
-                panel->setSize (viewport.getMaximumVisibleWidth(), panel->getHeight());
-        }
-
-    private:
-        PresetBar presetBar;
-        std::optional<SidechainPicker> sidechain;
-        std::unique_ptr<juce::ComboBox> sidechainBox;
-        std::unique_ptr<GainReductionMeter> meter;
-        EffectGraph graph;
-        juce::Viewport viewport;
-        int panelHeight = 0, panelWidth = EffectParameterPanel::width;
-
-        // The least a picture is cut down to: its plot still a plot.
-        static constexpr int minGraphHeight = 120;
-    };
-
     std::function<void()> onClose;
 
     // What the content edits: declared before it, so it outlives it.
     std::unique_ptr<plugins::EffectTarget> target;
-    Content content;
+    EffectWindowContent content;
 };
 
 } // namespace carve::app

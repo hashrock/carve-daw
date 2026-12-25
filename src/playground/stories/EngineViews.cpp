@@ -638,6 +638,47 @@ namespace
 
         std::vector<std::pair<juce::Image, juce::Point<int>>> pictures;
     };
+
+    // More lines than the screen has room for, where it comes up.
+    class LongMenuHarness : public juce::Component
+    {
+    public:
+        LongMenuHarness (int width, int height)
+        {
+            setSize (width, height);
+
+            juce::PopupMenu menu;
+            for (int i = 1; i <= 40; ++i)
+                menu.addItem (i, "Preset " + juce::String (i), true, i == 7);
+
+            showMenuForThisPlatform (menu, juce::PopupMenu::Options().withParentComponent (this)
+                                               .withTargetScreenArea ({ 40, height / 4, 120, 30 }), [] (int) {});
+
+            if (auto* shown = juce::Component::getCurrentlyModalComponent())
+            {
+                at = shown->getBounds();
+                picture = shown->createComponentSnapshot (shown->getLocalBounds(), true, 2.0f);
+            }
+
+            juce::PopupMenu::dismissAllActiveMenus();
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (juce::Colour (0xff1e1e22));
+            g.drawImage (picture, at.toFloat());
+        }
+
+    private:
+        juce::Image picture;
+        juce::Rectangle<int> at;
+    };
+}
+
+CARVE_STORY ("Song", "LongMenu")
+{
+    story.add ("Phone", [] { return std::make_unique<LongMenuHarness> (362, 779); });
+    story.add ("iPad", [] { return std::make_unique<LongMenuHarness> (1000, 720); });
 }
 
 CARVE_STORY ("Song", "FileMenu")

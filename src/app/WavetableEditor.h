@@ -39,6 +39,8 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     static constexpr int minWidth = 720;
     static constexpr int margin = 6;
 
@@ -99,6 +101,7 @@ private:
 
         int getPreferredWidth() const   { return section.getPreferredWidth(); }
         int getPreferredHeight() const  { return viewHeight + 4 + section.getPreferredHeight(); }
+        int getHeightFor (int width) const  { return viewHeight + 4 + section.getHeightFor (width); }
 
         void resized() override;
 

@@ -22,6 +22,8 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     static constexpr int previewVelocity = 100;
 
     // How often the pads and the knobs are looked at -- the drum kit's grid

@@ -133,7 +133,7 @@ WavetableEditor::WavetableEditor (std::unique_ptr<WavetableControls> controlsToU
 
     const int oscWidth = juce::jmax (oscPanels[0]->getPreferredWidth(), oscPanels[1]->getPreferredWidth());
     const int width = juce::jmax (minWidth, page.getPreferredWidth(), 2 * oscWidth + 3 * margin);
-    setSize (width, getPresetBarHeight() + oscPanels[0]->getPreferredHeight() + margin + page.getPreferredHeight());
+    setNaturalSize (width, getPresetBarHeight() + oscPanels[0]->getPreferredHeight() + margin + page.getPreferredHeight());
 
     startTimerHz (30);
 }
@@ -143,11 +143,35 @@ void WavetableEditor::paint (juce::Graphics& g)
     g.fillAll (juce::Colour (0xff232327));
 }
 
+int WavetableEditor::getFoldedHeight (int width) const
+{
+    int height = getPresetBarHeight() + page.getHeightFor (width);
+
+    for (auto& panel : oscPanels)
+        height += panel->getHeightFor (width - margin * 2) + margin;
+
+    return height;
+}
+
 void WavetableEditor::resized()
 {
     auto area = getLocalBounds();
     if (presetBar != nullptr)
         presetBar->setBounds (area.removeFromTop (getPresetBarHeight()));
+
+    // One oscillator under the other where there is no room beside.
+    if (isFolded())
+    {
+        for (auto& panel : oscPanels)
+        {
+            area.removeFromTop (margin);
+            const int width = area.getWidth() - margin * 2;
+            panel->setBounds (area.removeFromTop (panel->getHeightFor (width)).reduced (margin, 0));
+        }
+
+        page.setBounds (area);
+        return;
+    }
 
     auto top = area.removeFromTop (oscPanels[0]->getPreferredHeight() + margin).reduced (margin, 0).withTrimmedTop (margin);
     const int half = (top.getWidth() - margin) / 2;

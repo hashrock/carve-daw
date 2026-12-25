@@ -194,6 +194,8 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     void refreshFromPlugin (plugins::BreakTarget&) override;
 
     void updateLabels();

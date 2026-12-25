@@ -30,6 +30,8 @@ public:
     void resized() override;
 
 private:
+    int getFoldedHeight (int width) const override;
+
     static constexpr int minWidth = 560;
     static constexpr int keyboardHeight = 92;
     static constexpr int margin = 6;

@@ -96,10 +96,19 @@ void SfzEditor::resized()
     // In the place of all that follows while there is no instrument.
     recent.setBounds (area);
 
-    auto knobRow = area.removeFromTop (juce::jmax (playKnobs.getPreferredHeight(), outKnobs.getPreferredHeight()));
-    playKnobs.setBounds (knobRow.removeFromLeft (playKnobs.getPreferredWidth()));
-    knobRow.removeFromLeft (6);
-    outKnobs.setBounds (knobRow.removeFromLeft (outKnobs.getPreferredWidth()));
+    if (playKnobs.getPreferredWidth() + 6 + outKnobs.getPreferredWidth() <= area.getWidth())
+    {
+        auto knobRow = area.removeFromTop (juce::jmax (playKnobs.getPreferredHeight(), outKnobs.getPreferredHeight()));
+        playKnobs.setBounds (knobRow.removeFromLeft (playKnobs.getPreferredWidth()));
+        knobRow.removeFromLeft (6);
+        outKnobs.setBounds (knobRow.removeFromLeft (outKnobs.getPreferredWidth()));
+    }
+    else   // a phone: one under the other
+    {
+        playKnobs.setBounds (area.removeFromTop (playKnobs.getHeightFor (area.getWidth())));
+        area.removeFromTop (6);
+        outKnobs.setBounds (area.removeFromTop (outKnobs.getHeightFor (area.getWidth())));
+    }
     area.removeFromTop (8);
 
     // The author's controls take the height they need, up to all of it, or

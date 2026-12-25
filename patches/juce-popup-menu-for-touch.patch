@@ -1,0 +1,363 @@
+Menus a finger can scroll, that do not pick what it scrolled from
+
+JUCE's PopupMenu picks whatever item the pointer is over when it is let go,
+and scrolls a long menu only while the pointer rests on the arrow at either
+end. For a finger that means dragging a long menu -- the way everything else
+on a phone or an iPad scrolls -- picks an item on release, and a menu as tall
+as the screen leaves nowhere to tap to close it without picking anything.
+
+PopupMenu::setOptimisedForTouch (true) turns on a second way of reading the
+pointer, for every menu: press and release in the same place to pick, move to
+scroll (with a glide after a flick), the finger that opened the menu ignored
+until it lifts, and a menu of one column no taller than two thirds of the
+screen. The app calls it on iOS only (CarveLookAndFeel); without the call
+nothing changes. Tested by tests/TouchMenuTests.cpp.
+
+The files have CRLF line endings, and so does the diff below.
+
+diff --git a/modules/juce_gui_basics/menus/juce_PopupMenu.cpp b/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
+index a213894..1206d3d 100644
+--- a/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
++++ b/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
+@@ -59,6 +59,12 @@ namespace PopupMenuSettings
+     const int dismissCommandId = 0x6287345f;
+ 
+     static bool menuWasHiddenBecauseOfAppChange = false;
++
++    // PopupMenu::setOptimisedForTouch
++    static bool optimisedForTouch = false;
++
++    const int touchMovedDistance = 10;   // further than a finger wanders in a tap
++    const float touchGlideDecay = 0.997f;   // of its speed, kept per millisecond
+ }
+ 
+ //==============================================================================
+@@ -358,6 +364,12 @@ struct MenuWindow final : public Component, private AsyncUpdater
+           timeEnteredCurrentChildComp (windowCreationTime),
+           scaleFactor (parentWindow != nullptr ? parentScaleFactor : 1.0f)
+     {
++        // A finger already down is the one that opened this menu, and what
++        // it does until it lifts is not about the menu.
++        for (auto& ms : Desktop::getInstance().getMouseSources())
++            if (ms.isDragging())
++                openingPresses.add (ms.getIndex());
++
+         setWantsKeyboardFocus (false);
+         setMouseClickGrabsKeyboardFocus (false);
+         setAlwaysOnTop (true);
+@@ -924,6 +936,12 @@ struct MenuWindow final : public Component, private AsyncUpdater
+         return parentArea.toNearestInt();
+     }
+ 
++    static int getMaxMenuHeight (Rectangle<int> parentArea)
++    {
++        return PopupMenuSettings::optimisedForTouch ? parentArea.getHeight() * 2 / 3
++                                                    : parentArea.getHeight() - 24;
++    }
++
+     void calculateWindowPos (Rectangle<int> target, const bool alignToRectangle)
+     {
+         auto parentArea = getParentArea (target.getCentre()) / scaleFactor;
+@@ -931,7 +949,7 @@ struct MenuWindow final : public Component, private AsyncUpdater
+         if (auto* pc = options.getParentComponent())
+             target = pc->getLocalArea (nullptr, target).constrainedWithin (parentArea);
+ 
+-        auto maxMenuHeight = parentArea.getHeight() - 24;
++        auto maxMenuHeight = getMaxMenuHeight (parentArea);
+ 
+         int x, y, widthToUse, heightToUse;
+         layoutMenuItems (parentArea.getWidth() - 24, maxMenuHeight, widthToUse, heightToUse);
+@@ -1033,7 +1051,8 @@ struct MenuWindow final : public Component, private AsyncUpdater
+         numColumns = options.getMinimumNumColumns();
+         contentHeight = 0;
+ 
+-        auto maximumNumColumns = options.getMaximumNumColumns() > 0 ? options.getMaximumNumColumns() : 7;
++        auto maximumNumColumns = options.getMaximumNumColumns() > 0 ? options.getMaximumNumColumns()
++                                                                      : PopupMenuSettings::optimisedForTouch ? 1 : 7;
+ 
+         for (;;)
+         {
+@@ -1152,6 +1171,10 @@ struct MenuWindow final : public Component, private AsyncUpdater
+         if (const auto posAndOffset = computePosAndOffsetToEnsureVisibility (windowPos, parentArea, itemComp.getBounds(), contentHeight, wantedY))
+         {
+             std::tie (windowPos, childYOffset) = std::tie (posAndOffset->windowPos, posAndOffset->childYOffset);
++
++            if (PopupMenuSettings::optimisedForTouch)
++                childYOffset = jlimit (0, getMaxScrollOffset(), childYOffset);
++
+             updateYPositions();
+         }
+     }
+@@ -1184,7 +1207,9 @@ struct MenuWindow final : public Component, private AsyncUpdater
+         const auto isSpaceToOverlay = spaceNeededAboveItem <= (parentSpaceTargetY - parentArea.getY())
+                                    && spaceNeededBelowItem <= (parentArea.getBottom() - (parentSpaceTargetY + itemCompBounds.getHeight()));
+ 
+-        if (wantedY.has_value() && isSpaceToOverlay)
++        const auto fitsWhole = ! PopupMenuSettings::optimisedForTouch || contentHeight <= getMaxMenuHeight (parentArea);
++
++        if (wantedY.has_value() && isSpaceToOverlay && fitsWhole)
+         {
+             windowPos = windowPos.withY (parentSpaceTargetY - itemCompBounds.getY())
+                                  .withHeight (contentHeight)
+@@ -1227,6 +1252,19 @@ struct MenuWindow final : public Component, private AsyncUpdater
+         updateYPositions();
+     }
+ 
++    int getMaxScrollOffset() const noexcept  { return jmax (0, contentHeight - windowPos.getHeight()); }
++
++    void scrollToOffset (int newOffset)
++    {
++        if (! canScroll())
++            return;
++
++        childYOffset = jlimit (0, getMaxScrollOffset(), newOffset);
++        updateYPositions();
++        resizeToBestWindowPos();
++        repaint();
++    }
++
+     void alterChildYPos (int delta)
+     {
+         if (canScroll())
+@@ -1448,6 +1486,7 @@ struct MenuWindow final : public Component, private AsyncUpdater
+     OwnedArray<MouseSourceState> mouseSourceStates;
+     float scaleFactor;
+     bool exitingModalState = false;
++    Array<int> openingPresses;   // indexes of the mouse sources that were down as this opened
+ 
+ private:
+     void handleMouseEvent (const MouseEvent& e)
+@@ -1482,6 +1521,13 @@ public:
+         if (! window.windowIsStillValid())
+             return;
+ 
++        if (PopupMenuSettings::optimisedForTouch)
++        {
++            handleTouchPosition (e);
++            // Note: This object may have been deleted by the previous call.
++            return;
++        }
++
+         startTimerHz (20);
+         handleMousePosition (e);
+     }
+@@ -1507,6 +1553,14 @@ private:
+     // scenario.
+     void timerCallback() override
+     {
++        if (glideSpeed != 0.0f)
++        {
++            if (window.windowIsStillValid())
++                glide();
++
++            return;
++        }
++
+        #if JUCE_WINDOWS
+         // touch and pen devices on Windows send an offscreen mouse move after mouse up events
+         // but we don't want to forward these on as they will dismiss the menu
+@@ -1517,6 +1571,176 @@ private:
+         handleMouseEventWithPosition (source.getScreenPosition().roundToInt());
+     }
+ 
++    // The finger's half of this class (PopupMenu::setOptimisedForTouch). The
++    // mouse's, below, has whatever the pointer passes over highlighted and
++    // picks it on release, and scrolls while the pointer rests at either end:
++    // a finger scrolling a long menu picked whatever it lifted from.
++    void handleTouchPosition (Point<int> globalPos)
++    {
++        const auto down = source.isDragging();
++
++        if (window.openingPresses.contains (source.getIndex()))
++        {
++            if (! down)
++                window.openingPresses.removeFirstMatchingValue (source.getIndex());
++
++            lastTouchPos = globalPos;
++            return;
++        }
++
++        const auto localPos = window.getLocalPoint (nullptr, globalPos);
++        const auto timeNow = Time::getMillisecondCounter();
++        const auto isOverSubMenu = window.activeSubMenu != nullptr && window.activeSubMenu->isOverChildren();
++        const auto isOverMenu = window.reallyContains (localPos, true) && ! isOverSubMenu;
++
++        if (down && ! touchIsDown)
++        {
++            touchIsDown = true;
++            touchBeganInside = isOverMenu;
++            touchStoppedGlide = glideSpeed != 0.0f;
++            touchIsScrolling = false;
++            touchStart = globalPos;
++            stopGlide();
++
++            if (touchBeganInside)
++                window.setCurrentlyHighlightedChild (touchStoppedGlide ? nullptr : getItemAt (localPos));
++        }
++        else if (down && touchBeganInside)
++        {
++            if (! touchIsScrolling && touchStart.getDistanceFrom (globalPos) > PopupMenuSettings::touchMovedDistance)
++            {
++                touchIsScrolling = true;
++                touchStart = globalPos;   // from here, so that it does not jump
++                offsetAtTouchStart = window.childYOffset;
++                lastTouchMoveTime = timeNow;
++                touchSpeed = 0.0f;
++                window.setCurrentlyHighlightedChild (nullptr);
++            }
++            else if (touchIsScrolling && globalPos != lastTouchPos)
++            {
++                const auto moved = (float) (lastTouchPos.y - globalPos.y) / window.scaleFactor;
++                const auto elapsed = (float) jmax ((uint32) 1, timeNow - lastTouchMoveTime);
++                touchSpeed = touchSpeed * 0.4f + moved / elapsed * 0.6f;
++                lastTouchMoveTime = timeNow;
++                window.scrollToOffset (offsetAtTouchStart + roundToInt ((float) (touchStart.y - globalPos.y) / window.scaleFactor));
++            }
++        }
++        else if (! down && touchIsDown)
++        {
++            touchIsDown = false;
++            lastTouchPos = globalPos;
++
++            if (touchIsScrolling)
++            {
++                if (timeNow < lastTouchMoveTime + 80)
++                    startGlide (touchSpeed, timeNow);
++            }
++            else if (touchBeganInside && ! touchStoppedGlide)
++            {
++                if (isOverMenu && timeNow > window.windowCreationTime + 250)
++                    tapped (localPos);
++                else
++                    window.setCurrentlyHighlightedChild (nullptr);
++
++                // Note: This object may have been deleted by the previous call.
++                return;
++            }
++        }
++        else if (! down && globalPos != lastTouchPos && ! isOverSubMenu && ! window.isSubMenuVisible())
++        {
++            // A trackpad's pointer going over the menu.
++            window.setCurrentlyHighlightedChild (isOverMenu ? getItemAt (localPos) : nullptr);
++        }
++
++        lastTouchPos = globalPos;
++
++        if (window.doesAnyJuceCompHaveFocus() || isOverMenu)
++        {
++            window.lastFocusedTime = timeNow;
++        }
++        else if (timeNow > window.lastFocusedTime + 10)
++        {
++            PopupMenuSettings::menuWasHiddenBecauseOfAppChange = true;
++            window.dismissMenu (nullptr);
++            // Note: This object may have been deleted by the previous call.
++        }
++    }
++
++    void tapped (Point<int> localPos)
++    {
++        // The arrows at the ends cover the item under them: a tap there goes
++        // on to what they point at.
++        const auto towardsTop = window.isTopScrollZoneActive() && localPos.y < PopupMenuSettings::scrollZone;
++        const auto towardsBottom = window.isBottomScrollZoneActive()
++                                    && localPos.y > window.getHeight() - PopupMenuSettings::scrollZone;
++
++        auto* item = getItemAt (localPos);
++        window.setCurrentlyHighlightedChild (nullptr);
++
++        if (towardsTop || towardsBottom)
++        {
++            window.scrollToOffset (window.childYOffset + (towardsTop ? -1 : 1) * window.getHeight() / 2);
++        }
++        else if (item != nullptr && hasActiveSubMenu (item->item))
++        {
++            window.setCurrentlyHighlightedChild (item);
++            window.showSubMenuFor (item);
++        }
++        else if (item != nullptr && canBeTriggered (item->item))
++        {
++            window.setCurrentlyHighlightedChild (item);
++            window.triggerCurrentlyHighlightedItem();
++            // Note: This object may have been deleted by the previous call.
++        }
++    }
++
++    ItemComponent* getItemAt (Point<int> localPos) const
++    {
++        auto* under = window.getComponentAt (localPos);
++
++        if (auto* item = dynamic_cast<ItemComponent*> (under))
++            return item;
++
++        return under != nullptr ? under->findParentComponentOfClass<ItemComponent>() : nullptr;
++    }
++
++    // The scroll going on after a flick, slowing down.
++    void startGlide (float speed, uint32 timeNow)
++    {
++        if (! window.canScroll() || std::abs (speed) < 0.1f)
++            return;
++
++        glideSpeed = speed;
++        glideOffset = (float) window.childYOffset;
++        lastGlideTime = timeNow;
++        startTimerHz (60);
++    }
++
++    void stopGlide()
++    {
++        glideSpeed = 0.0f;
++        startTimerHz (20);
++    }
++
++    void glide()
++    {
++        const auto timeNow = Time::getMillisecondCounter();
++        const auto elapsed = (float) (timeNow - lastGlideTime);
++        lastGlideTime = timeNow;
++        glideOffset += glideSpeed * elapsed;
++        glideSpeed *= std::pow (PopupMenuSettings::touchGlideDecay, elapsed);
++        window.scrollToOffset (roundToInt (glideOffset));
++
++        if (std::abs (glideSpeed) < 0.03f || glideOffset <= 0.0f || glideOffset >= (float) window.getMaxScrollOffset())
++            stopGlide();
++    }
++
++    Point<int> touchStart, lastTouchPos { source.getScreenPosition().roundToInt() };
++    bool touchIsDown = false, touchBeganInside = false, touchIsScrolling = false, touchStoppedGlide = false;
++    int offsetAtTouchStart = 0;
++    float touchSpeed = 0.0f, glideSpeed = 0.0f, glideOffset = 0.0f;   // pixels, and pixels a millisecond
++    uint32 lastTouchMoveTime = 0, lastGlideTime = 0;
++
+     void handleMousePosition (Point<int> globalMousePos)
+     {
+         auto localMousePos = window.getLocalPoint (nullptr, globalMousePos);
+@@ -1778,6 +2002,8 @@ PopupMenu& PopupMenu::operator= (PopupMenu&& other) noexcept
+ 
+ PopupMenu::~PopupMenu() = default;
+ 
++void JUCE_CALLTYPE PopupMenu::setOptimisedForTouch (bool shouldBe)  { PopupMenuSettings::optimisedForTouch = shouldBe; }
++
+ void PopupMenu::clear()
+ {
+     items.clear();
+diff --git a/modules/juce_gui_basics/menus/juce_PopupMenu.h b/modules/juce_gui_basics/menus/juce_PopupMenu.h
+index d5e9d18..9fe5ea3 100644
+--- a/modules/juce_gui_basics/menus/juce_PopupMenu.h
++++ b/modules/juce_gui_basics/menus/juce_PopupMenu.h
+@@ -765,6 +765,14 @@ public:
+     */
+     static bool JUCE_CALLTYPE dismissAllActiveMenus();
+ 
++    /** Carve: makes every menu work the way a finger expects. A press and a
++        release in the same place picks an item; a press that moves scrolls
++        the menu and picks nothing. A menu takes up to two thirds of the
++        screen's height, in one column, so that there is always somewhere
++        outside it to tap to close it. Off by default.
++    */
++    static void JUCE_CALLTYPE setOptimisedForTouch (bool);
++
+ 
+     //==============================================================================
+     /** Specifies a look-and-feel for the menu and any sub-menus that it has.

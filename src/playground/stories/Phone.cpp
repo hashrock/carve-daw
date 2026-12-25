@@ -29,6 +29,7 @@ namespace
         bool pattern = false;    // Pattern mode, so the rack
         bool lyrics = false;     // the lyrics panel open on the roll
         bool length = false;     // scrolled to the pattern's end, the length panel open on its handle
+        bool modelled = false;   // tracks named as the app names the modelled instruments
         int width = 362, height = 779;   // an iPhone's 390 x 844 inside the window's margins
     };
 
@@ -39,6 +40,13 @@ namespace
         {
             std::optional<model::Generator> singer;
             std::optional<model::Pattern> verse;
+
+            if (o.modelled)
+                for (const auto& [name, type] : { std::pair { "Modelled Piano 1", model::Generator::pianoType },
+                                                 std::pair { "Modelled Bass 2", model::Generator::bassModelType },
+                                                 std::pair { "Modelled Voice (JP) 3", model::Generator::vocalModelType },
+                                                 std::pair { "Modelled Voice (EN) 4", model::Generator::vocalModelEnType } })
+                    song.addGenerator (name, type, nullptr);
 
             if (! o.empty)
             {
@@ -194,6 +202,7 @@ CARVE_STORY ("Song", "Phone")
     story.add ("Details", phone ({ .sheet = true }));
     story.add ("Empty song", phone ({ .empty = true }));
     story.add ("Pattern mode", phone ({ .pattern = true }));
+    story.add ("Modelled instruments", phone ({ .empty = true, .modelled = true }));
     story.add ("Small phone, Playlist", phone ({ .width = 320, .height = 600 }));
     story.add ("Small phone, Piano Roll", phone ({ .view = PhoneView::pianoRoll, .width = 320, .height = 600 }));
 }

@@ -368,12 +368,12 @@ int PlaylistComponent::contentHeight() const
         rowsHeight += rowTotalHeight (row);
 
     // addRowHeight is the band under the last row that holds "+ Generator".
-    return headerHeight() + juce::jmax (rowHeight, rowsHeight) + addRowHeight;
+    return headerHeight() + juce::jmax (rowHeight(), rowsHeight) + addRowHeight;
 }
 
 int PlaylistComponent::rowTotalHeight (int row) const
 {
-    return rowHeight + (isRowExpanded (row) ? automationLaneHeight : 0);
+    return rowHeight() + (isRowExpanded (row) ? automationLaneHeight : 0);
 }
 
 float PlaylistComponent::rowY (int row) const
@@ -409,7 +409,7 @@ int PlaylistComponent::clipRowAt (float y) const
     if (row < 0 || row >= song.getNumGenerators())
         return row;
 
-    return y < rowY (row) + (float) rowHeight ? row : -1;
+    return y < rowY (row) + (float) rowHeight() ? row : -1;
 }
 
 int PlaylistComponent::laneRowAt (float y) const
@@ -418,7 +418,7 @@ int PlaylistComponent::laneRowAt (float y) const
     if (row < 0 || row >= song.getNumGenerators() || ! isRowExpanded (row))
         return -1;
 
-    return y >= rowY (row) + (float) rowHeight ? row : -1;
+    return y >= rowY (row) + (float) rowHeight() ? row : -1;
 }
 
 juce::Viewport* PlaylistComponent::getViewport() const
@@ -547,7 +547,7 @@ void PlaylistComponent::layOutMeters()
     for (int row = 0; row < song.getNumGenerators(); ++row)
     {
         const auto generator = song.getGenerator (row);
-        rows.push_back ({ generator.getId(), (int) rowY (row) - top, rowHeight, rowTotalHeight (row) - rowHeight,
+        rows.push_back ({ generator.getId(), (int) rowY (row) - top, rowHeight(), rowTotalHeight (row) - rowHeight(),
                           labelCellColour (generator), generator.makesSound() });
     }
 
@@ -927,7 +927,7 @@ juce::Rectangle<float> PlaylistComponent::slotBounds (int row, double startBeats
                                                       double lengthBeats) const
 {
     return { beatToX (startBeats), rowY (row) + 2.0f,
-             (float) (lengthBeats * pixelsPerBeat) - 1.0f, (float) rowHeight - 4.0f };
+             (float) (lengthBeats * pixelsPerBeat) - 1.0f, (float) rowHeight() - 4.0f };
 }
 
 std::optional<juce::Rectangle<float>> PlaylistComponent::boundsForClip (int row,
@@ -940,9 +940,10 @@ std::optional<juce::Rectangle<float>> PlaylistComponent::boundsForClip (int row,
 
 juce::Rectangle<float> PlaylistComponent::patternMenuBounds (juce::Rectangle<float> clipRect) const
 {
-    // Only worth offering once the clip is wide enough to hold the chevron and
-    // still show some of its name.
-    if (clipRect.getWidth() < 46.0f)
+    // As long as what is left beside it is enough to grab the clip by. Its
+    // name is cut to a letter or two by then, which is when swapping by the
+    // menu, where the names are in full, is most use.
+    if (clipRect.getWidth() < 30.0f)
         return {};
 
     return { clipRect.getRight() - menuButtonInset - menuButtonWidth, clipRect.getY() + 1.0f,
@@ -1249,7 +1250,7 @@ void PlaylistComponent::updateShortcutHelp()
 
     entries.push_back (getEffectiveTool (mods) == Tool::select ? ShortcutHelpBar::Entry { "<paintTool>", "paint tool" }
                                                                 : ShortcutHelpBar::Entry { "<selectTool>", "select tool" });
-    entries.push_back ({ "double click", "edit pattern" });
+    entries.push_back ({ "double click", tool == Tool::select ? "edit or place pattern" : "edit pattern" });
     entries.push_back ({ "right-click label", "rename / delete" });
 
     entries.push_back ({ "right-drag", "erase" });
@@ -1615,7 +1616,29 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
             selectionChanged();
             onShowDetails();
         }
+
+        return;
     }
+
+    // Empty grid with the select tool lays down what one click with the paint
+    // tool would, as the piano roll does with a note. Not for the select tool
+    // that is only Shift held: the paint tool is a click away there.
+    if (tool != Tool::select || selection::isEraseGesture (e.mods))
+        return;
+
+    if (generator.isVisual())
+    {
+        const auto beat = xToBeat (e.position.x);
+        askForFlipbook (generator, flipbookRange (generator, beat, beat, false));
+        return;
+    }
+
+    undoManager.beginNewTransaction();
+
+    if (auto painted = paintClip (row, xToBeat (e.position.x)); painted.isValid())
+        selectClip (painted, false);
+
+    updateHover (e.position);
 }
 
 void PlaylistComponent::openTrack (const model::Generator& generator)

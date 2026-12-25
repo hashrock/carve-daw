@@ -29,17 +29,22 @@ PianoEditor::PianoEditor (plugins::PluginRef ref)
     };
     addAndMakeVisible (keyboard);
 
-    setSize (juce::jmax (minWidth, page.getPreferredWidth()),
-             PresetBar::height + page.getPreferredHeight() + keyboardHeight + margin);
+    setNaturalSize (juce::jmax (minWidth, page.getPreferredWidth()),
+                    PresetBar::height + page.getPreferredHeight() + keyboardHeight + margin);
 
     startPolling (30);
+}
+
+int PianoEditor::getFoldedHeight (int width) const
+{
+    return PresetBar::height + page.getHeightFor (width) + keyboardHeight + margin;
 }
 
 void PianoEditor::resized()
 {
     auto area = getLocalBounds();
     layOutPresetBar (area);
-    page.setBounds (area.removeFromTop (page.getPreferredHeight()));
+    page.setBounds (area.removeFromTop (page.getHeightFor (getWidth())));
     keyboard.setBounds (area.reduced (margin, 0).withTrimmedBottom (margin));
 }
 

@@ -35,6 +35,10 @@ public:
     static constexpr int defaultWidth = 860, minWidth = 720;
     static int getMinHeight()  { return minHeight; }
 
+    // Narrower than minWidth (a phone) the graphs of a panel stack, with
+    // their knobs under them.
+    int getMinHeightFor (int width) const;
+
     // Unlike the other editors it fills the window it is given, from the
     // default size up.
     juce::Point<int> getPreferredSize() const override  { return { defaultWidth, getMinHeight() }; }
@@ -58,7 +62,12 @@ private:
 
     static constexpr int margin = 6, gap = 6, rowHeight = 24, titleHeight = 14,
                          sourceHeight = 150, stageHeight = 176, tabHeight = 26, stagesLabelHeight = 20, outputHeight = 116,
-                         sourceKnobsWidth = 170;
+                         sourceKnobsWidth = 170, foldedGraphHeight = 124, foldedRowHeight = 28;
+
+    static bool isFoldedAt (int width)  { return width < minWidth; }
+    int getFoldedSourceHeight (int width) const;
+    int getFoldedOutputHeight() const;
+    void layOutFolded (juce::Rectangle<int> area);
 
     static constexpr int minHeight = PresetBar::height + margin * 2 + rowHeight + gap + sourceHeight + gap
                                      + stagesLabelHeight + tabHeight + stageHeight + gap + outputHeight;
@@ -130,6 +139,8 @@ private:
         void setIndex (int newIndex)  { index = newIndex; refresh(); }
 
         void refresh();
+
+        int getFoldedHeight (int width) const;
 
         void paint (juce::Graphics& g) override;
 

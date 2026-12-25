@@ -1,6 +1,8 @@
 // The Flipbook editor (a visual sampler's pad drawn frame by frame): the
 // whole editor, with a book made up here.
 
+#include <tuple>
+
 #include "app/FlipbookEditor.h"
 #include "playground/Story.h"
 
@@ -294,6 +296,18 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         editor->setSize (480, 360);
         return editor;
     });
+
+    // What a phone and an upright iPad mini give it, which it has no layout
+    // for yet.
+    for (const auto& [name, width, height] : { std::tuple { "Phone", 390, 700 }, std::tuple { "Small phone", 320, 500 },
+                                              std::tuple { "Upright iPad mini", 744, 1040 } })
+        story.add (name, [w = width, h = height]
+        {
+            auto editor = editorFor (bouncingBall (6));
+            editor->setSize (w, h);
+            editor->setPlaceInSong ([] (const juce::File&) { return juce::String(); });
+            return editor;
+        });
 
     // From a GIF: 21 colours, the fewest with the small swatches, some, and
     // all there can be.

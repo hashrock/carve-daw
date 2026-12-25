@@ -9,6 +9,7 @@
 #include "FaderTaper.h"
 #include "Fonts.h"
 #include "Palette.h"
+#include "TrackLabel.h"
 #include "VisualClipNames.h"
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
@@ -166,8 +167,8 @@ juce::Rectangle<float> PlaylistComponent::backingButtonBounds (int row) const
         return {};
 
     const auto width = juce::GlyphArrangement::getStringWidth (uiFont (fonts::normal), TRANS ("Load Backing...")) + 28.0f;
-    const auto height = juce::jmin ((float) forTouch (24, 36), (float) rowHeight - 6.0f);
-    return { labelBandRight() + 8.0f, rowY (row) + ((float) rowHeight - height) * 0.5f, width, height };
+    const auto height = juce::jmin ((float) forTouch (24, 36), (float) rowHeight() - 6.0f);
+    return { labelBandRight() + 8.0f, rowY (row) + ((float) rowHeight() - height) * 0.5f, width, height };
 }
 
 int PlaylistComponent::backingButtonAt (juce::Point<float> position) const
@@ -356,13 +357,13 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         const bool isSelectedRow = generator.getId() == selectedGeneratorId;
 
         g.setColour (labelCellColour (generator));
-        g.fillRect (left, y + 1.0f, (float) labelColumnWidth() - 2.0f, (float) rowHeight - 1.0f);
+        g.fillRect (left, y + 1.0f, (float) labelColumnWidth() - 2.0f, (float) rowHeight() - 1.0f);
         g.setColour (isSelectedRow ? juce::Colours::white : juce::Colour (0xffb8b8c0));
         g.setFont (uiFont (rowLabelTextHeight));
         // Trimmed on the right so a long name never runs under what is there.
         const auto rightEnd = compact ? RowMeters::width + 2
                             : isTouchUi ? RowMeters::width + touchTarget::minimum + 2 : 22;   // the knob's, or the disclosure's
-        g.drawText (generator.getName(), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, rowHeight - 20,
+        g.drawText (trackLabel (generator.getName()), (int) left + 8, (int) y + 3, labelColumnWidth() - 8 - rightEnd, compact ? rowHeight() - 44 : rowHeight() - 20,
                     juce::Justification::centredLeft);
 
         for (const auto& [kind, box] : rowSwitches (row))
@@ -376,7 +377,7 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
             g.setColour (on ? lit : juce::Colour (0xff3a3a42));
             g.fillRoundedRectangle (box, 2.5f);
             g.setColour (on ? juce::Colour (0xff18181c) : juce::Colour (0xff9a9aa4));
-            g.setFont (uiFont (10.0f).withStyle ("Bold"));
+            g.setFont (uiFont (compact && kind != RowSwitch::match ? 14.0f : 10.0f).withStyle ("Bold"));
             g.drawText (kind == RowSwitch::mute ? "M" : kind == RowSwitch::solo ? "S" : "Match",
                         box, juce::Justification::centred);
         }
@@ -386,7 +387,9 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         if (recording && isSelectedRow && generator.playsPatterns())
         {
             g.setColour (juce::Colour (0xffe5484d));
-            g.fillEllipse (left + 58.0f, y + (float) rowHeight - 14.5f, 8.0f, 8.0f);
+            // On a phone the switches fill the lower half: up in the name's corner.
+            g.fillEllipse (compact ? juce::Rectangle<float> (labelBandRight() - (float) RowMeters::width - 11.0f, y + 3.0f, 8.0f, 8.0f)
+                                   : juce::Rectangle<float> (left + 58.0f, y + (float) rowHeight() - 14.5f, 8.0f, 8.0f));
         }
 
         // Disclosure for the row's automation lane: a chevron pointing right
@@ -511,7 +514,7 @@ void PlaylistComponent::paintVolumeReadout (juce::Graphics& g)
         if (generator.getId() != held->generatorId)
             continue;
 
-        const juce::Rectangle<float> box (labelBandRight() + 8.0f, rowY (row) + (float) rowHeight * 0.5f - 12.0f, 76.0f, 24.0f);
+        const juce::Rectangle<float> box (labelBandRight() + 8.0f, rowY (row) + (float) rowHeight() * 0.5f - 12.0f, 76.0f, 24.0f);
         g.setColour (juce::Colour (0xf0101014));
         g.fillRoundedRectangle (box, 4.0f);
         g.setColour (juce::Colour (0xff4c4c56));
@@ -546,15 +549,15 @@ void PlaylistComponent::paintRowDrag (juce::Graphics& g)
     g.fillRect (left, lineY - 1.0f, right - left, 2.0f);
 
     // And what is being carried: its label, lifted, under the pointer.
-    const auto label = juce::Rectangle<float> (left + 4.0f, row->y - (float) rowHeight * 0.5f,
-                                               (float) labelColumnWidth() - 8.0f, (float) rowHeight - 4.0f);
+    const auto label = juce::Rectangle<float> (left + 4.0f, row->y - (float) rowHeight() * 0.5f,
+                                               (float) labelColumnWidth() - 8.0f, (float) rowHeight() - 4.0f);
     g.setColour (juce::Colour (0xff35353d).withAlpha (0.92f));
     g.fillRoundedRectangle (label, 4.0f);
     g.setColour (palette::accent());
     g.drawRoundedRectangle (label, 4.0f, 1.0f);
     g.setColour (juce::Colours::white);
     g.setFont (uiFont (rowLabelTextHeight));
-    g.drawText (generator->getName(), label.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
+    g.drawText (trackLabel (generator->getName()), label.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
 }
 
 void PlaylistComponent::paintMarkerLane (juce::Graphics& g)
@@ -930,11 +933,12 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
             g.setColour (juce::Colours::black.withAlpha (0.7f));
             g.setFont (uiFont (timelineTextHeight));
-            g.drawText (pattern->getName(),
-                        r.withTrimmedRight (menuRect.isEmpty() ? 0.0f : r.getRight() - menuRect.getX())
-                         .withHeight (compact ? 18.0f : r.getHeight())
-                         .reduced (4.0f, 0.0f).toNearestInt(),
-                        juce::Justification::centredLeft);
+            const auto nameArea = r.withTrimmedRight (menuRect.isEmpty() ? 0.0f : r.getRight() - menuRect.getX())
+                                   .withHeight (compact ? 18.0f : r.getHeight())
+                                   .reduced (4.0f, 0.0f).toNearestInt();
+            // Beside the chevron on the narrowest clip that has one, the dots
+            // would be all there is room for: the first letter says more.
+            g.drawText (pattern->getName(), nameArea, juce::Justification::centredLeft, nameArea.getWidth() >= 20);
 
             // Pattern chevron: click it to play a different pattern of this
             // generator from this clip.

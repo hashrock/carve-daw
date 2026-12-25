@@ -3,6 +3,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -786,9 +787,56 @@ private:
 };
 
 //==============================================================================
+// How boxes of these widths, `gap` apart, break into lines no wider than
+// `available`: how many go on each. One line where they all fit, which is how
+// every panel is drawn that has the width it asks for; the rest is for a
+// phone, whose screen is narrower than most of them. Broken, the lines are as
+// even as they can be, so that no box is left on its own under a full line.
+inline std::vector<int> breakIntoLines (const std::vector<int>& widths, int gap, int available)
+{
+    const auto fill = [&] (int most)
+    {
+        std::vector<int> lines;
+        int used = 0;
+
+        for (const auto width : widths)
+        {
+            if (lines.empty() || lines.back() == most || used + gap + width > available)
+            {
+                lines.push_back (1);
+                used = width;
+            }
+            else
+            {
+                ++lines.back();
+                used += gap + width;
+            }
+        }
+
+        return lines;
+    };
+
+    const auto count = (int) widths.size();
+    auto lines = fill (count);
+
+    for (int most = count - 1; most > 0; --most)
+    {
+        const auto evener = fill (most);
+
+        if (evener.size() > lines.size())
+            break;
+
+        lines = evener;
+    }
+
+    return lines;
+}
+
+//==============================================================================
 // A titled box of knobs, in rows, with room in the title band for the few
 // settings that are not knobs. Rows are left-aligned by default; a drum's
-// column of knobs reads better centred.
+// column of knobs reads better centred. Narrower than getPreferredWidth, the
+// title band and the rows break into more lines (getHeightFor).
 class KnobSection : public juce::Component
 {
 public:
@@ -860,21 +908,11 @@ public:
         return width + padding * 2;
     }
 
-    int getPreferredHeight() const
+    int getPreferredHeight() const  { return getHeightFor (getPreferredWidth()); }
+
+    int getHeightFor (int width) const
     {
-        int height = (hasHeader() ? headerHeight : 0) + padding;
-
-        for (auto& row : rows)
-        {
-            int rowHeight = 0;
-
-            for (auto& knob : row)
-                rowHeight = juce::jmax (rowHeight, knob->getPreferredHeight());
-
-            height += rowHeight + rowGap;
-        }
-
-        return height - rowGap + padding;
+        return arrange (width, [] (juce::Component&, juce::Rectangle<int>) {});
     }
 
     void paint (juce::Graphics& g) override
@@ -896,48 +934,7 @@ public:
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (padding);
-
-        if (hasHeader())
-        {
-            auto header = area.removeFromTop (headerHeight);
-
-            if (title.isNotEmpty())
-                header.removeFromLeft (getTitleWidth() + headerGap);
-
-            for (auto& control : headerControls)
-            {
-                const int w = control->getPreferredWidth();
-                control->getComponent().setBounds (header.removeFromLeft (w).withSizeKeepingCentre (w, headerControlHeight));
-                header.removeFromLeft (headerGap);
-            }
-        }
-
-        for (auto& row : rows)
-        {
-            int rowWidth = 0, rowHeight = 0;
-
-            for (auto& knob : row)
-            {
-                rowWidth += knob->getPreferredWidth() + knobGap;
-                rowHeight = juce::jmax (rowHeight, knob->getPreferredHeight());
-            }
-
-            auto rowArea = area.removeFromTop (rowHeight);
-
-            if (centred)
-                rowArea = rowArea.withSizeKeepingCentre (rowWidth - knobGap, rowHeight);
-
-            for (auto& knob : row)
-            {
-                const int w = knob->getPreferredWidth();
-                // Bottom-aligned, so a row of mixed sizes keeps its labels on one line.
-                knob->setBounds (rowArea.removeFromLeft (w).withTrimmedTop (rowHeight - knob->getPreferredHeight()));
-                rowArea.removeFromLeft (knobGap);
-            }
-
-            area.removeFromTop (rowGap);
-        }
+        arrange (getWidth(), [] (juce::Component& child, juce::Rectangle<int> bounds) { child.setBounds (bounds); });
     }
 
 private:
@@ -947,6 +944,79 @@ private:
     static constexpr int padding = 6;
     static constexpr int rowGap = 4;
     static constexpr int knobGap = 2;
+
+    // Gives each child its place in a box this wide, and returns the height
+    // that takes: one walk for both, so the two cannot disagree.
+    template <typename Place>
+    int arrange (int width, Place&& place) const
+    {
+        const int inner = juce::jmax (0, width - padding * 2);
+        int y = padding;
+
+        if (hasHeader())
+        {
+            int x = title.isEmpty() ? 0 : getTitleWidth() + headerGap;
+
+            for (auto& control : headerControls)
+            {
+                const int w = juce::jmin (inner, control->getPreferredWidth());
+
+                if (x > 0 && x + w > inner)
+                {
+                    x = 0;
+                    y += headerHeight;
+                }
+
+                place (control->getComponent(),
+                       juce::Rectangle<int> (padding + x, y + (headerHeight - headerControlHeight) / 2, w, headerControlHeight));
+                x += w + headerGap;
+            }
+
+            y += headerHeight;
+        }
+
+        for (auto& row : rows)
+        {
+            std::vector<int> widths;
+
+            for (auto& knob : row)
+                widths.push_back (knob->getPreferredWidth());
+
+            // A row that only takes some of the padding stays whole, as the
+            // Drum Synth's Kick does in the columns it is given.
+            const int whole = std::accumulate (widths.begin(), widths.end(), knobGap * ((int) widths.size() - 1));
+            const int available = whole <= width - (centred ? 0 : padding) ? whole : inner;
+            size_t next = 0;
+
+            for (const auto count : breakIntoLines (widths, knobGap, available))
+            {
+                int lineWidth = -knobGap, lineHeight = 0;
+
+                for (size_t i = next; i < next + (size_t) count; ++i)
+                {
+                    lineWidth += widths[i] + knobGap;
+                    lineHeight = juce::jmax (lineHeight, row[i]->getPreferredHeight());
+                }
+
+                int x = padding + (centred ? (inner - lineWidth) / 2 : 0);
+
+                // Bottom-aligned, so a row of mixed sizes keeps its labels on one line.
+                for (const auto end = next + (size_t) count; next < end; ++next)
+                {
+                    const int h = row[next]->getPreferredHeight();
+                    place (*row[next], juce::Rectangle<int> (x, y + lineHeight - h, widths[next], h));
+                    x += widths[next] + knobGap;
+                }
+
+                y += lineHeight + rowGap;
+            }
+
+            if (row.empty())
+                y += rowGap;
+        }
+
+        return y - rowGap + padding;
+    }
 
     bool hasHeader() const  { return title.isNotEmpty() || ! headerControls.empty(); }
 
@@ -973,6 +1043,7 @@ private:
 // Sections laid out in rows. Each section gets its preferred width plus an
 // equal share of whatever the row has left over, and the height of the
 // tallest section in its row, so a row's boxes line up along both edges.
+// Narrower than getPreferredWidth, a row breaks into more (getHeightFor).
 class KnobPage : public juce::Component
 {
 public:
@@ -1018,55 +1089,62 @@ public:
         return width + margin * 2;
     }
 
-    int getPreferredHeight() const
+    int getPreferredHeight() const  { return getHeightFor (getPreferredWidth()); }
+
+    int getHeightFor (int width) const
     {
-        int height = margin;
-
-        for (auto& row : rows)
-            height += getRowHeight (row) + gap;
-
-        return height - gap + margin;
+        return arrange (width, [] (juce::Component&, juce::Rectangle<int>) {});
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (margin);
-
-        for (auto& row : rows)
-        {
-            if (row.empty())
-                continue;
-
-            auto rowArea = area.removeFromTop (getRowHeight (row));
-            area.removeFromTop (gap);
-
-            int preferred = 0;
-
-            for (auto& section : row)
-                preferred += section->getPreferredWidth() + gap;
-
-            const int extra = juce::jmax (0, rowArea.getWidth() - (preferred - gap)) / (int) row.size();
-
-            for (auto& section : row)
-            {
-                section->setBounds (rowArea.removeFromLeft (section->getPreferredWidth() + extra));
-                rowArea.removeFromLeft (gap);
-            }
-        }
+        arrange (getWidth(), [] (juce::Component& child, juce::Rectangle<int> bounds) { child.setBounds (bounds); });
     }
 
 private:
     static constexpr int margin = 6;
     static constexpr int gap = 6;
 
-    static int getRowHeight (const std::vector<std::unique_ptr<KnobSection>>& row)
+    // As KnobSection's.
+    template <typename Place>
+    int arrange (int width, Place&& place) const
     {
-        int height = 0;
+        const int inner = juce::jmax (0, width - margin * 2);
+        int y = margin;
 
-        for (auto& section : row)
-            height = juce::jmax (height, section->getPreferredHeight());
+        for (auto& row : rows)
+        {
+            std::vector<int> widths;
 
-        return height;
+            for (auto& section : row)
+                widths.push_back (juce::jmin (inner, section->getPreferredWidth()));
+
+            size_t next = 0;
+
+            for (const auto count : breakIntoLines (widths, gap, inner))
+            {
+                const auto end = next + (size_t) count;
+                int used = -gap, height = 0;
+
+                for (size_t i = next; i < end; ++i)
+                    used += widths[i] + gap;
+
+                const int extra = juce::jmax (0, inner - used) / count;
+
+                for (size_t i = next; i < end; ++i)
+                    height = juce::jmax (height, row[i]->getHeightFor (widths[i] + extra));
+
+                for (int x = margin; next < end; ++next)
+                {
+                    place (*row[next], juce::Rectangle<int> (x, y, widths[next] + extra, height));
+                    x += widths[next] + extra + gap;
+                }
+
+                y += height + gap;
+            }
+        }
+
+        return y - gap + margin;
     }
 
     std::vector<std::vector<std::unique_ptr<KnobSection>>> rows;
