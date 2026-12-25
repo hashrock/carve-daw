@@ -88,8 +88,8 @@ public:
     std::function<void()> onUndo, onRedo;
 
     // How wide the chevron at a pattern clip's corner is, or 0 for no chevron:
-    // on a phone a finger's button, up to half of a clip that is narrow.
-    static float menuButtonWidthFor (float clipWidth, bool onPhone);
+    // a finger's button on a touch screen, up to half of a clip that is narrow.
+    static float menuButtonWidthFor (float clipWidth, bool forFinger);
 
     // For a test to say which finger is which (see TwoFingerScroll::identify).
     TwoFingerScroll& getTwoFingerScroll()  { return twoFingerScroll; }
@@ -346,6 +346,8 @@ private:
     // A phone's row holds a finger's switches under the name rather than beside
     // it, the column being narrow; elsewhere the rows on screen matter more.
     static constexpr int wideRowHeight = 44, compactRowHeight = 76;
+    // compact is a phone's layout wherever it is built, a test on the Mac too.
+    bool isForFinger() const  { return compact || isTouchUi; }
     int rowHeight() const  { return compact ? compactRowHeight : wideRowHeight; }
 
     // The band under the last row, which holds the "+ Generator" button.
@@ -381,6 +383,7 @@ private:
     // clip's edge.
     static constexpr float menuButtonWidth = 15.0f;
     static constexpr float menuButtonInset = 3.0f;
+    static constexpr float menuButtonFingerHeight = 36.0f;
 
     // The grip on a clip's right edge that resizes it. Narrow, because it
     // sits inside the clip and everything to its left still drags the clip.

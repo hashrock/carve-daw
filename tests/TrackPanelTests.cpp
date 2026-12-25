@@ -1017,14 +1017,14 @@ TEST_CASE ("The ruler is tall enough to press, and gives way where the window is
     CHECK (p.playlist.headerHeight() == PlaylistComponent::fullHeaderHeight);
 }
 
-TEST_CASE ("A clip's chevron is a finger's button on a phone, and leaves half of a narrow clip", "[playlist]")
+TEST_CASE ("A clip's chevron is a finger's button on a touch screen, and leaves half of a narrow clip", "[playlist]")
 {
     using app::PlaylistComponent;
 
-    for (const bool onPhone : { false, true })
+    for (const bool forFinger : { false, true })
     {
-        CHECK (PlaylistComponent::menuButtonWidthFor (29.0f, onPhone) == 0.0f);
-        CHECK (PlaylistComponent::menuButtonWidthFor (30.0f, onPhone) == 15.0f);
+        CHECK (PlaylistComponent::menuButtonWidthFor (29.0f, forFinger) == 0.0f);
+        CHECK (PlaylistComponent::menuButtonWidthFor (30.0f, forFinger) == 15.0f);
     }
 
     CHECK (PlaylistComponent::menuButtonWidthFor (56.0f, true) == 28.0f);

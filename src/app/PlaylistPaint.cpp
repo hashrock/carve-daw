@@ -921,15 +921,15 @@ void PlaylistComponent::paint (juce::Graphics& g)
             if (compact)
                 paintNotePreview (g, *pattern, r, patternLength, clipLength);
 
+            const auto menuRect = controls ? patternMenuBounds (r) : juce::Rectangle<float>();
+
             // The grip that resizes the clip in bars, under the chevron so
             // the two never draw over each other.
             if (const auto grip = trimHandleBounds (r); controls && ! grip.isEmpty())
             {
                 g.setColour (juce::Colours::black.withAlpha (0.3f));
-                g.fillRect (grip.withTrimmedTop (r.getHeight() * 0.5f + 1.0f).reduced (1.0f, 3.0f));
+                g.fillRect (grip.withTop (juce::jmax (r.getCentreY(), menuRect.getBottom()) + 1.0f).reduced (1.0f, 3.0f));
             }
-
-            const auto menuRect = controls ? patternMenuBounds (r) : juce::Rectangle<float>();
 
             g.setColour (juce::Colours::black.withAlpha (0.7f));
             g.setFont (uiFont (timelineTextHeight));
@@ -949,7 +949,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
                 juce::Path chevron;
                 const auto c = menuRect.getCentre();
-                const auto size = compact ? 1.5f : 1.0f;
+                const auto size = isForFinger() ? 1.5f : 1.0f;
                 chevron.startNewSubPath (c.x - 3.5f * size, c.y - 1.5f * size);
                 chevron.lineTo (c.x, c.y + 2.0f * size);
                 chevron.lineTo (c.x + 3.5f * size, c.y - 1.5f * size);
