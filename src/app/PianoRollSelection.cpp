@@ -48,7 +48,6 @@ void PianoRollComponent::setSelection (std::vector<juce::ValueTree> newSelection
         return;
 
     selectedNotes = std::move (newSelection);
-    selectionIsJustDrawn = false;
     notifyShortcutContext();
     repaint();
 }
@@ -473,6 +472,11 @@ void PianoRollComponent::duplicateSelection()
 void PianoRollComponent::updateRubberBand (juce::Point<float> position)
 {
     rubberBand = juce::Rectangle<float> (rubberBandAnchor, position);
+
+    // Straight along a row is how a finger picks what is in it, and a band of
+    // no height meets nothing.
+    if (fingerDoes != Does::nothing)
+        rubberBand = rubberBand.expanded (0.5f);
 
     if (! pattern)
         return;

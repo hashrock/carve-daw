@@ -870,9 +870,10 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         updateShortcutBar();   // the override key only means something while snap is on
     };
 
-    drawToolButton.setTooltip (isTouchUi ? TRANS ("Keep drawing: drag to put a note in every cell on the way")
+    drawToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to add a note, drag to move the view")
                                          : TRANS ("Draw (<drawTool>): click empty grid to add a note"));
-    selectToolButton.setTooltip (TRANS ("Select (<selectTool>): rubber-band notes, then move or delete them"));
+    selectToolButton.setTooltip (isTouchUi ? TRANS ("Select: drag across what to select")
+                                           : TRANS ("Select (<selectTool>): rubber-band notes, then move or delete them"));
     pitchToolButton.setTooltip (TRANS ("Pitch (<pitchTool>): draw the line the singer sings over the notes; "
                                        "right-drag puts it back to the singer's own"));
     zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (<zoomOut> key, or cmd-scroll)")));
@@ -897,22 +898,14 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         b->setWantsKeyboardFocus (false);
     }
 
-    if (! isTouchUi)
-    {
-        drawToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
-        selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    }
+    drawToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
     // The touch build's eraser, beside the tools.
     latchedKeys.addTo (*this);
     latchedKeys.onChanged = [this] (juce::ModifierKeys mods)
     {
         pianoRoll.setTouchModifiers (mods);
-
-        // One of the two at a time: a drag cannot do both.
-        if (mods.isAltDown())
-            pianoRoll.setDrawsAlongDrags (false);
-
         pianoRoll.grabKeyboardFocus();
     };
 
@@ -921,26 +914,17 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
     rowsShorterButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     rowsTallerButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    drawToolButton.onClick = [this]
+    const auto pick = [this] (PianoRollComponent::Tool tool)
     {
-        if (! isTouchUi)
-        {
-            pianoRoll.setTool (PianoRollComponent::Tool::draw);
-            return;
-        }
-
-        pianoRoll.setDrawsAlongDrags (! pianoRoll.drawsAlongDrags());
+        // Picking a tool puts the eraser away: it is what the next drag is to do.
+        latchedKeys.release();
+        pianoRoll.setTouchModifiers ({});
+        pianoRoll.setTool (tool);
     };
-    selectToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::select); };
-    pitchToolButton.onClick = [this]
-    {
-        // A switch on a touch screen, as the others there are.
-        const bool letsGo = isTouchUi && pianoRoll.getTool() == PianoRollComponent::Tool::pitch;
-        pianoRoll.setTool (letsGo ? PianoRollComponent::Tool::draw : PianoRollComponent::Tool::pitch);
-    };
-
-    if (! isTouchUi)
-        pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    drawToolButton.onClick = [pick] { pick (PianoRollComponent::Tool::draw); };
+    selectToolButton.onClick = [pick] { pick (PianoRollComponent::Tool::select); };
+    pitchToolButton.onClick = [pick] { pick (PianoRollComponent::Tool::pitch); };
+    pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
     pianoRoll.onFingerNews = [this] (const juce::String& news) { showHint (news); };
     addChildComponent (pitchToolButton);
@@ -1113,9 +1097,6 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
              &snapButton, &quantiseButton, &ruler, &viewport, &velocityLane, &shortcutBar })
         addAndMakeVisible (c);
 
-    // A finger selects without a tool for it (FingerEdit.h).
-    selectToolButton.setVisible (! isTouchUi);
-
     addChildComponent (phonemeBand);   // a UTAU singer's and the modelled English one's: setPhonemeBank, setModelledPhonemes
 
     // Zoom is a corner of the roll rather than a place in the toolbar:
@@ -1210,10 +1191,7 @@ void PianoRollContent::setSingingVoice (std::function<std::optional<PianoRollCom
     if (pitchToolButton.isVisible() != shows)
     {
         pitchToolButton.setVisible (shows);
-
-        if (! isTouchUi)
-            selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft | (shows ? juce::Button::ConnectedOnRight : 0));
-
+        selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft | (shows ? juce::Button::ConnectedOnRight : 0));
         resized();
     }
 
@@ -1935,15 +1913,7 @@ void PianoRollContent::showLengthPanel (std::optional<juce::Rectangle<int>> poin
 void PianoRollContent::updateToolStrip()
 {
     const auto tool = pianoRoll.getTool();
-    drawToolButton.setToggleState (isTouchUi ? pianoRoll.drawsAlongDrags() : tool == PianoRollComponent::Tool::draw,
-                                   juce::dontSendNotification);
-
-    if (isTouchUi && pianoRoll.drawsAlongDrags())
-    {
-        latchedKeys.release();
-        pianoRoll.setTouchModifiers ({});
-    }
-
+    drawToolButton.setToggleState (tool == PianoRollComponent::Tool::draw, juce::dontSendNotification);
     selectToolButton.setToggleState (tool == PianoRollComponent::Tool::select, juce::dontSendNotification);
     pitchToolButton.setToggleState (tool == PianoRollComponent::Tool::pitch, juce::dontSendNotification);
 }
@@ -1983,7 +1953,7 @@ void PianoRollContent::updateShortcutBar()
 
     if (isTouchUi)
     {
-        entries = ShortcutHelpBar::fingerEntries (pianoRoll.drawsAlongDrags());
+        entries = ShortcutHelpBar::fingerEntries (pianoRoll.getTool() == PianoRollComponent::Tool::select);
 
         if (pianoRoll.takesLyrics())
             entries.push_back ({ "double click", "type a lyric" });

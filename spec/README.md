@@ -334,9 +334,10 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 | `oneStep` | 1 つの操作（ポップアップを開いてから閉じるまで）は、undo 1 回で元に戻る |
 | `noEmptyStep` | 音量のドラッグを取り消したあとに、何もしない undo が残らない |
 | `pressStaysInItsSong` | 押したときの曲と違う曲には、何もしない |
-| `holdChangesNothing` | 長押しだけでは、曲も undo も変わらない |
+| `holdClears` | Clip の長押しは、その場で Clip を消す（undo 1 回で戻る）。空いた所の長押しは何も変えない |
+| `tapsPaint` | 空いた所のタップは、何を選んでいても Clip を置く |
 | `viewMovesNothing` | 画面を動かす指は、曲も undo も変えない |
-| `onlyThePickedMove` | 選んでいないものは、長押しなしには動かない |
+| `onlyThePickedMove` | 選んでいないものは動かない |
 | `dragHasItsFader` | つまみのドラッグ中は、そのフェーダーが出ている |
 
 ### 見つけた不具合
@@ -351,7 +352,8 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 | `touchTimesBeside` | スクロール中に離して置き直した指を止めると、長押しのリングが出る。もう 1 本を離したあとも止めていると、下の Clip が消える |
 | `touchHeldOver` | 押してから曲が替わると、待っていた押下や長押しが新しい曲に効く |
 | `touchDragsEdit` | 指での操作を作り直す前。空いた所からなぞると Clip が並び、選んでいない Clip もなぞると動く |
-| `touchHoldClears` | 同じく作り直す前。Clip の長押しが右クリックになり、Clip が消える |
+| `touchHoldAsks` | 作り直した直後の版。Clip の長押しで、消える代わりにメニューが出る |
+| `touchTapLetsGo` | 同じ版。何か選んでいると、空いた所のタップが選択を外すだけになり、続けて置けない |
 | `touchScrollUndoes` | （あったことはない版）2 本指が離れたら、いつでも undo する。スクロールのたびに編集が消える |
 | `touchKeepsOff` | つまみのドラッグが Esc や曲の差し替えで切れると、次の 1 回だけ長押しが効かない |
 | `touchHalfBack` | つまみを持ったまま画面を回すと、フェーダーが消えたままドラッグが続き、undo が 2 回に分かれる |
@@ -359,7 +361,7 @@ Playlist に 2 本までの指が触れたとき、何が始まり、何が取�
 
 585c0ec8 の「描いて音も鳴らす」は、モデルでは「2 本目が来たときに 1 本目の操作が始まっている」こととして見る。
 
-1 本指が行の上でする事（`OneFinger` と `FingerEdit`）は `one` に、選択は `sel` に持つ。選択は「曲にはじめからある Clip」「置いた直後の Clip」「なし」の 3 つに絞ってある。「描き続ける」のスイッチ、Apple Pencil、右端のつまみ、画面の慣性はモデルにない（`tests/FingerEditTests.cpp` と `tests/TwoFingerTests.cpp`）。
+1 本指が行の上でする事（`OneFinger` と `FingerEdit`）は `one` に、選択は `sel` に持つ。選択は「曲にはじめからある Clip」「置いた直後の Clip」「なし」の 3 つに絞ってある。モデルにあるのはペンのツールで、選択ツール、Apple Pencil、画面の慣性はモデルにない（`tests/FingerEditTests.cpp` と `tests/TwoFingerTests.cpp`）。
 
 ### C++ へのリプレイ
 

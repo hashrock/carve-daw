@@ -14,20 +14,13 @@ using Does = FingerEdit::Does;
 
 namespace
 {
-Does dragged (On on, bool draws = false)
+Does dragged (On on, Does otherwise = Does::scroll)
 {
     FingerEdit edit;
-    edit.press (on, draws, true);
+    edit.press (on, otherwise, true);
     return edit.movedOff();
 }
 
-Does heldThenDragged (On on)
-{
-    FingerEdit edit;
-    edit.press (on, false, true);
-    CHECK (edit.heldStill() == Does::hold);
-    return edit.movedOff();
-}
 } // namespace
 
 TEST_CASE ("A drag moves the view, and only what is selected", "[finger-edit]")
@@ -35,49 +28,60 @@ TEST_CASE ("A drag moves the view, and only what is selected", "[finger-edit]")
     CHECK (dragged (On::empty) == Does::scroll);
     CHECK (dragged (On::item) == Does::scroll);
     CHECK (dragged (On::selected) == Does::move);
-    CHECK (dragged (On::grip) == Does::stretch);
 
-    // With the switch on, or a pencil.
-    CHECK (dragged (On::empty, true) == Does::draw);
-    CHECK (dragged (On::item, true) == Does::draw);
-    CHECK (dragged (On::selected, true) == Does::move);
+    // A pencil, and the select tool.
+    for (const auto otherwise : { Does::draw, Does::band })
+    {
+        CHECK (dragged (On::empty, otherwise) == otherwise);
+        CHECK (dragged (On::item, otherwise) == otherwise);
+        CHECK (dragged (On::selected, otherwise) == Does::move);
+    }
 }
 
-TEST_CASE ("Held first, a drag picks up what was not selected, or a range", "[finger-edit]")
+TEST_CASE ("Held still, what is under the finger goes, and empty grid is a range or a menu", "[finger-edit]")
 {
-    CHECK (heldThenDragged (On::empty) == Does::band);
-    CHECK (heldThenDragged (On::item) == Does::move);
-    CHECK (heldThenDragged (On::selected) == Does::move);
-
-    // The grip has no menu: held or not it is dragged.
     FingerEdit edit;
-    edit.press (On::grip, false, true);
-    CHECK (edit.heldStill() == Does::nothing);
-    CHECK (edit.movedOff() == Does::stretch);
 
-    // Nor does it tap what lies under the grip, let go of after that long.
-    edit.press (On::grip, false, true);
-    CHECK (edit.lift() == Does::tap);
-    edit.press (On::grip, false, true);
-    edit.heldStill();
-    CHECK (edit.lift() == Does::nothing);
+    // Gone at once; the finger means nothing more, whatever it does.
+    for (const auto on : { On::item, On::selected })
+    {
+        edit.press (on, Does::scroll, true);
+        CHECK (edit.heldStill (true) == Does::erase);
+        CHECK (edit.isDown());
+        CHECK (edit.movedOff() == Does::nothing);
+        CHECK (edit.lift() == Does::nothing);
+        CHECK (! edit.isDown());
+    }
+
+    // Beside something selected, near enough to drag it: that is not on it.
+    for (const auto on : { On::empty, On::selected })
+    {
+        edit.press (on, Does::scroll, true);
+        CHECK (edit.heldStill (false) == Does::hold);
+        CHECK (edit.movedOff() == Does::band);
+        edit.lift();
+
+        edit.press (on, Does::scroll, false);
+        edit.heldStill (false);
+        CHECK (edit.lift() == Does::menu);
+    }
 }
 
-TEST_CASE ("A finger that lifts where it was taps, or opens the menu it was held for", "[finger-edit]")
+TEST_CASE ("A finger that lifts where it was taps", "[finger-edit]")
 {
     FingerEdit edit;
-    edit.press (On::empty, false, false);
-    CHECK (edit.lift() == Does::tap);
 
-    edit.press (On::item, false, false);
-    edit.heldStill();
-    CHECK (edit.lift() == Does::menu);
+    for (const auto on : { On::empty, On::item, On::selected })
+    {
+        edit.press (on, Does::scroll, false);
+        CHECK (edit.lift() == Does::tap);
+    }
 }
 
 TEST_CASE ("An edit waits for a second finger, the view does not", "[finger-edit]")
 {
     FingerEdit edit;
-    edit.press (On::selected, false, false);
+    edit.press (On::selected, Does::scroll, false);
     CHECK (edit.movedOff() == Does::nothing);
     CHECK (! edit.isEditing());
     CHECK (edit.waited() == Does::move);
@@ -85,24 +89,13 @@ TEST_CASE ("An edit waits for a second finger, the view does not", "[finger-edit
     CHECK (edit.lift() == Does::nothing);
 
     // Over before the wait: all of it at once.
-    edit.press (On::selected, false, false);
+    edit.press (On::selected, Does::scroll, false);
     edit.movedOff();
     CHECK (edit.lift() == Does::move);
 
-    edit.press (On::empty, false, false);
+    edit.press (On::empty, Does::scroll, false);
     CHECK (edit.movedOff() == Does::scroll);
     CHECK (edit.waited() == Does::nothing);
-}
-
-TEST_CASE ("A range asked for is the next drag's, and no later one's", "[finger-edit]")
-{
-    FingerEdit edit;
-    edit.pickRangeNext();
-    edit.press (On::selected, false, true);
-    CHECK (edit.movedOff() == Does::band);
-    edit.lift();
-    edit.press (On::empty, false, true);
-    CHECK (edit.movedOff() == Does::scroll);
 }
 
 TEST_CASE ("Whatever order things come in, nothing is edited that was not picked out", "[finger-edit]")
@@ -113,25 +106,25 @@ TEST_CASE ("Whatever order things come in, nothing is edited that was not picked
 
         for (int press = 0; press < 4; ++press)
         {
-            const auto on = *rc::gen::element (On::empty, On::item, On::selected, On::grip);
-            const bool draws = *rc::gen::arbitrary<bool>(), pencil = *rc::gen::arbitrary<bool>();
-            edit.press (on, draws, pencil);
+            const auto on = *rc::gen::element (On::empty, On::item, On::selected);
+            const bool over = on == On::item || (on == On::selected && *rc::gen::arbitrary<bool>());
+            const auto otherwise = *rc::gen::element (Does::scroll, Does::band, Does::draw);
+            const bool pencil = *rc::gen::arbitrary<bool>();
+            edit.press (on, otherwise, pencil);
 
-            bool held = false, alone = pencil, cancelled = false;
+            bool held = false, gone = false, alone = pencil, cancelled = false;
             int begun = 0;
 
             const auto check = [&] (Does does)
             {
-                RC_ASSERT (! cancelled || does == Does::nothing);
+                RC_ASSERT (! (cancelled || gone) || does == Does::nothing);
 
                 if (does == Does::move)
-                    RC_ASSERT (on == On::selected || (held && on == On::item));
-                if (does == Does::stretch)
-                    RC_ASSERT (on == On::grip);
+                    RC_ASSERT (on == On::selected && ! held);
                 if (does == Does::band)
-                    RC_ASSERT (held && on == On::empty);
+                    RC_ASSERT (held || (otherwise == Does::band && on != On::selected));
                 if (does == Does::draw)
-                    RC_ASSERT (draws && ! held && (on == On::empty || on == On::item));
+                    RC_ASSERT (otherwise == Does::draw && ! held && on != On::selected);
                 if (does == Does::menu)
                     RC_ASSERT (held);
                 if (does == Does::tap)
@@ -157,9 +150,11 @@ TEST_CASE ("Whatever order things come in, nothing is edited that was not picked
                 }
                 else if (event < 7)
                 {
-                    const auto does = edit.heldStill();
-                    held = held || does == Does::hold || (on == On::grip && begun == 0 && ! cancelled);
-                    RC_ASSERT (! cancelled || does == Does::nothing);
+                    const auto does = edit.heldStill (over);
+                    RC_ASSERT (! (cancelled || gone) || does == Does::nothing);
+                    RC_ASSERT (does != Does::erase || (over && begun == 0 && ! held));
+                    held = held || does == Does::hold;
+                    gone = gone || does == Does::erase;
                 }
                 else
                 {

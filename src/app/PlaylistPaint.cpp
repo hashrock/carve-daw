@@ -1033,11 +1033,6 @@ void PlaylistComponent::paint (juce::Graphics& g)
             paintAutomationLane (g, row, generator, rowColour);
     }
 
-    // On top of the clip beside it, which is where it is grabbed.
-    if (isTouchUi && ! rackMode)
-        if (const auto clip = fingerGripClip())
-            fingerreach::paintGrip (g, *clip);
-
     // ghost of the bar the paint tool would fill, so the tool's effect is
     // visible before committing to it
     // On a video track's row it is the flipbook it would make, labelled (on

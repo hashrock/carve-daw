@@ -335,11 +335,7 @@ public:
     void setTool (Tool newTool);
     Tool getTool() const  { return tool; }
 
-    // The touch build's switch in the tools' place: with it on, one finger
-    // dragged lays the pattern down along the way, as the paint tool does
-    // under a mouse; with it off it moves the view (FingerEdit.h).
-    void setDrawsAlongDrags (bool shouldDraw);
-    bool drawsAlongDrags() const override  { return drawsAlong; }
+    bool selectsWithDrags() const override  { return tool == Tool::select; }   // see OneFinger.h
 
     // Modifier keys held down for every press, from the touch build's eraser
     // toggle (see TouchUi.h's withModifiers).
@@ -350,9 +346,9 @@ public:
     // tool is this?" asks this instead, and so does the help bar.
     Tool getEffectiveTool (const juce::ModifierKeys& mods) const
     {
-        // A finger's gesture says for itself which of the two it is.
+        // A finger picks a range with the pen too, held first.
         if (fingerDoes != Does::nothing)
-            return fingerDoes == Does::band ? Tool::select : Tool::paint;
+            return fingerDoes == Does::band ? Tool::select : tool;
 
         return selection::isSelectToolOverride (mods) ? Tool::select : tool;
     }
@@ -503,7 +499,6 @@ private:
         juce::ValueTree clip;
         std::vector<juce::ValueTree> targets;
         double lastEnd = 0.0;
-        double grabOffsetBeats = 0.0;
     };
 
     // A pattern clip's right edge without ⌘: the pattern itself. The clips
@@ -515,13 +510,12 @@ private:
         std::vector<juce::ValueTree> followers;
         double lastEnd = 0.0;
 
-        // A finger's, on the grip or the bar's handle: the clips that have no
+        // A finger's, on the bar's handle: the clips that have no
         // room to follow stay as long as they were, where the mouse's drag is
         // refused for them. A Pattern laid end to end -- which is what
         // painting makes -- could otherwise not be made longer by any of its
         // clips, and a finger has no ⌘ to resize one alone with.
         std::optional<double> cutsOthersAt {};   // the pattern's length at the press
-        double grabOffsetBeats = 0.0;            // how far past the edge a finger has the grip
     };
 
     // The ruler: the end of the loop range that stays put, plus whether the
@@ -761,27 +755,19 @@ private:
     std::optional<Place> fingerIsOn (const juce::MouseEvent&) const override;
     void fingerCameDown() override  { closeVolumePopup(); }
     void setFingerDoes (Does) override;
+    void fingerErases (const juce::MouseEvent&) override;
     void fingerHeld (const juce::MouseEvent&) override;
     void fingerHoldTakenBack() override;
     Edges edgesFor (Does) const override;
     void fingerMenu (const juce::MouseEvent&) override;
     void beginRubberBand (const juce::MouseEvent&);
-    void showClipMenu (juce::Rectangle<int> screenArea);
     void showGridMenu (int row, double beat, juce::Rectangle<int> screenArea);
     void tellFinger (const juce::String& news) const  { if (onFingerNews) onFingerNews (news); }
 
     // What the mouse calls under way are, when they are a finger's.
     Does fingerDoes = Does::nothing;
-    bool drawsAlong = false;
 
-    // The clips a finger has just put down, while they are what is selected: a
-    // tap on empty grid puts down the next then, where with anything else
-    // selected it only lets go.
-    std::vector<juce::ValueTree> justPlaced;
-
-    // While a finger is held: what was selected before, and the empty bar it
-    // is on, outlined.
-    std::optional<std::vector<juce::ValueTree>> selectionBeforeHold;
+    // The empty bar a finger is held on, outlined.
     juce::Rectangle<float> heldBar;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
@@ -816,16 +802,14 @@ private:
 
     void updateClipBar();
 
-    // The selected clip that ends last, whose grip a touch screen shows.
-    std::optional<juce::Rectangle<float>> fingerGripClip (juce::ValueTree* itself = nullptr) const;
     int rowOf (const juce::ValueTree& clip) const;   // -1 for none
 
-    // The clip a finger at this point means by a tap, and the place a drag or
-    // a long press there is on: what is selected reaches further than it is
+    // The clip a finger at this point means by a tap or a long press, and the
+    // selected one a drag from there moves, which reaches further than it is
     // drawn (FingerReach.h).
     juce::ValueTree clipUnderFinger (juce::Point<float>) const;
     Place placeUnderFinger (juce::Point<float>) const;
-    juce::ValueTree clipToHold (juce::Point<float>) const;
+    juce::ValueTree clipToMove (juce::Point<float>) const;
     juce::Rectangle<float> selectionBounds() const;   // empty when nothing is selected
     void openSelectedClip();
 

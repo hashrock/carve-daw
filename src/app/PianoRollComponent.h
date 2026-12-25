@@ -308,11 +308,7 @@ public:
     void setTool (Tool newTool);
     Tool getTool() const  { return tool; }
 
-    // The touch build's switch: with it on, one finger dragged puts a note in
-    // every cell of the grid it passes; with it off it moves the view
-    // (FingerEdit.h).
-    void setDrawsAlongDrags (bool shouldDraw);
-    bool drawsAlongDrags() const override  { return drawsAlong; }
+    bool selectsWithDrags() const override  { return tool == Tool::select; }   // see OneFinger.h
 
     // Holding shift is the select tool for as long as it is held, whatever the
     // toolbar says (see SelectionModifiers.h). Every gesture that asks "which
@@ -320,9 +316,9 @@ public:
     // bar, which has to say what the roll would really do.
     Tool getEffectiveTool (const juce::ModifierKeys& mods) const
     {
-        // A finger's gesture says for itself which of the two it is.
+        // A finger picks a range with the pen too, held first.
         if (fingerDoes != Does::nothing)
-            return fingerDoes == Does::band ? Tool::select : Tool::draw;
+            return fingerDoes == Does::band ? Tool::select : tool;
 
         return selection::isSelectToolOverride (mods) ? Tool::select : tool;
     }
@@ -641,11 +637,11 @@ private:
 
     std::optional<Place> fingerIsOn (const juce::MouseEvent&) const override;
     void setFingerDoes (Does does) override;
+    void fingerErases (const juce::MouseEvent&) override;
     void fingerHeld (const juce::MouseEvent&) override;
     void fingerHoldTakenBack() override;
     Edges edgesFor (Does) const override;
     void fingerMenu (const juce::MouseEvent&) override;
-    void showNoteMenu (juce::Rectangle<int> screenArea);
     void showGridMenu (double beat, juce::Rectangle<int> screenArea);
     void tellFinger (const juce::String& news) const  { if (onFingerNews) onFingerNews (news); }
 
@@ -653,21 +649,15 @@ private:
     // other.
     std::optional<model::Note> noteUnderFinger (juce::Point<float>) const;
 
-    // What a drag or a long press there is on: what is selected reaches
-    // further than it is drawn (FingerReach.h).
+    // The selected note a drag from there moves, which reaches further than it
+    // is drawn (FingerReach.h).
+    std::optional<model::Note> noteToMove (juce::Point<float>) const;
     Place placeUnderFinger (juce::Point<float>) const;
-    std::optional<model::Note> noteToHold (juce::Point<float>) const;
-
-    // The selected note that ends last, whose grip a touch screen shows.
-    std::optional<model::Note> noteWithGrip() const;
 
     // What the mouse calls under way are, when they are a finger's.
     Does fingerDoes = Does::nothing;
-    bool drawsAlong = false;
 
-    // While a finger is held: what was selected before, and the empty cell it
-    // is on, outlined.
-    std::optional<std::vector<juce::ValueTree>> selectionBeforeHold;
+    // The empty cell a finger is held on, outlined.
     juce::Rectangle<float> heldCell;
 
     // Drawing along a drag: a note as long as the grid's step in each cell
@@ -680,7 +670,6 @@ private:
     // What was selected when the first finger came down, for a scroll that
     // takes its gesture back to leave as it was.
     std::vector<juce::ValueTree> selectionAtPress;
-    bool wasJustDrawnAtPress = false;
 
     // Esc during a drag: whatever it did so far is taken back, and the rest of
     // the drag does nothing. False when no drag was under way.
@@ -841,12 +830,6 @@ private:
     // ValueTree compares by identity, so this survives any edit that does not
     // remove the note and needs no ids in the model.
     std::vector<juce::ValueTree> selectedNotes;
-
-    // The selection is only the note the draw tool just made. A tap on
-    // empty grid draws the next note then; with any other selection, on a
-    // touch screen, it lets go of the selection instead -- there is no
-    // empty click there that does not draw.
-    bool selectionIsJustDrawn = false;
 
 
     // Move drag: where the whole selection started, so every move is measured
