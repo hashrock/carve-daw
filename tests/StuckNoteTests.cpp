@@ -9,7 +9,6 @@
 #include <functional>
 
 #include "ManualAudioDevice.h"
-#include "MessagePump.h"
 #include "app/PianoRollComponent.h"
 #include "sync/CoreRender.h"
 
@@ -53,10 +52,14 @@ struct App
     }
 
     // The timer that ends a previewed note, which here only runs when let.
+    // Until it has come round, not for as long as it should take: on CI's Mac
+    // it was later than that, and the preview was taken for a stuck note.
     void endPreviews()
     {
-        juce::Thread::sleep (130);
-        test::deliverMessages();
+        for (int i = 0; i < 2000 && playback->hasGuideNotes(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+
+        REQUIRE_FALSE (playback->hasGuideNotes());
     }
 
     // The loudest sample at the end of `seconds` more.
