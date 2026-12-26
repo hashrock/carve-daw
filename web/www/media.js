@@ -12,19 +12,17 @@ export const isPicture = (name) => /\.(png|jpe?g|webp|gif|avif|bmp|heic)$/i.test
 export const isFont = (name) => /\.sf2$/i.test(name);
 
 // Every file the song names: key → { name, font, bank, sfz, picture, rows }. A
-// voicebank is a folder, and an SFZ comes with one. Of the pictures, the one
-// this page shows: behind the video.
+// voicebank is a folder, and an SFZ comes with one.
 export function wanted(song) {
   const out = new Map();
   for (const row of song.rows) {
-    if (row.family === "visual") continue;
+    const picture = row.family === "visual";
     for (const { key } of [...row.sounds, ...row.clips]) {
       if (!key) continue;
-      if (!out.has(key)) out.set(key, { name: nameOf(key), font: row.type === "soundfont", bank: row.type === "utau", sfz: row.type === "sfz", rows: new Set() });
+      if (!out.has(key)) out.set(key, { name: nameOf(key), font: row.type === "soundfont", bank: row.type === "utau", sfz: row.type === "sfz", picture, rows: new Set() });
       out.get(key).rows.add(row.id);
     }
   }
-  if (song.video?.picture) out.set(song.video.picture, { name: nameOf(song.video.picture), picture: true, rows: new Set() });
   return out;
 }
 
@@ -89,7 +87,7 @@ export class Media {
     if (isPicture(nameOf(key))) {
       // One of a zip's is no Blob yet.
       const picture = await createImageBitmap(blob instanceof Blob ? blob : new Blob([await blob.arrayBuffer()]));
-      return void this.held.set(key, { blob, picture });
+      return void this.held.set(key, { blob, picture, thumb: thumbOf(picture) });
     }
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (isFont(nameOf(key))) this.held.set(key, { blob, font: bytes, presets: presetsOf(bytes) });
@@ -135,6 +133,15 @@ export class Media {
     if (sfz) return { key: encode(key), sfz: sfz.text, samples: sfz.samples.map(([name, s]) => [encode(`${key}\n${name}`), s]) };
     return { key: encode(key), ...(bank ? { bank: bank.text } : font ? { font } : sound) };
   }
+}
+
+// Small, for its clips on the playlist.
+const THUMB = 96;
+function thumbOf(picture) {
+  const small = new OffscreenCanvas(Math.max(1, Math.round((picture.width * THUMB) / picture.height)), THUMB), g = small.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(picture, 0, 0, small.width, THUMB);
+  return small;
 }
 
 // At the file's own rate where that can be told, so it is not resampled.

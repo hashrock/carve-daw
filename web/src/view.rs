@@ -11,6 +11,11 @@ use crate::tempo::{Tempo, signatures, song_bpm, tempo_changes};
 use crate::tree::Tree;
 use crate::video;
 
+/// What of a VISUALCLIP says where it is and of what, not how it looks.
+const NOT_LOOKS: [&str; 6] = ["id", "generatorId", "start", "length", "file", "relPath"];
+/// VisualClip::minLengthBeats.
+const MIN_VISUAL: f64 = 1.0 / 16.0;
+
 /// More bar lines than any ruler shows.
 const MAX_BARS: usize = 20_000;
 
@@ -39,6 +44,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
                 "volumeDb": g.float("volumeDb", -6.0),
                 "mute": g.flag("mute", false),
                 "solo": g.flag("solo", false),
+                "quickVideo": g.text("quickVideo"),
                 "clips": clips_of(song, g, &tempo),
                 "patterns": patterns,
                 "patternOrder": order,
@@ -62,6 +68,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
         "length": length,
         "seconds": tempo.to_seconds(length),
         "video": video::read(song),
+        "portrait": video::is_portrait(song),
         "loop": (to > from).then_some([from, to]),
         "rows": rows,
         "groups": song.list("GROUPS", "GROUP").map(bus).collect::<Vec<_>>(),
@@ -172,7 +179,15 @@ pub fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {
                     "seconds": clip.number("length", 0.0), "offset": clip.number("offset", 0.0),
                 }));
             }
-            "VISUALCLIP" => out.push(json!({ "id": clip.text("id"), "kind": "visual", "start": start, "length": clip.number("length", 0.0), "name": clip.text("name") })),
+            // How it looks is the page's to read (www/visuals.js), as a plugin's
+            // values are.
+            "VISUALCLIP" => {
+                let key = key_of(clip);
+                let look: Map<_, _> = clip.props().filter(|(k, _)| !NOT_LOOKS.contains(k)).map(|(k, v)| (k.to_string(), v.into())).collect();
+                out.push(json!({
+                    "id": clip.text("id"), "kind": "visual", "start": start, "length": clip.number("length", 0.0).max(MIN_VISUAL), "name": name_of(key), "key": key, "look": look,
+                }));
+            }
             _ => {}
         }
     }

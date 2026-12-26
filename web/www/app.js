@@ -12,6 +12,7 @@ import { menuAt, toggleMenu } from "./menu.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { divider, keepLayout, layout } from "./panes.js";
 import { PianoRoll } from "./pianoroll.js";
+import { Preview, hasVisuals } from "./preview.js";
 import { Playlist } from "./playlist.js";
 import { setFace } from "./icons.js";
 import { Media, isFont, isPicture, isSound, nameOf, wanted } from "./media.js";
@@ -19,7 +20,8 @@ import { fileProps, playsFiles, useFile } from "./sounds.js";
 import { isBare, sfzsIn } from "./sfz.js";
 import { forgetAll, forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
-import { videoRate } from "./video.js";
+import { cannotMakeVideo, videoRate } from "./video.js";
+import { sceneJob } from "./visuals.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
 import { words } from "./words.js";
 import { unzip, zip } from "./zip.js";
@@ -94,9 +96,12 @@ const details = new ClipDetails($("details"), { edit, song: () => song, media, p
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
-  song: () => song, title: () => song.name || stem(), parts: (source) => engine.parts(source), edit, end, media, words, seek,
+  song: () => song, title: () => song.name || stem(), parts: (sources) => engine.parts(sources), edit, end, media, words, seek,
   toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport,
   pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
+});
+const preview = new Preview($("preview"), {
+  job: videoJob, edit, write: exportVideo, isCovered: () => $("film-dialog").open, over: $("upper"),
 });
 
 // `note`: nothing went wrong; "brief": and it need not stay.
@@ -158,6 +163,7 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
   for (const id of ["play", "start", "loop", "save", "export", "film", "copy", "paste", "bpm", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
   if (files.length) await give(files);
+  preview.opened(song);
   return true;
 }
 
@@ -201,6 +207,7 @@ function refresh(isNew = false) {
   showStatus();
   showGuide();
   film.refresh();
+  if (!isNew) preview.refresh(song);
 }
 
 // What English words sound like, read when a song first has some.
@@ -413,6 +420,32 @@ async function exportWav() {
   $("export").removeAttribute("aria-busy");
 }
 
+function videoJob() {
+  return sceneJob(song, (sources) => engine.parts(sources), (key) => media.get(key)?.picture);
+}
+
+// The song as its visual rows show it, an MP4. Pressed again, it is given up.
+let writingVideo = false;
+async function exportVideo() {
+  if (writingVideo) return stopExport();
+  preview.show(true);
+  const w = words.film, name = `${safeStem()}.mp4`;
+  const why = await cannotMakeVideo(host.rate());
+  if (why) return say(w.cannot[why]);
+  writingVideo = true;
+  preview.say(w.sound, true);
+  let failed = null, blob = null;
+  try {
+    blob = await render(videoJob(), (part) => preview.say(w.writing(Math.floor(part * 100)), true));
+  } catch (e) {
+    failed = e;
+  }
+  writingVideo = false;
+  preview.say("");
+  if (failed) say(words.cannotExport(failed.message));
+  else if (blob) download(blob, "video/mp4", name);
+}
+
 // ------------------------------------------------- from a .ust to its video
 
 let begun = false; // this song came of a .ust or its backing here: it is led on
@@ -438,9 +471,9 @@ function showGuide() {
 }
 
 function showProblems() {
-  // The guide asks for a voicebank, and the video for its picture.
+  // The guide asks for a voicebank.
   const asked = new Set(song.rows.filter(isLacking).map((r) => r.sounds[0]?.key));
-  const names = [...new Set([...wanted(song)].filter(([key, w]) => !media.whole(key) && !w.picture && !asked.has(key)).map(([, w]) => w.name))];
+  const names = [...new Set([...wanted(song)].filter(([key, w]) => !media.whole(key) && !asked.has(key)).map(([, w]) => w.name))];
   $("missing").hidden = !names.length;
   $("missing-text").textContent = words.missing(names.length > 4 ? `${names.slice(0, 3).join(", ")} … (${names.length})` : names.join(", "));
   const silent = [...new Set(song.rows.flatMap((r) => r.problems.filter((p) => p !== "files").map((p) => `${r.name}: ${words.problems[p]}`)))];
@@ -1174,6 +1207,7 @@ function show({ beat, playing, peaks }) {
   state = { beat, playing };
   playlist.setPosition(beat, playing, peaks);
   film.setPosition(beat, playing);
+  preview.setPosition(beat);
   mixer.setLevels(peaks);
   showPosition();
 }
@@ -1425,8 +1459,9 @@ function fileMenu() {
     { text: w.saveAs, key: keyName("S", true), act: saveAs, disabled },
     null,
     { text: w.import, items: [{ text: w.ust, act: () => pick("", true, (files) => take(listOf(files), { anew: true })) }] },
-    { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.bundle, act: exportBundle }] },
+    { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.exportVideo, act: exportVideo, disabled: disabled || !hasVisuals(song) }, { text: w.bundle, act: exportBundle }] },
     { text: w.video, act: () => actions.film(), disabled },
+    { text: w.preview, act: () => preview.show(true), disabled: disabled || !hasVisuals(song) },
     null,
     { text: "Mixer", act: () => actions.mixer(), disabled },
     { text: w.reset, key: keyName("."), act: resetSound, disabled },

@@ -125,10 +125,10 @@ async function leadOf(config) {
   }
 }
 
-// `samples`: the song, interleaved stereo at `rate`. `job`: { video, parts,
-// tempo, picture, logo }. → the MP4 as a Blob.
+// `samples`: the song, interleaved stereo at `rate`. `job`: visuals.js's
+// sceneJob, with `logo`. → the MP4 as a Blob.
 export async function makeVideo(samples, rate, job, progress) {
-  const size = sizeOf(job.video.portrait), [width, height] = size;
+  const size = sizeOf(job.portrait), [width, height] = size;
   const pictureConfig = await firstSupported(VideoEncoder, pictureConfigs(size)), soundConfig = await firstSupported(AudioEncoder, soundConfigs(rate));
   if (!pictureConfig || !soundConfig) throw new Error("no encoder");
 
@@ -155,7 +155,8 @@ export async function makeVideo(samples, rate, job, progress) {
   for (let i = 0; i < total; i++) {
     const after = (i - songFrames) / FPS;
     if (after < FADE) {
-      scene.draw(g, beatAt(job.tempo, Math.min(i, songFrames - 1) / FPS));
+      const seconds = Math.min(i, songFrames - 1) / FPS;
+      scene.draw(g, beatAt(job.tempo, seconds), seconds);
       g.globalAlpha = 1;
     }
     if (after >= 0) {

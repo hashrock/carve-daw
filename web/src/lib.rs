@@ -373,11 +373,11 @@ pub extern "C" fn wa_doc_line(generator: *const u8, generator_len: usize, patter
     line.map_or(std::ptr::null(), |l| give(l.to_string()))
 }
 
-/// Every part's notes over the song, and the pitch `source` is sung at
-/// (video.rs).
+/// Every part's notes over the song, and the pitch each of `sources`, a line
+/// each, is sung at (video.rs).
 #[unsafe(no_mangle)]
-pub extern "C" fn wa_doc_parts(source: *const u8, len: usize) -> *const u8 {
-    document(|d| Ok(video::parts(d.tree(), text(source, len)))).map_or(std::ptr::null(), |p| give(p.to_string()))
+pub extern "C" fn wa_doc_parts(sources: *const u8, len: usize) -> *const u8 {
+    document(|d| Ok(video::parts(d.tree(), &text(sources, len).lines().collect::<Vec<_>>()))).map_or(std::ptr::null(), |p| give(p.to_string()))
 }
 
 /// A plugin's knobs that can be automated: [what a lane calls it, its

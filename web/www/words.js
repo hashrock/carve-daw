@@ -6,7 +6,7 @@ const JA = {
   menu: {
     file: "ファイル", title: "開く・保存・書き出し",
     new: "新規", open: "開く...", samples: "サンプル曲を開く", close: "閉じる", save: "保存", saveAs: "別名で保存...",
-    import: "読み込み", ust: "UST と伴奏...", export: "書き出し", exportSong: "書き出す...", bundle: "素材ごと書き出す (zip)...", video: "簡易動画作成...",
+    import: "読み込み", ust: "UST と伴奏...", export: "書き出し", exportSong: "書き出す...", bundle: "素材ごと書き出す (zip)...", video: "簡易動画作成...", preview: "ビデオのプレビュー...", exportVideo: "動画に書き出す (MP4)...",
     reset: "発音をリセット", help: "ヘルプ", guide: "クイックスタート", guideAt: "https://hashrock.github.io/carve-daw/manual.html", aboutCarve: "Carve Web 版 (ベータ) について", notices: "サードパーティの表記...",
     about: { Upstream: "ボーカル入りのファンク、120 BPM", "Beyond Dusk": "ボーカル入りのトラップ、97 BPM" },
     closes: "今の曲には保存していない変更があります。閉じると失われます。閉じますか?", name: "曲の名前", cancel: "キャンセル",
@@ -138,6 +138,8 @@ const JA = {
     ready: "準備ができました。聴いて確かめたら、動画にできます。",
     begin: "UST を選ぶ", folder: "音源のフォルダーを選ぶ", zip: "zip を選ぶ", backing: "伴奏を足す", play: "聴く", film: "動画を作る", close: "案内を閉じる",
   },
+  preview: { title: "ビデオのプレビュー", close: "閉じる (ファイルメニューの「ビデオのプレビュー」で戻ります)", size: "ドラッグで大きさを変える", write: "動画に書き出す (MP4)" },
+  visual: { parts: "すべてのパート", portrait: "立ち絵", styles: { bars: "棒", mirror: "上下対称", line: "線" } },
   film: {
     button: "動画",
     title: "動画を作る", close: "閉じる", where: "再生位置",
@@ -178,7 +180,7 @@ const EN = {
   menu: {
     file: "File", title: "Open, save, export",
     new: "New", open: "Open...", samples: "Open Sample Song", close: "Close", save: "Save", saveAs: "Save As...",
-    import: "Import", ust: "UST and Backing...", export: "Export", exportSong: "Export...", bundle: "Export Song with Media...", video: "Quick Video...",
+    import: "Import", ust: "UST and Backing...", export: "Export", exportSong: "Export...", bundle: "Export Song with Media...", video: "Quick Video...", preview: "Video Preview...", exportVideo: "Export as Video (MP4)...",
     reset: "Reset Sound", help: "Help", guide: "Quick Start Guide", guideAt: "https://hashrock.github.io/carve-daw/manual-en.html", aboutCarve: "About Carve on the Web (Beta)", notices: "Third-Party Notices...",
     about: { Upstream: "funk with vocals, 120 BPM", "Beyond Dusk": "trap with vocals, 97 BPM" },
     closes: "This song has changes that are not saved. Closing it loses them. Close it?", name: "The song's name", cancel: "Cancel",
@@ -310,6 +312,8 @@ const EN = {
     ready: "All is ready. Listen, then make the video.",
     begin: "Pick a UST", folder: "Pick its folder", zip: "Pick a zip", backing: "Add a backing", play: "Listen", film: "Make a video", close: "Close this guide",
   },
+  preview: { title: "Video Preview", close: "Close (Video Preview in the File menu brings it back)", size: "Drag to resize", write: "Export as a video (MP4)" },
+  visual: { parts: "All parts", portrait: "Character", styles: { bars: "Bars", mirror: "Mirror", line: "Line" } },
   film: {
     button: "Video",
     title: "Make a video", close: "Close", where: "Position",

@@ -120,9 +120,9 @@ export class Engine {
     const at = this.#with(encoded[0], (p, n) => this.#with(encoded[1], (q, m) => this.w.wa_doc_line(p, n, q, m, from, step, count)));
     return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
   }
-  // Every part's notes over the song, and the pitch one is sung at
+  // Every part's notes over the song, and the pitch those of `sources` are sung at
   // (web/src/video.rs).
-  parts(source) { return JSON.parse(new TextDecoder().decode(this.#given(this.#with(encode(source), (p, n) => this.w.wa_doc_parts(p, n))))); }
+  parts(sources) { return JSON.parse(new TextDecoder().decode(this.#given(this.#with(encode(sources.join("\n")), (p, n) => this.w.wa_doc_parts(p, n))))); }
   // A plugin's knobs that can be automated: [id, property, min, max, default].
   params(type) {
     const at = this.#with(encode(type), (p, n) => this.w.wa_params(p, n));

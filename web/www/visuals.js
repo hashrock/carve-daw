@@ -1,0 +1,184 @@
+// What the song's visual rows show at a moment, and how their effects move it:
+// the rules of src/model/VisualSampler.cpp and of VisualRenderer.cpp's
+// motionAt and VisualScene::build. No drawing: that is scene.js's.
+
+const CONTENT = {
+  "visual-sampler": "pictures", "visual-piano-roll": "roll", "visual-spectrum": "spectrum",
+  "visual-text": "text", "visual-colour": "colour", "visual-portrait": "portrait",
+};
+export const contentOf = (row) => CONTENT[row.type];
+
+export const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+
+// ---------------------------------------------------------------- a clip's look
+
+const EFFECTS = ["none", "shake", "bounce", "zoom", "flash", "spin", "strobe", "wobble"];
+const INTERVALS = ["bar", "1/2", "1/4", "1/8"];
+const TINTS = ["auto", "white", "pink", "orange", "yellow", "green", "cyan", "violet"];
+const STYLES = ["bars", "mirror", "line"], ALIGNS = ["left", "centre", "right"], FITS = ["whole", "fill"];
+export const COLOUR = "ff20202a";
+
+// VisualLook::defaultPlaceOf: its middle down the frame and its height, of the
+// frame's. Upright, clear of what a phone lays over a short video.
+const PLACES = {
+  roll: { upright: [0.47, 0.4], wide: [0.5, 0.5] },
+  spectrum: { upright: [0.74, 0.1], wide: [0.86, 0.18] },
+  text: { upright: [0.2, 0.06], wide: [0.14, 0.1] },
+};
+const SMALLEST = 0.02, MOST_BEATS = 64;
+
+// A clip's properties, as the song has them, read as the app reads them: what
+// is not there, or says nothing it knows, is at its default.
+export function lookOf(content, props, portrait) {
+  const unit = (key, usual) => (props[key] === undefined ? usual : clamp(parseFloat(props[key]) || 0, 0, 1));
+  const among = (keys, key, usual) => (keys.includes(props[key]) ? props[key] : usual);
+  const [position, size] = PLACES[content]?.[portrait ? "upright" : "wide"] ?? [0.5, 0.3];
+  const effect = among(EFFECTS, "visualEffect", "none");
+  return {
+    effect,
+    interval: among(INTERVALS, "visualInterval", effect === "strobe" ? "1/8" : "1/4"),
+    amount: unit("amount", 0.5),
+    opacity: unit("opacity", 1),
+    position: unit("visualPosition", position),
+    size: Math.max(SMALLEST, unit("visualSize", size)),
+    across: unit("visualAcross", 0.5),
+    tint: among(TINTS, "visualTint", "auto"),
+    style: among(STYLES, "visualStyle", "bars"),
+    align: among(ALIGNS, "visualAlign", "centre"),
+    fit: among(FITS, "visualFit", "whole"),
+    source: props.visualSource ?? "",
+    beats: clamp(parseInt(props.visualBeats, 10) || 0, 0, MOST_BEATS),
+    lyrics: props.visualLyrics === undefined || !/^(0|false|no)?$/i.test(props.visualLyrics.trim()),
+    text: props.visualText ?? "",
+    font: props.visualFont ?? "",
+    weight: clamp(parseInt(props.visualWeight ?? 700, 10) || 0, 100, 900),
+    outline: unit("visualOutline", 0.5),
+    shadow: unit("visualShadow", 0),
+    colour: props.visualColour || COLOUR,
+  };
+}
+
+// ---------------------------------------------------------------- the effects
+
+// How far into which round of `interval` a beat is, { index, phase }: the
+// rounds begin again at every bar line, and the bars at every change of
+// signature (effectRoundAt). `signatures`: [beat, numerator, denominator].
+export function roundAt(signatures, beat, interval) {
+  // A frame on the beat can come out of the tempo a hair before it, which
+  // would be the end of the round before.
+  const HAIR = 1e-6;
+  beat = Math.max(0, beat) + HAIR;
+  let before = 0, from = 0, bar = 4; // rounds in the stretches gone by; 4/4 until the first change
+  const within = (until) => {
+    const length = { bar, "1/2": 2, "1/4": 1, "1/8": 0.5 }[interval], roundsIn = (beats) => Math.ceil(beats / length - HAIR);
+    if (beat >= until) {
+      const bars = Math.floor((until - from) / bar + HAIR);
+      before += bars * roundsIn(bar) + Math.max(0, roundsIn(until - from - bars * bar));
+      return null;
+    }
+    const bars = Math.floor((beat - from) / bar), barStart = from + bars * bar;
+    const rounds = Math.floor((beat - barStart) / length), start = barStart + rounds * length;
+    const end = Math.min(start + length, barStart + bar, until);
+    return { index: before + bars * roundsIn(bar) + rounds, phase: clamp((beat - HAIR - start) / Math.max(HAIR, end - start), 0, 1) };
+  };
+  for (const [at, numerator, denominator] of signatures) {
+    if (at > from) {
+      const found = within(at);
+      if (found) return found;
+      from = at;
+    }
+    bar = (numerator * 4) / denominator;
+  }
+  return within(Infinity);
+}
+
+// -1 to 1 for a whole number: which way a shake throws the picture, the same
+// for the same frame of the same song.
+function jitter(n) {
+  n ^= n >>> 16;
+  n = Math.imul(n, 0x7feb352d);
+  n ^= n >>> 15;
+  n = Math.imul(n, 0x846ca68b);
+  n ^= n >>> 16;
+  return (n & 0xffff) / 32767.5 - 1;
+}
+// What a shake's direction is drawn from: two clips up at once shake apart.
+export const seedOf = (frame, startBeat) => (Math.imul(frame, 2654435761) + Math.trunc(startBeat * 97)) >>> 0;
+
+// juce::roundToInt: a half goes to the even one.
+const roundToEven = (v) => (Math.abs(v % 1) === 0.5 ? 2 * Math.round(v / 2) : Math.round(v));
+
+// What an effect does to a picture at a moment of a round, in the frame's
+// pixels; `radians` clockwise, `flash` white over the frame.
+export function motionAt({ effect, amount }, { index, phase }, seed) {
+  const motion = { x: 0, y: 0, scale: 1, radians: 0, flash: 0, hidden: false };
+  // Everything hits as the round starts and is over as the next does: the
+  // power says how much sooner it seems to be.
+  const settling = (power) => (1 - phase) ** power;
+  if (effect === "shake") {
+    const reach = (6 + 60 * amount) * settling(2), angle = jitter(seed) * Math.PI;
+    motion.x = reach * Math.cos(angle);
+    motion.y = reach * Math.sin(angle);
+  } else if (effect === "bounce") motion.y = -Math.sin(Math.PI * phase) * (20 + 140 * amount);
+  else if (effect === "zoom") motion.scale = 1 + (0.1 + 0.6 * amount) * settling(3);
+  else if (effect === "flash") motion.flash = (0.3 + 0.7 * amount) * settling(5);
+  else if (effect === "spin") {
+    // A quarter, a half, one or two whole turns a round, on from the rounds
+    // before, so that it is square to the frame again on the beat.
+    const turns = 2 ** clamp(roundToEven((amount - 0.5) * 4), -2, 1);
+    motion.radians = (((index + phase) * turns) % 1) * 2 * Math.PI;
+  } else if (effect === "strobe") motion.hidden = Math.floor(phase * (amount > 0.5 ? 4 : 2)) % 2 !== 0;
+  else if (effect === "wobble") motion.radians = Math.cos(2 * Math.PI * phase) * (0.05 + 0.35 * amount);
+  return motion;
+}
+
+// ---------------------------------------------------------------- the layers
+
+// Past the song's end, in beats, for the rows of a video made in one go: its
+// last picture stays while the sound rings out.
+const OUTLASTS = 64;
+
+// The visual rows from the back to the front, which is from the bottom row up:
+// [{ content, drawn, hits: [{ start, end, key, look }] }]. They answer to each
+// other's solo alone.
+export function layersOf(song) {
+  const rows = song.rows.filter(contentOf), anySolo = rows.some((r) => r.solo);
+  return rows.toReversed().map((r) => {
+    const content = contentOf(r);
+    const hits = r.clips.map((c) => {
+      const end = c.start + c.length;
+      return { start: c.start, end: r.quickVideo && end >= song.length - 1e-6 ? end + OUTLASTS : end, key: c.key, look: lookOf(content, c.look, song.portrait) };
+    });
+    return { content, drawn: !r.mute && (!anySolo || r.solo), hits: hits.sort((a, b) => a.start - b.start) };
+  });
+}
+export const shownAt = (hits, beat) => hits.filter((h) => h.start <= beat && beat < h.end);
+
+// The song with the rows `video` would give it (web/src/video.rs's put), to
+// show it before it is made.
+export function withVideo(song, video) {
+  const rows = song.rows.filter((r) => !r.quickVideo), length = song.length || (song.bars[0]?.[1] ?? 4);
+  const row = (type, look, key = "") => ({ type, quickVideo: "new", clips: [{ start: 0, length, key, look }] });
+  const front = [row("visual-piano-roll", { visualSource: video.source, visualLyrics: video.lyrics ? "1" : "0" })];
+  if (video.text.trim()) front.unshift(row("visual-text", { visualText: video.text }));
+  const first = rows.findIndex(contentOf), at = first < 0 ? rows.length : first;
+  const back = video.picture ? row("visual-sampler", { visualFit: "fill" }, video.picture) : row("visual-colour", { visualColour: video.colour });
+  return { ...song, length, portrait: video.portrait, rows: [...rows.slice(0, at), ...front, ...rows.slice(at), back] };
+}
+
+// What scene.js draws from, for the page and, sent to it, for the Worker that
+// writes the file. `parts(sources)`: web/src/video.rs's; `pictureOf(key)`: an
+// ImageBitmap, or nothing while it is not here.
+export function sceneJob(song, parts, pictureOf) {
+  const layers = layersOf(song), hits = (content) => layers.filter((l) => l.drawn && l.content === content).flatMap((l) => l.hits);
+  const rolls = hits("roll"), sources = [...new Set(rolls.map((h) => h.look.source).filter(Boolean))];
+  const first = song.tempoChanges[0]?.[0] === 0 ? song.tempoChanges[0][1] : song.bpm;
+  return {
+    portrait: song.portrait,
+    layers,
+    parts: rolls.length ? parts(sources) : [],
+    pictures: new Map(hits("pictures").map((h) => [h.key, pictureOf(h.key)]).filter(([, picture]) => picture)),
+    tempo: { bpm: first, changes: song.tempoChanges.filter(([beat]) => beat > 0) },
+    signatures: song.signatures,
+  };
+}

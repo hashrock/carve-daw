@@ -59,7 +59,8 @@ fn length_to_fill(song: &Tree) -> f64 {
     if length > 0.0 { length } else { tempo.bars(1.0, 1).first().map_or(4.0, |b| b.1) }
 }
 
-fn is_portrait(song: &Tree) -> bool {
+/// Song::getVideoShape.
+pub fn is_portrait(song: &Tree) -> bool {
     match song.get("videoShape") {
         Some(shape) => shape == "portrait",
         // One from when 16:9 went unwritten keeps it.
@@ -208,16 +209,16 @@ pub fn sung_lyric(lyric: &str) -> &str {
 
 /// Every part that plays patterns, its notes placed over the song in beats:
 /// [{ id, heard, notes: [[start, end, pitch, level, lyric]], lines }]. `lines`
-/// is the pitch `source` is sung at, [beat, pitch, beat, pitch...] each; empty
-/// for the others, and for one that is no UTAU singer.
-pub fn parts(song: &Tree, source: &str) -> Value {
+/// is the pitch each of `sources` is sung at, [beat, pitch, beat, pitch...]
+/// each; empty for the others, and for one that is no UTAU singer.
+pub fn parts(song: &Tree, sources: &[&str]) -> Value {
     let tempo = Tempo::of(song);
     let switched = |g: &Tree, key: &str| g.flag(key, false) || song.list("GROUPS", "GROUP").any(|b| b.text("id") == g.text("groupId") && b.flag(key, false));
     let playing = || generators(song).filter(|g| GeneratorType::of(g.text("type")).is_none_or(|t| t.family() == "instrument"));
     let any_solo = generators(song).filter(|g| !is_visual(g)).any(|g| switched(g, "solo"));
     let part = |g: &Tree| {
         let id = g.text("id");
-        let style = (id == source && g.text("type") == "utau").then(|| Style::of(g));
+        let style = (sources.contains(&id) && g.text("type") == "utau").then(|| Style::of(g));
         let (mut notes, mut lines) = (Vec::new(), Vec::new());
         for clip in song.list("PLAYLIST", "CLIP").filter(|c| c.text("generatorId") == id) {
             let Some(tree) = g.list("PATTERNS", "PATTERN").find(|p| p.text("id") == clip.text("patternId")) else { continue };
@@ -308,7 +309,7 @@ mod tests {
 
     #[test]
     fn notes_are_seen_where_they_are_heard() {
-        let all = parts(&song(), "v");
+        let all = parts(&song(), &["v"]);
         assert_eq!(all.as_array().unwrap().len(), 1);
         let notes = all[0]["notes"].as_array().unwrap();
         assert_eq!(notes.len(), 4);
@@ -318,7 +319,7 @@ mod tests {
         let line = all[0]["lines"][0].as_array().unwrap();
         assert_eq!(line[0], 4.0);
         assert!((line[1].as_f64().unwrap() - 62.0).abs() < 0.5);
-        assert!(parts(&song(), "")[0]["lines"].as_array().unwrap().is_empty());
+        assert!(parts(&song(), &[])[0]["lines"].as_array().unwrap().is_empty());
     }
 
     #[test]

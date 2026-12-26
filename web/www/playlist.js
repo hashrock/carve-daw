@@ -6,6 +6,9 @@
 import { drawPeaks, fileProps } from "./sounds.js";
 import { FADERS } from "./generator.js";
 import { drawIcon } from "./icons.js";
+import { visualName } from "./preview.js";
+import { css } from "./scene.js";
+import { contentOf } from "./visuals.js";
 import { dbOf, dbText, positionOf } from "./mixer.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
@@ -756,13 +759,15 @@ export class Playlist {
     });
     g.restore();
 
-    const anySolo = song.rows.some((r) => r.solo);
+    // Pictures only answer to each other's solo.
+    const soloed = (visual) => song.rows.some((r) => r.solo && (r.family === "visual") === visual), solos = { true: soloed(true), false: soloed(false) };
+    const anySolo = (row) => solos[row.family === "visual"];
     song.rows.forEach((row, i) => {
       const y = this.#top(i);
       if (y > h || this.#top(i + 1) < RULER) return;
       g.fillStyle = C.row;
       g.fillRect(0, y + ROW - 1, w, 1);
-      const silent = row.mute || (anySolo && !row.solo) || row.problems.some((p) => p !== "importedTable" && !(p === "files" && row.partly));
+      const silent = row.mute || (anySolo(row) && !row.solo) || row.problems.some((p) => p !== "importedTable" && !(p === "files" && row.partly));
       for (const clip of row.clips)
         if (clip.start + clip.length >= from && clip.start <= to) this.#clip(g, row, clip, i, y, silent, w);
       if (this.lanes.has(row.id)) this.#lane(g, row, i, y + ROW, w);
@@ -773,7 +778,7 @@ export class Playlist {
     // Over what scrolls under them: the names, then the ruler.
     song.rows.forEach((row, i) => {
       const y = this.#top(i);
-      if (y <= h && this.#top(i + 1) >= RULER) this.#label(g, row, i, y, anySolo);
+      if (y <= h && this.#top(i + 1) >= RULER) this.#label(g, row, i, y, anySolo(row));
       const lane = this.lanes.get(row.id);
       if (!lane) return;
       g.fillStyle = C.ruler;
@@ -834,7 +839,9 @@ export class Playlist {
     g.fill();
     g.save();
     g.clip();
-    const name = width > 26 && clip.name;
+    const isVisual = clip.kind === "visual", called = isVisual ? visualName(this.song, row, clip) : clip.name;
+    const name = width > 26 && called;
+    let words = Math.max(x, LABEL) + 5;
     const pattern = row.patterns[clip.pattern];
     if (pattern) this.#notes(g, clip, pattern, i, x, y + (name ? 14 : 3), height - (name ? 17 : 6), w);
     const sound = clip.kind === "audio" && this.host.media.get(clip.key);
@@ -842,11 +849,12 @@ export class Playlist {
       const began = this.seconds(clip.start) - clip.offset, from = Math.max(x, LABEL), to = Math.min(x + width, w);
       drawPeaks(g, sound, (px) => this.seconds(this.beatAt(px)) - began, from, to, y + (name ? 14 : 3), height - (name ? 17 : 6), rowColour(i, 0.95));
     }
+    if (isVisual) words = Math.max(words, this.#look(g, row, clip, x + 2, y + 2, width - 4, height - 4) + 4);
     if (name) {
       g.fillStyle = chosen ? C.white : C.ink;
       g.font = `10px ${FONT}`;
       g.textBaseline = "top";
-      g.fillText(clip.name, Math.max(x, LABEL) + 5, y + 3);
+      g.fillText(called, words, y + 3);
     }
     if (silent) {
       g.fillStyle = C.wash;
@@ -870,6 +878,24 @@ export class Playlist {
     g.lineWidth = chosen ? 1.6 : 1;
     g.stroke();
     g.restore();
+  }
+
+  // What a visual clip shows, at its start: its colour, or its picture as tall
+  // as it is. Returns where that ends (PlaylistPaint.cpp's paintVisualClip).
+  #look(g, row, clip, x, y, width, height) {
+    const content = contentOf(row), thumb = content === "pictures" && this.host.media.get(clip.key)?.thumb;
+    if (width < 8 || !(thumb || content === "colour")) return x;
+    if (thumb) {
+      const wide = (height * thumb.width) / thumb.height;
+      g.drawImage(thumb, x, y, wide, height);
+      return x + wide;
+    }
+    const wide = Math.min(height, width / 2);
+    g.fillStyle = css(clip.look.visualColour);
+    g.beginPath();
+    g.roundRect(x, y, wide, height, 2);
+    g.fill();
+    return x + wide;
   }
 
   // The pattern's notes, once a repeat, in the pattern's own range of keys.

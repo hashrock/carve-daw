@@ -5,6 +5,7 @@
 // can have in common is set on all.
 
 import { button } from "./gesture.js";
+import { visualName } from "./preview.js";
 import { words } from "./words.js";
 
 const SHORTEST = 1 / 16, SHORTEST_SECONDS = 0.1; // beats; seconds of a file
@@ -162,7 +163,7 @@ export class ClipDetails {
   _visual() {
     const w = words.clip;
     return [
-      this.#title(() => this.#first.name || w.picture),
+      this.#title(() => visualName(this.host.song(), this.clips[0].row, this.#first) || w.picture),
       this.#group(w.this, this.#field(w.start, w.beats, { step: 1, min: 0, places: 1000, single: true }, () => this.#first.start, (start) => this.#change(() => ({ start }))), this.#text("p", () => w.pictureNote)),
     ];
   }

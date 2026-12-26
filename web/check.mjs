@@ -387,7 +387,45 @@ const { beatAt, secondsAt } = await import("./www/scene.js");
 const { aacConfig, mp4 } = await import("./www/mp4.js");
 reader.openDocument(sungSong);
 check(edit([{ op: "quickVideo", set: { portrait: false, source: "a", lyrics: true, picture: null, colour: "ff102030", text: "x" } }]), decode(reader.error()));
-check(view().video?.source === "a" && view().video.portrait === false && view().rows.length === 4 && reader.parts("a")[0].notes[0][4] === "あ" && reader.parts("a")[0].lines.length > 0, `a video's rows: ${JSON.stringify(view().video)}`);
+check(view().video?.source === "a" && view().video.portrait === false && view().rows.length === 4 && reader.parts(["a"])[0].notes[0][4] === "あ" && reader.parts(["a"])[0].lines.length > 0, `a video's rows: ${JSON.stringify(view().video)}`);
+{
+  // The rows of any song: read as the app reads them, from the back to the
+  // front, moved as VisualRenderer.cpp moves them.
+  const { layersOf, lookOf, motionAt, roundAt, sceneJob, shownAt, withVideo } = await import("./www/visuals.js");
+  const visual = (id, type, props, clips) => `<GENERATOR id="${id}" name="${id}" type="visual-${type}" ${props}/>|${clips}`;
+  const rows = [
+    visual("words", "text", "", `<VISUALCLIP id="t" generatorId="words" start="4" length="2" visualText="One&#10;Two" visualWeight="400" visualShadow="0.8"/>`),
+    visual("pics", "sampler", `quickVideo="background"`, `<VISUALCLIP id="p2" generatorId="pics" start="4" length="4" relPath="Media/a.png" visualFit="fill"/><VISUALCLIP id="p1" generatorId="pics" start="0" length="4" relPath="Media/b.png" visualEffect="strobe"/>`),
+    visual("back", "colour", `mute="1"`, `<VISUALCLIP id="c" generatorId="back" start="0" length="8" visualColour="ff102030"/>`),
+  ].map((r) => r.split("|"));
+  reader.openDocument(encode(`<SONG tempo="120" videoShape="portrait"><GENERATORS>${rows.map((r) => r[0]).join("")}</GENERATORS><PLAYLIST>${rows.map((r) => r[1]).join("")}</PLAYLIST></SONG>`));
+  const song = view(), layers = layersOf(song);
+  check(song.portrait && layers.map((l) => `${l.content} ${l.drawn}`).join() === "colour false,pictures true,text true", `the layers: ${JSON.stringify(layers)}`);
+  const [colour, pictures, text] = layers;
+  check(colour.hits[0].look.colour === "ff102030" && text.hits[0].look.text === "One\nTwo" && text.hits[0].look.weight === 400 && text.hits[0].look.position === 0.2 && text.hits[0].look.shadow === 0.8, `their looks: ${JSON.stringify(text.hits)}`);
+  // In the order of the song, and past its end where the row is a video's.
+  check(pictures.hits.map((h) => [h.key, h.start, h.end, h.look.interval, h.look.fit].join()).join(" ") === "Media/b.png,0,4,1/8,whole Media/a.png,4,72,1/4,fill", `the pictures: ${JSON.stringify(pictures.hits)}`);
+  check(shownAt(pictures.hits, 4).length === 1 && shownAt(text.hits, 6).length === 0, "a clip ends where it ends");
+  check([...wanted(song)].map(([key, w]) => `${key} ${w.picture}`).join() === "Media/a.png true,Media/b.png true", "the pictures are asked for");
+  const job = sceneJob(song, () => [], (key) => key.endsWith("a.png") && "a");
+  check(job.portrait && job.pictures.size === 1 && job.tempo.bpm === 120 && structuredClone(job).layers.length === 3, "what a video is drawn from");
+  const made = withVideo(song, { portrait: false, source: "", lyrics: true, picture: "", colour: "ff000000", text: "x" });
+  check(layersOf(made).map((l) => l.content).join() === "colour,colour,text,roll,text", `a video not yet made: ${layersOf(made).map((l) => l.content)}`);
+
+  // 3/4 for two bars, 7/8 from beat 6: the rounds begin again at each bar line.
+  const signatures = [[0, 3, 4], [6, 7, 8]], at = (beat, interval) => {
+    const { index, phase } = roundAt(signatures, beat, interval);
+    return `${index} ${phase.toFixed(3)}`;
+  };
+  check([at(2.5, "1/2"), at(3, "1/2"), at(6, "bar"), at(9.25, "1/4"), at(9.5, "1/4")].join() === "1 0.500,2 0.000,2 0.000,9 0.500,10 0.000", `rounds: ${[at(2.5, "1/2"), at(3, "1/2"), at(6, "bar"), at(9.25, "1/4"), at(9.5, "1/4")]}`);
+  const moved = (effect, amount, index, phase, seed = 0) => motionAt({ effect, amount }, { index, phase }, seed);
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  check(near(moved("bounce", 0.5, 0, 0.5).y, -90) && near(moved("zoom", 0.5, 0, 0).scale, 1.4) && near(moved("flash", 0.5, 0, 0).flash, 0.65) && near(moved("spin", 0, 1, 0).radians, Math.PI / 2)
+    && near(moved("spin", 0.5, 3, 0.25).radians, Math.PI / 2) && moved("strobe", 0.5, 0, 0.5).hidden && !moved("strobe", 0.6, 0, 0.5).hidden && near(moved("wobble", 0.5, 0, 0).radians, 0.225), "the effects move otherwise than the app's");
+  const shake = moved("shake", 0.5, 0, 0, 12345);
+  check(near(Math.hypot(shake.x, shake.y), 36) && near(moved("shake", 0.5, 0, 0, 12345).x, shake.x), "a shake");
+  check(lookOf("roll", { visualLyrics: "0", amount: "7", visualTint: "mauve" }, false).lyrics === false && lookOf("roll", { amount: "7" }, false).amount === 1 && lookOf("roll", { visualTint: "mauve" }, false).tint === "auto", "a look that says nonsense");
+}
 const tempo = { bpm: 120, changes: [[4, 60], [8, 240]] };
 check(secondsAt(tempo, 9) === 6.25 && [0, 1, 2, 5, 6.25, 20].every((s) => Math.abs(secondsAt(tempo, beatAt(tempo, s)) - s) < 1e-9), "beats and seconds do not go there and back");
 {

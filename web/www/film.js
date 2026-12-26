@@ -4,9 +4,10 @@
 
 import { setFace } from "./icons.js";
 import { nameOf } from "./media.js";
-import { COLOUR, css, Scene, sizeOf } from "./scene.js";
+import { css, Scene, sizeOf } from "./scene.js";
 import { fileProps } from "./sounds.js";
 import { cannotMakeVideo } from "./video.js";
+import { COLOUR, sceneJob, withVideo } from "./visuals.js";
 
 const COLOUR_KEY = "carve.video.colour", LOGO_KEY = "carve.video.logo";
 const el = (tag, props = {}, ...children) => {
@@ -20,7 +21,7 @@ const partsOf = (song) => song.rows.filter((r) => r.family === "instrument");
 const sung = (song, r) => r.sings && r.clips.some((c) => r.patterns[c.pattern]?.notes.some((n) => n[4]));
 
 export class Film {
-  // `host`: song(), title(), parts(source), edit(ops, step), end(), media, words,
+  // `host`: song(), title(), parts(sources), edit(ops, step), end(), media, words,
   // pickPicture(done), toggle(), seek(beat), render(video), stop(), file(name).
   constructor(dialog, host) {
     Object.assign(this, { dialog, host, scene: null, drawing: 0, at: { beat: 0, playing: false }, made: null, writing: false, url: null });
@@ -123,7 +124,8 @@ export class Film {
     const [width, height] = sizeOf(video.portrait);
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height });
     this.canvas.classList.toggle("portrait", video.portrait);
-    this.job = { video, parts: host.parts(video.source), tempo: { bpm: song.tempoChanges[0]?.[0] === 0 ? song.tempoChanges[0][1] : song.bpm, changes: song.tempoChanges.filter(([beat]) => beat > 0) }, picture: picture || null };
+    // With what else there is to see of the song, as the app has it.
+    this.job = sceneJob(song.video ? song : withVideo(song, video), host.parts, (key) => host.media.get(key)?.picture);
     this.scene = new Scene(this.job);
     this.#note();
     this.setPosition(this.at.beat, this.at.playing);

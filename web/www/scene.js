@@ -1,25 +1,24 @@
-// What a video shows of the song at a moment: a picture or a colour, the notes
-// going by with the pitch they are sung at, their lyrics, and a title.
-// src/visual/VisualRenderer.cpp and SongOverlays.cpp, whose numbers these are,
-// on a 2D canvas; for the page's preview and the Worker that writes the file.
+// What a video shows of the song at a moment: its visual rows, one over
+// another, moved by their effects. src/visual/VisualRenderer.cpp and
+// SongOverlays.cpp, whose numbers these are, on a 2D canvas; for the page's
+// preview and the Worker that writes the file. What is shown when is
+// visuals.js's. Not here: a spectrum, a GIF's other frames, a character.
+
+import { clamp, COLOUR, motionAt, roundAt, seedOf, shownAt } from "./visuals.js";
 
 export const FPS = 30;
 export const sizeOf = (portrait) => (portrait ? [720, 1280] : [1280, 720]);
-export const COLOUR = "ff20202a";
-export const css = (argb) => `#${(argb || COLOUR).slice(-6)}`;
+export const css = (argb) => `#${(argb || COLOUR).slice(-6).padStart(6, "0")}`;
 
 const PINK = [255, 126, 182], ORANGE = [255, 160, 102], YELLOW = [255, 216, 102], GREEN = [142, 232, 154], CYAN = [111, 220, 242], VIOLET = [183, 155, 255];
 const PARTS = [PINK, CYAN, YELLOW, VIOLET, GREEN, ORANGE];
 const TINTS = { white: [255, 255, 255], pink: PINK, orange: ORANGE, yellow: YELLOW, green: GREEN, cyan: CYAN, violet: VIOLET };
-// Where each goes in the frame: its middle and its height, of the frame's.
-const ROLL = { true: [0.47, 0.4], false: [0.5, 0.5] }, TITLE = { true: [0.2, 0.06], false: [0.14, 0.1] };
 
 const EDGE_FADE = 0.08;
 // Left of the middle: more is seen of what is coming than of what has been.
 const NOW_ACROSS = 0.34;
 
 const rgba = ([r, g, b], a) => `rgba(${r}, ${g}, ${b}, ${a})`;
-const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const BLACK = [0, 0, 0], WHITE = [255, 255, 255];
 
 // ---------------------------------------------------------------- the tempo
@@ -49,34 +48,68 @@ export function beatAt({ bpm, changes }, seconds) {
 
 // The app says how tall a font is, from its highest to its lowest; a canvas
 // how large its em is, which in a Japanese font is the same. The app's bold
-// of one is Hiragino's W6, 600 as CSS counts.
-const FAMILY = `"Helvetica Neue", Helvetica, Arial, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans JP", sans-serif`;
+// of one is Hiragino's W6, 600 as CSS counts, and its regular W3, 300.
+// First the font JUCE takes for sans serif: on a Mac, an iPad and Windows.
+const FAMILY = `"Lucida Grande", "Helvetica Neue", Verdana, Helvetica, Arial, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans JP", sans-serif`;
 const isLatin = (words) => /^[\x00-\xff]*$/.test(words);
+const USUAL_OUTLINE = 0.5;
 
+// The dark edge of words `height` tall. Up to the usual strength it only
+// darkens, as wide on any words; over it it widens too, by their height, as a
+// caption's does.
+const edgeOf = (strength, height) => ({
+  alpha: Math.min(1, strength <= USUAL_OUTLINE ? 1.1 * strength : 0.55 + 1.8 * (strength - USUAL_OUTLINE)),
+  width: 11 + 0.4 * height * Math.max(0, strength - USUAL_OUTLINE),
+});
+
+// Words in one font and weight; none: the usual ones.
 class Words {
-  constructor(g) {
+  constructor(g, font = "", weight = 700) {
     this.g = g;
     this.measured = new Map();
-    g.font = `700 100px ${FAMILY}`;
+    // One this device has not is drawn as the usual one, in its two weights.
+    if (font && this.#has(font)) {
+      this.family = `"${font.replace(/["\\]/g, "")}", ${FAMILY}`;
+      // The app counts Hiragino's W3 as 400 and W6 as 700.
+      this.latin = this.other = /hiragino/i.test(font) && weight >= 400 && weight <= 800 ? weight - 100 : weight;
+    } else {
+      this.family = FAMILY;
+      [this.latin, this.other] = weight > 550 ? [700, 600] : [400, 300];
+    }
+    g.font = `${this.latin} 100px ${this.family}`;
     const m = g.measureText("x");
     this.em = 100 / (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent || 117);
+    this.isNamed = this.family !== FAMILY;
   }
-  font(words, height) { return isLatin(words) ? `700 ${height * this.em}px ${FAMILY}` : `600 ${height}px ${FAMILY}`; }
+  // A canvas says of no font that it is missing, only draws another.
+  #has(font) {
+    const wide = (family) => {
+      this.g.font = `100px ${family}`;
+      return this.g.measureText("mmmwwwiiilll 0123").width;
+    };
+    const name = `"${font.replace(/["\\]/g, "")}"`;
+    return ["monospace", "serif", "sans-serif"].some((other) => wide(`${name}, ${other}`) !== wide(other));
+  }
+  font(words, height) { return this.isNamed || isLatin(words) ? `${this.latin} ${height * this.em}px ${this.family}` : `${this.other} ${height}px ${this.family}`; }
   // Its ink, from where it is put, 1 tall.
   ink(words) {
     let ink = this.measured.get(words);
     if (!ink) {
       this.g.font = this.font(words, 100);
       const m = this.g.measureText(words);
-      this.measured.set(words, (ink = { left: -m.actualBoundingBoxLeft / 100, width: (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 100 }));
+      this.measured.set(words, (ink = {
+        left: -m.actualBoundingBoxLeft / 100, width: (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 100,
+        top: -m.actualBoundingBoxAscent / 100, bottom: m.actualBoundingBoxDescent / 100,
+      }));
     }
     return ink;
   }
-  edge(g, words, x, y, height, alpha = 1) {
+  edge(g, words, x, y, height, { alpha, width }, opacity = 1) {
+    if (alpha <= 0) return;
     g.font = this.font(words, height);
     g.lineJoin = g.lineCap = "round";
-    g.lineWidth = 11;
-    g.strokeStyle = rgba(BLACK, 0.55 * alpha);
+    g.lineWidth = width;
+    g.strokeStyle = rgba(BLACK, alpha * opacity);
     g.strokeText(words, x, y);
   }
   fill(g, words, x, y, height, colour) {
@@ -84,69 +117,161 @@ class Words {
     g.fillStyle = colour;
     g.fillText(words, x, y);
   }
+
+  // What words and their edge cast, down to the right: { image, x, y }, from
+  // where they are put, CAST tall. Blurred small and drawn up to size, which a
+  // blur does not show.
+  cast(words, height, outline, strength) {
+    const { alpha, width } = edgeOf(outline, height), edge = { alpha, width: (width * CAST) / height };
+    const ink = this.ink(words), out = edge.width / 2, margin = 2 * CAST_BLUR;
+    const x = Math.floor(ink.left * CAST - out) - margin, y = Math.floor(ink.top * CAST - out) - margin;
+    const w = Math.ceil((ink.left + ink.width) * CAST + out) + margin - x, h = Math.ceil(ink.bottom * CAST + out) + margin - y;
+    const shape = new OffscreenCanvas(w, h), image = new OffscreenCanvas(w, h), s = shape.getContext("2d"), g = image.getContext("2d");
+    this.edge(s, words, -x, -y, CAST, edge);
+    this.fill(s, words, -x, -y, CAST, "#000");
+    // The shadow alone: what casts it is off to the side.
+    g.shadowBlur = CAST_SPREAD * 2;
+    g.shadowOffsetX = w + CAST_OFFSET;
+    g.shadowOffsetY = CAST_OFFSET;
+    // Twice in the upper half: a blur leaves a thin stroke's shadow faint
+    // however dark it is drawn.
+    for (const dark of [Math.min(1, 2 * strength), 2 * strength - 1]) {
+      if (dark <= 0) continue;
+      g.shadowColor = rgba(BLACK, dark);
+      g.drawImage(shape, -w, 0);
+    }
+    return { image, x, y };
+  }
 }
+// juce::DropShadow's blur of 5, ten passes over three pixels each, is a
+// Gaussian's of CAST_SPREAD.
+const CAST = 32, CAST_BLUR = 5, CAST_OFFSET = 2, CAST_SPREAD = 2.58;
 
 // ---------------------------------------------------------------- the scene
 
-// `parts`: web/src/video.rs's. `video`: the song's, as the view has it.
+// From visuals.js's sceneJob.
 export class Scene {
-  constructor({ video, parts, tempo, picture }) {
-    Object.assign(this, { video, parts, tempo, picture });
-    [this.width, this.height] = sizeOf(video.portrait);
-    this.behind = null; // the picture, at the frame's size
+  constructor(job) {
+    Object.assign(this, job);
+    [this.width, this.height] = sizeOf(this.portrait);
     this.layer = new OffscreenCanvas(this.width, this.height);
-    this.source = parts.find((p) => p.id === video.source) ?? null;
-    this.shown = parts.map((part, i) => ({ part, colour: TINTS[video.roll?.tint] ?? PARTS[i % PARTS.length] })).filter(({ part }) => (this.source ? part === this.source : part.heard));
-    const pitches = this.shown.flatMap(({ part }) => part.notes.map((n) => n[2]));
-    this.lowest = pitches.reduce((a, b) => Math.min(a, b), 128);
-    this.highest = pitches.reduce((a, b) => Math.max(a, b), -1);
-    this.words = null;
+    this.piece = null; // for what is faded as one
+    this.kept = new Map(); // what is worked out once of each hit; not on it, for a job is sent to a Worker
+    this.fonts = new Map();
   }
+
+  get isEmpty() { return !this.layers.some((l) => l.drawn && l.hits.length); }
 
   // The first note just struck: what a still shows of it.
   still() {
-    const first = Math.min(...this.shown.map(({ part }) => part.notes[0]?.[0] ?? Infinity));
+    const roll = this.layers.find((l) => l.content === "roll" && l.hits.length)?.hits[0];
+    const first = Math.min(...(roll ? this.#shown(roll).parts : []).map(({ part }) => part.notes[0]?.[0] ?? Infinity));
     return Number.isFinite(first) ? first + 0.5 : 0;
   }
 
-  draw(g, beat) {
-    this.words ??= new Words(new OffscreenCanvas(1, 1).getContext("2d"));
+  // `seconds`: where the beat is, for one who knows it better.
+  draw(g, beat, seconds = secondsAt(this.tempo, beat)) {
     g.globalAlpha = 1;
-    this.#background(g);
-    if (this.highest >= this.lowest) this.#roll(g, beat);
-    this.#title(g);
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, this.width, this.height);
+    for (const layer of this.layers) if (layer.drawn) for (const hit of shownAt(layer.hits, beat)) this.#hit(g, layer.content, hit, beat, seconds);
+    g.globalAlpha = 1;
   }
 
-  #background(g) {
-    const { width, height, picture } = this;
-    if (!picture) {
-      g.fillStyle = css(this.video.colour);
-      return g.fillRect(0, 0, width, height);
+  #of(hit) {
+    if (!this.kept.has(hit)) this.kept.set(hit, {});
+    return this.kept.get(hit);
+  }
+
+  #words(font = "", weight = 700) {
+    const key = `${weight} ${font}`;
+    if (!this.fonts.has(key)) this.fonts.set(key, new Words(new OffscreenCanvas(1, 1).getContext("2d"), font, weight));
+    return this.fonts.get(key);
+  }
+
+  #hit(g, content, hit, beat, seconds) {
+    const { look } = hit, { width, height } = this;
+    const motion = motionAt(look, roundAt(this.signatures, beat, look.interval), seedOf(Math.floor(seconds * FPS), hit.start));
+    const picture = content === "pictures" ? this.pictures.get(hit.key) : null;
+    if (motion.hidden || look.opacity <= 0 || !(picture || ["roll", "text", "colour"].includes(content))) return;
+
+    // Moved about its own middle. What lies over itself is faded as one piece.
+    const [x, y] = content === "text" ? [width * look.across, height * look.position] : content === "roll" ? [width / 2, height * look.position] : [width / 2, height / 2];
+    const inPieces = look.opacity < 1 && (content === "roll" || content === "text");
+    let to = g;
+    if (inPieces) {
+      this.piece ??= new OffscreenCanvas(width, height);
+      to = this.piece.getContext("2d");
+      to.clearRect(0, 0, width, height);
     }
-    if (!this.behind) {
-      this.behind = new OffscreenCanvas(width, height);
-      const b = this.behind.getContext("2d"), scale = Math.max(width / picture.width, height / picture.height);
-      b.fillStyle = "#000"; // under one with holes
-      b.fillRect(0, 0, width, height);
-      b.imageSmoothingQuality = "high";
-      b.drawImage(picture, (width - picture.width * scale) / 2, (height - picture.height * scale) / 2, picture.width * scale, picture.height * scale);
+    to.save();
+    if (!inPieces) to.globalAlpha = look.opacity;
+    to.translate(x + motion.x, y + motion.y);
+    to.rotate(motion.radians);
+    to.scale(motion.scale, motion.scale);
+    to.translate(-x, -y);
+    if (picture) this.#picture(to, picture, hit);
+    else if (content === "roll") this.#roll(to, hit, beat);
+    else if (content === "text") this.#text(to, hit);
+    else {
+      // Far over the frame, so that no effect shows an edge.
+      to.fillStyle = css(look.colour);
+      to.fillRect(-4000, -4000, width + 8000, height + 8000);
     }
-    g.drawImage(this.behind, 0, 0);
+    to.restore();
+    if (inPieces) {
+      g.globalAlpha = look.opacity;
+      g.drawImage(this.piece, 0, 0);
+    }
+    if (motion.flash > 0) {
+      g.globalAlpha = 1;
+      g.fillStyle = rgba(WHITE, clamp(motion.flash * look.opacity, 0, 1));
+      g.fillRect(0, 0, width, height);
+    }
   }
 
-  #place(look, usual) {
-    const [position, size] = usual[this.video.portrait];
-    return [look?.position ?? position, look?.size ?? size];
+  // Whole and in the middle, never larger than it is; or filling the frame,
+  // cut where it is another shape.
+  #picture(g, picture, hit) {
+    const { width, height } = this, fits = [width / picture.width, height / picture.height];
+    const scale = hit.look.fit === "fill" ? Math.max(...fits) : Math.min(1, ...fits), [w, h] = [picture.width * scale, picture.height * scale];
+    let shown = picture;
+    // A photo made small once, and well, not anew each frame.
+    if (scale < 1) {
+      const kept = this.#of(hit);
+      shown = kept.fitted;
+      if (!shown) {
+        shown = kept.fitted = new OffscreenCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+        const s = shown.getContext("2d");
+        s.imageSmoothingQuality = "high";
+        s.drawImage(picture, 0, 0, shown.width, shown.height);
+      }
+    }
+    g.drawImage(shown, (width - w) / 2, (height - h) / 2, w, h);
   }
 
-  #roll(g, now) {
-    const { width, height, source } = this, look = this.video.roll;
-    const [position, size] = this.#place(look, ROLL), band = size * height;
-    const across = look?.beats > 0 ? look.beats : (this.video.portrait ? 4 : 8) * (source ? 1 : 2);
+  // The parts a roll shows, and the pitches anywhere in its clip, so that it
+  // stands still while it goes by.
+  #shown(hit) {
+    const kept = this.#of(hit);
+    if (kept.shown) return kept.shown;
+    const { source: id, tint } = hit.look, source = this.parts.find((p) => p.id === id) ?? null;
+    const parts = this.parts.map((part, i) => ({ part, colour: TINTS[tint] ?? PARTS[i % PARTS.length] })).filter(({ part }) => (source ? part === source : part.heard));
+    let lowest = 128, highest = -1;
+    for (const { part } of parts)
+      for (const [start, end, pitch] of part.notes)
+        if (end > hit.start && start < hit.end) [lowest, highest] = [Math.min(lowest, pitch), Math.max(highest, pitch)];
+    return (kept.shown = { source, parts, lowest, highest });
+  }
+
+  #roll(g, hit, now) {
+    const { width, height } = this, { look } = hit, { source, parts, lowest, highest } = this.#shown(hit);
+    if (highest < lowest) return;
+    const band = look.size * height, across = look.beats || (this.portrait ? 4 : 8) * (source ? 1 : 2);
     const nowX = width * NOW_ACROSS, perBeat = width / across;
     // One part alone is drawn large, but a tune of three notes not as slabs.
-    const row = Math.min(band / (this.highest - this.lowest + 3), Math.max(width, height) * 0.04);
-    const centreY = position * height, centrePitch = (this.lowest + this.highest) / 2;
+    const row = Math.min(band / (highest - lowest + 3), Math.max(width, height) * 0.04);
+    const centreY = look.position * height, centrePitch = (lowest + highest) / 2;
     const view = {
       now, row, perBeat,
       x: (beat) => nowX + (beat - now) * perBeat,
@@ -164,7 +289,7 @@ export class Scene {
     const l = this.layer.getContext("2d");
     l.globalCompositeOperation = "source-over";
     l.clearRect(0, 0, width, height);
-    for (const { part, colour } of this.shown) {
+    for (const { part, colour } of parts) {
       const sung = part === source && part.lines.length > 0;
       this.#notes(l, view, part, colour, sung ? 0.7 : 1);
       if (sung) this.#line(l, view, part);
@@ -176,7 +301,7 @@ export class Scene {
     l.fillRect(0, 0, width, height);
     g.drawImage(this.layer, 0, 0);
 
-    if (source && this.video.lyrics) this.#lyrics(g, view, source);
+    if (source && look.lyrics) this.#lyrics(g, view, source);
   }
 
   #notes(g, view, part, colour, strength) {
@@ -246,7 +371,7 @@ export class Scene {
   }
 
   #lyrics(g, view, part) {
-    const height = clamp(view.row * 0.95, 20, 44), { width } = this;
+    const height = clamp(view.row * 0.95, 20, 44), { width } = this, words = this.#words();
     let before = 0;
     for (const [start, end, pitch, , lyric] of part.notes) {
       if (start > view.last) break;
@@ -258,23 +383,40 @@ export class Scene {
       if (x < 0 || !lyric) continue;
       const alpha = clamp(Math.min(x, width - x) / (EDGE_FADE * width), 0, 1) * (view.now < end ? 1 : 0.6);
       const y = view.y(pitch) + (over ? view.row * -0.5 - height * 0.25 : view.row * 0.5 + height * 0.95);
-      this.words.edge(g, lyric, x + 2, y, height, alpha);
-      this.words.fill(g, lyric, x + 2, y, height, rgba(WHITE, alpha));
+      words.edge(g, lyric, x + 2, y, height, edgeOf(USUAL_OUTLINE, height), alpha);
+      words.fill(g, lyric, x + 2, y, height, rgba(WHITE, alpha));
     }
   }
 
-  #title(g) {
-    const lines = (this.video.text ?? "").replace(/\s+$/, "").split("\n");
-    const { width, height, words } = this, [position, tall] = this.#place(this.video.title, TITLE);
+  // Where each line of a text goes: [line, x, y, height].
+  #lines({ text, font, weight, size: tall, position, across, align }) {
+    const { width, height } = this, words = this.#words(font, weight), margin = width * 0.05;
+    const lines = text.split(/\r\n|\r|\n/);
+    if (lines.at(-1) === "") lines.pop();
+    const seen = (line) => line.trim() !== "";
     // All of it smaller, rather than a long line off the frame's sides.
-    const size = Math.min(tall * height, ...lines.filter((l) => l.trim()).map((l) => (width * 0.9) / words.ink(l).width));
-    let y = position * height - (size * 1.2 * (lines.length - 1)) / 2 + size * 0.35;
-    const placed = lines.map((line) => {
-      const { left, width: ink } = words.ink(line), at = [line, (width - ink * size) / 2 - left * size, y, size];
-      y += size * 1.2;
-      return at;
-    }).filter(([line]) => line.trim());
-    for (const line of placed) words.edge(g, ...line);
-    for (const line of placed) words.fill(g, ...line, rgba(TINTS[this.video.title?.tint] ?? WHITE, 1));
+    const size = Math.min(tall * height, ...lines.filter(seen).map((l) => (width - 2 * margin) / words.ink(l).width));
+    const top = position * height - (size * 1.2 * (lines.length - 1)) / 2 + size * 0.35;
+    return lines.map((line, i) => {
+      const { left, width: ink } = words.ink(line), drawn = ink * size;
+      const from = align === "left" ? margin : align === "right" ? width - margin - drawn : (width - drawn) / 2;
+      return [line, from + (across - 0.5) * width - left * size, top + i * size * 1.2, size];
+    }).filter(([line]) => seen(line));
+  }
+
+  // All of each before the next, or a line's edge and shadow lie over the
+  // words of the one above it.
+  #text(g, hit) {
+    const { look } = hit, words = this.#words(look.font, look.weight), lines = this.#lines(look);
+    if (look.shadow > 0) {
+      const kept = this.#of(hit);
+      kept.casts ??= lines.map(([line, , , size]) => words.cast(line, size, look.outline, look.shadow));
+      lines.forEach(([, x, y, size], i) => {
+        const { image, x: left, y: top } = kept.casts[i], scale = size / CAST;
+        g.drawImage(image, x + left * scale, y + top * scale, image.width * scale, image.height * scale);
+      });
+    }
+    for (const line of lines) words.edge(g, ...line, edgeOf(look.outline, line[3]));
+    for (const line of lines) words.fill(g, ...line, rgba(TINTS[look.tint] ?? WHITE, 1));
   }
 }
