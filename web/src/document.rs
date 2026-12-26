@@ -179,6 +179,8 @@ enum Op {
         from: Option<String>,
         set: Props,
     },
+    /// With it go the clips that play it. A row's last one stays.
+    RemovePattern { generator: String, id: String },
     /// A strip: its level, pan, mute, solo, group; a bus's name too.
     Strip { of: Strip, set: Props },
     /// The level a row sends to a return; none takes the send away.
@@ -677,6 +679,16 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             patterns.children.push(pattern);
             Ok(())
         }
+        Op::RemovePattern { generator, id } => {
+            let patterns = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS");
+            find(patterns, "PATTERN", &id)?;
+            if patterns.children.iter().filter(|p| p.name == "PATTERN").count() < 2 {
+                return Err("a row keeps its last pattern".into());
+            }
+            patterns.children.retain(|p| p.text("id") != id);
+            list(song, "PLAYLIST").children.retain(|c| c.text("generatorId") != generator || c.text("patternId") != id);
+            Ok(())
+        }
         Op::Strip { of, set } => write(of.of(song)?, &set),
         Op::Send { generator, to, db } => {
             find(list(song, "RETURNS"), "RETURN", &to)?;
@@ -870,6 +882,26 @@ mod tests {
         let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
         let p: Vec<_> = g.list("PATTERNS", "PATTERN").collect();
         assert_eq!((p[1].text("id"), p[1].text("name"), &p[1].children), ("q", "Two", &p[0].children));
+    }
+
+    #[test]
+    fn a_pattern_goes_with_its_clips_and_the_last_one_stays() {
+        let mut d = Document::open(SONG).unwrap();
+        assert!(d.edit(r#"[{"op":"removePattern","generator":"g","id":"p"}]"#, "").is_err());
+        d.edit(r#"[{"op":"addPattern","generator":"g","id":"q","from":"p","set":{"name":"Two"}},{"op":"clips","add":[{"id":"d","generatorId":"g","patternId":"q","start":8}]}]"#, "").unwrap();
+        let ids = |d: &Document| {
+            let g = d.tree().list("GENERATORS", "GENERATOR").next().unwrap();
+            let patterns: Vec<_> = g.list("PATTERNS", "PATTERN").map(|p| p.text("id").to_string()).collect();
+            let clips: Vec<_> = d.tree().list("PLAYLIST", "CLIP").map(|c| c.text("id").to_string()).collect();
+            (patterns, clips)
+        };
+        let before = ids(&d);
+        assert!(before.1.contains(&"d".to_string()));
+        d.edit(r#"[{"op":"removePattern","generator":"g","id":"q"}]"#, "").unwrap();
+        assert_eq!(ids(&d).0, ["p"]);
+        assert!(!ids(&d).1.contains(&"d".to_string()) && ids(&d).1.contains(&"c".to_string()));
+        d.undo();
+        assert_eq!(ids(&d), before);
     }
 
     #[test]

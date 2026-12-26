@@ -1,5 +1,5 @@
 // What of the page's layout is the user's: how tall the lower pane is, how tall
-// the piano roll's rows are. Kept in the browser, not in the song.
+// the piano roll's rows are, whether it follows the song and goes round. Kept in the browser, not in the song.
 
 const KEY = "carve-layout";
 let kept = {};

@@ -21,6 +21,7 @@
   <button id="start" disabled data-icon="toStart"></button>
   <button id="play" class="play" disabled></button>
   <button id="loop" aria-pressed="false" disabled data-icon="loop"></button>
+  <button id="follow" aria-pressed="false" data-icon="followPlayhead"></button>
   <output id="position"></output>
   <label id="tempo"><input id="bpm" inputmode="decimal" autocomplete="off" disabled> BPM</label>
   <button id="mastering" aria-pressed="true" hidden>MASTERING</button>
@@ -73,13 +74,14 @@
 <div id="divider" role="separator" aria-orientation="horizontal" tabindex="0" hidden></div>
 <section id="mixer-panel" class="lower" hidden></section>
 <section id="editor" class="lower" hidden>
-  <div class="bar">
+  <div id="pattern-row">
     <strong id="row-name"></strong>
+    <div id="patterns"><span class="end"><button id="new-pattern" data-icon="plus"></button></span></div>
+    <button id="all-patterns" aria-haspopup="menu" hidden></button>
+  </div>
+  <div class="bar">
     <button id="pen" hidden data-icon="pitchCurve"></button>
     <button id="unpen" hidden data-icon="eraser"></button>
-    <select id="pattern"></select>
-    <button id="new-pattern" data-icon="plus"></button>
-    <button id="clone" data-icon="clone"></button>
     <button id="shorter" data-icon="minus"></button><span id="bars"></span><button id="longer" data-icon="plus"></button>
     <select id="grid">
       <option value="bar"></option><option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25" selected>1/16</option>

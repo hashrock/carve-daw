@@ -1,6 +1,7 @@
 // The piano roll: one pattern's notes, drawn and handled as the app does.
 // Like the playlist, it changes nothing itself.
 
+import { Follower } from "./follow.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
 const KEYS = 46, RULER = 32, VELOCITY = 56, EDGE = 6;
@@ -52,6 +53,7 @@ export class PianoRoll {
     this.at = null; // the playhead, in the pattern's beats
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.surface.followPointer();
+    this.follower = new Follower(scroller);
     this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
     onPinch(this.surface, (factor, x) => {
       const beat = this.beatAt(Math.max(KEYS, x));
@@ -110,7 +112,8 @@ export class PianoRoll {
     this.host.rows(tall);
   }
 
-  setPosition(at) {
+  setPosition(at, playing) {
+    this.follower.update(playing, at === null ? null : KEYS + at * this.zoom, KEYS);
     if (at === this.at) return;
     this.at = at;
     this.surface.draw();

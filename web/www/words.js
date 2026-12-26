@@ -19,8 +19,8 @@ const JA = {
   automated: "オートメーションするつまみ (* は点があるもの)",
   buttons: {
     edit: "Piano Roll", mixer: "Mixer", "knobs-close": "閉じる (Esc)", divider: "上下の広さを変える (ドラッグ、↑↓。ダブルクリックで元に戻す)", "rows-shorter": "鍵盤の縦幅を狭く (⌥ + ホイール)", "rows-taller": "鍵盤の縦幅を広く (⌥ + ホイール)",
-    start: "先頭へ (Home)", loop: "ループ範囲を繰り返す", undo: "取り消し (⌘Z)", redo: "やり直し (⇧⌘Z)", copy: "コピー (⌘C)", paste: "貼り付け (⌘V)", film: "ピアノロールと歌詞の動画にする (MP4)", bpm: "テンポ (↑↓ で 1 ずつ)", save: "曲をダウンロード (⌘S)。足したファイルがあれば .zip にまとめます", export: "WAV に書き出す (24 bit)", mastering: "マスタリングチェーンを通して聴いています。押すとオフ", delete: "選んだものを削除 (Delete)",
-    pattern: "Pattern", "new-pattern": "新しい Pattern", clone: "この Pattern の複製", shorter: "1 小節短く", longer: "1 小節長く", grid: "グリッド", lane: "下の帯に出すもの",
+    start: "先頭へ (Home)", loop: "ループ範囲を繰り返す。範囲がなければ曲全体", undo: "取り消し (⌘Z)", redo: "やり直し (⇧⌘Z)", copy: "コピー (⌘C)", paste: "貼り付け (⌘V)", film: "ピアノロールと歌詞の動画にする (MP4)", bpm: "テンポ (↑↓ で 1 ずつ)", save: "曲をダウンロード (⌘S)。足したファイルがあれば .zip にまとめます", export: "WAV に書き出す (24 bit)", mastering: "マスタリングチェーンを通して聴いています。押すとオフ", delete: "選んだものを削除 (Delete)",
+    follow: "再生位置を追って画面を送る", "new-pattern": "新しい Pattern", "all-patterns": "すべての Pattern", shorter: "1 小節短く", longer: "1 小節長く", grid: "グリッド", lane: "下の帯に出すもの",
     "change-bpm": "ここからのテンポ (↑↓ で 1 ずつ)", "change-signature": "ここからの拍子", "change-remove": "ここの変化を消す",
     pen: "ピッチを描く (P)。右ドラッグで歌い手本来の線に戻す", unpen: "なぞった所を歌い手本来の線に戻す",
   },
@@ -55,6 +55,10 @@ const JA = {
   output: "出力先",
   newGroup: "New Group",
   removeTrack: (name) => `${name} を消す (取り消しで戻ります)`,
+  patternRow: {
+    hint: "ダブルクリックで名前を変更", menu: "Pattern のメニュー", rename: "名前を変更", clone: "複製", remove: "削除",
+    removed: (name, n) => `${name || "Pattern"}${n ? ` と、それを鳴らす Clip ${n} 個` : " "}を削除しました（⌘Z で戻せます）`,
+  },
   addTrack: "+ Generator",
   patternMenu: { new: "新規", clone: "複製", toClip: "Pattern の長さをこの Clip に合わせる", toPattern: "Clip を Pattern の長さに合わせる", noRoom: "次の Clip と重なるので、入りません" },
   audioRow: "Playlist の行に音のファイルを落とすか、空いた所を押して選んでください。",
@@ -191,8 +195,8 @@ const EN = {
   automated: "The knob to automate (* has points)",
   buttons: {
     edit: "Piano Roll", mixer: "Mixer", "knobs-close": "Close (Esc)", divider: "Drag to share the height (or ↑↓; double-click puts it back)", "rows-shorter": "Shorter rows (⌥ + wheel)", "rows-taller": "Taller rows (⌥ + wheel)",
-    start: "To the start (Home)", loop: "Repeat the loop range", undo: "Undo (⌘Z)", redo: "Redo (⇧⌘Z)", copy: "Copy (⌘C)", paste: "Paste (⌘V)", film: "Make a video of the notes and lyrics (MP4)", bpm: "Tempo (↑↓ by 1)", save: "Download the song (⌘S), as a .zip when files were added to it", export: "Export as WAV (24 bit)", mastering: "You are hearing the mastering chain. Press to turn it off", delete: "Delete what is selected (Delete)",
-    pattern: "Pattern", "new-pattern": "New pattern", clone: "Clone this pattern", shorter: "A bar shorter", longer: "A bar longer", grid: "Grid", lane: "What the lane shows",
+    start: "To the start (Home)", loop: "Repeat the loop range, or the whole song while there is none", undo: "Undo (⌘Z)", redo: "Redo (⇧⌘Z)", copy: "Copy (⌘C)", paste: "Paste (⌘V)", film: "Make a video of the notes and lyrics (MP4)", bpm: "Tempo (↑↓ by 1)", save: "Download the song (⌘S), as a .zip when files were added to it", export: "Export as WAV (24 bit)", mastering: "You are hearing the mastering chain. Press to turn it off", delete: "Delete what is selected (Delete)",
+    follow: "Scroll along with the playhead while playing", "new-pattern": "New pattern", "all-patterns": "All patterns", shorter: "A bar shorter", longer: "A bar longer", grid: "Grid", lane: "What the lane shows",
     "change-bpm": "The tempo from here on (↑↓ by 1)", "change-signature": "The time signature from here on", "change-remove": "Remove the change here",
     pen: "Draw the pitch (P); a right drag puts it back to the singer's own", unpen: "Put the pitch back to the singer's own where you draw",
   },
@@ -227,6 +231,10 @@ const EN = {
   output: "Output",
   newGroup: "New Group",
   removeTrack: (name) => `Delete ${name} (undo brings it back)`,
+  patternRow: {
+    hint: "Double-click to rename", menu: "Pattern menu", rename: "Rename", clone: "Clone", remove: "Delete",
+    removed: (name, n) => `Deleted ${name || "the pattern"}${n ? ` and the ${n === 1 ? "clip" : `${n} clips`} playing it` : ""} (⌘Z to undo)`,
+  },
   addTrack: "+ Generator",
   patternMenu: { new: "New", clone: "Clone", toClip: "Set Pattern Length to This Clip", toPattern: "Fit Clip to Pattern Length", noRoom: "It would run into the next clip" },
   audioRow: "Drop a sound file on its row in the Playlist, or press an empty spot there to pick one.",

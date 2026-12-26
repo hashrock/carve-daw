@@ -147,6 +147,10 @@ send({ type: "seek", beat: 4 });
 send({ type: "play" });
 run(2);
 check(at().playing && at().beat >= 4 && at().beat <= 5, `looping 4 to 5, it is at ${at().beat}`);
+// Past the loop it plays to the song's end, and goes round from there.
+send({ type: "seek", beat: song.length - 0.5 });
+run(1);
+check(at().playing && at().beat >= 4 && at().beat <= 5, `past the loop and the end, it is at ${at().beat}`);
 
 // The export is the same sound as the player's.
 const engine = new Engine(module);

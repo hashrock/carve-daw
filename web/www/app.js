@@ -6,11 +6,13 @@ import { Choir } from "./choir.js";
 import { newId } from "./draw.js";
 import { ClipDetails } from "./details.js";
 import { Engine } from "./engine.js";
+import { isFollowing } from "./follow.js";
 import { Film } from "./film.js";
 import { GeneratorPanel, paramsOf } from "./generator.js";
 import { menuAt, toggleMenu } from "./menu.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { divider, keepLayout, layout } from "./panes.js";
+import { PatternRow } from "./patterns.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
 import { setFace } from "./icons.js";
@@ -38,7 +40,9 @@ let song = null; // what to draw (web/src/view.rs)
 let fileName = "";
 let renamed = false; // saved under another name than its own: it goes by its file's
 let state = { beat: 0, playing: false };
-let looping = false; // the app's, too, is off when a song opens
+let looping = layout.loop !== false;
+// What it goes round: the range, or all of the song while there is none.
+const loopOf = () => song.loop ?? (song.length > 0 ? [0, song.length] : null);
 let mastering = false; // heard through the mastering chain
 let audio = null; // { context, player, node }, once something has played
 let row = null; // the chosen row's id
@@ -91,6 +95,12 @@ const panels = { edit: $("editor"), mixer: $("mixer-panel") };
 const playlist = new Playlist($("playlist"), host);
 const roll = new PianoRoll($("roll"), { ...host, seek: seekInPattern, rows: (tall) => keepLayout({ tall }) }, layout.tall);
 const details = new ClipDetails($("details"), { edit, song: () => song, media, playlist, setPatternLength, relocate });
+const patternRow = new PatternRow($("pattern-row"), {
+  pick: (id) => choose(row, id),
+  clone: (id) => addPattern(id),
+  rename: (id, name) => edit([{ op: "pattern", generator: row, id, set: { name } }]),
+  remove: removePattern,
+});
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
@@ -144,7 +154,6 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
       console.warn(key, e);
     }
   patterns.clear();
-  looping = false;
   $("welcome").hidden = true;
   say(null);
   refresh(true);
@@ -231,7 +240,6 @@ function showStatus() {
   const title = (!renamed && song.name) || stem();
   $("name").textContent = `${title}${unsaved ? " *" : ""}`;
   document.title = `${title}${unsaved ? " *" : ""} – Carve`;
-  $("loop").disabled = !song.loop;
   $("loop").setAttribute("aria-pressed", looping);
   $("mastering").hidden = !mastering;
 }
@@ -903,10 +911,11 @@ function showRow() {
   const now = chosen();
   const pattern = now?.row.patterns[now.id];
   $("row-name").textContent = now?.row.name ?? "";
-  $("pattern").replaceChildren(...(now?.row.patternOrder ?? []).map((id) => new Option(now.row.patterns[id].name || "–", id, false, id === now.id)));
   // Audio and pictures have none.
   const has = now !== null && now.row.family === "instrument";
-  for (const id of ["new-pattern", "clone", "shorter", "longer", "pattern"]) $(id).disabled = !has || (id !== "new-pattern" && !pattern);
+  $("new-pattern").hidden = !has;
+  patternRow.show(has ? now.row : null, now?.id);
+  for (const id of ["new-pattern", "shorter", "longer"]) $(id).disabled = !has || (id !== "new-pattern" && !pattern);
   $("bars").textContent = pattern ? words.bars(Math.round((pattern.length / barLength()) * 100) / 100) : "";
   roll.show(now?.row ?? null, now?.index ?? 0, now?.id, barLength());
   showPen();
@@ -1035,6 +1044,15 @@ function addPattern(from) {
   edit([{ op: "addPattern", generator: row, id, ...(from && { from }), set }, { op: "clips", change: clips.map((c) => [c.id, { patternId: id }]) }]);
 }
 
+// Its clips go with it, some of them maybe out of sight: that is said. The one
+// beside it is next.
+function removePattern(id) {
+  const { row: r } = chosen(), at = r.patternOrder.indexOf(id), { name } = r.patterns[id];
+  if (patterns.get(r.id) === id || host.patternOf(r) === id) patterns.set(r.id, r.patternOrder[at + 1] ?? r.patternOrder[at - 1]);
+  edit([{ op: "removePattern", generator: r.id, id }]);
+  say(words.patternRow.removed(name, r.clips.filter((c) => c.pattern === id).length), "brief");
+}
+
 function resizePattern(bars) {
   const { row: r, id } = chosen(), { length } = r.patterns[id], to = length + bars * barLength();
   if (to < barLength() - 1e-6) return;
@@ -1115,7 +1133,7 @@ function sendSong(type) {
     send({ type: "forget" });
     for (const key of media.held.keys()) if (media.isHeard(key)) send({ type: "file", ...media.message(key) });
   }
-  send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? song.loop : null, end: song.length, mastering });
+  send({ type, song: engine.file(), rows: levelIds(song).map(encode), loop: looping ? loopOf() : null, end: song.length, mastering });
 }
 
 // Until blocks rendered before the last seek have gone by, their position is
@@ -1204,7 +1222,7 @@ function showPosition() {
   if (!song) return;
   const { beat } = state;
   $("position").textContent = barAndBeat(beat);
-  if (!$("editor").hidden) roll.setPosition(inPattern(beat));
+  if (!$("editor").hidden) roll.setPosition(inPattern(beat), state.playing);
   if (document.activeElement !== $("bpm")) $("bpm").value = Math.round(tempoAt(beat) * 100) / 100;
 }
 
@@ -1322,6 +1340,7 @@ for (const kind of ["beforecopy", "beforecut", "beforepaste"]) document.addEvent
 // ---------------------------------------------------------------- controls
 
 for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).ariaLabel = text;
+$("follow").setAttribute("aria-pressed", isFollowing());
 for (const el of document.querySelectorAll("[data-icon]")) setFace(el, el.dataset.icon, el.textContent);
 setFace($("save"), "save", words.save);
 setFace($("film"), "video", words.film.button);
@@ -1491,7 +1510,7 @@ const actions = {
   },
   paste: async () => paste(copiedHere ?? (await navigator.clipboard?.readText().catch(() => "")) ?? ""),
   loop: () => {
-    looping = !looping;
+    keepLayout({ loop: (looping = !looping) });
     showStatus();
     playlist.surface.draw();
     if (audio) sendSong("update");
@@ -1510,13 +1529,16 @@ const actions = {
     focus = null;
     film.open();
   },
+  follow: () => {
+    keepLayout({ follow: !isFollowing() });
+    $("follow").setAttribute("aria-pressed", isFollowing());
+  },
   edit: () => showPanel(opened === "edit" ? null : "edit"),
   mixer: () => showPanel(opened === "mixer" ? before : "mixer"),
   "knobs-close": () => showKnobs(false),
   "rows-shorter": () => roll.setRows(roll.tall / 1.25),
   "rows-taller": () => roll.setRows(roll.tall * 1.25),
   "new-pattern": () => addPattern(null),
-  clone: () => addPattern(chosen().id),
   shorter: () => resizePattern(-1),
   longer: () => resizePattern(1),
   pen: () => roll.setPen(roll.pen ? null : "draw"),
@@ -1524,10 +1546,6 @@ const actions = {
   delete: () => (focus === "roll" ? roll.remove() : playlist.remove()),
 };
 for (const [id, act] of Object.entries(actions)) $(id).addEventListener("click", act);
-$("pattern").addEventListener("change", (e) => {
-  choose(row, e.target.value);
-  e.target.blur();
-});
 $("grid").addEventListener("change", (e) => {
   roll.grid = e.target.value === "bar" ? barLength() : Number(e.target.value);
   roll.surface.draw();

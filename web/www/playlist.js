@@ -7,6 +7,7 @@ import { drawPeaks, fileProps } from "./sounds.js";
 import { FADERS } from "./generator.js";
 import { drawIcon } from "./icons.js";
 import { dbOf, dbText, positionOf } from "./mixer.js";
+import { Follower } from "./follow.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
 // The lane of tempos and time signatures, and the ruler under it.
@@ -64,6 +65,7 @@ export class Playlist {
     this.surface = new Surface(scroller, () => this.#size(), (g, w, h) => this.#paint(g, w, h));
     this.scroller = scroller;
     this.surface.followPointer();
+    this.follower = new Follower(scroller);
     this.presses = onPress(this.surface, (p, e) => this.#press(p, e));
     onPinch(this.surface, (factor, x) => this.zoomBy(factor, x));
     scroller.addEventListener("dblclick", (e) => {
@@ -129,17 +131,14 @@ export class Playlist {
     this.surface.draw();
   }
 
-  // Where the song is; follows the playhead out of view while it plays.
+  // Where the song is; follows the playhead while it plays.
   setPosition(beat, playing, peaks) {
     const moved = beat !== this.at || playing !== this.playing || playing;
     this.at = beat;
     this.playing = playing;
     // Falls away rather than flickers.
     this.peaks = peaks.map((p, i) => Math.max(p, (this.peaks[i] ?? 0) * 0.85));
-    if (playing) {
-      const x = this.xOf(beat), width = this.scroller.clientWidth;
-      if (x > width - 8 || x < LABEL) this.scroller.scrollLeft = beat * this.zoom - 24;
-    }
+    this.follower.update(playing, LABEL + beat * this.zoom, LABEL);
     if (moved || this.peaks.some((p) => p > 0.001)) this.surface.draw();
   }
 
