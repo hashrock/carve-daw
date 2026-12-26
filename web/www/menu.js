@@ -1,0 +1,100 @@
+// A menu that drops from a button, with menus of its own a level down.
+
+let current = null; // the one that is open
+
+const HOVER_MS = 150; // a pointer on its way to a menu crosses other items
+
+// `items`: { text, act, key: the shortcut's name, items: a menu of its own,
+// disabled }, or null for a line between. Pressed again, `button` closes it.
+export function toggleMenu(button, items) {
+  if (current) return current.close();
+  const shown = []; // [{ el, from: the item it hangs on }], the deepest last
+  let timer = 0;
+
+  const closeTo = (depth) => {
+    for (const { el, from } of shown.splice(depth)) {
+      el.remove();
+      from.setAttribute("aria-expanded", "false");
+    }
+  };
+  const close = (refocus = false) => {
+    clearTimeout(timer);
+    closeTo(0);
+    current = null;
+    removeEventListener("pointerdown", outside, true);
+    removeEventListener("resize", resized);
+    if (refocus) button.focus();
+  };
+  const resized = () => close();
+  const outside = (e) => shown.some(({ el }) => el.contains(e.target)) || button.contains(e.target) || close();
+
+  const show = (items, from, depth) => {
+    closeTo(depth);
+    const el = Object.assign(document.createElement("div"), { className: "menu" });
+    el.setAttribute("role", "menu");
+    el.append(...items.map((item) => (item ? entry(item, depth) : document.createElement("hr"))));
+    el.addEventListener("keydown", (e) => onKey(e, el, depth));
+    document.body.append(el);
+    from.setAttribute("aria-expanded", "true");
+    shown.push({ el, from });
+    const at = from.getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = el;
+    let left = depth ? at.right - 3 : at.left, top = depth ? at.top - 5 : at.bottom + 4;
+    if (left + w > innerWidth - 4) {
+      left = Math.max(4, innerWidth - 4 - w);
+      if (depth) top = at.bottom; // no room beside it, as on a phone
+    }
+    Object.assign(el.style, { left: `${left}px`, top: `${Math.max(4, Math.min(top, innerHeight - 4 - h))}px` });
+    return el;
+  };
+  const first = (el) => el.querySelector("button:not(:disabled)")?.focus();
+
+  function entry(item, depth) {
+    const b = Object.assign(document.createElement("button"), { type: "button", disabled: !!item.disabled, tabIndex: -1 });
+    b.setAttribute("role", "menuitem");
+    b.append(Object.assign(document.createElement("span"), { textContent: item.text }));
+    if (item.key) b.append(Object.assign(document.createElement("kbd"), { textContent: item.key }));
+    if (item.items) {
+      b.setAttribute("aria-haspopup", "menu");
+      b.setAttribute("aria-expanded", "false");
+      b.classList.add("more");
+    }
+    const isOpen = () => shown[depth + 1]?.from === b;
+    b.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse") return;
+      b.focus();
+      clearTimeout(timer);
+      timer = setTimeout(() => (item.items ? isOpen() || show(item.items, b, depth + 1) : closeTo(depth + 1)), HOVER_MS);
+    });
+    b.addEventListener("click", () => {
+      clearTimeout(timer);
+      if (item.items) return void (isOpen() || show(item.items, b, depth + 1));
+      close();
+      item.act();
+    });
+    return b;
+  }
+
+  function onKey(e, el, depth) {
+    e.stopPropagation(); // the song's keys are not the menu's
+    const all = [...el.querySelectorAll("button:not(:disabled)")], at = all.indexOf(document.activeElement);
+    const move = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+    if (move !== undefined) all.at(move % all.length)?.focus();
+    else if (e.key === "Escape" || e.key === "ArrowLeft") {
+      if (depth) {
+        shown[depth].from.focus();
+        closeTo(depth);
+      } else if (e.key === "Escape") close(true);
+    } else if (e.key === "Tab") close(true);
+    else if (["Enter", " ", "ArrowRight"].includes(e.key)) {
+      const more = all[at]?.classList.contains("more");
+      if (e.key !== "ArrowRight" || more) all[at]?.click();
+      if (more) first(shown.at(-1).el);
+    } else return;
+    e.preventDefault();
+  }
+
+  current = { close };
+  addEventListener("pointerdown", outside, true);
+  addEventListener("resize", resized);
+  first(show(items, button, 0));
+}

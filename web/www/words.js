@@ -2,10 +2,15 @@
 // app's own names (Playlist, Pattern) are the same in both.
 
 const JA = {
-  open: "開く",
   save: "保存",
-  samples: "新しい曲・見本…",
-  newSong: "新しい曲",
+  menu: {
+    file: "ファイル", title: "開く・保存・書き出し",
+    new: "新規", open: "開く...", samples: "サンプル曲を開く", close: "閉じる", save: "保存", saveAs: "別名で保存...",
+    import: "読み込み", ust: "UST と伴奏...", export: "書き出し", exportSong: "書き出す...", bundle: "素材ごと書き出す (zip)...", video: "簡易動画作成...",
+    reset: "発音をリセット", help: "ヘルプ", guide: "クイックスタート", guideAt: "https://hashrock.github.io/carve-daw/manual.html", aboutCarve: "Carve Web 版 (ベータ) について", notices: "サードパーティの表記...",
+    about: { Upstream: "ボーカル入りのファンク、120 BPM", "Beyond Dusk": "ボーカル入りのトラップ、97 BPM" },
+    closes: "今の曲には保存していない変更があります。閉じると失われます。閉じますか?", name: "曲の名前", cancel: "キャンセル",
+  },
   untitled: "無題",
   play: "再生 (Space)",
   stop: "一時停止 (Space)",
@@ -112,7 +117,7 @@ const JA = {
     steps: ["UST と伴奏を入れる", "歌い手 (UTAU の音源) を選ぶ", "動画にする"],
     begin: "UST と伴奏を選ぶ",
     hint: "ここに落としても同じです。zip でも、1 つずつでも、音源のフォルダーや背景の画像と一緒でもかまいません。ファイルはこのブラウザーの中だけで使い、どこにも送りません。",
-    other: ".carve の曲は「開く」から。見本や新しい曲は「新しい曲・見本…」から。OpenUtau の .ustx も読めます。",
+    other: ".carve の曲、サンプル曲、新しい曲は、左上のメニューから。OpenUtau の .ustx も読めます。",
     bank: (name) => `歌い手「${name}」を受け取りました。次は UST と伴奏です。`,
     picture: "画像は動画の背景になります。先に UST か伴奏を入れてください。",
   },
@@ -160,10 +165,15 @@ const JA = {
 };
 
 const EN = {
-  open: "Open",
   save: "Save",
-  samples: "New / samples…",
-  newSong: "New song",
+  menu: {
+    file: "File", title: "Open, save, export",
+    new: "New", open: "Open...", samples: "Open Sample Song", close: "Close", save: "Save", saveAs: "Save As...",
+    import: "Import", ust: "UST and Backing...", export: "Export", exportSong: "Export...", bundle: "Export Song with Media...", video: "Quick Video...",
+    reset: "Reset Sound", help: "Help", guide: "Quick Start Guide", guideAt: "https://hashrock.github.io/carve-daw/manual-en.html", aboutCarve: "About Carve on the Web (Beta)", notices: "Third-Party Notices...",
+    about: { Upstream: "funk with vocals, 120 BPM", "Beyond Dusk": "trap with vocals, 97 BPM" },
+    closes: "This song has changes that are not saved. Closing it loses them. Close it?", name: "The song's name", cancel: "Cancel",
+  },
   untitled: "Untitled",
   play: "Play (Space)",
   stop: "Pause (Space)",
@@ -270,7 +280,7 @@ const EN = {
     steps: ["Add a UST and its backing", "Choose the singer (a UTAU voicebank)", "Make the video"],
     begin: "Pick a UST and its backing",
     hint: "Or drop them here: in a zip, one at a time, or with the voicebank's folder and a background picture. Files are used in this browser only, and sent nowhere.",
-    other: "Open a .carve song with Open; samples and a new song are in the menu beside it. OpenUtau's .ustx can be read too.",
+    other: "Songs (.carve), samples and a new song are in the menu at the top left. OpenUtau's .ustx can be read too.",
     bank: (name) => `The singer "${name}" is here. Next: a UST and its backing.`,
     picture: "A picture goes behind the video. Add a UST or a backing first.",
   },

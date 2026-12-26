@@ -76,8 +76,10 @@ def main():
 
         path.write_text(pattern.sub(stamp, path.read_text(encoding="utf-8")), encoding="utf-8")
 
-    page = (out / "index.html").read_text(encoding="utf-8")
-    for song in re.findall(r'value="([\w-]+\.carve)"', page):
+    samples = re.findall(r'\["([\w-]+\.carve)"', (out / "app.js").read_text(encoding="utf-8"))
+    if not samples:
+        fail("no sample songs found in app.js (SAMPLES)")
+    for song in samples:
         if not (out / "songs" / song).is_file():
             fail(f"the sample {song} is not in assets/songs")
     size = sum(p.stat().st_size for p in files)

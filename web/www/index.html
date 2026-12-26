@@ -11,14 +11,8 @@
 </head>
 <body>
 <header>
+  <button id="menu" aria-haspopup="menu" aria-expanded="false"><svg viewBox="5 26 90 49" aria-hidden="true"><path d="M5 26H27.5H43L50.625 38L58.25 26H72.5H95V75H5V26Z"/></svg><span id="menu-word" hidden></span></button>
   <button id="beta" aria-haspopup="dialog"></button>
-  <label class="button"><input id="file" type="file" accept=".carve,.zip,.ust,.ustx,audio/*,image/*" multiple><span id="open-label"></span></label>
-  <select id="samples">
-    <option value=""></option>
-    <option value="new"></option>
-    <option value="upstream.carve">Upstream</option>
-    <option value="beyond-dusk.carve">Beyond Dusk</option>
-  </select>
   <button id="save" disabled></button>
   <button id="undo" disabled data-icon="undo"></button>
   <button id="redo" disabled data-icon="redo"></button>
@@ -106,6 +100,14 @@
   <p id="about-links"></p>
   <form method="dialog"><button id="about-close" class="primary"></button></form>
 </dialog>
+<dialog id="save-as">
+  <h2 id="save-as-title"></h2>
+  <form method="dialog">
+    <label><input id="save-as-name" autocomplete="off" required> .carve</label>
+    <p><button id="save-as-cancel" type="button"></button> <button id="save-as-save" class="primary" value="save"></button></p>
+  </form>
+</dialog>
+<input id="file" type="file" accept=".carve,.zip,.ust,.ustx,audio/*,image/*" multiple hidden>
 <input id="pick" type="file" hidden>
 </body>
 </html>

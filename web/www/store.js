@@ -38,6 +38,7 @@ export const keepFile = async (key, blob) => {
   return run("files", "readwrite", (files) => files.put(bytes, key));
 };
 export const forgetFiles = () => Promise.all(["files", "banks", "recordings", "sfz"].map((name) => run(name, "readwrite", (store) => store.clear())));
+export const forgetAll = () => Promise.all([run("songs", "readwrite", (songs) => songs.clear()), forgetFiles()]);
 // An SFZ, with the recordings it plays, unless they are too many to write
 // down: it is asked for again then.
 const MOST_KEPT = 256 << 20;

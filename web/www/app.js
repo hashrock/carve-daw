@@ -7,6 +7,7 @@ import { newId } from "./draw.js";
 import { Engine } from "./engine.js";
 import { Film } from "./film.js";
 import { GeneratorPanel, paramsOf } from "./generator.js";
+import { toggleMenu } from "./menu.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
@@ -14,7 +15,7 @@ import { setFace } from "./icons.js";
 import { Media, isFont, isPicture, isSound, nameOf, wanted } from "./media.js";
 import { fileProps, playsFiles, useFile } from "./sounds.js";
 import { isBare, sfzsIn } from "./sfz.js";
-import { forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
+import { forgetAll, forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { videoRate } from "./video.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
@@ -33,6 +34,7 @@ let notStarted = null; // why there will be none: said in place of all that fail
 
 let song = null; // what to draw (web/src/view.rs)
 let fileName = "";
+let renamed = false; // saved under another name than its own: it goes by its file's
 let state = { beat: 0, playing: false };
 let looping = false; // the app's, too, is off when a song opens
 let mastering = false; // heard through the mastering chain
@@ -99,7 +101,7 @@ function say(message, note = false) {
 
 // `files`: [{ path, blob }] that came with it; `held`: [[key, blob]] it had
 // when last open here, `banks`, its voicebanks, and `sfzs`, [[key, path, files]].
-async function open(name, bytes, { unsaved = false, files = [], held = [], banks = [], sfzs = [] } = {}) {
+async function open(name, bytes, { unsaved = false, renamed: other = false, files = [], held = [], banks = [], sfzs = [] } = {}) {
   try {
     engine ??= await Engine.made(await wasm);
     if (!engine.openDocument(bytes)) throw new Error(decode(engine.error()));
@@ -109,6 +111,7 @@ async function open(name, bytes, { unsaved = false, files = [], held = [], banks
   }
   if (!unsaved) engine.markSaved();
   fileName = name;
+  renamed = other;
   begun = false;
   neverSaved = unsaved;
   media.clear();
@@ -189,12 +192,13 @@ function loadDictionary() {
 }
 
 let neverSaved = false; // brought back from the browser, not from a file
+const isUnsaved = () => engine.status().unsaved || neverSaved;
 function showStatus() {
   const status = engine.status();
   const unsaved = status.unsaved || neverSaved;
   $("undo").disabled = !status.canUndo;
   $("redo").disabled = !status.canRedo;
-  const title = song.name || stem();
+  const title = (!renamed && song.name) || stem();
   $("name").textContent = `${title}${unsaved ? " *" : ""}`;
   document.title = `${title}${unsaved ? " *" : ""} – Carve`;
   $("loop").disabled = !song.loop;
@@ -240,7 +244,7 @@ function changed() {
 async function keepSong() {
   keeping = 0;
   try {
-    await keep({ name: fileName, file: engine.file(), unsaved: engine.status().unsaved || neverSaved });
+    await keep({ name: fileName, file: engine.file(), unsaved: isUnsaved(), renamed });
   } catch (e) {
     say(words.notKept(e.message));
   }
@@ -268,19 +272,27 @@ function placesFor(keys) {
   return places;
 }
 
+const isPacked = ([, w]) => !w.bank && !w.sfz;
+
+// The song and its files, as a zip's bytes. A voicebank is not packed: it is a
+// folder of its maker's, often large, and seldom ours to hand on. An SFZ's
+// folder is no other.
+async function pack() {
+  const keys = [...wanted(song)].filter(isPacked).map(([key]) => key);
+  const places = placesFor(keys), folder = safeStem();
+  const files = await Promise.all(keys.filter((k) => media.has(k)).map(async (k) => [`${folder}/${places[k]}`, new Uint8Array(await media.get(k).blob.arrayBuffer())]));
+  return zip([[`${folder}/${folder}.carve`, engine.packed(encode(JSON.stringify(places)))], ...files]);
+}
+const safeStem = () => stem().replace(/[/\\:*?"<>|]/g, "_") || "Song";
+const sayNotPacked = () => say([...wanted(song)].some((w) => !isPacked(w)) ? words.bankNotPacked : null, true);
+
 // A song that names files by where they are on somebody's disk is saved as it
 // came. One with files that have no such place goes with them, as a zip.
 async function save() {
-  // A voicebank is not packed: it is a folder of its maker's, often large,
-  // and seldom ours to hand on.
-  // An SFZ's folder is no other.
-  const [keys, banks] = [false, true].map((folder) => [...wanted(song)].filter(([, w]) => Boolean(w.bank || w.sfz) === folder).map(([key]) => key));
-  if (keys.some((key) => media.has(key) && fileProps(key).relPath)) {
-    const places = placesFor(keys), folder = stem().replace(/[/\\:*?"<>|]/g, "_") || "Song";
+  if ([...wanted(song)].some((w) => isPacked(w) && media.has(w[0]) && fileProps(w[0]).relPath)) {
     try {
-      const files = await Promise.all(keys.filter((k) => media.has(k)).map(async (k) => [`${folder}/${places[k]}`, new Uint8Array(await media.get(k).blob.arrayBuffer())]));
-      download(zip([[`${folder}/${folder}.carve`, engine.packed(encode(JSON.stringify(places)))], ...files]), "application/zip", `${folder}.zip`);
-      say(banks.length ? words.bankNotPacked : null, true);
+      download(await pack(), "application/zip", `${safeStem()}.zip`);
+      sayNotPacked();
     } catch (e) {
       return say(words.cannotRead(fileName, e.message));
     }
@@ -289,6 +301,32 @@ async function save() {
   neverSaved = false;
   showStatus();
   keepSong();
+}
+
+// Under another name, which the song then goes by.
+function saveAs() {
+  $("save-as-name").value = stem();
+  $("save-as").returnValue = "";
+  $("save-as").showModal();
+  $("save-as-name").select();
+}
+$("save-as").addEventListener("close", () => {
+  const name = $("save-as-name").value.trim().replace(/\.carve$/i, "");
+  if ($("save-as").returnValue !== "save" || !name) return;
+  fileName = `${name}.carve`;
+  renamed = true;
+  save();
+});
+
+// With its files whatever they are, to hand on. Not a save: the song is as
+// unsaved afterwards as it was before, as in the app.
+async function exportBundle() {
+  try {
+    download(await pack(), "application/zip", `${safeStem()}.zip`);
+    sayNotPacked();
+  } catch (e) {
+    say(words.cannotExport(e.message));
+  }
 }
 
 // The song as it is now, as the app exports it: a WAV's bytes, or with `video`
@@ -536,7 +574,7 @@ async function openUsts(files, anew) {
   // On its backing, the song goes by the .ust's name.
   if (song && begun && takesParts(song)) fileName = `${parts[0].name}.carve`;
   if (!song || (anew && !takesParts(song))) {
-    if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
+    if (song && isUnsaved() && !confirm(words.loses)) return;
     if (!(await open(`${parts[0].name}.carve`, encode(BLANK)))) return;
   }
   begun ||= first;
@@ -1155,10 +1193,7 @@ for (const kind of ["beforecopy", "beforecut", "beforepaste"]) document.addEvent
 
 for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).ariaLabel = text;
 for (const el of document.querySelectorAll("[data-icon]")) setFace(el, el.dataset.icon, el.textContent);
-$("open-label").textContent = words.open;
 setFace($("save"), "save", words.save);
-$("samples").options[0].textContent = words.samples;
-$("samples").options[1].textContent = words.newSong;
 setFace($("film"), "video", words.film.button);
 for (const id of ["title", "hint", "other"]) $(`welcome-${id}`).textContent = words.welcome[id];
 $("welcome-steps").replaceChildren(...words.welcome.steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
@@ -1216,7 +1251,7 @@ async function openFile(file, files = []) {
     return say(words.cannotOpen(file.name, e.message));
   }
   // Asked only when there is something to lose.
-  if (song && (engine.status().unsaved || neverSaved) && !confirm(words.loses)) return;
+  if (song && isUnsaved() && !confirm(words.loses)) return;
   if (await open(file.name, bytes, { files })) keepSong();
 }
 $("file").addEventListener("change", (e) => {
@@ -1239,15 +1274,78 @@ $("add-track").addEventListener("change", (e) => {
   e.target.blur();
   if (kind) addTrack(kind);
 });
-$("samples").addEventListener("change", async (e) => {
-  const name = e.target.value;
-  e.target.selectedIndex = 0;
-  e.target.blur(); // the space bar plays again
-  if (name === "new") return openFile(new File([BLANK], `${words.untitled}.carve`));
+
+// ---------------------------------------------------------------- the File menu
+
+// The app's (src/app/FileMenu.h), item for item and in its order, but for what
+// there is nothing of here: web/README.md has the list.
+const isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
+const keyName = (key, shift = false) => (isMac ? `${shift ? "⇧" : ""}⌘${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`);
+const SAMPLES = [["upstream.carve", "Upstream"], ["beyond-dusk.carve", "Beyond Dusk"]];
+const link = (href) => window.open(href, "_blank", "noopener");
+function fileMenu() {
+  const w = words.menu, disabled = !song;
+  return [
+    { text: w.new, act: () => openFile(new File([BLANK], `${words.untitled}.carve`)) },
+    { text: w.open, act: () => $("file").click() },
+    { text: w.samples, items: SAMPLES.map(([file, name]) => ({ text: `${name}  -  ${w.about[name]}`, act: () => openSample(file) })) },
+    { text: w.close, act: closeSong, disabled },
+    null,
+    { text: w.save, key: keyName("S"), act: save, disabled },
+    { text: w.saveAs, key: keyName("S", true), act: saveAs, disabled },
+    null,
+    { text: w.import, items: [{ text: w.ust, act: () => pick("", true, (files) => take(listOf(files), { anew: true })) }] },
+    { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.bundle, act: exportBundle }] },
+    { text: w.video, act: () => actions.film(), disabled },
+    null,
+    { text: "Mixer", act: () => showPanel("mixer"), disabled },
+    { text: w.reset, key: keyName("."), act: resetSound, disabled },
+    null,
+    { text: w.help, items: [{ text: w.guide, act: () => link(w.guideAt) }, null, { text: w.aboutCarve, act: () => $("about").showModal() }, { text: w.notices, act: () => link("https://github.com/hashrock/carve-daw/blob/main/THIRD_PARTY_NOTICES.txt") }] },
+  ];
+}
+$("menu").addEventListener("click", () => toggleMenu($("menu"), fileMenu()));
+$("menu").title = words.menu.title;
+$("menu").ariaLabel = words.menu.file;
+// Where the app has no menu bar to hold File, it writes the word by its mark.
+$("menu-word").textContent = words.menu.file;
+$("menu-word").hidden = isMac;
+$("save-as-title").textContent = words.menu.saveAs.replace("...", "");
+$("save-as-save").textContent = words.save;
+$("save-as-cancel").textContent = words.menu.cancel;
+$("save-as-cancel").addEventListener("click", () => $("save-as").close());
+$("save-as-name").ariaLabel = words.menu.name;
+
+async function openSample(name) {
   const response = await fetch(`songs/${name}`);
   if (!response.ok) return say(words.cannotOpen(name, response.statusText));
   openFile(new File([await response.blob()], name));
-});
+}
+
+// As the page first opens: with no song, and nothing kept of this one.
+async function closeSong() {
+  if (isUnsaved() && !confirm(words.menu.closes)) return;
+  clearTimeout(keeping);
+  keeping = 0;
+  try {
+    await forgetAll();
+  } catch (e) {
+    return say(e.message);
+  }
+  location.reload();
+}
+
+// For a sound that is stuck, whatever it is: the instruments and effects are
+// made again, and the song and the transport left as they are.
+function resetSound() {
+  if (!audio) return;
+  const { beat, playing } = state;
+  held = null;
+  sendSong("open");
+  seek(beat);
+  if (playing) send({ type: "play" });
+}
+
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
@@ -1307,11 +1405,13 @@ $("editor").addEventListener("pointerdown", () => (focus = "roll"), true);
 for (const id of ["generator-panel", "mixer-panel"]) $(id).addEventListener("pointerdown", () => (focus = null), true);
 
 document.addEventListener("keydown", (e) => {
-  if (!song || e.target.closest("input, select, textarea")) return;
+  if (!song || e.target.closest("input, select, textarea, dialog[open]")) return;
   const command = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
   if (command && key === "z") (e.shiftKey ? redo : undo)();
   else if (command && key === "y") redo();
-  else if (command && key === "s") save();
+  else if (command && key === "s") (e.shiftKey ? saveAs : save)();
+  else if (command && key === "e") exportWav();
+  else if (command && key === ".") resetSound();
   else if (e.code === "Space" && !command && !e.altKey) togglePlay();
   else if ((e.key === "Home" || (e.key === "Enter" && !e.target.closest("button"))) && !command) actions.start();
   else if (!focus || !(focus === "roll" ? roll : playlist).key(e)) return;
@@ -1332,7 +1432,7 @@ document.addEventListener("visibilitychange", () => {
 // The song there was when the page was last open.
 try {
   const last = await kept();
-  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, held: await keptFiles(), banks: await keptBanks(), sfzs: await keptSfzs() });
+  if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, renamed: last.renamed, held: await keptFiles(), banks: await keptBanks(), sfzs: await keptSfzs() });
 } catch (e) {
   console.warn("nothing kept", e);
 }
