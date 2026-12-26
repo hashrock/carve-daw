@@ -6,6 +6,7 @@ import { Choir } from "./choir.js";
 import { newId } from "./draw.js";
 import { ClipDetails } from "./details.js";
 import { Engine } from "./engine.js";
+import { Characters, placeOf } from "./faces.js";
 import { isFollowing } from "./follow.js";
 import { Film } from "./film.js";
 import { GeneratorPanel, paramsOf } from "./generator.js";
@@ -23,9 +24,9 @@ import { isBare, sfzsIn } from "./sfz.js";
 import { forgetAll, forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { cannotMakeVideo, videoRate } from "./video.js";
-import { Portraits } from "./portraits.js";
+import { Portraits, referenceOf } from "./portraits.js";
 import { NEEDED } from "./spectrum.js";
-import { sceneJob } from "./visuals.js";
+import { characterOf, contentOf, lookOf, sceneJob } from "./visuals.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
 import { words } from "./words.js";
 import { unzip, zip } from "./zip.js";
@@ -53,8 +54,12 @@ let row = null; // the chosen row's id
 const media = new Media(() => engine);
 const portraits = new Portraits(wasm, {
   changed: () => {
+    if (!song) return;
     preview.refresh(song);
     film.refresh();
+    playlist.surface.draw();
+    showProblems();
+    if (!$("details").hidden) showDetails();
   },
   failed: (problem, file) => say(words.portraits[problem] ? words.portraits[problem](file) : words.portraits.unread(file)),
   notKept: (e) => say(words.notKept(e.message)),
@@ -76,6 +81,8 @@ const host = {
   patternOf: (r) => (r.patterns[patterns.get(r.id)] ? patterns.get(r.id) : r.patternOrder[0]),
   openPattern: (r) => {
     choose(r.id);
+    // What is seen has no pattern: its settings are all there is.
+    if (r.family === "visual") return showDetails(true);
     showPanel("edit");
   },
   loop: () => looping || actions.loop(),
@@ -87,9 +94,13 @@ const host = {
   song: () => song, selected: () => {
     if (playlist.selected.size) showKnobs(false);
     showDetails();
+    preview.chose();
   },
   patterns: patternMenu,
   media, pick, use, pickBank, pickSfz, useSfz,
+  pickPictures: (r, beat) => pick("image/*", true, (files) => placePictures(files, r, beat)),
+  newLook,
+  isHere: (r, clip) => (contentOf(r) === "pictures" ? !clip.key || media.has(clip.key) : !characterOf(clip.look) || portraits.isKnown(characterOf(clip.look))),
   pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
   rate: () => audio?.context.sampleRate ?? 48000,
   // A strip's knobs; a bus has no row to choose. They are shown in place of
@@ -106,7 +117,11 @@ let strip = null; // whose knobs are shown, when they are
 const panels = { edit: $("editor"), mixer: $("mixer-panel") };
 const playlist = new Playlist($("playlist"), host);
 const roll = new PianoRoll($("roll"), { ...host, seek: seekInPattern, rows: (tall) => keepLayout({ tall }) }, layout.tall);
-const details = new ClipDetails($("details"), { edit, song: () => song, media, playlist, setPatternLength, relocate });
+const characters = new Characters($("faces"), { portraits, song: () => song, edit, pick, say });
+const details = new ClipDetails($("details"), {
+  edit, end, song: () => song, media, playlist, setPatternLength, relocate, characters, keepPlace,
+  job: (alone) => sceneJob(alone, partsOf, (key) => media.get(key)?.picture, (which) => portraits.get(which)),
+});
 const patternRow = new PatternRow($("pattern-row"), {
   pick: (id) => choose(row, id),
   clone: (id) => addPattern(id),
@@ -116,12 +131,13 @@ const patternRow = new PatternRow($("pattern-row"), {
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
-  song: () => song, title: () => song.name || stem(), parts: (...of) => engine.parts(...of), character: (which) => portraits.get(which), ready: () => portraits.ready(), edit, end, media, words, seek,
+  song: () => song, title: () => song.name || stem(), parts: partsOf, credits: () => portraits.credits(song), character: (which) => portraits.get(which), ready: () => portraits.ready(), edit, end, media, words, seek,
   toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard,
   pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
 });
 const preview = new Preview($("preview"), {
-  job: videoJob, edit, write: exportVideo, heard: justHeard, isCovered: () => $("film-dialog").open, over: $("upper"),
+  job: videoJob, edit, end, write: exportVideo, heard: justHeard, isCovered: () => $("film-dialog").open, over: $("upper"), beside: $("details"),
+  chosen: () => playlist.chosenClips(), keepPlace,
 });
 
 // The last of what was heard, for a spectrum.
@@ -132,14 +148,16 @@ function justHeard() {
   return { mono: recent.subarray(recent.length - NEEDED), rate: audio.context.sampleRate };
 }
 
-// `note`: nothing went wrong; "brief": and it need not stay.
+// `note`: nothing went wrong; "brief": and it need not stay. `offer`: [what a
+// button says, what it does].
 let saying = 0;
-function say(message, note = false) {
+function say(message, note = false, offer = null) {
   clearTimeout(saying);
   if (notStarted) [message, note] = [notStarted, false];
   if (note === "brief") saying = setTimeout(() => say(null), 4000);
   $("message").classList.toggle("note", !!note);
   $("message").textContent = message ?? "";
+  if (offer && message) $("message").append(Object.assign(document.createElement("button"), { textContent: offer[0], onclick: offer[1] }));
   $("message").hidden = !message;
 }
 
@@ -197,6 +215,7 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
 // Reads the document again, after anything changed it.
 function refresh(isNew = false) {
   song = JSON.parse(decode(engine.view()));
+  counted.clear();
   // The wasm that draws has none of the files: whether they are here is
   // known here.
   const gone = new Set([...wanted(song)].filter(([key]) => !media.whole(key)).flatMap(([, w]) => [...w.rows]));
@@ -447,8 +466,17 @@ async function exportWav() {
   $("export").removeAttribute("aria-busy");
 }
 
+// The notes and mouths a picture is drawn from, once for all that show the song
+// as it is.
+const counted = new Map();
+function partsOf(sources, mouths = false) {
+  const key = JSON.stringify([sources, mouths]);
+  if (!counted.has(key)) counted.set(key, engine.parts(sources, mouths));
+  return counted.get(key);
+}
+
 function videoJob() {
-  return sceneJob(song, (...of) => engine.parts(...of), (key) => media.get(key)?.picture, (which) => portraits.get(which));
+  return sceneJob(song, partsOf, (key) => media.get(key)?.picture, (which) => portraits.get(which));
 }
 
 // The song as its visual rows show it, an MP4. Pressed again, it is given up.
@@ -471,7 +499,15 @@ async function exportVideo() {
   writingVideo = false;
   preview.say("");
   if (failed) say(words.cannotExport(failed.message));
-  else if (blob) download(blob, "video/mp4", name);
+  else if (blob) {
+    download(blob, "video/mp4", name);
+    sayCredit();
+  }
+}
+// Whom the characters in it ask to be named, for beside the video.
+function sayCredit() {
+  const credit = portraits.credits(song).join("\n"), w = words.portraits;
+  if (credit) say(w.credit(credit.replaceAll("\n", ", ")), true, [words.faces.copyCredit, () => navigator.clipboard?.writeText(credit).then(() => say(w.copied, "brief"), () => {})]);
 }
 
 // ------------------------------------------------- from a .ust to its video
@@ -498,6 +534,7 @@ function showGuide() {
   for (const button of $("guide").querySelectorAll("button")) button.hidden = !offers.includes(button.id.slice(6));
 }
 
+const missingShown = () => !$("missing").hidden;
 function showProblems() {
   // The guide asks for a voicebank.
   const asked = new Set(song.rows.filter(isLacking).map((r) => r.sounds[0]?.key));
@@ -537,11 +574,23 @@ const readingSfz = (done, all) => done % 10 === 0 && say(done < all ? words.read
 // The characters the song misses, among `files`: how many, and the files left.
 async function givePortraits(files) {
   const { left, found, ops, several } = await portraits.give(song, files);
-  if (several) say(words.portraits.several(several));
-  if (ops.length) edit(ops);
-  else if (found) refresh();
-  if (found) say(words.portraits.kept, "brief");
-  return { left, found, several };
+  const given = (changes) => {
+    if (changes.length) edit(changes);
+    else refresh();
+    say(words.portraits.kept, "brief");
+  };
+  if (found) given(ops);
+  // Which of the ones in a file it is, asked for one file after another.
+  const ask = () => {
+    const next = several.shift();
+    if (next) characters.which($(missingShown() ? "missing" : "playlist").getBoundingClientRect(), next.sources, (source) => {
+      given(next.take(source));
+      ask();
+    });
+  };
+  const asks = several.length > 0;
+  if (asks) ask();
+  return { left, found, several: asks };
 }
 
 // Files looked through for the ones the song misses; how many were found.
@@ -813,6 +862,30 @@ async function place(files, r, beat) {
   if (id) choose(id);
 }
 
+// Pictures as clips of a bar each, one after another from `beat`, on a visual
+// row that shows them or on a new one; past what the row already holds, and all
+// of them chosen (PlaylistComponent::dropPictures).
+async function placePictures(files, r, beat) {
+  const step = newId(), ops = [], made = [];
+  let id = r && contentOf(r) === "pictures" ? r.id : null, at = beat;
+  await bringEach(files, (key) => {
+    const now = song.rows.find((other) => other.id === id), long = playlist.barLengthAt(at);
+    if (!now) {
+      id = newId();
+      ops.push({ op: "addGenerator", id, name: "Video", kind: "visual-sampler" });
+    } else while (!playlist.isRoom(now, at, long)) at += playlist.fineStep;
+    made.push(newId());
+    ops.push({ op: "clips", add: [{ id: made.at(-1), generatorId: id, ...fileProps(key), start: at, length: long }] });
+    at += long;
+    edit(ops, step);
+  });
+  if (!made.length) return;
+  end();
+  choose(id);
+  playlist.selected = new Set(made);
+  playlist.reveal(id);
+}
+
 let picked = null;
 function pick(accept, multiple, done, folder = false) {
   picked = done;
@@ -891,6 +964,12 @@ async function take(files, { where = null, anew = false } = {}) {
       return say(words.cannotOpen(nameOf(file.path), e.message));
     }
   }
+  // Pictures alone, dropped on the playlist, are placed there; those with a song,
+  // or while one is being made of a .ust, are behind it.
+  if (song && where && !begun && found.length && found.every((f) => isPicture(f.path))) {
+    if (await give(found)) return;
+    return placePictures(await Promise.all(found.map(async (f) => new File([await f.blob.arrayBuffer()], nameOf(f.path)))), where.row, where.fine);
+  }
   const banks = banksIn(found), loose = found.filter((f) => !banks.some((folder) => within(folder, f.path)));
   const sounds = loose.filter((f) => isSound(f.path)), picture = loose.find((f) => isPicture(f.path));
   const behind = async () => {
@@ -942,8 +1021,11 @@ const TRACKS = [
   ["internal-synth", "Slate Synth"], ["wavetable", "Wavetable Synth"], ["piano", "Modelled Piano"], ["electric-bass", "Electric Bass"], ["bass-model", "Modelled Bass"],
   ["drum-synth", "Drum Synth"], ["acoustic-drums", "Acoustic Drums"], ["drum-sampler", "Drum Sampler"], ["gabber-kick", "Kick Designer"], ["vocal-model", "Modelled Voice (JP)"],
   ["vocal-model-en", "Modelled Voice (EN)"], ["utau", "UTAU Singer"],
-  ["sampler", "Sampler"], ["sfz", "SFZ Player"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"], ["audio", "Audio"],
+  ["sampler", "Sampler"], ["sfz", "SFZ Player"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"],
+  ["visual-sampler", "Video track"], ["visual-piano-roll", "Piano Roll"], ["visual-spectrum", "Spectrum"], ["visual-text", "Text"], ["visual-colour", "Solid Colour"], ["visual-portrait", "Character"],
+  ["audio", "Audio"],
 ];
+const isSeen = (kind) => kind.startsWith("visual-");
 const newTrack = (id, name, kind) => [
   { op: "addGenerator", id, name, kind },
   ...(kind === "audio" ? [] : [{ op: "addPattern", generator: id, id: newId(), set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } }]),
@@ -954,9 +1036,47 @@ function addTrack(kind) {
   let n = 1;
   while (taken.has(`${name} ${n}`)) n++;
   const id = newId();
+  if (isSeen(kind)) return addVisual(id, `${name} ${n}`, kind);
   edit(newTrack(id, `${name} ${n}`, kind));
   host.openStrip({ generator: id });
   $("playlist").scrollTop = $("playlist").scrollHeight;
+}
+
+// What a clip drawn from the song says when it is made: words to be seen at
+// all, and the character last chosen, where it was put
+// (GeneratorController::addOverlayClip).
+function newLook({ type }) {
+  if (type === "visual-text") return { visualText: words.visual.words };
+  const usual = type === "visual-portrait" ? portraits.usual : null;
+  return usual ? Object.fromEntries(Object.entries({ ...referenceOf(usual), ...placeOf(usual) }).filter(([, v]) => v !== null)) : {};
+}
+
+// A row for the picture (GeneratorController::addGenerator). What is drawn from
+// the song goes in front of the pictures, a character behind the notes and the
+// words, and has a clip to begin with: words a bar, the others all the way
+// through.
+function addVisual(id, name, kind) {
+  const content = contentOf({ type: kind }), behind = ["pictures", "colour", "portrait"];
+  const at = song.rows.findIndex((r) => contentOf(r) && (content !== "portrait" || behind.includes(contentOf(r))));
+  const ops = [{ op: "addGenerator", id, name, kind, ...(at >= 0 && content !== "pictures" && content !== "colour" && { at }) }], clip = newId();
+  if (content !== "pictures") {
+    const start = content === "text" ? playlist.barStartAt(state.beat) : 0;
+    ops.push({ op: "clips", add: [{ ...newLook({ type: kind }), id: clip, generatorId: id, start, length: content === "text" ? playlist.barLengthAt(start) : Math.max(4 * barLength(), song.length) }] });
+  }
+  edit(ops);
+  choose(id);
+  showKnobs(false);
+  if (content !== "pictures") playlist.selected = new Set([clip]);
+  playlist.reveal(id);
+  playlist.surface.draw();
+}
+
+// Where a character is put goes for its next song too.
+function keepPlace(clip) {
+  const now = song.rows.flatMap((r) => r.clips).find((c) => c.id === clip.id), character = now && characterOf(now.look);
+  if (!character) return;
+  const { size, across, position: down } = lookOf("portrait", now.look, song.portrait);
+  portraits.set(character.key, { size, across, down });
 }
 
 // ---------------------------------------------------------------- the piano roll
@@ -1054,6 +1174,7 @@ function showDetails(now = false) {
     clearTimeout(coming);
     coming = 0;
     pane.hidden = true;
+    details.hide();
   } else if (!pane.hidden || now) {
     coming = 0;
     pane.hidden = false;
@@ -1061,9 +1182,9 @@ function showDetails(now = false) {
   } else coming ||= setTimeout(() => showDetails(true), CLICKS_MS);
 }
 
-// Another file for an audio clip to play, from where it is.
+// Another file for an audio clip to play, or a picture to show, from where it is.
 function relocate(clip) {
-  pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", false, (files) => bringEach(files, (key) => edit([{ op: "clips", change: [[clip.id, fileProps(key)]] }])));
+  pick(clip.kind === "visual" ? "image/*" : "audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", false, (files) => bringEach(files, (key) => edit([{ op: "clips", change: [[clip.id, fileProps(key)]] }])));
 }
 
 // Bass 1, Bass 2...: after the last pattern's name, or the row's first letters.
@@ -1493,7 +1614,7 @@ for (const id of ["give", "give-folder"])
   });
 $("give-label").textContent = words.giveFiles;
 $("give-folder-label").textContent = words.giveFolder;
-$("add-track").append(new Option(words.addTrack, ""), ...TRACKS.map(([type, name]) => new Option(name, type)));
+$("add-track").append(new Option(words.addTrack, ""), ...TRACKS.map(([type, name]) => new Option(isSeen(type) ? `Visual: ${words.visual.rows[type] ?? name}` : name, type)));
 $("add-track").addEventListener("change", (e) => {
   const kind = e.target.value;
   e.target.value = "";
@@ -1566,6 +1687,7 @@ async function closeSong() {
 // The characters kept in this browser, let go of.
 async function forgetPortraits() {
   if (!confirm(words.portraits.forgets)) return;
+  characters.close();
   await portraits.forget().catch((e) => say(e.message));
   if (song) refresh();
 }

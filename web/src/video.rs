@@ -42,7 +42,7 @@ const TITLE: &str = "title";
 const PORTRAIT: &str = "portrait";
 const BACKGROUND: &str = "background";
 
-fn is_visual(g: &Tree) -> bool {
+pub(crate) fn is_visual(g: &Tree) -> bool {
     GeneratorType::of(g.text("type")).is_some_and(|t| t.family() == "visual")
 }
 

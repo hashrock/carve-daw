@@ -491,6 +491,19 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   check((await p.findPortraits(new Blob(["hello"]), "not.zip")).length === 0 && (await openAs("psd/mouths.psd", { path: "x.psd" }).catch((e) => e.message)) === "unread", "what is no character");
 
   // By the names and the shapes.
+  // Another layer for a mouth, and what there is to choose from.
+  const { layerMenu } = await import("./www/faces.js"), about = { ...psd, isPictures: false }, first = psd.look;
+  await psd.wear({ ...first, mouths: first.mouths.with(0, first.mouths[5]) });
+  const swapped = p.pictureOf(psd), box = (f) => [...f.faces].map((x) => x.join());
+  check(box(swapped)[0] === box(swapped)[5] && box(figure)[0] !== box(figure)[5], "a mouth shown by another layer");
+  await psd.wear(first);
+  check(box(p.pictureOf(psd)).join("|") === box(figure).join("|"), "and by its own again");
+  const chosen = [], menuOf = (d, isPictures) => layerMenu({ ...d, isPictures }, d.look, 0, (part) => chosen.push(part)), listed = menuOf(about, false);
+  listed.find((i) => i?.checked).act();
+  listed[0].act();
+  check(chosen.join() === `${first.mouths[0]},-1` && listed.at(-1).items.length && listed.filter((i) => i?.checked).length === 1 && menuOf(pictures, true).every((i) => !i?.items), "the layers for a mouth");
+  check((await p.notesIn(corpus("portrait/pictures.zip"), "pictures.zip")).every((n) => /\.(txt|md|pdf|html?|rtf)$/i.test(n.path)) && (await p.notesIn(corpus("psd/mouths.psd"), "mouths.psd")).length === 0 && p.isPlainNote("a/README.TXT") && !p.isPlainNote("a.html"), "what is written beside a character");
+
   const parts = [..."むふ ほあー ほー お ω んー".split(" ").map((name) => ({ name, parent: 6, isGroup: false })), { name: "口", parent: -1, isGroup: true }];
   const outlines = [[50, 4, 0.2], [60, 40, 0.8], [20, 18, 0.8], [25, 30, 0.8], [60, 40, 0.8]];
   const guessed = p.guessLayers(parts, parts.map(() => 1), (i) => { const [width, height, filled] = outlines[i] ?? outlines[3]; return { width, height, filled }; });
@@ -525,6 +538,14 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   const song = view(), job = sceneJob(song, (...of) => reader.parts(...of), () => null, ({ hash }) => hash === "ab" && figure);
   check([...charactersIn(song)].map(([, c]) => `${c.character.file} ${c.character.bytes} ${c.clips}`).join() === "c.zip 9 w1,w2" && characterOf({}) === null, "a song's characters");
   check(job.portraits.size === 2 && job.parts.some((part) => part.mouths.length) && lookOf("portrait", {}, false).size === 0.62 && lookOf("portrait", { visualSize: "1.5" }, false).size === 1.5, "a character in a video");
+  // One clip alone, and where it is put.
+  const { withOnly } = await import("./www/visuals.js"), { Scene } = await import("./www/scene.js"), { placeProps } = await import("./www/cliplook.js");
+  const who = song.rows.find((r) => r.id === "who"), alone = withOnly(song, who, who.clips[1]);
+  check(alone.from === 4 && alone.song.rows.length === 1 && alone.song.rows[0].clips.length === 1 && withOnly(song, { ...who, type: "visual-text" }, who.clips[1]).song.rows.length === 2, "a clip alone");
+  globalThis.OffscreenCanvas ??= class { getContext() { return {}; } }; // nothing is drawn here
+  const scene = new Scene(job), stands = scene.boundsOf("w2");
+  check(Math.abs(stands.height - 0.62 * scene.height) < 1 && scene.boundsOf("w1").height > stands.height && scene.boundsOf("none") === null, "where a character is");
+  check(JSON.stringify([placeProps(who, { across: 0.5, down: 0.5 }), placeProps({ type: "visual-text" }, { across: 0.2, down: 0.5 })]) === '[{"visualAcross":null,"visualPosition":null},{"visualAcross":0.2,"visualPosition":0.5}]', "a place that goes unsaid");
   const sent = structuredClone(job);
   check(sent.portraits.has(sent.layers.find((l) => l.content === "portrait").hits[0]), "a character sent to the Worker");
 }

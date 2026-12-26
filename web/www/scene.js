@@ -65,13 +65,38 @@ const edgeOf = (strength, height) => ({
   width: 11 + 0.4 * height * Math.max(0, strength - USUAL_OUTLINE),
 });
 
+// Whether this device has a font: a canvas says of none that it is missing,
+// only draws another.
+let measuring = null;
+export function hasFont(font, g = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d"))) {
+  const wide = (family) => {
+    g.font = `100px ${family}`;
+    return g.measureText("mmmwwwiiilll 0123").width;
+  };
+  const name = `"${font.replace(/["\\]/g, "")}"`;
+  return ["monospace", "serif", "sans-serif"].some((other) => wide(`${name}, ${other}`) !== wide(other));
+}
+// The weights a font has, as far as they can be seen: of those drawn alike, the
+// one that says most. "" is the usual font, in two (TextFonts.cpp).
+export function weightsOf(font) {
+  if (!font || !hasFont(font)) return [400, 700];
+  const canvas = new OffscreenCanvas(140, 60), g = canvas.getContext("2d", { willReadFrequently: true }), alike = new Map();
+  for (let weight = 100; weight <= 900; weight += 100) {
+    g.clearRect(0, 0, 140, 60);
+    new Words(g, font, weight).fill(g, "Ag永", 4, 46, 44, "#000");
+    const seen = g.getImageData(0, 0, 140, 60).data.reduce((sum, v, i) => (i % 4 === 3 ? (sum * 31 + v) >>> 0 : sum), 0);
+    alike.set(seen, [...(alike.get(seen) ?? []), weight]);
+  }
+  return [...alike.values()].map((all) => [400, 700].find((w) => all.includes(w)) ?? (all[0] < 400 ? all.at(-1) : all[0]));
+}
+
 // Words in one font and weight; none: the usual ones.
 class Words {
   constructor(g, font = "", weight = 700) {
     this.g = g;
     this.measured = new Map();
     // One this device has not is drawn as the usual one, in its two weights.
-    if (font && this.#has(font)) {
+    if (font && hasFont(font, g)) {
       this.family = `"${font.replace(/["\\]/g, "")}", ${FAMILY}`;
       // The app counts Hiragino's W3 as 400 and W6 as 700.
       this.latin = this.other = /hiragino/i.test(font) && weight >= 400 && weight <= 800 ? weight - 100 : weight;
@@ -83,15 +108,6 @@ class Words {
     const m = g.measureText("x");
     this.em = 100 / (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent || 117);
     this.isNamed = this.family !== FAMILY;
-  }
-  // A canvas says of no font that it is missing, only draws another.
-  #has(font) {
-    const wide = (family) => {
-      this.g.font = `100px ${family}`;
-      return this.g.measureText("mmmwwwiiilll 0123").width;
-    };
-    const name = `"${font.replace(/["\\]/g, "")}"`;
-    return ["monospace", "serif", "sans-serif"].some((other) => wide(`${name}, ${other}`) !== wide(other));
   }
   font(words, height) { return this.isNamed || isLatin(words) ? `${this.latin} ${height * this.em}px ${this.family}` : `${this.other} ${height}px ${this.family}`; }
   // Its ink, from where it is put, 1 tall.
@@ -176,8 +192,27 @@ export class Scene {
     return Number.isFinite(first) ? first + 0.5 : 0;
   }
 
+  // Where in the frame the words or the character of a clip are, { x, y, width,
+  // height }; null for any other, and for one that is not drawn.
+  boundsOf(id) {
+    for (const { content, hits } of this.layers) {
+      const hit = hits.find((h) => h.id === id);
+      if (!hit) continue;
+      if (content === "portrait") return this.portraits.has(hit) ? placeOf(hit.look, this.portraits.get(hit), [this.width, this.height]) : null;
+      if (content !== "text") return null;
+      const words = this.#words(hit.look.font, hit.look.weight), edges = this.#lines(hit.look).map(([line, x, y, size]) => {
+        const ink = words.ink(line);
+        return [x + ink.left * size, y + ink.top * size, x + (ink.left + ink.width) * size, y + ink.bottom * size];
+      });
+      if (!edges.length) return null;
+      const [left, top] = [0, 1].map((i) => Math.min(...edges.map((e) => e[i]))), [right, bottom] = [2, 3].map((i) => Math.max(...edges.map((e) => e[i])));
+      return { x: left, y: top, width: right - left, height: bottom - top };
+    }
+    return null;
+  }
+
   // `heard()`: the sound around the moment, for a spectrum: { mono, rate }, or
-  // null. `seconds`: where the beat is, for one who knows it better.
+  // { levels } as they are, or null. `seconds`: where the beat is, for one who knows it better.
   draw(g, beat, heard = null, seconds = secondsAt(this.tempo, beat)) {
     this.levels = null;
     this.heard = heard;
@@ -443,7 +478,7 @@ export class Scene {
   #spectrum(g, { position, size, style, tint }) {
     if (!this.levels) {
       const sound = this.heard?.();
-      this.levels = sound ? levelsOf(sound.mono, sound.rate) : new Float32Array(BANDS);
+      this.levels = sound?.levels ?? (sound ? levelsOf(sound.mono, sound.rate) : new Float32Array(BANDS));
     }
     const width = this.width * 0.88, height = size * this.height, left = (this.width - width) / 2, top = position * this.height - height / 2, bottom = top + height;
     // Fewer, wider bars where the frame is narrow.

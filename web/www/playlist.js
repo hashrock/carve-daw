@@ -51,7 +51,8 @@ export class Playlist {
   }
 
   // `host`: edit(ops, step), end(), cancel(), seek(beat), choose(row, pattern),
-  // openPattern(row), change(beat, x, y) to edit the tempo there, media, pickAudio(row, beat), loop() once a range is made,
+  // openPattern(row), change(beat, x, y) to edit the tempo there, media, pickAudio(row, beat),
+  // pickPictures(row, beat), newLook(row) for what a clip drawn from the song says at first, isHere(row, clip) whether what it shows is, loop() once a range is made,
   // selected() when other clips are chosen, patterns(row, clip, rectangle) for
   // the menu of a clip's arrow.
   constructor(scroller, host) {
@@ -182,11 +183,19 @@ export class Playlist {
     return beat - start > 1e-6 ? start + length : start;
   }
 
-  // Where a file is dropped: { row, beat }, the start of the bar.
+  // Where a file is dropped: { row, beat, fine }, the start of the bar, and
+  // where a picture goes.
   dropAt(e) {
-    const p = this.surface.point(e), hit = this.#hit(p);
-    return { row: hit.row ?? null, beat: this.#barAt(Math.max(0, this.beatAt(Math.max(LABEL, p.x))))[0] };
+    const p = this.surface.point(e), hit = this.#hit(p), beat = Math.max(0, this.beatAt(Math.max(LABEL, p.x)));
+    return { row: hit.row ?? null, beat: this.#barAt(beat)[0], fine: e.altKey ? beat : this.#nearestFine(beat) };
   }
+
+  // Pictures are cut far finer than patterns are arranged: about a dozen
+  // pixels between lines at the finest.
+  get fineStep() { return [0.25, 0.5].find((step) => step * this.zoom >= 12) ?? 1; }
+  #nearestFine(beat) { return Math.max(0, Math.round(beat / this.fineStep) * this.fineStep); }
+  barLengthAt(beat) { return this.#barAt(beat)[1]; }
+  barStartAt(beat) { return this.#barAt(beat)[0]; }
 
   beatAt(x) { return (x - LABEL + this.scroller.scrollLeft) / this.zoom; }
   xOf(beat) { return LABEL + beat * this.zoom - this.scroller.scrollLeft; }
@@ -223,7 +232,7 @@ export class Playlist {
     const left = this.xOf(clip.start), isWide = right - left > EDGE * 3;
     const arrow = clip.kind === "pattern" && (!FINGER.matches || this.selected.has(clip.id)) && arrowOf(left, this.#top(i) + 2, right - left - 1);
     if (arrow && x >= arrow.x && x < arrow.x + arrow.width && y >= arrow.y && y < arrow.y + arrow.height) return { zone: "arrow", row, clip, beat, arrow };
-    const edge = clip.kind !== "visual" && right - x < EDGE && isWide;
+    const edge = right - x < EDGE && isWide;
     return { zone: edge ? "edge" : clip.kind === "audio" && x - left < EDGE && isWide ? "head" : "clip", row, clip, beat };
   }
 
@@ -242,6 +251,7 @@ export class Playlist {
     if (e.right) return this.#erase(p);
     if (!clip && e.shift) return band(p);
     if (!clip && row.family === "audio") return { scrolls: e.touch, tap: () => this.host.pickAudio(row, this.#barAt(hit.beat)[0]), ...(e.touch && { hold: band }) };
+    if (!clip && row.family === "visual") return this.#show(row, hit.beat, e, band);
     if (!clip) {
       if (e.touch) return { scrolls: true, tap: () => this.#place(row, hit.beat), hold: band };
       return this.#draw(row, hit.beat);
@@ -260,7 +270,7 @@ export class Playlist {
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
     if (hit.zone === "head") return { ...finger, ...this.#trimHead(clip) };
-    return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
+    return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : clip.kind === "visual" ? this.#cut(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
   }
 
   // The fader's whole travel is 160 px, up or down, and with shift, cmd or alt
@@ -553,6 +563,44 @@ export class Playlist {
     return { move: (at) => put(this.beatAt(at.x)), up: () => this.host.end(), cancel: () => this.host.cancel() };
   }
 
+  // On a visual row a press makes a bar's clip and a drag one as long as it is,
+  // up to the clips either side (flipbookRange); one for pictures asks for them.
+  #show(row, beat, e, band) {
+    const pictures = contentOf(row) === "pictures", step = newId(), id = newId();
+    const floor = (b) => Math.max(0, Math.floor(b / this.fineStep + 1e-9) * this.fineStep), anchor = floor(beat);
+    // Between where its snapped start and the pointer are, no clip may be.
+    if (row.clips.some((c) => c.start < anchor + this.fineStep - 1e-6 && c.start + c.length > anchor + 1e-6)) return e.touch ? { scrolls: true, hold: band } : null;
+    const range = (to) => {
+      let [low, high] = to === null ? [anchor, anchor + this.#barAt(anchor)[1]] : [Math.min(anchor, floor(to)), Math.max(anchor, floor(to)) + this.fineStep];
+      for (const c of row.clips) {
+        if (c.start >= anchor + 1e-6) high = Math.min(high, c.start);
+        else if (c.start + c.length <= anchor + 1e-6) low = Math.max(low, c.start + c.length);
+      }
+      return [low, high];
+    };
+    if (pictures) return { scrolls: e.touch, tap: () => this.host.pickPictures(row, anchor), ...(e.touch && { hold: band }) };
+    const look = this.host.newLook(row);
+    const put = (to, by) => {
+      const [start, end] = range(to);
+      this.selected = new Set([id]);
+      this.host.edit([{ op: "clips", add: [{ ...look, id, generatorId: row.id, start, length: end - start }] }], by);
+    };
+    const tap = () => put(null);
+    if (e.touch) return { scrolls: true, hold: band, tap, up: (moved) => moved || this.host.choose(row.id) };
+    return {
+      tap,
+      move: (at) => put(this.beatAt(at.x), step),
+      up: () => {
+        this.host.end();
+        this.host.choose(row.id);
+      },
+      cancel: () => {
+        this.selected = new Set();
+        this.host.cancel();
+      },
+    };
+  }
+
   #erase(p) {
     const step = newId(), gone = new Set();
     const at = (point) => {
@@ -576,27 +624,47 @@ export class Playlist {
   }
 
   // Whether a clip of its row could be as long as that where it is.
+  // Whether nothing on a row is there; `but`: ids that do not count.
+  isRoom(row, start, length, but = []) { return !row.clips.some((c) => !but.includes(c.id) && c.start < start + length - 1e-6 && c.start + c.length > start + 1e-6); }
   isFree(row, clip, length) { return !row.clips.some((c) => c.id !== clip.id && c.start < clip.start + length - 1e-6 && c.start + c.length > clip.start + 1e-6); }
 
   chosenClips() {
     return this.song.rows.flatMap((row) => row.clips.filter((c) => this.selected.has(c.id)).map((clip) => ({ row, clip })));
   }
 
+  // The same clip again, elsewhere.
+  #copy(row, clip, id, start) {
+    const at = { id, generatorId: row.id, start };
+    if (clip.kind === "audio") return { ...at, ...fileProps(clip.key), length: clip.seconds, ...(clip.offset && { offset: clip.offset }) };
+    if (clip.kind === "visual") return { ...clip.look, ...at, ...(clip.key && fileProps(clip.key)), length: clip.length };
+    return { ...at, patternId: clip.pattern, ...(clip.own && { length: clip.length }), ...(clip.offset && { offset: clip.offset }), ...(clip.transpose && { transpose: clip.transpose }) };
+  }
+
+  // The chosen again right after themselves, so that doing it again makes a
+  // chain: from the next bar, but pictures alone end to end
+  // (duplicateSelection).
+  duplicate() {
+    const clips = this.chosenClips();
+    if (!clips.length) return;
+    const start = Math.min(...clips.map(({ clip }) => clip.start)), end = Math.max(...clips.map(({ clip }) => clip.start + clip.length)), [from, bar] = this.#barAt(start);
+    const by = clips.every(({ clip }) => clip.kind === "visual") ? end - start : Math.max(from + bar, this.barAfter(end)) - from;
+    const add = clips.filter(({ row, clip }) => this.isRoom(row, clip.start + by, clip.length)).map(({ row, clip }) => this.#copy(row, clip, newId(), clip.start + by));
+    if (!add.length) return;
+    this.selected = new Set(add.map((c) => c.id));
+    this.host.edit([{ op: "clips", add }]);
+  }
+
   #drag(from, e, held) {
     const step = newId(), clips = this.chosenClips(), beat = this.beatAt(from.x);
     const first = Math.min(...clips.map((c) => c.clip.start));
     const copies = new Map(clips.map(({ clip }) => [clip.id, newId()]));
+    const isFine = clips.every(({ clip }) => clip.kind === "visual");
     return {
       move: (at, { alt, command }) => {
         const to = held.start + this.beatAt(at.x) - beat;
-        const by = Math.max(-first, (alt ? to : this.#nearestBar(to)) - held.start);
-        if (command && clips.every(({ clip }) => clip.kind !== "visual")) {
-          const add = clips.map(({ row, clip }) => clip.kind === "audio" ? {
-            id: copies.get(clip.id), generatorId: row.id, ...fileProps(clip.key), start: clip.start + by, length: clip.seconds, ...(clip.offset && { offset: clip.offset }),
-          } : ({
-            id: copies.get(clip.id), generatorId: row.id, patternId: clip.pattern, start: clip.start + by,
-            ...(clip.own && { length: clip.length }), ...(clip.offset && { offset: clip.offset }), ...(clip.transpose && { transpose: clip.transpose }),
-          }));
+        const by = Math.max(-first, (alt ? to : isFine ? this.#nearestFine(to) : this.#nearestBar(to)) - held.start);
+        if (command) {
+          const add = clips.map(({ row, clip }) => this.#copy(row, clip, copies.get(clip.id), clip.start + by));
           this.selected = new Set(copies.values());
           this.host.edit([{ op: "clips", add }], step);
         } else {
@@ -628,6 +696,23 @@ export class Playlist {
           { op: "pattern", generator: row.id, id: clip.pattern, set: { lengthBeats: length } },
           { op: "clips", change: same.map((c) => [c.id, { length }]) },
         ], step);
+      },
+      up: () => this.host.end(),
+      cancel: () => this.host.cancel(),
+    };
+  }
+
+  // A visual clip's end. The others chosen take its length, each as far as it
+  // has room (trimSelectionTo).
+  #cut(clip) {
+    const step = newId(), clips = this.chosenClips().filter((c) => c.clip.kind === "visual");
+    return {
+      move: (at, { alt }) => {
+        const beat = this.beatAt(at.x), length = Math.max(alt ? beat : this.#nearestFine(beat), clip.start + (alt ? 1 / 16 : this.fineStep)) - clip.start;
+        this.host.edit([{ op: "clips", change: clips.map(({ row, clip: c }) => {
+          const next = Math.min(...row.clips.filter((o) => o.id !== c.id && o.start >= c.start + 1e-6).map((o) => o.start));
+          return [c.id, { length: Math.max(1 / 16, Math.min(length, next - c.start)) }];
+        }) }], step);
       },
       up: () => this.host.end(),
       cancel: () => this.host.cancel(),
@@ -723,10 +808,13 @@ export class Playlist {
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
       this.selected = new Set(this.song.rows.flatMap((r) => r.clips.map((c) => c.id)));
       this.surface.draw();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+      this.duplicate();
     } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && this.selected.size) {
       const clips = this.chosenClips().map((c) => c.clip), first = Math.min(...clips.map((c) => c.start));
       const [start, length] = this.#barAt(first);
-      const by = e.key === "ArrowRight" ? length : -(first - start > 1e-6 ? first - start : this.#barAt(first - 1e-3)[1]);
+      const fine = clips.every((c) => c.kind === "visual") && this.fineStep;
+      const by = fine ? (e.key === "ArrowRight" ? fine : -Math.min(fine, first)) : e.key === "ArrowRight" ? length : -(first - start > 1e-6 ? first - start : this.#barAt(first - 1e-3)[1]);
       if (first + by >= 0) this.host.edit([{ op: "clips", change: clips.map((c) => [c.id, { start: c.start + by }]) }]);
     } else return false;
     return true;
@@ -838,7 +926,7 @@ export class Playlist {
     g.fill();
     g.save();
     g.clip();
-    const isVisual = clip.kind === "visual", called = isVisual ? visualName(this.song, row, clip) : clip.name;
+    const isVisual = clip.kind === "visual", isHere = !isVisual || this.host.isHere(row, clip), seen = isVisual ? visualName(this.song, row, clip) : clip.name, called = isHere ? seen : this.host.words.look.missing(seen);
     const name = width > 26 && called;
     let words = Math.max(x, LABEL) + 5;
     const pattern = row.patterns[clip.pattern];
@@ -850,7 +938,7 @@ export class Playlist {
     }
     if (isVisual) words = Math.max(words, this.#look(g, row, clip, x + 2, y + 2, width - 4, height - 4) + 4);
     if (name) {
-      g.fillStyle = chosen ? C.white : C.ink;
+      g.fillStyle = !isHere ? C.warn : chosen ? C.white : C.ink;
       g.font = `10px ${FONT}`;
       g.textBaseline = "top";
       g.fillText(called, words, y + 3);

@@ -2,8 +2,10 @@
 // window (src/app/VideoWindow.h), here a pane over the page that is moved by
 // its bar and made larger by its corner. It shows the frame the export writes.
 
-import { button, iconButton } from "./gesture.js";
+import { placeProps, thingOf } from "./cliplook.js";
+import { button, Gesture, iconButton } from "./gesture.js";
 import { keepLayout, layout } from "./panes.js";
+import { PlaceHandle } from "./place.js";
 import { css, FPS, Scene, secondsAt, sizeOf } from "./scene.js";
 import { contentOf, lookOf } from "./visuals.js";
 import { words } from "./words.js";
@@ -27,7 +29,8 @@ export function visualName(song, row, clip) {
 export class Preview {
   // `host`: job() (visuals.js's sceneJob), edit(ops), write(), isCovered(), heard()
   // (what is sounding: scene.js's draw),
-  // over: what it lies over until it is moved.
+  // over: what it lies over until it is moved, beside: what it then leaves free, chosen(): the chosen clips,
+  // [{ row, clip }], end(), keepPlace(clip) (cliplook.js).
   constructor(root, host) {
     Object.assign(this, { root, host, scene: null, drawing: 0, drawn: null, at: 0, song: null });
     const w = words.preview;
@@ -39,7 +42,23 @@ export class Preview {
     const bar = Object.assign(document.createElement("div"), { className: "bar" });
     const corner = Object.assign(document.createElement("div"), { className: "corner", title: w.size });
     bar.append(...this.shapes, this.writer, iconButton("close", w.close, () => this.show(false), { className: "close" }));
-    root.append(bar, this.canvas, this.status, corner);
+    // The one chosen clip's words or character are moved where they are seen.
+    const frame = Object.assign(document.createElement("div"), { className: "frame" });
+    frame.append(this.canvas);
+    const gesture = new Gesture({ edit: host.edit, end: () => {
+      host.end();
+      const [only] = host.chosen();
+      if (only && contentOf(only.row) === "portrait") host.keepPlace(only.clip);
+    } });
+    this.handle = new PlaceHandle(frame, {
+      thing: () => this.#chosen(),
+      take: () => gesture.hold(),
+      move: (place) => {
+        const [{ row, clip }] = host.chosen();
+        gesture.say("place", { op: "clips", change: [[clip.id, placeProps(row, place)]] });
+      },
+    });
+    root.append(bar, frame, this.status, corner);
     root.setAttribute("aria-label", w.title);
     this.#drag(bar, ([left, top], x, y) => (layout.video = { ...layout.video, left: left + x, top: top + y }));
     // Its other corner stays where it is.
@@ -47,9 +66,20 @@ export class Preview {
     addEventListener("resize", () => this.#place());
     // What stands over the playlist, such as the files a song lacks, comes and goes.
     new ResizeObserver(() => this.#place()).observe(host.over);
+    // Nor does it lie over the settings of what is chosen.
+    new ResizeObserver(() => this.#place()).observe(host.beside);
   }
 
   get isOpen() { return !this.root.hidden; }
+
+  // What of the chosen is seen now and can be moved.
+  #chosen() {
+    const all = this.isOpen && this.song ? this.host.chosen() : [], [only] = all;
+    if (all.length !== 1 || only.clip.kind !== "visual" || this.at < only.clip.start || this.at >= only.clip.start + only.clip.length) return null;
+    return thingOf(this.scene, this.song, only.row, only.clip);
+  }
+  // Other clips are chosen.
+  chose() { this.handle.refresh(); }
 
   // Closed by hand it stays so for the songs opened after it, too.
   show(on, byHand = true) {
@@ -64,7 +94,10 @@ export class Preview {
 
   // The song is another, or has changed.
   refresh(song) {
+    // The first picture put into a song, or brought back, shows it.
+    const isFirst = this.song && !hasVisuals(this.song) && hasVisuals(song);
     this.song = song;
+    if (!this.isOpen && isFirst && !layout.videoShut) return this.show(true, false);
     if (!this.isOpen) return;
     if (!hasVisuals(song)) return this.show(false, false);
     this.scene = new Scene(this.host.job());
@@ -73,11 +106,13 @@ export class Preview {
     const [width, height] = sizeOf(song.portrait);
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height });
     this.#place();
+    this.handle.refresh();
     this.#draw();
   }
 
   setPosition(beat) {
     this.at = beat;
+    if (this.isOpen && !this.handle.drag) this.handle.refresh();
     this.#draw();
   }
 
@@ -112,9 +147,11 @@ export class Preview {
     // As large upright as across.
     const usual = isSmall ? 200 : 380, most = Math.min(innerWidth - 2 * EDGE, ((innerHeight - 2 * EDGE - bar) * w) / h);
     const width = Math.min(most, Math.max(NARROWEST, (wide ?? usual) * (w < h ? 0.62 : 1))), height = (width * h) / w + bar;
+    const free = this.host.beside.getBoundingClientRect(), isBeside = free.width > 0;
+    const right = isBeside && !isSmall ? free.left : innerWidth, bottom = isBeside && isSmall ? free.top : innerHeight;
     style.width = `${width}px`;
-    style.left = `${Math.max(EDGE, Math.min(innerWidth - width - EDGE, left ?? Infinity))}px`;
-    style.top = `${Math.max(EDGE, Math.min(innerHeight - height - EDGE, top ?? (isSmall ? Infinity : this.host.over.getBoundingClientRect().top + EDGE)))}px`;
+    style.left = `${Math.max(EDGE, Math.min(innerWidth - width - EDGE, left ?? right - width - EDGE))}px`;
+    style.top = `${Math.max(EDGE, Math.min(innerHeight - height - EDGE, top ?? (isSmall ? bottom - height - EDGE : this.host.over.getBoundingClientRect().top + EDGE)))}px`;
   }
 
   #drag(handle, move) {

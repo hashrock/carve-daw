@@ -21,7 +21,7 @@ const partsOf = (song) => song.rows.filter((r) => r.family === "instrument");
 const sung = (song, r) => r.sings && r.clips.some((c) => r.patterns[c.pattern]?.notes.some((n) => n[4]));
 
 export class Film {
-  // `host`: song(), title(), parts(sources, mouths), character(which), ready(), edit(ops, step), end(), media, words,
+  // `host`: song(), title(), parts(sources, mouths), character(which), credits(), ready(), edit(ops, step), end(), media, words,
   // pickPicture(done), toggle(), seek(beat), render(video), stop(), file(name).
   constructor(dialog, host) {
     Object.assign(this, { dialog, host, scene: null, drawing: 0, at: { beat: 0, playing: false }, made: null, writing: false, url: null });
@@ -62,7 +62,9 @@ export class Film {
     this.status = el("output");
     this.save = el("a", { className: "button primary", textContent: w.save, id: "film-save" });
     this.share = button(w.share, () => navigator.share({ files: [this.made] }).catch((e) => e.name !== "AbortError" && (this.status.textContent = e.message)));
-    this.done = el("div", { className: "field", hidden: true }, this.save, this.share);
+    // Whom the characters in it ask to be named, for beside the video.
+    this.credit = button(words.faces.copyCredit, () => navigator.clipboard?.writeText(this.host.credits().join("\n")).then(() => (this.status.textContent = words.portraits.copied), () => {}));
+    this.done = el("div", { className: "field", hidden: true }, this.save, this.share, this.credit);
     this.dialog.replaceChildren(
       el("div", { className: "stage" }, this.canvas, el("div", { className: "transport" }, this.play, this.where)),
       el("div", { className: "settings" },
@@ -198,6 +200,7 @@ export class Film {
     URL.revokeObjectURL(this.url);
     Object.assign(this.save, { href: (this.url = URL.createObjectURL(this.made)), download: this.made.name });
     this.share.hidden = !navigator.canShare?.({ files: [this.made] });
+    this.credit.hidden = !this.host.credits().length;
     this.done.hidden = false;
     this.write.classList.remove("primary");
     this.status.textContent = w.done(`${(blob.size / 1e6).toFixed(1)} MB`);

@@ -72,6 +72,15 @@ export async function findPortraits(blob, fileName) {
   return found;
 }
 
+// What came with it to be read, its terms among it (findPortraitNotes): a
+// zip's entries. What is shown here is plain text; the rest is another
+// program's to open.
+export const isPlainNote = (path) => /\.(txt|md)$/i.test(path);
+export async function notesIn(blob, fileName) {
+  if (isDrawing(fileName)) return [];
+  return (await unzip(blob).catch(() => [])).filter((e) => !isMac(e.path) && /\.(txt|md|pdf|html?|rtf)$/i.test(e.path));
+}
+
 // ---------------------------------------------------------------- which part is which
 
 // Nobody writes down which layer is which vowel, but nearly everybody names
@@ -117,6 +126,13 @@ const isNumbered = (name) => /^[0-9]+[a-z]?$/.test(name);
 
 // Which are the mouths, by shape, and the eyes: numbers of parts, -1 for none.
 const noLook = () => ({ mouths: Array(MOUTHS).fill(-1), open: -1, shut: -1 });
+const copyOf = ({ mouths, open, shut }) => ({ mouths: [...mouths], open, shut });
+// One chosen by hand, for parts there are: what was kept of a drawing may be
+// of another one.
+const onlyParts = ({ mouths, open, shut }, parts) => {
+  const there = (part) => (Number.isInteger(part) && part >= 0 && part < parts.length ? part : -1);
+  return { mouths: Array.from({ length: MOUTHS }, (_, i) => there(mouths[i])), open: there(open), shut: there(shut) };
+};
 
 // From pictures of one mouth opening, shut first.
 const OPEN = [1, 0.4, 0.3, 0.6, 0.7, 0];
@@ -221,7 +237,9 @@ export function guessLayers(parts, shown, outlineOf) {
 const PROBLEMS = { "the picture is too large": "large", "only RGB with 8 bits a channel can be read": "kind", "the file has no layers": "layers" };
 
 // `w`: the wasm's exports. Each kind of drawing is { width, height, look,
-// moving(), paint(mouth, isShut, area) }.
+// parts, mouths, eyes, wear(look), isApproximate(), moving(), paint(mouth,
+// isShut, area) }: `look` as it was guessed, `mouths` and `eyes` the groups it
+// was found in, and what is painted by the look last worn.
 function openLayers(w, bytes) {
   const memory = () => new Uint8Array(w.memory.buffer), text = (at, n) => memory().slice(at, at + n);
   const given = w.wa_alloc(bytes.length), why = w.wa_alloc(128);
@@ -234,12 +252,13 @@ function openLayers(w, bytes) {
   }
   const width = w.carve_psd_width(psd), height = w.carve_psd_height(psd), count = w.carve_psd_layers(psd);
   // carve_psd.h's CarvePsdLayer, 36 bytes here.
-  const parts = [], bounds = [], record = w.wa_alloc(36), flags = w.wa_alloc(count);
+  const parts = [], bounds = [], approximate = [], record = w.wa_alloc(36), flags = w.wa_alloc(count);
   for (let i = 0; i < count; i++) {
     w.carve_psd_layer(psd, i, record);
     const v = new DataView(w.memory.buffer, record, 36), [name, length, parent, left, top, wide, tall] = [0, 4, 8, 12, 16, 20, 24].map((at) => v.getInt32(at, true));
     const letters = text(name, length);
     parts.push({ name: v.getUint8(32) ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(letters) : decodeText(letters), parent, isGroup: v.getUint8(33) !== 0 });
+    approximate.push(v.getUint32(28, true) !== 0);
     // In a file that has been damaged, an edge can be anywhere.
     bounds.push(shared([left, top, left + wide, top + tall], [0, 0, width, height]));
   }
@@ -263,7 +282,8 @@ function openLayers(w, bytes) {
     const { area: [l, t, r, b], count: n } = painted(paint(alone, area), area[2] - area[0], area[3] - area[1], 127);
     return { width: r - l, height: b - t, filled: n / ((r - l) * (b - t) || 1) };
   };
-  const { look, mouths, eyes } = guessLayers(parts, atFirst, outlineOf);
+  const { look: guessed, mouths, eyes } = guessLayers(parts, atFirst, outlineOf);
+  let look = guessed;
 
   const isKept = (i) => /^!(?!\?)/.test(parts[i].name); // always shown (PSDTool's !)
   // Shows one of a look's parts in place of the others.
@@ -287,10 +307,13 @@ function openLayers(w, bytes) {
     choose(shown, look.mouths[mouth], mouths, look.mouths);
     return shown;
   };
+  const momentsOf = () => [false, true].flatMap((isShut) => look.mouths.map((_, mouth) => momentOf(mouth, isShut)));
   return {
-    width, height, look, parts,
+    width, height, look: copyOf(guessed), parts, mouths, eyes,
+    wear: async (wanted) => (look = onlyParts(wanted, parts)),
+    isApproximate: () => momentsOf().some((shown) => approximate.some((is, i) => is && isSeen(shown, i))),
     moving() {
-      const moments = [false, true].flatMap((isShut) => look.mouths.map((_, mouth) => momentOf(mouth, isShut)));
+      const moments = momentsOf();
       return parts.reduce((area, p, i) => (!p.isGroup && moments.some((m) => isSeen(m, i) !== isSeen(moments[0], i)) ? union(area, bounds[i]) : area), NOWHERE);
     },
     paint: (mouth, isShut, area) => paint(momentOf(mouth, isShut), area),
@@ -383,7 +406,11 @@ async function openPictures(entries, folder, decode) {
     const ini = find(part, `${stemOf(name)}.ini`);
     for (const [key, value] of ini ? valuesOf(await textOf(ini.entry)) : []) {
       if (key.toLowerCase() === "opacity") picture.opacity = Math.min(1, Math.max(0, parseFloat(value) || 0));
-      else if (key.toLowerCase() === "blend") picture.blend = BLENDS[parseInt(value, 10) || 0] ?? BLENDS[0];
+      else if (key.toLowerCase() === "blend") {
+        const blend = BLENDS[parseInt(value, 10) || 0];
+        picture.approximate = !blend;
+        picture.blend = blend ?? BLENDS[0];
+      }
     }
     return picture;
   };
@@ -445,7 +472,8 @@ async function openPictures(entries, folder, decode) {
     return found.filter((f, k) => k === 0 || !isSame(found[k - 1].picture, f.picture)).map((f) => f.i);
   };
 
-  const look = noLook(), vowelsOf = (name) => [..."aiueo"].map((v) => named(mouths, `${name}.${v}`));
+  let look = noLook();
+  const vowelsOf = (name) => [..."aiueo"].map((v) => named(mouths, `${name}.${v}`));
   let mouth = firstName("口");
   // With nothing to say which is the character's own, one that has the vowels.
   if (!preset.has("口")) {
@@ -475,11 +503,17 @@ async function openPictures(entries, folder, decode) {
     if (ranks.length) look.shut = ranks.reduce((a, b) => (b[1] < a[1] ? b : a))[0];
   }
 
-  const used = new Map();
-  for (const i of [...look.mouths, look.open, look.shut]) used.set(i, await get(i));
+  const used = new Map(), wear = async (wanted) => {
+    look = onlyParts(wanted, parts);
+    for (const i of [...look.mouths, look.open, look.shut]) used.set(i, await get(i));
+    for (const i of [...used.keys()]) if (![...look.mouths, look.open, look.shut].includes(i)) used.delete(i);
+  };
+  const guessed = copyOf(look);
+  await wear(guessed);
   const [width, height] = size;
   return {
-    width, height, look, parts,
+    width, height, look: guessed, parts, mouths, eyes, wear,
+    isApproximate: () => [...behind, ...before].some((p) => p.approximate),
     moving: () => shared([...used.values()].reduce((area, p) => (p ? union(area, p.area) : area), NOWHERE), [0, 0, width, height]),
     paint(mouth, isShut, area) {
       const out = new Uint8Array((area[2] - area[0]) * (area[3] - area[1]) * 4);
@@ -494,7 +528,7 @@ async function openPictures(entries, folder, decode) {
 // `path` of what findPortraits found in `blob`. Throws one of PROBLEMS' or
 // "unread".
 export async function openDrawing(w, blob, { path, pictures }, decode) {
-  const entries = path ? await unzip(blob).catch(() => []) : [];
+  const entries = path || pictures ? await unzip(blob).catch(() => []) : [];
   if (pictures) return openPictures(entries, path, decode);
   const own = path ? entries.find((e) => e.path === path) : null;
   if (path && !own) throw new Error("unread");
@@ -640,12 +674,21 @@ async function decodePng(bytes) {
   return { width, height, pixels };
 }
 
-if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
-  self.onmessage = async ({ data: { module, blob, source } }) => {
+// First { module, blob, source, look }, `look` null for the one guessed; then,
+// from who tries others, { look } each. → { picture, about } or { problem },
+// in turn: `about` is what there is to choose from.
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
+  let drawing = null, isPictures = false, turn = Promise.resolve();
+  const answer = async ({ module, blob, source, look }) => {
     try {
-      const { exports } = await WebAssembly.instantiate(module, {}), picture = pictureOf(await openDrawing(exports, blob, source, decodePng));
-      self.postMessage({ picture }, [picture.body.buffer, ...picture.faces.map((f) => f.buffer)]);
+      if (source) isPictures = source.pictures;
+      drawing ??= await openDrawing((await WebAssembly.instantiate(module, {})).exports, blob, source, decodePng);
+      if (look) await drawing.wear(look);
+      const picture = pictureOf(drawing), { parts, mouths, eyes } = drawing;
+      self.postMessage({ picture, about: { parts, mouths, eyes, isPictures, look: drawing.look, isApproximate: drawing.isApproximate() } }, [picture.body.buffer, ...picture.faces.map((f) => f.buffer)]);
     } catch (e) {
       self.postMessage({ problem: e.message });
     }
   };
+  self.onmessage = ({ data }) => (turn = turn.then(() => answer(data)));
+}

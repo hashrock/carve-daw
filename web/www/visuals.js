@@ -14,11 +14,11 @@ export const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
 // ---------------------------------------------------------------- a clip's look
 
-const EFFECTS = ["none", "shake", "bounce", "zoom", "flash", "spin", "strobe", "wobble"];
-const INTERVALS = ["bar", "1/2", "1/4", "1/8"];
-const TINTS = ["auto", "white", "pink", "orange", "yellow", "green", "cyan", "violet"];
-const STYLES = ["bars", "mirror", "line"], ALIGNS = ["left", "centre", "right"], FITS = ["whole", "fill"];
-const RATES = ["1/16", "1/8", "1/4", "8fps", "12fps", "source"], PLAYS = ["loop", "once", "pingpong"];
+export const EFFECTS = ["none", "shake", "bounce", "zoom", "flash", "spin", "strobe", "wobble"];
+export const INTERVALS = ["bar", "1/2", "1/4", "1/8"];
+export const TINTS = ["auto", "white", "pink", "orange", "yellow", "green", "cyan", "violet"];
+export const STYLES = ["bars", "mirror", "line"], ALIGNS = ["left", "centre", "right"], FITS = ["whole", "fill"];
+export const RATES = ["1/16", "1/8", "1/4", "8fps", "12fps", "source"], PLAYS = ["loop", "once", "pingpong"];
 export const COLOUR = "ff20202a";
 
 // VisualLook::defaultPlaceOf: its middle down the frame and its height, of the
@@ -173,7 +173,7 @@ export function frameAt({ frames: { length: count }, delays }, { rate, play }, b
 const OUTLASTS = 64;
 
 // The visual rows from the back to the front, which is from the bottom row up:
-// [{ content, drawn, hits: [{ start, end, key, look }] }]. They answer to each
+// [{ content, drawn, hits: [{ id, start, end, key, look }] }]. They answer to each
 // other's solo alone.
 export function layersOf(song) {
   const rows = song.rows.filter(contentOf), anySolo = rows.some((r) => r.solo);
@@ -181,7 +181,7 @@ export function layersOf(song) {
     const content = contentOf(r);
     const hits = r.clips.map((c) => {
       const end = c.start + c.length;
-      return { start: c.start, end: r.quickVideo && end >= song.length - 1e-6 ? end + OUTLASTS : end, key: c.key, look: lookOf(content, c.look, song.portrait) };
+      return { id: c.id, start: c.start, end: r.quickVideo && end >= song.length - 1e-6 ? end + OUTLASTS : end, key: c.key, look: lookOf(content, c.look, song.portrait) };
     });
     return { content, drawn: !r.mute && (!anySolo || r.solo), hits: hits.sort((a, b) => a.start - b.start) };
   });
@@ -201,6 +201,18 @@ export function withVideo(song, video) {
   const first = rows.findIndex(contentOf), at = first < 0 ? rows.length : first;
   const back = video.picture ? row("visual-sampler", { visualFit: "fill" }, video.picture) : row("visual-colour", { visualColour: video.colour });
   return { ...song, length, portrait: video.portrait, rows: [...rows.slice(0, at), ...front, ...rows.slice(at), back] };
+}
+
+// The song with one clip of a visual row alone, to see its look by
+// (VisualClipPanel::buildOverlayPreview): { song, from, seconds }, from where
+// and for how long to go round. A picture for a bar at 120, so that every
+// interval comes round as it does on a song's beat; the others where they are.
+const BEHIND_WORDS = "ff74747e"; // over black an edge and a shadow could be turned all the way with nothing to see
+export function withOnly(song, row, clip) {
+  const isPicture = contentOf(row) === "pictures", alone = isPicture ? { ...clip, start: 0, length: 1e9 } : clip;
+  const rows = [{ ...row, mute: false, solo: false, quickVideo: "", clips: [alone] }];
+  if (contentOf(row) === "text") rows.push({ type: "visual-colour", clips: [{ start: clip.start, length: clip.length, key: "", look: { visualColour: BEHIND_WORDS } }] });
+  return { song: { ...song, rows, ...(isPicture && { bpm: 120, tempoChanges: [], signatures: [] }) }, from: alone.start, seconds: isPicture ? 2 : 4 };
 }
 
 // What scene.js draws from, for the page and, sent to it, for the Worker that

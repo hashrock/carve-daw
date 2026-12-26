@@ -4,10 +4,10 @@
 
 const open = () =>
   new Promise((resolve, reject) => {
-    const request = indexedDB.open("carve", 5);
+    const request = indexedDB.open("carve", 6);
     request.onupgradeneeded = () => {
       const there = request.result.objectStoreNames;
-      for (const name of ["songs", "files", "banks", "recordings", "sfz", "portraits"]) if (!there.contains(name)) request.result.createObjectStore(name);
+      for (const name of ["songs", "files", "banks", "recordings", "sfz", "portraits", "characters"]) if (!there.contains(name)) request.result.createObjectStore(name);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -62,7 +62,12 @@ export async function keptPortrait(hash) {
   const kept = await run("portraits", "readonly", (p) => p.get(hash));
   return kept ? { name: kept.name, blob: new Blob([kept.bytes]) } : null;
 }
-export const forgetPortraits = () => run("portraits", "readwrite", (p) => p.clear());
+export const forgetPortrait = (hash) => run("portraits", "readwrite", (p) => p.delete(hash));
+// What is chosen of each character in them (portraits.js), by its key.
+export const keepCharacter = (key, chosen) => run("characters", "readwrite", (c) => c.put(chosen, key));
+export const keptCharacters = () => run("characters", "readonly", (c) => c.getAll());
+export const forgetCharacter = (key) => run("characters", "readwrite", (c) => c.delete(key));
+export const forgetPortraits = () => Promise.all(["portraits", "characters"].map((name) => run(name, "readwrite", (store) => store.clear())));
 // A voicebank: its text, and of its recordings those the song has sung. The
 // rest can be hundreds of megabytes.
 export const keepBank = (key, { name, text }) => run("banks", "readwrite", (banks) => banks.put({ name, text }, key));

@@ -1,11 +1,14 @@
 // The chosen clips' own settings, at the playlist's right: the app's
 // (src/app/ClipPropertiesPanel.h), with the same rules. A pattern clip has its
 // length, transpose and offset, and its pattern's length; an audio clip its
-// start, length, offset and file. Of several, the first is shown and what they
+// start, length, offset and file; a visual one how it
+// looks (cliplook.js). Of several, the first is shown and what they
 // can have in common is set on all.
 
+import { ClipLook } from "./cliplook.js";
 import { button } from "./gesture.js";
 import { visualName } from "./preview.js";
+import { contentOf } from "./visuals.js";
 import { words } from "./words.js";
 
 const SHORTEST = 1 / 16, SHORTEST_SECONDS = 0.1; // beats; seconds of a file
@@ -13,7 +16,7 @@ const neat = (v, by = 100) => String(Math.round(v * by) / by);
 
 export class ClipDetails {
   // `host`: edit, song(), media, playlist (seconds, beatOf), setPatternLength
-  // (row, id, beats), relocate(clip).
+  // (row, id, beats), relocate(clip), and cliplook.js's.
   constructor(root, host) {
     this.root = root;
     this.host = host;
@@ -27,14 +30,25 @@ export class ClipDetails {
     // Patterns first, as in the app: what else is chosen still moves with them.
     const kind = ["pattern", "audio", "visual"].find((k) => clips.some((c) => c.clip.kind === k));
     this.clips = clips.filter((c) => c.clip.kind === kind);
+    // Those that have the first one's settings.
+    if (kind === "visual") this.clips = this.clips.filter((c) => contentOf(c.row) === contentOf(this.clips[0].row));
     // Built again only for another choice: a field being typed in stays.
     const what = JSON.stringify([kind, this.clips.map((c) => c.clip.id)]);
     if (what !== this.built) {
       this.built = what;
       this.parts = [];
+      this.look?.close();
+      this.look = null;
       this.root.replaceChildren(...this[`_${kind}`]());
     }
     this.parts.forEach((refresh) => refresh());
+  }
+
+  // None are chosen.
+  hide() {
+    this.look?.close();
+    this.look = null;
+    this.built = "";
   }
 
   get #first() { return this.clips[0].clip; }
@@ -159,12 +173,22 @@ export class ClipDetails {
     ];
   }
 
-  // How a picture looks is not edited here yet: only where it is.
   _visual() {
-    const w = words.clip;
+    const w = words.clip, song = () => this.host.song(), { row } = this.clips[0];
+    this.look = new ClipLook(this.host, () => this.clips);
+    this.parts.push(() => this.look.refresh());
+    const looks = document.createElement("section");
+    looks.className = "looks";
+    looks.append(...this.look.elements);
+    const relocate = button(w.relocate, w.relocateHint, () => this.host.relocate(this.#first)), isFile = contentOf(row) === "pictures";
+    relocate.disabled = this.clips.length > 1;
     return [
-      this.#title(() => visualName(this.host.song(), this.clips[0].row, this.#first) || w.picture),
-      this.#group(w.this, this.#field(w.start, w.beats, { step: 1, min: 0, places: 1000, single: true }, () => this.#first.start, (start) => this.#change(() => ({ start }))), this.#text("p", () => w.pictureNote)),
+      this.#title(() => visualName(song(), this.clips[0].row, this.#first) || w.picture),
+      looks,
+      this.#group(w.this, ...(isFile ? [this.#text("p", () => (this.host.media.has(this.#first.key) ? "" : w.missing))] : []),
+        this.#field(w.start, w.beats, { step: 1, min: 0, places: 1000, single: true }, () => this.#first.start, (start) => this.#change(() => ({ start }))),
+        this.#field(w.length, w.beats, { step: 1, min: SHORTEST, places: 1000 }, () => this.#first.length, (length) => this.#change(() => ({ length }))),
+        ...(isFile ? [relocate] : [])),
     ];
   }
 }

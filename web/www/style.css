@@ -306,3 +306,58 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
   #beta { order: 9; }
   #name { flex: 1 1 30%; order: 10; }
 }
+/* How a visual clip looks (cliplook.js), under a picture of it. */
+#details .looks { align-items: stretch; }
+#details .stage-of-clip { position: relative; overflow: hidden; border: 1px solid #3a3a42; }
+#details .stage-of-clip.upright { width: 46%; margin: 0 auto; }
+#details .stage-of-clip canvas { display: block; width: 100%; }
+#details .row { gap: 8px; }
+#details .row > span { flex: 0 0 66px; overflow: hidden; text-overflow: ellipsis; }
+#details .row > select, #details .row > .slider, #details .row > input[type="color"] { flex: 1; width: auto; min-width: 0; max-width: none; height: 24px; }
+#details .row > .slider span { line-height: 24px; }
+#details .row > input[type="color"] { padding: 2px; cursor: pointer; }
+#details textarea { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #101013; color: var(--text); font: inherit; line-height: 1.4; resize: vertical; }
+#details .pair { display: flex; gap: 6px; }
+#details .pair button { flex: 2; min-width: 0; height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#details .pair button:first-child { flex: 3; }
+.warns, #details p.warns, #details select.warns { color: #e0a060; }
+/* Words or a character, to be moved on the picture (place.js). */
+.place { position: absolute; outline: 1px solid rgba(255, 255, 255, 0.35); outline-offset: 3px; cursor: grab; touch-action: none; }
+.place:active { outline-color: rgba(255, 255, 255, 0.8); cursor: grabbing; }
+.middle { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--accent); pointer-events: none; }
+#preview .frame { position: relative; overflow: hidden; }
+/* A character's faces (faces.js), over the page and under its menus. */
+#faces { position: fixed; z-index: 5; inset: 0; margin: auto; width: min(660px, calc(100vw - 16px)); height: fit-content; max-height: calc(100dvh - 16px); display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; overflow: auto; border: 1px solid #4a4a52; border-radius: 10px; background: var(--bg); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); }
+#faces header { padding: 0; border: none; background: none; display: flex; align-items: center; gap: 10px; }
+#faces header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#faces p { margin: 0; color: var(--dim); font-size: 12px; }
+#faces p.warns { min-height: 1.4em; color: #e0b050; }
+#faces .inside { display: flex; gap: 14px; }
+#faces .figure { flex: none; width: 170px; height: 330px; object-fit: contain; border: 1px solid #4a4a52; }
+#faces .chosen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+#faces .grid { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#faces .grid button { display: flex; flex-direction: column; align-items: center; gap: 1px; height: 150px; padding: 3px; background: #34343b; font-size: 11px; line-height: 1.35; }
+#faces .grid canvas { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+#faces .grid small, #faces .grid span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+#faces .grid small { color: var(--dim); }
+#faces label { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 12px; }
+#faces input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: #101013; color: var(--text); font: inherit; font-size: 13px; }
+#faces .reader { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--bg); }
+#faces pre { flex: 1; min-height: 0; margin: 0; padding: 10px; overflow: auto; background: #1b1b1f; font: inherit; font-size: 13px; line-height: 1.6; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+#message button { margin-left: 10px; height: 24px; }
+@media (max-width: 700px) {
+  /* The video's own pane is what a clip is seen and moved in. */
+  #details .stage-of-clip { display: none; }
+  #details section.looks { align-items: center; }
+  #details .row > span { flex: none; }
+  #details .row > .slider { flex: none; width: 110px; height: 30px; }
+  #details .row > .slider span { line-height: 30px; }
+  #details .row > select, #details .row > input[type="color"] { flex: none; width: auto; max-width: 150px; height: 30px; }
+  #details .row > input[type="color"] { width: 48px; }
+  #details textarea { width: 180px !important; height: 38px; font-size: 16px; white-space: pre; }
+  #details .pair button { flex: none; max-width: 150px; height: 30px; }
+  #faces .figure { display: none; }
+  #faces .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #faces .grid button { height: 112px; }
+  #faces input { font-size: 16px; }
+}

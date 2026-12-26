@@ -448,6 +448,7 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             Ok(())
         }
         Op::Clips { remove, change, add } => {
+            let visual: Vec<String> = song.list("GENERATORS", "GENERATOR").filter(|g| video::is_visual(g)).map(|g| g.text("id").to_string()).collect();
             let playlist = list(song, "PLAYLIST");
             let at = |playlist: &Tree, id: &str| playlist.children.iter().position(|c| c.text("id") == id).ok_or_else(|| format!("no clip {id}"));
             for (id, set) in change {
@@ -459,7 +460,10 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
                 playlist.children.remove(i);
             }
             for props in add {
-                let clip = made(if props.contains_key("relPath") || props.contains_key("file") { "AUDIOCLIP" } else { "CLIP" }, &props)?;
+                // On a visual row whatever is placed is seen, with a file or not.
+                let is_seen = props.get("generatorId").and_then(Value::as_str).is_some_and(|id| visual.iter().any(|v| v == id));
+                let has_file = props.contains_key("relPath") || props.contains_key("file");
+                let clip = made(if is_seen { "VISUALCLIP" } else if has_file { "AUDIOCLIP" } else { "CLIP" }, &props)?;
                 if clip.text("id").is_empty() || at(playlist, clip.text("id")).is_ok() {
                     return Err("a clip needs an id of its own".into());
                 }
@@ -637,6 +641,12 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         }
         Op::AddGenerator { id, name, kind, at } => {
             let known = GeneratorType::of(&kind).ok_or_else(|| format!("no generator {kind}"))?;
+            // The song's first picture says which way up it is; a song that
+            // has one and says nothing is wide (Song::addGenerator).
+            let is_first = known.family() == "visual" && song.get("videoShape").is_none() && !song.list("GENERATORS", "GENERATOR").any(video::is_visual);
+            if is_first {
+                song.set("videoShape", "portrait");
+            }
             let generators = list(song, "GENERATORS");
             if id.is_empty() || find(generators, "GENERATOR", &id).is_ok() {
                 return Err("a row needs an id of its own".into());
@@ -852,6 +862,26 @@ mod tests {
         assert_eq!(notes(&d), [(0.0, 127), (3.0, 70)]);
         let xml = d.tree().to_xml();
         assert!(xml.contains(r#"tech="slide""#) && xml.contains("<CTRL") && xml.contains(r#"state="abc""#) && xml.contains(r#"kept="yes""#), "{xml}");
+    }
+
+    #[test]
+    fn what_is_placed_on_a_visual_row_is_seen_and_the_first_such_row_says_which_way_up() {
+        let mut d = Document::open(SONG).unwrap();
+        let clips = |d: &Document| d.tree().child("PLAYLIST").unwrap().children.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        d.edit(
+            r#"[{"op":"addGenerator","id":"t","name":"Text 1","kind":"visual-text","at":0},{"op":"clips","add":[{"id":"x","generatorId":"t","start":0,"length":4,"visualText":"a"}]},
+            {"op":"addGenerator","id":"v","name":"Video","kind":"visual-sampler"},{"op":"clips","add":[{"id":"y","generatorId":"v","relPath":"Media/a.png","start":0,"length":4}]}]"#,
+            "",
+        )
+        .unwrap();
+        assert_eq!(clips(&d), ["CLIP", "VISUALCLIP", "VISUALCLIP"]);
+        assert_eq!(d.tree().list("GENERATORS", "GENERATOR").map(|g| g.text("id")).collect::<Vec<_>>(), ["t", "g", "v"]);
+        assert_eq!(d.tree().text("videoShape"), "portrait");
+        assert!(d.undo() && d.tree().get("videoShape").is_none());
+        // One that has a picture already and says nothing stays wide.
+        let mut d = Document::open(&SONG.replace("</GENERATORS>", r#"<GENERATOR id="v" type="visual-sampler"/></GENERATORS>"#)).unwrap();
+        d.edit(r#"[{"op":"addGenerator","id":"t","name":"Text","kind":"visual-text"}]"#, "").unwrap();
+        assert!(!video::is_portrait(d.tree()));
     }
 
     #[test]

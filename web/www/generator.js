@@ -111,7 +111,7 @@ export class GeneratorPanel {
         const editor = (strip.row.voice ? singerEditor : strip.row.type === "sfz" ? sfzEditor : soundEditor)(() => this.#strip()?.row ?? strip.row, this.host, this.gesture);
         this.editors.push(editor);
         out.push(this.#box(strip.name, [], editor.element));
-      } else out.push(this.#box(strip.name, [], Object.assign(document.createElement("p"), { textContent: strip.row.family === "audio" ? words.audioRow : words.noKnobs })));
+      } else out.push(this.#box(strip.name, [], Object.assign(document.createElement("p"), { textContent: strip.row.family === "audio" ? words.audioRow : strip.row.family === "visual" ? words.visualRow : words.noKnobs })));
       out[0].querySelector(".head").append(iconButton("trash", words.removeTrack(strip.name), () => this.host.edit([{ op: "removeGenerator", id: strip.row.id }])));
     } else out.push(Object.assign(document.createElement("h2"), { textContent: strip.name }));
     for (const [of, chain] of strip.chains) {
