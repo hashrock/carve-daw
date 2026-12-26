@@ -178,6 +178,10 @@ set(CARVE_JUCE_PATCHES
     juce-xml-hex-entity-at-end.patch
     juce-popup-menu-for-touch.patch
     juce-ios-no-bluetooth-microphone.patch)
+# Last, and only here: the other platforms keep the checkout they have.
+if(ANDROID)
+    list(APPEND CARVE_JUCE_PATCHES juce-android-fallback-font-size.patch)
+endif()
 
 # The checkout (~300MB) is kept outside any one build directory, in a
 # directory every checkout of this repository shares: a new worktree or

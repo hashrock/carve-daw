@@ -1,0 +1,24 @@
+A fallback font as large as the font it stands in for (Android only)
+
+JUCE makes a fallback font as high, from ascent to descent, as the one that
+lacks the letters. Android's Japanese font keeps far more room above and
+below than Roboto does (1.45 em against 1.17), so Japanese came out about a
+fifth smaller than the Latin letters beside it. With the first font's ascent
+and descent, the two have the same size in points and the same line.
+
+diff --git a/modules/juce_graphics/fonts/juce_Font.cpp b/modules/juce_graphics/fonts/juce_Font.cpp
+index 149f8f9..a3a65b3 100644
+--- a/modules/juce_graphics/fonts/juce_Font.cpp
++++ b/modules/juce_graphics/fonts/juce_Font.cpp
+@@ -912,6 +912,11 @@ Font Font::findSuitableFontForText (const String& text, const String& language)
+             {
+                 copy.dupeInternalIfShared();
+                 copy.font->setTypeface (suggested);
++
++                // The same size as the letters around it: see the patch's header.
++                const auto own = font->getAscentDescent (*this);
++                copy.font->setAscentOverride (own.ascent);
++                copy.font->setDescentOverride (own.descent);
+             }
+ 
+             return copy;

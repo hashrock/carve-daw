@@ -44,6 +44,7 @@ adb shell am start -n com.hashrock.carve.dev/com.hashrock.carve.CarveActivity
 | 戻るボタン | メニュー・質問 → 窓 → 詳細 → ピアノロール → ホーム画面。アプリは終わらせない |
 | 裏に回ったとき | 再生を止め、オーディオデバイスを閉じる (`Application::suspended`) |
 | 質問 | `juce::NativeMessageBox` を使わない。Android では、外を触って閉じたのと 1 番目のボタンが同じ値 (0) で返る |
+| 日本語の文字の大きさ | 予備のフォントを元のフォントと同じ大きさで描くパッチを、Android でだけ JUCE に当てる (`patches/juce-android-fallback-font-size.patch`)。ないと和文が英数字より約 2 割小さく出る。このため JUCE のチェックアウトはほかの版と別になる |
 | まだないもの | 録音、MP3 / M4A の読み込み、AAC / MP3 / 動画の書き出し、裏での再生、更新の知らせ |
 
 取り込んだファイルは曲が参照するので、自動では消さない。
