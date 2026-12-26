@@ -539,6 +539,7 @@ R"ja(
 "Solid Colour" = "単色"
 "a plain background" = "無地の背景"
 "Cyan" = "水色"
+"Bar" = "棒"
 "Mirror" = "上下対称"
 "Line" = "線"
 "Left" = "左"

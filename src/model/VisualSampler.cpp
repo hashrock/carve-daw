@@ -78,7 +78,8 @@ juce::StringArray VisualLook::getPlayModeNames()  { return { "Loop", "Once", "Pi
 juce::StringArray VisualLook::getRateNames()      { return { "1/16", "1/8", "1/4", "8 fps", "12 fps", "GIF" }; }
 
 juce::StringArray VisualLook::getTintNames()      { return { "Auto", "White", "Pink", "Orange", "Yellow", "Green", "Cyan", "Violet" }; }
-juce::StringArray VisualLook::getStyleNames()     { return { "Bars", "Mirror", "Line" }; }
+// "Bar", not "Bars": that is the word for bars of music, which reads otherwise in Japanese.
+juce::StringArray VisualLook::getStyleNames()     { return { "Bar", "Mirror", "Line" }; }
 juce::StringArray VisualLook::getAlignNames()     { return { "Left", "Centre", "Right" }; }
 juce::StringArray VisualLook::getFitNames()       { return { "Whole", "Fill the Frame" }; }
 

@@ -361,7 +361,7 @@ const EN = {
   preview: { title: "Video Preview", close: "Close (Video Preview in the File menu brings it back)", size: "Drag to resize", write: "Export as a video (MP4)" },
   look: {
     allParts: "All parts", whoever: "Whoever sings", part: "Part", lyrics: "Lyrics", show: "Show", hide: "Hide", beats: "Beats", colour: "Colour", position: "Position", size: "Size",
-    tints: ["Auto", "White", "Pink", "Orange", "Yellow", "Green", "Cyan", "Violet"], style: "Style", styles: ["Bars", "Mirror", "Line"], align: "Align", aligns: ["Left", "Centre", "Right"], fit: "Fit", fits: ["Whole", "Fill the Frame"],
+    tints: ["Auto", "White", "Pink", "Orange", "Yellow", "Green", "Cyan", "Violet"], style: "Style", styles: ["Bar", "Mirror", "Line"], align: "Align", aligns: ["Left", "Centre", "Right"], fit: "Fit", fits: ["Whole", "Fill the Frame"],
     text: "Text", font: "Font", usualFont: "Default", moreFonts: "Show all fonts on this device...", fontMissing: "Not on this device: shown in the default font", weight: "Weight",
     weights: ["Ultra Light", "Extra Light", "Light", "Regular", "Medium", "Semi Bold", "Bold", "Extra Bold", "Extra Heavy"], outline: "Outline", shadow: "Shadow",
     effect: "Effect", effects: ["None", "Shake", "Bounce", "Zoom", "Flash", "Spin", "Strobe", "Wobble"], interval: "Interval", intervals: ["1 bar", "1/2", "1/4", "1/8"], amount: "Amount", opacity: "Opacity",
@@ -377,7 +377,7 @@ const EN = {
     credit: "Credit", creditHint: "Whom to name beside the video, as the character's terms ask. It can be copied once the video is written", copyCredit: "Copy the Credit",
     readme: "Readme and Terms...", done: "Done", back: "Back",
   },
-  visual: { parts: "All parts", portrait: "Character", styles: { bars: "Bars", mirror: "Mirror", line: "Line" }, words: "Text", rows: {} },
+  visual: { parts: "All parts", portrait: "Character", styles: { bars: "Bar", mirror: "Mirror", line: "Line" }, words: "Text", rows: {} },
   film: {
     button: "Video",
     title: "Make a video", close: "Close", where: "Position",

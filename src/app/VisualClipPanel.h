@@ -845,7 +845,7 @@ private:
         NEEDS_TRANS ("1 bar"), NEEDS_TRANS ("Once"), NEEDS_TRANS ("Ping-pong"),
         NEEDS_TRANS ("Auto"), NEEDS_TRANS ("White"), NEEDS_TRANS ("Pink"), NEEDS_TRANS ("Orange"),
         NEEDS_TRANS ("Yellow"), NEEDS_TRANS ("Green"), NEEDS_TRANS ("Cyan"), NEEDS_TRANS ("Violet"),
-        NEEDS_TRANS ("Bars"), NEEDS_TRANS ("Mirror"), NEEDS_TRANS ("Line"),
+        NEEDS_TRANS ("Bar"), NEEDS_TRANS ("Mirror"), NEEDS_TRANS ("Line"),
         NEEDS_TRANS ("Left"), NEEDS_TRANS ("Centre"), NEEDS_TRANS ("Right"),
         NEEDS_TRANS ("Show"), NEEDS_TRANS ("Hide"), NEEDS_TRANS ("Whole"), NEEDS_TRANS ("Fill the Frame")
     };
