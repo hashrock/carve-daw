@@ -21,7 +21,7 @@ export class Player {
     this.tell = tell;
     this.rows = []; // whose levels are asked for: rows' ids, busses', "master", as bytes
     this.end = Infinity; // the beat to stop at
-    this.looping = false;
+    this.loop = null; // the beats it goes round
     this.waiting = 0; // blocks sent and not yet heard
   }
 
@@ -40,7 +40,7 @@ export class Player {
       if (ok) {
         this.rows = m.rows;
         this.end = m.end;
-        this.looping = m.loop !== null;
+        this.loop = m.loop;
         ok = e.loop(...(m.loop ?? [0, 0]));
         // Always said, also that there is none: what was asked before is no
         // longer wanted.
@@ -64,9 +64,11 @@ export class Player {
     while (this.waiting < AHEAD) {
       const [left, right] = e.process(FRAMES).map((side) => side.slice());
       const beat = e.position();
-      if (e.isPlaying() && !this.looping && beat >= this.end) {
-        e.stop();
-        e.seek(0);
+      // Begun after the loop, or left there when it was made shorter, it plays
+      // on to the song's end and goes round from there.
+      if (e.isPlaying() && beat >= Math.max(this.end, this.loop?.[1] ?? 0)) {
+        if (!this.loop) e.stop();
+        e.seek(this.loop?.[0] ?? 0);
       }
       this.waiting++;
       this.send({ left, right, at: { type: "at", beat, playing: e.isPlaying(), peaks: this.rows.map((id) => e.peak(id)) } }, [left.buffer, right.buffer]);

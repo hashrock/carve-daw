@@ -24,7 +24,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .icon { --icon: 16; flex: none; display: block; width: calc(var(--icon) * 1px); height: calc(var(--icon) * 1px); overflow: visible; fill: none; stroke: currentColor; stroke-width: max(1.5px, 1.2px * 21.5 / var(--icon)); stroke-linecap: round; stroke-linejoin: round; }
 .iconed { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .iconed > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#change .icon, #editor .bar .icon, .sound .icon { --icon: 15; }
+#change .icon, #editor .bar .icon, #pattern-row .icon, .sound .icon { --icon: 15; }
 .plugin .head .icon { --icon: 12; }
 .strip .icon { --icon: 12; }
 select { max-width: 130px; }
@@ -179,9 +179,31 @@ body.sliding :is(.lower, #knobs) { transition: flex-basis 180ms ease-out, height
   #details input { height: 30px; font-size: 16px; }
 }
 #editor { display: flex; flex-direction: column; }
-#editor .bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--panel); overflow-x: auto; }
+#pattern-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px 1px; background: var(--panel); }
+#row-name { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#patterns { position: relative; flex: 0 1 auto; min-width: 0; display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+#patterns.before { mask-image: linear-gradient(to right, transparent, #000 24px); }
+.pattern { flex: none; display: flex; height: 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.pattern button { height: 100%; border: none; background: none; }
+.pattern .name { max-width: 160px; padding: 0 3px 0 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b8b8c0; }
+/* Its place is kept: chips that moved when another is chosen would put the
+   second click of two on the wrong one. */
+.pattern .more { width: 18px; padding: 0 4px 0 0; color: var(--dim); opacity: 0; }
+.pattern:hover .more, .pattern .more:focus-visible { opacity: 1; }
+.pattern .more::after, #all-patterns::after { content: ""; display: inline-block; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.pattern[aria-current="true"] { border-color: var(--accent); background: #3a3a43; }
+.pattern[aria-current="true"] .name { color: var(--text); }
+.pattern[aria-current="true"] .more { opacity: 1; color: var(--text); }
+.pattern input { height: 100%; padding: 0 8px; border: none; border-radius: 3px; background: #101013; color: var(--text); font: inherit; outline: none; }
+#patterns .end { position: sticky; right: 0; flex: none; display: flex; background: var(--panel); }
+#patterns.after .end::before { content: ""; position: absolute; right: 100%; width: 24px; height: 100%; background: linear-gradient(to right, transparent, var(--panel)); pointer-events: none; }
+#new-pattern { height: 24px; padding: 0 7px; border-color: transparent; background: none; }
+#all-patterns { flex: none; height: 24px; padding: 0 8px; }
+#all-patterns::after { margin-left: 6px; }
+@media (pointer: coarse) { .pattern, #new-pattern, #all-patterns { height: 32px; } .pattern .more { width: 30px; } .pattern input { font-size: 16px; } }
+#editor .bar { display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--panel); overflow-x: auto; }
 #editor .bar > * { flex: none; }
-#editor .bar button, #editor .bar select { height: 28px; padding: 0 9px; }
+#editor .bar button, #editor .bar select { height: 26px; padding: 0 9px; }
 #editor .over { flex: 1; min-height: 0; position: relative; display: flex; }
 #lyric { position: absolute; width: 84px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 3px; background: #17171b; color: inherit; font-size: 16px; }
 #lane { position: absolute; left: 0; width: 46px; height: 26px; padding: 0 0 0 3px; border-color: transparent; background: none; color: var(--dim); font-size: 11px; }

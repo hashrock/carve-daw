@@ -49,6 +49,7 @@ solid/skip-prev regular/arrow-left regular/arrow-right regular/warning-triangle
 WEB = """
 play pause loop undo redo save exportFile video clone paste trash close plus minus
 mixer instrument pianoRoll pitchCurve eraser rowsTaller rowsShorter
+followPlayhead
 """.split()
 
 # アプリに同じ操作のボタンがないもの。Web 版での名前と、上の ICONS から作る名前。
