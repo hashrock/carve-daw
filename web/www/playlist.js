@@ -5,6 +5,7 @@
 
 import { drawPeaks, fileProps } from "./sounds.js";
 import { FADERS } from "./generator.js";
+import { drawIcon } from "./icons.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
 // The lane of tempos and time signatures, and the ruler under it.
@@ -803,8 +804,8 @@ export class Playlist {
     while (name.length > 1 && g.measureText(name).width > LABEL - (warn ? 32 : 18)) name = name.slice(0, -1);
     g.fillText(name === row.name ? name : `${name.slice(0, -1)}…`, 12, y + 14);
     if (warn) {
-      g.fillStyle = C.warn;
-      g.fillText("⚠", LABEL - 18, y + 14);
+      g.strokeStyle = C.warn;
+      drawIcon(g, "warning", LABEL - 19, y + 7, 13);
     }
     g.font = `bold 10px ${FONT}`;
     g.textAlign = "center";

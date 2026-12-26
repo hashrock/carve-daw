@@ -10,6 +10,7 @@ import { GeneratorPanel, paramsOf } from "./generator.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
+import { setFace } from "./icons.js";
 import { Media, isFont, isPicture, isSound, nameOf, wanted } from "./media.js";
 import { fileProps, playsFiles, useFile } from "./sounds.js";
 import { isBare, sfzsIn } from "./sfz.js";
@@ -327,7 +328,7 @@ let writingWav = false;
 async function exportWav() {
   if (writingWav) return stopExport();
   writingWav = true;
-  $("export").textContent = words.exporting;
+  setFace($("export"), "exportFile", words.exporting);
   $("export").setAttribute("aria-busy", "true");
   const name = `${stem()}.wav`;
   try {
@@ -340,7 +341,7 @@ async function exportWav() {
     say(words.cannotExport(e.message));
   }
   writingWav = false;
-  $("export").textContent = "WAV";
+  setFace($("export"), "exportFile", "WAV");
   $("export").removeAttribute("aria-busy");
 }
 
@@ -1011,8 +1012,8 @@ async function sound(r, key, velocity) {
 let quiet = true;
 
 function show({ beat, playing, peaks }) {
-  if (playing !== state.playing || !$("play").textContent) {
-    $("play").textContent = playing ? "■" : "▶";
+  if (playing !== state.playing || !$("play").firstChild) {
+    setFace($("play"), playing ? "pause" : "play");
     $("play").title = $("play").ariaLabel = playing ? words.stop : words.play;
   }
   state = { beat, playing };
@@ -1153,11 +1154,12 @@ for (const kind of ["beforecopy", "beforecut", "beforepaste"]) document.addEvent
 // ---------------------------------------------------------------- controls
 
 for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).ariaLabel = text;
+for (const el of document.querySelectorAll("[data-icon]")) setFace(el, el.dataset.icon, el.textContent);
 $("open-label").textContent = words.open;
-$("save").textContent = words.save;
+setFace($("save"), "save", words.save);
 $("samples").options[0].textContent = words.samples;
 $("samples").options[1].textContent = words.newSong;
-$("film").textContent = words.film.button;
+setFace($("film"), "video", words.film.button);
 for (const id of ["title", "hint", "other"]) $(`welcome-${id}`).textContent = words.welcome[id];
 $("welcome-steps").replaceChildren(...words.welcome.steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
 // Some 5 MB come first: a button that did nothing yet would look broken.
@@ -1194,6 +1196,7 @@ const lead = {
 for (const [id, act] of Object.entries(lead)) {
   $(`guide-${id}`).addEventListener("click", act);
   if (id === "close") $("guide-close").title = $("guide-close").ariaLabel = words.guide.close;
+  else if (id === "play" || id === "film") setFace($(`guide-${id}`), id === "play" ? "play" : "video", words.guide[id]);
   else $(`guide-${id}`).textContent = words.guide[id];
 }
 for (const option of $("grid").options) if (option.value === "bar") option.textContent = words.bar;

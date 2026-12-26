@@ -351,7 +351,8 @@ Iconoir 7.12.2
 --------------
 
 The icons on the buttons, compiled into the application as path data
-(src/app/IconoirPaths.h). https://iconoir.com
+(src/app/IconoirPaths.h), and on those of the web version
+(web/www/iconoir.js). https://iconoir.com
 
     MIT License
 

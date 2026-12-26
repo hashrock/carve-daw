@@ -88,6 +88,10 @@ jobs:
       - name: Check type branches
         run: python3 scripts/check-type-branches.py
 
+      # The web version's icons are the app's: made from IconButton.h.
+      - name: Check the web version's icons
+        run: python3 scripts/generate-iconoir.py --check
+
       # What build-linux.yml installs for JUCE.
       - name: Install JUCE dependencies
         run: |

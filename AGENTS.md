@@ -49,6 +49,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 下の層から上の層を `#include` しない | `scripts/check-layers.py` (`--check`、CI) |
 | 型ごとの違いは表に書く | `scripts/check-type-branches.py` (`--check`、CI)。ファイルごとの数が増えたら落ちる (減ったときは知らせるだけ) |
 | ビルドのジョブ数は必ず書く | `scripts/check-build-jobs.py` (`--check`、CI) |
+| Web 版のアイコンはアプリの割り当て (`IconButton.h`) から作る。文字や手書きの SVG で足さない | 割り当てとの食い違いは `scripts/generate-iconoir.py --check` (`--check`、CI)。文字や手書きの SVG を足しても落ちるものは**なし** |
 | `#include` の書き忘れ (PCH で隠れる) | `scripts/check-no-pch.py` (`--check`。変えたソースだけ)。全部は CI の `build-linux.yml` (Linux は PCH なし。main への push ごと) |
 | switch・return-type・uninitialized・shadow | コンパイラ (自前のターゲットではエラー) |
 | 基底クラス・囲むクラスのメンバーと同じ名前のローカル変数・引数 (GCC と MSVC だけが shadow にする) | `scripts/check-shadow.py` (`--check`。変えたソースだけで、`git add` 前の新しいファイルも入る。libclang で GCC と MSVC の規則を合わせたもの。ラムダの引数が外のローカルと同じ名前なのは**見つけない**: GCC だけがエラーにする)。全部は CI の Linux / Windows のビルド |

@@ -3,7 +3,7 @@
 // panel (the app's SfzEditor). What the text says is the wasm's to read
 // (web/src/sfz.rs).
 
-import { button, menu, slider } from "./gesture.js";
+import { button, iconButton, menu, slider } from "./gesture.js";
 import { noteName } from "./sounds.js";
 import { plain } from "./voicebank.js";
 import { words } from "./words.js";
@@ -155,7 +155,7 @@ export function sfzEditor(read, host, gesture) {
       });
     return el;
   };
-  line.append(plays(button("▶", words.audition, () => {})));
+  line.append(plays(iconButton("play", words.audition, () => {})));
   // The others of its folder, a press away.
   const others = sfzsIn(sfz.files ?? []);
   if (others.length > 1) line.append(menu(words.otherSfz, others.map((p) => [p, stem(p)]), sfz.path, (path) => host.useSfz(read(), sfz.files, path)));

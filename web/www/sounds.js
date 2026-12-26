@@ -3,7 +3,7 @@
 
 import { cutsView, evenly, hits } from "./cuts.js";
 import { newId } from "./draw.js";
-import { button, menu, slider } from "./gesture.js";
+import { button, iconButton, menu, slider } from "./gesture.js";
 import { isFont, isSound } from "./media.js";
 import { words } from "./words.js";
 
@@ -106,8 +106,8 @@ export function soundEditor(read, host, gesture) {
         centred: true,
       });
       parts.push(gain);
-      line.append(gain.element, key("▶", () => read().sounds[i].root));
-      if (row.type === "drum-sampler") line.append(button("✕", words.remove(sound.file), () => host.edit([{ op: "sounds", generator: row.id, remove: [i] }])));
+      line.append(gain.element, key(() => read().sounds[i].root));
+      if (row.type === "drum-sampler") line.append(iconButton("close", words.remove(sound.file), () => host.edit([{ op: "sounds", generator: row.id, remove: [i] }])));
     }
     if (font && held(sound)) {
       const { presets } = held(sound);
@@ -117,13 +117,13 @@ export function soundEditor(read, host, gesture) {
         const [bank, program] = v.split(":").map(Number);
         host.edit([change(0, { bank, program })]);
       });
-      line.append(pick, key("▶", () => 60));
+      line.append(pick, key(() => 60));
     }
     body.append(line);
   });
 
-  function key(text, note) {
-    const el = button(text, words.audition, () => {});
+  function key(note) {
+    const el = iconButton("play", words.audition, () => {});
     el.addEventListener("pointerdown", (e) => {
       el.setPointerCapture(e.pointerId);
       host.sound(read(), note(), 0.8);
@@ -132,7 +132,7 @@ export function soundEditor(read, host, gesture) {
     return el;
   }
 
-  if (!row.sounds.length || row.type === "drum-sampler") body.append(button(`+ ${font ? "SF2" : words.soundFile}`, words.chooseFile, () => choose(undefined), "choose"));
+  if (!row.sounds.length || row.type === "drum-sampler") body.append(iconButton("plus", words.chooseFile, () => choose(undefined), { className: "choose", text: font ? "SF2" : words.soundFile }));
   if (row.type === "break" && row.sounds.length) {
     const loop = held(row.sounds[0]);
     const bars = [...new Set([1, 2, 3, 4, 6, 8, 12, 16, row.breakBars])].sort((a, b) => a - b);

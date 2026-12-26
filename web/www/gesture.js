@@ -3,6 +3,7 @@
 // has done since it began (see web/src/document.rs).
 
 import { newId } from "./draw.js";
+import { setFace } from "./icons.js";
 
 // A wheel or a key has no end of its own.
 const QUIET_MS = 600;
@@ -102,6 +103,12 @@ export const button = (text, title, act, className = "") => {
   const el = Object.assign(document.createElement("button"), { textContent: text, title, className });
   el.setAttribute("aria-label", title);
   el.addEventListener("click", act);
+  return el;
+};
+// With an icon, and `text` beside it if there is any.
+export const iconButton = (name, title, act, { className, text } = {}) => {
+  const el = button("", title, act, className);
+  setFace(el, name, text);
   return el;
 };
 // [value, text] each.

@@ -123,6 +123,7 @@ run_checks() {
     check_step "check-orphans.py" python3 scripts/check-orphans.py
     check_step "check-build-jobs.py" python3 scripts/check-build-jobs.py
     check_step "check-type-branches.py" python3 scripts/check-type-branches.py
+    check_step "generate-iconoir.py --check" python3 scripts/generate-iconoir.py --check
     # What a Mac build lets through and CI's Linux and Windows builds do not:
     # a missing include the PCH hid, and a local named like a base class's
     # member. Both read build/; main is merged without waiting

@@ -2,7 +2,7 @@
 // same levels the app's has (src/app/ChannelStrip.h), on its fader's taper.
 
 import { newId, rowColour } from "./draw.js";
-import { Gesture, button, menu, slider } from "./gesture.js";
+import { Gesture, button, iconButton, menu, slider } from "./gesture.js";
 import { words } from "./words.js";
 
 // app/FaderTaper.h
@@ -76,7 +76,7 @@ export class Mixer {
     });
     for (const g of song.groups) strips.push(this.#strip({ group: g.id }, now("groups", g.id), { colour: "#8a8a94", song, home: 0, solo: true, pan: true }));
     for (const r of song.returns) strips.push(this.#strip({ return: r.id }, now("returns", r.id), { colour: "#5a7a9a", song, home: 0 }));
-    const add = button("+ Return", words.addReturn, () => this.host.edit([{ op: "addBus", of: { return: newId() }, name: `Return ${song.returns.length + 1}` }]), "add");
+    const add = iconButton("plus", words.addReturn, () => this.host.edit([{ op: "addBus", of: { return: newId() }, name: `Return ${song.returns.length + 1}` }]), { className: "add", text: "Return" });
     const master = this.#strip("master", () => ({ name: "Master", ...this.host.song().master }), { colour: "#e08a3c", song, home: 0 });
     return [...strips.filter(Boolean), add, master];
   }
@@ -95,12 +95,12 @@ export class Mixer {
     const name = button(first.name, words.openStrip, () => this.host.openStrip(of), "name");
     const effects = Object.assign(document.createElement("div"), { className: "effects" });
     const list = (chain) => chain.map((e) => button(e.name.replace(/ \(.*/, ""), words.openStrip, () => this.host.openStrip(of), e.enabled ? "" : "off"));
-    effects.append(...list(first.effects), button("+", words.addEffect, () => this.host.openStrip(of, !first.mastering)));
+    effects.append(...list(first.effects), iconButton("plus", words.addEffect, () => this.host.openStrip(of, !first.mastering)));
     if (first.mastering) {
       const on = this.host.mastering(), mode = button("MASTERING", words.mastering, () => this.host.master(), "mode");
       mode.setAttribute("aria-pressed", on);
       const heard = Object.assign(document.createElement("div"), { className: on ? "effects" : "effects unheard" });
-      heard.append(...list(first.mastering), button("+", words.addMastering, () => this.host.openStrip(of, true)));
+      heard.append(...list(first.mastering), iconButton("plus", words.addMastering, () => this.host.openStrip(of, true)));
       effects.append(mode, heard);
     }
     el.append(name, effects);
@@ -163,7 +163,7 @@ export class Mixer {
     };
     if (of !== "master") key("M", "mute", "Mute");
     if (solo) key("S", "solo", "Solo");
-    if (of !== "master" && !isRow) keys.append(button("✕", words.remove(first.name), () => this.host.edit([{ op: "removeBus", of }])));
+    if (of !== "master" && !isRow) keys.append(iconButton("trash", words.remove(first.name), () => this.host.edit([{ op: "removeBus", of }])));
     el.append(keys);
     if (isRow)
       el.append(menu(words.output, [["", "Master"], ...song.groups.map((g) => [g.id, g.name]), ["new", words.newGroup]], first.group, (to) => {

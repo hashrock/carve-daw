@@ -2,6 +2,7 @@
 // that plays with the song, and writing it (video.js, in export.js's Worker).
 // The app's Quick Video (src/app/QuickVideoComponent.cpp), with a title.
 
+import { setFace } from "./icons.js";
 import { nameOf } from "./media.js";
 import { COLOUR, css, Scene, sizeOf } from "./scene.js";
 import { fileProps } from "./sounds.js";
@@ -30,16 +31,21 @@ export class Film {
   #build() {
     const { words } = this.host, w = words.film;
     const button = (text, act, props = {}) => el("button", { type: "button", textContent: text, onclick: act, ...props });
+    const iconButton = (name, title, act, props = {}) => {
+      const b = button("", act, { title, ariaLabel: title, ...props });
+      setFace(b, name);
+      return b;
+    };
     const field = (label, ...what) => el("div", { className: "field" }, el("span", { textContent: label }), ...what);
     this.canvas = el("canvas", { onclick: () => this.host.toggle() });
-    this.play = button("▶", () => this.host.toggle(), { className: "play" });
+    this.play = iconButton("play", words.play, () => this.host.toggle(), { className: "play" });
     this.where = el("input", { type: "range", min: 0, step: 0.01, ariaLabel: w.where, oninput: () => this.host.seek(Number(this.where.value)) });
     this.shapes = [true, false].map((portrait) => button(portrait ? w.portrait : w.landscape, () => this.set({ portrait })));
     this.text = el("textarea", { rows: 2, placeholder: w.noText, oninput: () => this.set({ text: this.text.value }, "film-text"), onblur: () => this.host.end() });
     this.source = el("select", { onchange: () => this.set({ source: this.source.value }) });
     this.lyrics = el("input", { type: "checkbox", onchange: () => this.set({ lyrics: this.lyrics.checked }) });
     this.picture = button("", () => this.host.pickPicture((picture) => this.set({ picture })), { className: "file" });
-    this.unpicture = button("✕", () => this.set({ picture: "" }), { title: w.noPicture, ariaLabel: w.noPicture });
+    this.unpicture = iconButton("close", w.noPicture, () => this.set({ picture: "" }));
     this.colour = el("input", {
       type: "color", ariaLabel: w.colour,
       oninput: () => this.set({ colour: `ff${this.colour.value.slice(1)}`, picture: "" }, "film-colour"),
@@ -59,7 +65,7 @@ export class Film {
     this.dialog.replaceChildren(
       el("div", { className: "stage" }, this.canvas, el("div", { className: "transport" }, this.play, this.where)),
       el("div", { className: "settings" },
-        el("h2", {}, w.title, button("✕", () => this.dialog.close(), { className: "close", ariaLabel: w.close, title: w.close })),
+        el("h2", {}, w.title, iconButton("close", w.close, () => this.dialog.close(), { className: "close" })),
         field(w.shape, ...this.shapes),
         field(w.text, this.text),
         field(w.background, this.picture, this.unpicture, this.colour),
@@ -109,7 +115,8 @@ export class Film {
     this.source.value = video.source;
     this.lyrics.checked = video.lyrics;
     this.lyrics.disabled = !video.source;
-    this.picture.textContent = video.picture ? `${picture ? "" : "⚠ "}${nameOf(video.picture)}` : w.pickPicture;
+    if (video.picture && !picture) setFace(this.picture, "warning", nameOf(video.picture));
+    else this.picture.textContent = video.picture ? nameOf(video.picture) : w.pickPicture;
     this.unpicture.hidden = !video.picture;
     this.colour.value = css(video.colour);
     this.where.max = song.length;
@@ -132,7 +139,11 @@ export class Film {
   setPosition(beat, playing) {
     this.at = { beat, playing };
     if (!this.dialog.open || !this.scene) return;
-    this.play.textContent = playing ? "■" : "▶";
+    if (playing !== this.shownPlaying) {
+      this.shownPlaying = playing;
+      setFace(this.play, playing ? "pause" : "play");
+      this.play.title = this.play.ariaLabel = playing ? this.host.words.stop : this.host.words.play;
+    }
     if (document.activeElement !== this.where || playing) this.where.value = beat;
     this.drawing ||= requestAnimationFrame(() => {
       this.drawing = 0;

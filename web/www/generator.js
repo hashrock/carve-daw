@@ -4,7 +4,7 @@
 // carve-core/web/www).
 
 import { newId } from "./draw.js";
-import { Gesture, button, menu } from "./gesture.js";
+import { Gesture, button, iconButton, menu } from "./gesture.js";
 import { renderControls } from "./play/controls.js";
 import { effectGraph, loadEffectWasm, valuesOf } from "./play/effects.js";
 import { renderLayout } from "./play/layout.js";
@@ -112,7 +112,7 @@ export class GeneratorPanel {
         this.editors.push(editor);
         out.push(this.#box(strip.name, [], editor.element));
       } else out.push(this.#box(strip.name, [], Object.assign(document.createElement("p"), { textContent: strip.row.family === "audio" ? words.audioRow : words.noKnobs })));
-      out[0].querySelector(".head").append(button("🗑", words.removeTrack(strip.name), () => this.host.edit([{ op: "removeGenerator", id: strip.row.id }])));
+      out[0].querySelector(".head").append(iconButton("trash", words.removeTrack(strip.name), () => this.host.edit([{ op: "removeGenerator", id: strip.row.id }])));
     } else out.push(Object.assign(document.createElement("h2"), { textContent: strip.name }));
     for (const [of, chain] of strip.chains) {
       const on = this.host.mastering();
@@ -145,9 +145,9 @@ export class GeneratorPanel {
     const set = (props) => this.host.edit([{ op: "effect", of, id: effect.id, set: props }]);
     const move = (to) => this.host.edit([{ op: "moveEffect", of, id: effect.id, to }]);
     const controls = [
-      button("←", words.earlier, () => move(i - 1)),
-      button("→", words.later, () => move(i + 1)),
-      button("✕", words.remove(effect.name), () => this.host.edit([{ op: "removeEffect", of, id: effect.id }])),
+      iconButton("earlier", words.earlier, () => move(i - 1)),
+      iconButton("later", words.later, () => move(i + 1)),
+      iconButton("close", words.remove(effect.name), () => this.host.edit([{ op: "removeEffect", of, id: effect.id }])),
     ];
     controls[0].disabled = i === 0;
     controls[1].disabled = i === chain.length - 1;
