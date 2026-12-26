@@ -63,6 +63,7 @@ public:
 
        #if JUCE_ANDROID
         androidapp::unpackShippedFiles();
+        androidapp::start();
        #endif
 
         // Before anything reads a setting -- the language, next -- and taking
@@ -219,7 +220,53 @@ public:
         quit();
     }
 
+   #if JUCE_ANDROID
+    // The back button, or the swipe from the screen's edge. It never quits:
+    // that would throw away a song on one swipe too many.
+    bool backButtonPressed() override
+    {
+        if (juce::PopupMenu::dismissAllActiveMenus())
+            return true;
+
+        // A question is cancelled, where it can be.
+        if (auto* modal = juce::Component::getCurrentlyModalComponent())
+        {
+            modal->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+            return true;
+        }
+
+        if (auto* main = getMainComponent(); main == nullptr || ! main->goBack())
+            androidapp::leave();
+
+        return true;
+    }
+
+    // Out of sight. Playing on would take a service with a notification of
+    // its own, without which Android stops the sound or the app when it likes.
+    void suspended() override
+    {
+        if (auto* main = getMainComponent())
+            main->stopPlaying();
+
+        if (devices != nullptr && devices->getDeviceManager().getCurrentAudioDevice() != nullptr)
+        {
+            devices->getDeviceManager().closeAudioDevice();
+            closedAudio = true;
+        }
+    }
+
+    void resumed() override
+    {
+        if (std::exchange (closedAudio, false) && devices != nullptr)
+            devices->getDeviceManager().restartLastAudioDevice();
+    }
+   #endif
+
 private:
+   #if JUCE_ANDROID
+    bool closedAudio = false;   // by suspended(), so resumed() opens it again
+   #endif
+
    #if JUCE_MAC
     // Settings' Restart Now: a quit like Cmd-Q -- unsaved work is asked about
     // first, and saying Cancel keeps everything as it is -- that starts the

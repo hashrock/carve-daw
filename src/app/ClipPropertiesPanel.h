@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "FileChooser.h"
 #include "PanelTooltipWindow.h"
 #include "TimeSigSupport.h"
 #include "VisualClipPanel.h"
@@ -164,7 +165,7 @@ private:
     juce::Label audioHeader, missingLabel, startLabel, audioLengthLabel, audioLengthNote;
     juce::Slider startSlider, audioLengthSlider;
     juce::TextButton reloadButton { TRANS ("Reload") }, relocateButton { TRANS ("Relocate...") };
-    std::shared_ptr<juce::FileChooser> chooser;
+    std::shared_ptr<FileChooser> chooser;
 
     juce::File cachedLengthFile;
     juce::Time cachedLengthStamp;

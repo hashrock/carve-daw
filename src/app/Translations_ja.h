@@ -185,6 +185,7 @@ countries: jp
 "Sing with This (<n> parts with no voicebank)" = "この音源で歌わせる（未設定の <n> パート）"
 "Sing with This (<n> parts)" = "この音源で歌わせる（<n> パート）"
 "Set Offset in Seconds..." = "オフセットを秒で入れる..."
+"Getting the file..." = "ファイルを取得しています..."
 "Could not get <file>. If it is in iCloud or another online drive, download it to this device first, then choose it again." = "<file> を取得できませんでした。iCloud などのオンラインの場所にあるときは、先にこの端末へダウンロードしてから、もう一度選んでください。"
 "Start from a UST and a Backing..." = "UST と伴奏から始める..."
 "Draw or Load a GIF..." = "描く / GIF..."
@@ -250,6 +251,7 @@ countries: jp
 "Analyzer..." = "アナライザー..."
 
 // MissingMediaWindow.cpp
+"Locate each file. The song plays without them until they are found." = "ファイルを 1 つずつ探してください。見つかるまでは、それらのファイルなしで曲が再生されます。"
 "Locate each file, or search a folder for all of them by name. The song plays without them until they are found." = "ファイルを 1 つずつ探すか、フォルダーを選んで名前でまとめて探してください。見つかるまでは、それらのファイルなしで曲が再生されます。"
 "<n> file could not be found" = "<n> 個のファイルが見つかりません"
 "<n> files could not be found" = "<n> 個のファイルが見つかりません"
@@ -711,6 +713,7 @@ R"ja(
 "Choose a sample" = "サンプルを選択"
 "Choose an SF2 file" = "SF2 ファイルを選択"
 "Choose a voicebank folder" = "ボイスバンクのフォルダーを選択"
+"Choose Zip..." = "zip を選択..."
 "Choose Zip (Recommended)..." = "zip を選択 (おすすめ)..."
 "No voice yet: get a singer, pick one below, or drop a voicebank's zip here" = "まだ声がありません。歌い手を入手するか、下から選ぶか、ボイスバンクの zip をここにドロップ"
 "No voice yet: get a singer, or pick one below" = "まだ声がありません。歌い手を入手するか、下から選んでください"
@@ -878,6 +881,7 @@ R"ja(
 "Load into selected generator" = "選択中の Generator に読み込む"
 "Factory Content" = "付属の素材"
 "On My iPad" = "この iPad 内"
+"Files app" = "ファイルアプリ"
 "On My iPhone" = "この iPhone 内"
 
 // PlaylistComponent.cpp

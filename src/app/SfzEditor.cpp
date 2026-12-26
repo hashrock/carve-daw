@@ -1,4 +1,5 @@
 #include "SfzEditor.h"
+#include "AppFiles.h"
 
 #include "KnobPanel.h"
 #include "TouchMetrics.h"
@@ -310,9 +311,16 @@ void SfzEditor::showInstrumentName()
 
 void SfzEditor::showInstrumentMenu()
 {
-    instrumentButton.showMenu (getInstruments ? getInstruments() : std::vector<RecentMediaList::Item>(), shownFile,
-                               { { TRANS ("Choose File..."),          [this] { if (onLoadSfz) onLoadSfz(); } },
-                                 { TRANS ("Get More Instruments..."), [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); } } },
+    std::vector<SoundButton::Action> actions;
+
+    // An .sfz is nothing without the folder of recordings beside it, which a
+    // system that hands over single files does not bring along.
+    if (appfiles::canChooseFolders)
+        actions.push_back ({ TRANS ("Choose File..."), [this] { if (onLoadSfz) onLoadSfz(); } });
+
+    actions.push_back ({ TRANS ("Get More Instruments..."), [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); } });
+
+    instrumentButton.showMenu (getInstruments ? getInstruments() : std::vector<RecentMediaList::Item>(), shownFile, std::move (actions),
                                [this] (const juce::File& file) { if (onRecentChosen) onRecentChosen (file); });
 }
 

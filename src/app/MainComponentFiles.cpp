@@ -54,7 +54,7 @@ juce::File MainComponent::songSaveFolder() const
 // user likes by being handed the folder, once, and kept on it.
 void MainComponent::chooseSongFolder (std::function<void()> onChosen)
 {
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Choose a folder for songs"), appfiles::documents());
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Choose a folder for songs"), appfiles::documents());
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                   | juce::FileBrowserComponent::canSelectDirectories,
                               [safe = juce::Component::SafePointer (this), done = std::move (onChosen)]
@@ -96,7 +96,10 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
                                                        juce::MessageBoxIconType::NoIcon, this);
     prompt->addTextEditor ("name", suggested);
     prompt->addButton (TRANS ("Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
-    prompt->addButton (TRANS ("Choose Folder..."), 2);
+
+    if (appfiles::canChooseFolders)
+        prompt->addButton (TRANS ("Choose Folder..."), 2);
+
     prompt->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     // Above the floating windows, as the look and feel puts its own alerts:
@@ -237,7 +240,7 @@ void MainComponent::exportSongBundle()
     const auto startAt = (currentFile != juce::File() ? currentFile.getParentDirectory() : songBrowseDirectory())
                              .getChildFile (name + ".zip");
 
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export Song with Media"), startAt, "*.zip");
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Export Song with Media"), startAt, "*.zip");
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                   | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -265,7 +268,7 @@ void MainComponent::writeSongBundleTo (const juce::File& zipFile)
 
 void MainComponent::importMidiSong()
 {
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Import MIDI as Song"), songBrowseDirectory(),
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Import MIDI as Song"), songBrowseDirectory(),
                                                        model::midiio::fileWildcard);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
@@ -395,7 +398,7 @@ static juce::File ustBrowseDirectory()
 
 void MainComponent::openUst()
 {
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open UST"), ustBrowseDirectory(),
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Open UST"), ustBrowseDirectory(),
                                                        juce::String (model::ustsong::fileWildcard) + ";" + model::ustsong::audioWildcard);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::canSelectMultipleItems,
@@ -555,7 +558,7 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
 
 void MainComponent::chooseBacking (const juce::String& generatorId)
 {
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Load Backing"), ustBrowseDirectory(), model::ustsong::audioWildcard);
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Load Backing"), ustBrowseDirectory(), model::ustsong::audioWildcard);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe = juce::Component::SafePointer (this), generatorId] (const juce::FileChooser& chooser)
     {
@@ -711,7 +714,7 @@ void MainComponent::saveSongAs (std::function<void (bool)> onDone)
 
     const auto startAt = currentFile != juce::File() ? currentFile : songBrowseDirectory();
 
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Save song"), startAt, "*.carve");
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Save song"), startAt, "*.carve");
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                   | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -871,7 +874,7 @@ void MainComponent::openSong()
         if (safe == nullptr || ! goAhead)
             return;
 
-        safe->fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open song"), safe->songBrowseDirectory(),
+        safe->fileChooser = std::make_shared<FileChooser> (TRANS ("Open song"), safe->songBrowseDirectory(),
                                                                  songWildcard);
         safe->fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                             | juce::FileBrowserComponent::canSelectFiles,

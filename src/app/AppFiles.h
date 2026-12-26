@@ -25,6 +25,20 @@ inline constexpr bool writesIntoDocuments = true;
 inline constexpr bool writesIntoDocuments = false;
 #endif
 
+// Whether the system can hand over a whole folder that is then read and
+// written like any other. Android's is another tree of content:// addresses,
+// so what asks for a folder is not offered there.
+#if JUCE_ANDROID
+inline constexpr bool canChooseFolders = false;
+
+// Nor can its Files app be opened on a file (juce::File::revealToUser does
+// nothing there).
+inline constexpr bool canRevealFiles = false;
+#else
+inline constexpr bool canChooseFolders = true;
+inline constexpr bool canRevealFiles = true;
+#endif
+
 inline juce::File documents()
 {
    #if JUCE_ANDROID
@@ -109,11 +123,12 @@ inline bool canSaveInPlace (const juce::File& file)
             || sandbox::isInsideGrantedFolder (file.getParentDirectory());
 }
 
-// What the Files app calls the device's own storage.
+// What the Files app calls the device's own storage. Android's lists the app
+// beside it (CarveDocuments.java), so there it is the Files app itself.
 inline juce::String onThisDevice()
 {
    #if JUCE_ANDROID
-    return TRANS ("On This Device");
+    return TRANS ("Files app");
    #endif
 
     return juce::SystemStats::getDeviceDescription().startsWith ("iPhone") ? TRANS ("On My iPhone") : TRANS ("On My iPad");
@@ -124,6 +139,9 @@ inline juce::String onThisDevice()
 // everywhere else.
 inline juce::String describe (const juce::File& file)
 {
+    if (writesIntoDocuments && file == documents())
+        return onThisDevice() + " > Carve DAW";
+
     if (writesIntoDocuments && isInDocuments (file))
         return (onThisDevice() + " > Carve DAW > " + file.getRelativePathFrom (documents()).replace ("/", " > "))
                    .trimCharactersAtEnd ("> ").trimEnd();

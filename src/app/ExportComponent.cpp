@@ -140,7 +140,7 @@ ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNo
     rangeBox.addItem (TRANS ("Loop range"), (int) Range::loopRange);
     rangeBox.addItem (TRANS ("Game loop (intro + loop)"), (int) Range::gameLoop);
     rangeBox.setSelectedId ((int) Range::wholeSong, juce::dontSendNotification);
-    shareButton.onClick = [this] { shareFile (shareButton, lastVideo); };
+    shareButton.onClick = [this] { shareFile (shareButton, lastShareable); };
     creditButton.onClick = [this]
     {
         // The system's own clipboard on every platform: it goes into another
@@ -372,7 +372,7 @@ void ExportComponent::refreshOptions()
     quickVideoButton.setVisible (needsPicture && onQuickVideo != nullptr);
     quickVideoButton.setEnabled (! rendering);
 
-    shareButton.setVisible (hasPhotosAndSharing && lastVideo.existsAsFile() && ! rendering);
+    shareButton.setVisible (hasSharing && lastShareable.existsAsFile() && ! rendering);
     creditButton.setVisible (lastCredit.isNotEmpty() && lastVideo.existsAsFile() && ! rendering);
 
     if (windowHost() == nullptr || getParentComponent() == nullptr)
@@ -818,7 +818,7 @@ void ExportComponent::chooseDestinationAndRender()
         // A save panel rather than a folder picker, so the user names the
         // folder and we make it. Naming one that is already there is fine:
         // same-named stems are replaced, anything else in it is left alone.
-        fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export stems"), suggested);
+        fileChooser = std::make_shared<FileChooser> (TRANS ("Export stems"), suggested);
         fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                       | juce::FileBrowserComponent::canSelectDirectories,
                                   [safe = juce::Component::SafePointer (this)]
@@ -844,7 +844,7 @@ void ExportComponent::chooseDestinationAndRender()
                                .getChildFile (juce::File::createLegalFileName (song.getName()))
                                .withFileExtension (extension);
 
-    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export audio"), suggested, "*" + extension);
+    fileChooser = std::make_shared<FileChooser> (TRANS ("Export audio"), suggested, "*" + extension);
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                   | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -1163,6 +1163,13 @@ void ExportComponent::renderFinished()
                    okColour);
     else
     {
+       #if JUCE_ANDROID
+        // On the iPad a sound is in the Files app at once, a tap from
+        // anywhere; Android's hides the app's place in a side menu.
+        lastShareable = file;
+        refreshOptions();
+       #endif
+
         // What the file came out at, so the export says whether it hit what
         // it was meant to.
         juce::String loudness;
@@ -1207,7 +1214,7 @@ void ExportComponent::videoFinished()
     const auto error = videoThread->error;
     const auto file = videoDestination;
 
-    lastVideo = error.isEmpty() ? file : juce::File();
+    lastVideo = lastShareable = error.isEmpty() ? file : juce::File();
     lastCredit = portraits->getCredits (song).joinIntoString ("\n");
     stopVideo (error.isNotEmpty());
 

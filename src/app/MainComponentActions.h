@@ -79,6 +79,14 @@ public:
     // engine's callback load, then quits (CoreSongBench.cpp).
     virtual void startCoreSongBench (const juce::File& song, double seconds, int bufferSize) = 0;
 
+    // Android's back button, one step: puts away what is in front of the song
+    // (a window, the details, the roll on a phone). False with the song
+    // itself in front, when it is the app that is left.
+    virtual bool goBack() = 0;
+
+    // Stops the song, for an app that goes out of sight and may not play there.
+    virtual void stopPlaying() = 0;
+
     // A song the system handed the app: double-clicked in the Finder or
     // dropped on the Dock icon. Asks about unsaved work first, as Open does.
     virtual void openSongFromSystem (const juce::File&) = 0;

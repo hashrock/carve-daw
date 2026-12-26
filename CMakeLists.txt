@@ -1393,6 +1393,7 @@ target_sources(carve PRIVATE
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
+    src/app/FileChooser.h
     src/app/FileMenu.h
     src/app/SampleSongMenu.h
     src/app/CloseShortcut.h

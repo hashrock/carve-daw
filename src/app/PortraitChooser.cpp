@@ -144,7 +144,7 @@ void PortraitChooser::locate (juce::Component& target, const model::Song& song, 
 
 void PortraitChooser::choose (juce::Component& target, const juce::String& title, const juce::String& wantedPath, OnChosen onChosen)
 {
-    chooser = std::make_shared<juce::FileChooser> (title, juce::File(), "*.zip;*.psd;*.psb");
+    chooser = std::make_shared<FileChooser> (title, juce::File(), "*.zip;*.psd;*.psb");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this, there = std::weak_ptr<bool> (alive), safe = juce::Component::SafePointer (&target),
                            wantedPath, chosenCallback = std::move (onChosen)] (const juce::FileChooser& result)

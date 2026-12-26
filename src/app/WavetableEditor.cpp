@@ -384,7 +384,7 @@ void WavetableEditor::WaveView::showTableMenu()
 
 void WavetableEditor::WaveView::chooseFile()
 {
-    chooser = std::make_unique<juce::FileChooser> (TRANS ("Import a wavetable"),
+    chooser = std::make_unique<FileChooser> (TRANS ("Import a wavetable"),
                                                    juce::File::getSpecialLocation (juce::File::userHomeDirectory),
                                                    "*.wav;*.aif;*.aiff;*.flac");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,

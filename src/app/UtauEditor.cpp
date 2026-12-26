@@ -1,4 +1,5 @@
 #include "UtauEditor.h"
+#include "AppFiles.h"
 #include "HelpLink.h"
 #include "Palette.h"
 #include "TouchMetrics.h"
@@ -240,10 +241,15 @@ void UtauEditor::showSingerMenu()
     // The zip first, and recommended over a folder: a voicebank comes as a
     // zip, and unpacking one somewhere else can garble its Japanese names
     // past singing (#166).
-    singerButton.showMenu (singers, currentFolder(),
-                           { { TRANS ("Choose Zip (Recommended)..."), [this] { if (onLoadVoicebankZip) onLoadVoicebankZip(); } },
-                             { TRANS ("Choose Folder..."),            [this] { if (onLoadVoicebank) onLoadVoicebank(); } },
-                             { TRANS ("Get More Singers..."),         [this] { if (onGetSinger) onGetSinger(); } } },
+    std::vector<SoundButton::Action> actions;
+    actions.push_back ({ appfiles::canChooseFolders ? TRANS ("Choose Zip (Recommended)...") : TRANS ("Choose Zip..."), [this] { if (onLoadVoicebankZip) onLoadVoicebankZip(); } });
+
+    if (appfiles::canChooseFolders)
+        actions.push_back ({ TRANS ("Choose Folder..."), [this] { if (onLoadVoicebank) onLoadVoicebank(); } });
+
+    actions.push_back ({ TRANS ("Get More Singers..."), [this] { if (onGetSinger) onGetSinger(); } });
+
+    singerButton.showMenu (singers, currentFolder(), std::move (actions),
                            [this] (const juce::File& folder) { if (onRecentChosen) onRecentChosen (folder); });
 }
 

@@ -397,7 +397,7 @@ void PortraitSettings::openNote (const zip::Entry& note)
     if (folder.createDirectory().failed() || ! file.replaceWithData (bytes->getData(), bytes->getSize()))
         return;
 
-    if (hasPhotosAndSharing)
+    if (hasSharing)
         shareFile (notesButton, file);
     else
         file.startAsProcess();

@@ -304,7 +304,7 @@ void QuickVideoComponent::showPictureMenu()
     enum { fromPhotos = 1, fromFile, none };
     juce::PopupMenu menu;
 
-    if (hasPhotosAndSharing)
+    if (hasPhotos)
         menu.addItem (fromPhotos, TRANS ("Choose from Photos..."));
 
     menu.addItem (fromFile, TRANS ("Choose a File..."));
@@ -335,7 +335,7 @@ void QuickVideoComponent::showPictureMenu()
 
 void QuickVideoComponent::choosePictureFile()
 {
-    chooser = std::make_shared<juce::FileChooser> (TRANS ("Choose a Picture"), juce::File(), getPictureWildcard());
+    chooser = std::make_shared<FileChooser> (TRANS ("Choose a Picture"), juce::File(), getPictureWildcard());
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& result)
     {

@@ -7,6 +7,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "ColourPicker.h"
+#include "FileChooser.h"
 #include "PortraitChooser.h"
 #include "VideoShapeSwitch.h"
 #include "model/QuickVideo.h"
@@ -89,7 +90,7 @@ private:
     ColourSwatch swatch;
     juce::TextButton cancelButton { TRANS ("Cancel") }, exportButton { TRANS ("Export...") }, putButton;
 
-    std::shared_ptr<juce::FileChooser> chooser;
+    std::shared_ptr<FileChooser> chooser;
     juce::SharedResourcePointer<Portraits> portraits;
     PortraitChooser portraitChooser;
 

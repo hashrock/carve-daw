@@ -47,6 +47,7 @@
 #include "AnalyzerWindow.h"
 #include "AudioInput.h"
 #include "AudioRecording.h"
+#include "FileChooser.h"
 #include "MixCheckWindow.h"
 #include "MainComponentActions.h"
 
@@ -90,6 +91,8 @@ public:
     void clearRecentSongs() override;
     void openSampleSong (int index) override;
     void openSongFromSystem (const juce::File&) override;
+    bool goBack() override;
+    void stopPlaying() override  { if (corePlayback != nullptr) corePlayback->stop(); }
 
     void startCoreSongBench (const juce::File& song, double seconds, int bufferSize) override;
 
@@ -494,7 +497,7 @@ private:
 
     juce::String selectedGeneratorId, selectedPatternId;
 
-    std::shared_ptr<juce::FileChooser> fileChooser;
+    std::shared_ptr<FileChooser> fileChooser;
     std::unique_ptr<PluginScanWindow> pluginScanWindow;
     std::unique_ptr<GeneratorWindow> generatorWindow;
     std::unique_ptr<GeneratorPianoRoll> phoneRoll;   // once there has been a phone's layout

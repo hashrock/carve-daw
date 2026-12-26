@@ -1,4 +1,5 @@
 #include "PresetManager.h"
+#include "AppFiles.h"
 #include "AppSettings.h"
 #include "HelpLink.h"
 
@@ -469,8 +470,12 @@ void PresetBar::showMenu()
     menu.addItem (saveAsId, TRANS ("Save Preset As..."));
     menu.addItem (overwriteId, TRANS ("Overwrite \"<name>\"").replace ("<name>", currentPreset), currentPreset.isNotEmpty());
     menu.addItem (deleteId, TRANS ("Delete \"<name>\"").replace ("<name>", currentPreset), currentPreset.isNotEmpty());
-    menu.addSeparator();
-    menu.addItem (revealId, TRANS ("Show Presets Folder"));
+
+    if (appfiles::canRevealFiles)
+    {
+        menu.addSeparator();
+        menu.addItem (revealId, TRANS ("Show Presets Folder"));
+    }
 
     showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (menuButton),
                         [safe = juce::Component::SafePointer (this), names] (int result)

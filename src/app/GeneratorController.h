@@ -8,6 +8,7 @@
 
 #include "ActivityIndicator.h"
 #include "EditorHost.h"
+#include "FileChooser.h"
 #include "FlipbookEditor.h"
 #include "model/VisualSampler.h"
 #include "RecentMediaList.h"
@@ -535,7 +536,7 @@ private:
     // Have to outlive launchAsync, so they can't be locals. Two of them,
     // because a sample chooser and a MIDI chooser are never open at once but
     // one would otherwise cancel the other's callback on being replaced.
-    std::unique_ptr<juce::FileChooser> sampleChooser, midiChooser;
+    std::unique_ptr<FileChooser> sampleChooser, midiChooser;
 
     // Same reason: the rename box is asynchronous too.
     std::unique_ptr<juce::AlertWindow> renameWindow;

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "AppFiles.h"
+#include "FileChooser.h"
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
@@ -241,7 +242,7 @@ private:
     std::unique_ptr<StageTabs> stageTabs;
     std::unique_ptr<StagePanel> stagePanel;
     int selectedStage = 0;
-    std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<FileChooser> chooser;
     juce::Rectangle<int> sourceArea, outputArea, stageArea, stagesLabelArea;
     std::uint64_t seenRevision = 0;
     std::shared_ptr<const plugins::GabberKickTarget::RenderedKick> seenKick;

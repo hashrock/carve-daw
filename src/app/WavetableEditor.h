@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 
+#include "FileChooser.h"
 #include "Fonts.h"
 #include "InstrumentEditor.h"
 #include "Knobs.h"
@@ -90,7 +91,7 @@ private:
         bool on = true;
         juce::String message;
         juce::Rectangle<int> nameArea;
-        std::unique_ptr<juce::FileChooser> chooser;
+        std::unique_ptr<FileChooser> chooser;
     };
 
     //==========================================================================

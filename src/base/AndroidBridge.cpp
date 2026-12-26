@@ -99,6 +99,17 @@ void call (const char* method)
     }
 }
 
+void callWithView (const char* method, void* view)
+{
+    auto* env = juce::getEnv();
+
+    if (auto id = find (env, method, "(Landroid/view/View;)V"); id != nullptr && view != nullptr)
+    {
+        env->CallStaticVoidMethod (supportClass, id, (jobject) view);
+        threw (env);
+    }
+}
+
 } // namespace carve::android
 
 #endif

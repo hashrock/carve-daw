@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "model/SongModel.h"
+#include "FileChooser.h"
 #include "PortraitChooser.h"
 #include "TouchUi.h"
 
@@ -69,7 +70,7 @@ private:
     juce::TextButton searchButton { TRANS ("Search in folder...") }, ignoreButton { TRANS ("Ignore") };
 
     // Kept alive across the async chooser callback, as MainComponent does.
-    std::shared_ptr<juce::FileChooser> chooser;
+    std::shared_ptr<FileChooser> chooser;
     juce::SharedResourcePointer<Portraits> portraits;
     PortraitChooser portraitChooser;
 

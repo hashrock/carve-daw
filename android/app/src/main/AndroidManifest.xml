@@ -17,6 +17,7 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/backup"
         android:fullBackupContent="@xml/backup_before_12"
+        android:enableOnBackInvokedCallback="false"
         android:hardwareAccelerated="false">
 
         <activity
@@ -34,6 +35,18 @@
         </activity>
 
         <receiver android:name="com.rmsl.juce.Receiver" android:exported="false"/>
+
+        <!-- The songs and exports, in the file picker and the Files app. -->
+        <provider
+            android:name=".CarveDocuments"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+            </intent-filter>
+        </provider>
 
         <!-- JUCE's ContentSharer hands files on through this one. -->
         <provider

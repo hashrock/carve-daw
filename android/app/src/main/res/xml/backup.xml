@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The songs and the settings; not what can be downloaded or unpacked again,
-     which is past the 25 MB a backup may hold. -->
+<!-- The songs; not what can be exported, downloaded or unpacked again, which is
+     past the 25 MB a backup may hold, and then there is none at all. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="root" path="Documents"/>
+        <exclude domain="root" path="Documents/Exports"/>
     </cloud-backup>
     <device-transfer>
         <include domain="root" path="Documents"/>
+        <exclude domain="root" path="Documents/Exports"/>
     </device-transfer>
 </data-extraction-rules>

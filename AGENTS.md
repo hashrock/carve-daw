@@ -22,6 +22,7 @@
 | オーディオスレッドで呼ばれる C++ のコールバックを足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
 | ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 60 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
 | Web 版 (`web/`)、またはそこへ移した C++ の規則 (曲の読み込み `SongLoad.cpp`・`LegacyInstruments.cpp`、配置を MIDI にする `ClipContent.cpp`・`TriggerContent.cpp`・`CoreSong.cpp`、UTAU の歌の頼み方 `UtauSinger.cpp`、UST と `.ustx` の取り込み `UstImport.cpp`・`UstxImport.cpp`・`UstSongImport.cpp`、歌うピッチの線 `Singing.h`、クリップボード `NoteClipboard.h`・`PlaylistClipboard.cpp`、Break の切り分け `BreakModel.cpp`・`BreakAnalysis.cpp`、SFZ の読み取り `SfzFile.cpp`・`SfzKernel.cpp`、テンポ、型とつまみの表) | `scripts/check-web-song.sh` (アプリと Web 版が同じ曲・同じ音になるか)。`web/` を変えたら `cd web && CARGO_TARGET_DIR=../carve-core/target cargo test --release` と `scripts/web-app.sh --once && node web/check.mjs` も。対応は [web/README.md](web/README.md) |
+| Android 版 (`android/`、`src/app/AndroidApp`・`FileChooser.h`、`src/base/AndroidBridge`、`JUCE_ANDROID` の分岐) | `cd android && ./gradlew :app:assembleDebug` と、エミュレータで起動して触る ([docs/android.md](docs/android.md))。CI では回らない |
 | UI | `./run.sh --playground --story <名前> --snapshot` で前後を見比べる ([docs/ui-playground.md](docs/ui-playground.md)) |
 | 文言 (`TRANS`) | `Translations_ja.h` に訳を足す。DAW / Carve の概念名 (Generator、Pattern、Mixer など) は訳さず英語のまま (ファイル冒頭の方針) |
 
@@ -53,6 +54,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 基底クラス・囲むクラスのメンバーと同じ名前のローカル変数・引数 (GCC と MSVC だけが shadow にする) | `scripts/check-shadow.py` (`--check`。変えたソースだけで、`git add` 前の新しいファイルも入る。libclang で GCC と MSVC の規則を合わせたもの。ラムダの引数が外のローカルと同じ名前なのは**見つけない**: GCC だけがエラーにする)。全部は CI の Linux / Windows のビルド |
 | JUCE の Mac / iOS だけの API (`String::convertToPrecomposedUnicode` など) は、`#if` の外で使わない | 手元では**なし** (Mac ではビルドが通る)。CI の `build-linux.yml` が main への push ごとに落とす。Windows でだけ落ちるものは、`windows.yml` (Nightly・手動・タグ) |
 | `juce::String` の `begin()` / `end()` を `std::all_of` などに渡さない (イテレーターの型情報がなく、libstdc++ では通らない)。範囲 for か `containsOnly` を使う | 手元では**なし** (Mac の libc++ では通る)。CI の `build-linux.yml` |
+| ファイル選択は `juce::FileChooser` でなく `FileChooser` (`src/app/FileChooser.h`) を作る (Android では選んだものにパスがなく、取り込んでから渡す)。フォルダーを選ばせる所は `appfiles::canChooseFolders` で囲む | **なし** |
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
 | 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
 | 行のメニューと追加メニューの項目番号は `GeneratorController.cpp` の `MenuItem` に足す。数字を直に書かない (重なると、選んだものと別の操作が動く) | `carve-sync-tests "[generator-menu]"` (行のメニューだけ。番号の重なりと、選んだ楽器になること) |

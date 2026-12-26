@@ -470,7 +470,8 @@ SampleBrowser::SampleBrowser (juce::AudioDeviceManager& devices)
     addButton.setFlat (true);
     addButton.setTooltip (TRANS ("Add a folder to the favourites"));
     addButton.onClick = [this] { chooseFolderToAdd(); };
-    addAndMakeVisible (addButton);
+    addChildComponent (addButton);
+    addButton.setVisible (appfiles::canChooseFolders);
 
     putAwayButton.setFlat (true);
     putAwayButton.setTooltip (keynames::forPlatform (TRANS ("Put the browser away (<browser>)")));
@@ -744,7 +745,7 @@ void SampleBrowser::refreshFavourites()
 
 void SampleBrowser::chooseFolderToAdd()
 {
-    folderChooser = std::make_unique<juce::FileChooser> (TRANS ("Add a folder of samples"), folder);
+    folderChooser = std::make_unique<FileChooser> (TRANS ("Add a folder of samples"), folder);
 
     folderChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectDirectories,
@@ -775,7 +776,8 @@ void SampleBrowser::showFavouriteMenu (int row, juce::Rectangle<int> screenArea)
     if (! isPlace (target))
         menu.addItem (1, TRANS ("Remove from favorites"));
 
-    menu.addItem (2, TRANS ("Reveal in Finder"));
+    if (appfiles::canRevealFiles)
+        menu.addItem (2, TRANS ("Reveal in Finder"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, target] (int result)
@@ -933,7 +935,8 @@ void SampleBrowser::showEntryMenu (int row, juce::Rectangle<int> screenArea)
     else
         menu.addItem (3, TRANS ("Load into selected generator"));
 
-    menu.addItem (2, TRANS ("Reveal in Finder"));
+    if (appfiles::canRevealFiles)
+        menu.addItem (2, TRANS ("Reveal in Finder"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, target, isFolder] (int result)

@@ -8,6 +8,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "BrowserPlaces.h"
+#include "FileChooser.h"
 #include "IconButton.h"
 #include "ShortcutHelpBar.h"
 #include "model/AudioFormats.h"
@@ -256,7 +257,7 @@ private:
     BrowserList favouritesList, folderList;
     juce::Viewport favouritesViewport, folderViewport;
 
-    std::unique_ptr<juce::FileChooser> folderChooser;   // outlives launchAsync
+    std::unique_ptr<FileChooser> folderChooser;   // outlives launchAsync
     bool folderDragOver = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SampleBrowser)

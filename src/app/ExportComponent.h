@@ -11,6 +11,7 @@
 
 #include "model/AudioFormats.h"
 #include "model/SongModel.h"
+#include "FileChooser.h"
 #include "RenderJob.h"
 #include "RenderThread.h"
 #include "Portraits.h"
@@ -191,6 +192,7 @@ private:
     // The last video written, to hand on (PhotosAndSharing.h).
     juce::TextButton shareButton { TRANS ("Share...") };
     juce::File lastVideo;
+    juce::File lastShareable;   // the last video, or whatever Share... is offered for
     bool keepingScreenOn = false;
     bool isGameLoopExport() const;
 
@@ -311,7 +313,7 @@ private:
     juce::ProgressBar progressBar { progressForBar };
     juce::TextButton exportButton { TRANS ("Export...") }, closeButton { TRANS ("Close") };
 
-    std::shared_ptr<juce::FileChooser> fileChooser;
+    std::shared_ptr<FileChooser> fileChooser;
 
     // The batch being rendered, and where in it we are. Empty when idle.
     std::vector<Job> jobs;

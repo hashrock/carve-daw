@@ -499,7 +499,7 @@ void GeneratorController::rememberSampleDirectory (const juce::File& sample)
 
 void GeneratorController::launchSampleChooser (std::function<void (const juce::File&)> onChosen)
 {
-    sampleChooser = std::make_unique<juce::FileChooser> (
+    sampleChooser = std::make_unique<FileChooser> (
         TRANS ("Choose a sample"),
         getSampleBrowseDirectory(),
         audioFormats->readers.getWildcardForAllFormats());
@@ -572,7 +572,7 @@ void GeneratorController::launchSoundFontChooser (std::function<void (const juce
     const juce::File remembered (AppSettings::get()
                                      .getValue (lastSoundFontDirectoryKey));
 
-    sampleChooser = std::make_unique<juce::FileChooser> (
+    sampleChooser = std::make_unique<FileChooser> (
         TRANS ("Choose an SF2 file"),
         remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
         "*.sf2");
@@ -668,7 +668,7 @@ void GeneratorController::launchSfzChooser (std::function<void (const juce::File
 {
     const juce::File remembered (AppSettings::get().getValue (lastSfzDirectoryKey));
 
-    sampleChooser = std::make_unique<juce::FileChooser> (
+    sampleChooser = std::make_unique<FileChooser> (
         TRANS ("Choose an SFZ file"),
         remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
         "*.sfz");
@@ -747,7 +747,7 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
                      : openUtauSingers.isDirectory()  ? openUtauSingers
                                                       : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
 
-    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose a voicebank folder"), start);
+    sampleChooser = std::make_unique<FileChooser> (TRANS ("Choose a voicebank folder"), start);
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectDirectories,
@@ -970,6 +970,13 @@ juce::Array<juce::File> GeneratorController::getVoicebankPlaces() const
 
 void GeneratorController::chooseVoicebankForSelected()
 {
+    // A zip is one file, which any system can hand over.
+    if (! appfiles::canChooseFolders)
+    {
+        chooseVoicebankZipForSelected();
+        return;
+    }
+
     auto generator = getSelectedGenerator();
 
     if (! generator || ! generator->isUtau())
@@ -1124,7 +1131,7 @@ void GeneratorController::chooseVoicebankZipForSelected()
     const juce::File remembered (AppSettings::get()
                                      .getValue (lastVoicebankZipDirectoryKey));
 
-    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose a voicebank zip"),
+    sampleChooser = std::make_unique<FileChooser> (TRANS ("Choose a voicebank zip"),
                                                          remembered.isDirectory() ? remembered
                                                                                   : juce::File::getSpecialLocation (juce::File::userHomeDirectory)
                                                                                         .getChildFile ("Downloads"),
@@ -1212,7 +1219,7 @@ void GeneratorController::launchBreakChooser (std::function<void (const juce::Fi
     const juce::File remembered (AppSettings::get()
                                      .getValue (lastBreakDirectoryKey));
 
-    sampleChooser = std::make_unique<juce::FileChooser> (
+    sampleChooser = std::make_unique<FileChooser> (
         TRANS ("Choose a drum loop"),
         remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
         audioFormats->readers.getWildcardForAllFormats());
@@ -1793,7 +1800,7 @@ void GeneratorController::newFlipbookInSong()
 
 void GeneratorController::loadGif (const juce::String& generatorId)
 {
-    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Load GIF"), getGifBrowseDirectory(), "*.gif");
+    sampleChooser = std::make_unique<FileChooser> (TRANS ("Load GIF"), getGifBrowseDirectory(), "*.gif");
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectFiles,
@@ -3001,7 +3008,7 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
         return;
     }
 
-    midiChooser = std::make_unique<juce::FileChooser> (
+    midiChooser = std::make_unique<FileChooser> (
         TRANS ("Export pattern as MIDI"),
         juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (suggested),
         model::midiio::fileWildcard);
@@ -3015,7 +3022,7 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
 void GeneratorController::importMidiIntoPattern (const juce::String& generatorId,
                                                  const juce::String& patternId)
 {
-    midiChooser = std::make_unique<juce::FileChooser> (
+    midiChooser = std::make_unique<FileChooser> (
         TRANS ("Import MIDI into pattern"),
         juce::File::getSpecialLocation (juce::File::userMusicDirectory),
         model::midiio::fileWildcard);
@@ -3069,7 +3076,7 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
 void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
                                                 const juce::String& patternId)
 {
-    midiChooser = std::make_unique<juce::FileChooser> (
+    midiChooser = std::make_unique<FileChooser> (
         TRANS ("Import UST into pattern"),
         juce::File::getSpecialLocation (juce::File::userMusicDirectory),
         voice::ust::fileWildcard);

@@ -970,7 +970,7 @@ void GabberKickEditor::exportWav()
         return;
     }
 
-    chooser = std::make_unique<juce::FileChooser> (TRANS ("Export kick"), juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+    chooser = std::make_unique<FileChooser> (TRANS ("Export kick"), juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
                                                                       .getChildFile ("gabber-kick.wav"), "*.wav");
 
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles

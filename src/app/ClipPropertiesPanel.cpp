@@ -651,7 +651,7 @@ void ClipPropertiesPanel::relocateAudioFile()
     const auto name = model::FileRef::getFileName (node);
     const auto extension = name.fromLastOccurrenceOf (".", true, false);
 
-    chooser = std::make_shared<juce::FileChooser> (name.isNotEmpty() ? TRANS ("Relocate <name>").replace ("<name>", name)
+    chooser = std::make_shared<FileChooser> (name.isNotEmpty() ? TRANS ("Relocate <name>").replace ("<name>", name)
                                                                       : TRANS ("Relocate audio clip"),
                                                    model::FileRef::getFile (node).getParentDirectory(),
                                                    extension.isNotEmpty() ? "*" + extension : "*");

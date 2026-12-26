@@ -16,4 +16,15 @@ void unpackShippedFiles();
 // Where that puts them.
 juce::File shippedFiles();
 
+// Tells the file picker what Carve's own kinds of file may be called, and sees
+// to the on-screen keyboard. Once, as the app starts.
+void start();
+
+// What a FileChooser's content:// address was fetched as, or File() for one
+// that was not (FileChooser.h).
+juce::File chosenFile (const juce::URL&);
+
+// The home screen, with the app left running behind it.
+void leave();
+
 } // namespace carve::app::androidapp

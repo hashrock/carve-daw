@@ -54,6 +54,8 @@ struct Chosen final : MainComponentActions
     void openSampleSong (int index) override           { sample = index; }
     void startCoreSongBench (const juce::File&, double, int) override {}
     void openSongFromSystem (const juce::File&) override {}
+    bool goBack() override { return false; }
+    void stopPlaying() override {}
     void openSoundLibrary (const juce::String&) override {}
 
     std::optional<Action> performed;

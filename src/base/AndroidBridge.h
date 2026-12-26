@@ -23,6 +23,10 @@ juce::String callForText (const char* method, const void* bytes, size_t size);
 bool callForBool (const char* method);
 void call (const char* method);
 
+// A method that takes a View, given as a window's native handle
+// (juce::ComponentPeer::getNativeHandle).
+void callWithView (const char* method, void* view);
+
 } // namespace carve::android
 
 #endif

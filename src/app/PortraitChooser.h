@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "FileChooser.h"
 #include "Portraits.h"
 
 namespace carve::app
@@ -42,7 +43,7 @@ private:
     void askToRemove (const juce::String& id);
 
     juce::SharedResourcePointer<Portraits> portraits;
-    std::shared_ptr<juce::FileChooser> chooser;
+    std::shared_ptr<FileChooser> chooser;
     std::unique_ptr<PortraitWindow> window;
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 

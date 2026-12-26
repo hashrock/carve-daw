@@ -1616,6 +1616,35 @@ void MainComponent::layOutForPhone()
     strip.toFront (false);
 }
 
+bool MainComponent::goBack()
+{
+    // From the top: a phone's other windows are hidden behind their tabs.
+    auto& desktop = juce::Desktop::getInstance();
+
+    for (int i = desktop.getNumComponents(); --i >= 0;)
+        if (auto* window = dynamic_cast<juce::DocumentWindow*> (desktop.getComponent (i));
+            window != nullptr && window->isVisible() && ! window->isParentOf (this))
+        {
+            window->closeButtonPressed();
+            return true;
+        }
+
+    if (! phone)
+        return false;
+
+    if (areDetailsShown())
+    {
+        toggleProperties();
+        return true;
+    }
+
+    if (phoneView == PhoneView::playlist)
+        return false;
+
+    setPhoneView (PhoneView::playlist);
+    return true;
+}
+
 void MainComponent::setPhoneView (PhoneView view)
 {
     phoneView = view;
