@@ -416,6 +416,9 @@ public:
     // autorelease): the ones still sounding are released, this one struck,
     // and released 100 ms after.
     void playGuideNote (const juce::String& generatorId, int note, int velocity);
+    // Whether one is still to be released, by a timer that a busy machine
+    // may bring round late.
+    bool hasGuideNotes() const  { return ! guideNotes.empty(); }
 
     // Plays once `bars` have been counted in with a click, in the time where
     // it starts; at once with none.
