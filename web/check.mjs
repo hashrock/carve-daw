@@ -453,6 +453,81 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   const fell = tone(1000, 1, NEEDED - 4096 - 1600)[band(1000)];
   check(fell > 0.6 && fell < 0.9 && tone(1000, 0).every((l) => l === 0), `a sine gone quiet: ${fell}`);
 }
+{
+  // Characters: those tests/PortraitTests.cpp has, drawn for it (fuzz/corpus).
+  const p = await import("./www/portrait.js"), { inflateSync } = await import("node:zlib");
+  const { characterOf, lookOf, sceneJob } = await import("./www/visuals.js"), { charactersIn } = await import("./www/portraits.js");
+  const corpus = (name) => new Blob([readFileSync(join(here, "../fuzz/corpus", name))]);
+  // The browser's part: a PNG of eight bits a channel.
+  const decodePng = async (bytes) => {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), [width, height, kind] = [v.getUint32(16), v.getUint32(20), bytes[25]], each = { 2: 3, 6: 4 }[kind], data = [];
+    for (let at = 8; at < bytes.length; at += v.getUint32(at) + 12) if (decode(bytes.subarray(at + 4, at + 8)) === "IDAT") data.push(bytes.subarray(at + 8, at + 8 + v.getUint32(at)));
+    const raw = inflateSync(Buffer.concat(data)), row = width * each, lines = new Uint8Array(row * height), pixels = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++)
+      for (let x = 0, filter = raw[y * (row + 1)]; x < row; x++) {
+        const [a, b, c] = [x >= each ? lines[y * row + x - each] : 0, y ? lines[(y - 1) * row + x] : 0, x >= each && y ? lines[(y - 1) * row + x - each] : 0];
+        const near = [a, b, c].reduce((best, w) => (Math.abs(a + b - c - w) < Math.abs(a + b - c - best) ? w : best));
+        lines[y * row + x] = raw[y * (row + 1) + 1 + x] + [0, a, b, (a + b) >> 1, near][filter];
+      }
+    for (let i = 0; i < width * height; i++) {
+      const alpha = each === 4 ? lines[i * 4 + 3] : 255;
+      [2, 1, 0].forEach((c, to) => (pixels[i * 4 + to] = (lines[i * each + c] * alpha) / 255 + 0.5));
+      pixels[i * 4 + 3] = alpha;
+    }
+    return { width, height, pixels };
+  };
+  const openAs = async (name, source) => p.openDrawing(reader.w, corpus(name), source ?? (await p.findPortraits(corpus(name), name))[0], decodePng);
+  const named = ({ look, parts }) => [...look.mouths, look.open, look.shut].map((i) => parts[i]?.name ?? "-").join(" ");
+  const pixel = (pixels, width, x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)]; // blue, green, red, alpha
+
+  const psd = await openAs("psd/mouths.psd");
+  check(psd.width === 16 && named(psd) === "*あ *い *う *え *お *閉じ *普通 *閉じ" && psd.moving().join() === "4,4,12,14", `a drawing in layers: ${named(psd)} ${psd.moving()}`);
+  const figure = p.pictureOf(psd), at = (face, x, y) => pixel(figure.faces[face], 8, x + 2 - 4, y + 2 - 4); // as PortraitTests counts them, from (2, 2)
+  check(figure.width === 12 && figure.height === 14 && figure.moving.join() === "2,2,10,12" && at(0, 5, 11)[2] > 200 && at(0, 5, 11)[1] < 80 && at(11, 5, 11)[1] > 200 && at(0, 5, 3)[0] > 200 && at(11, 5, 3)[2] > 200, "a drawing's mouths and eyes");
+  for (const name of ["psd/large.psb", "psd/raw.psd", "portrait/layers.zip"]) check(named(await openAs(name)) === named(psd), name);
+  const pictures = await openAs("portrait/pictures.zip"), found = await p.findPortraits(corpus("portrait/pictures.zip"), "pictures.zip");
+  check(found.length === 1 && found[0].pictures && found[0].name === "子" && named(pictures) === "歌.a 歌.i 歌.u 歌.e 歌.o 歌.0 目パチ.0 目パチ.1", `pictures in folders: ${JSON.stringify(found)} ${named(pictures)}`);
+  check(p.pictureOf(pictures).faces.length === 12, "pictures in folders drawn");
+  check((await p.findPortraits(new Blob(["hello"]), "not.zip")).length === 0 && (await openAs("psd/mouths.psd", { path: "x.psd" }).catch((e) => e.message)) === "unread", "what is no character");
+
+  // By the names and the shapes.
+  const parts = [..."むふ ほあー ほー お ω んー".split(" ").map((name) => ({ name, parent: 6, isGroup: false })), { name: "口", parent: -1, isGroup: true }];
+  const outlines = [[50, 4, 0.2], [60, 40, 0.8], [20, 18, 0.8], [25, 30, 0.8], [60, 40, 0.8]];
+  const guessed = p.guessLayers(parts, parts.map(() => 1), (i) => { const [width, height, filled] = outlines[i] ?? outlines[3]; return { width, height, filled }; });
+  check(guessed.look.mouths.join() === "1,2,2,2,3,5" && guessed.look.open === -1, `mouths by their shapes: ${guessed.look.mouths}`);
+  check(["*あ:flipx", "ウ", "!Ｅ", "mouth_o", "ああ"].map((n) => p.vowelNamed(p.plainName(n))).join() === "0,2,3,4,-1" && ["閉じ", "半閉じ", "涙閉じ", "- -", "普通"].map(p.shutEyesRank).join() === "0,1,-1,3,-1", "the names of mouths and eyes");
+
+  // Smaller, with its mouths where they were.
+  for (const height of [7, 5, 1]) {
+    const small = p.shrunkTo(figure, height);
+    check(small.height === height && small.faces.length === 12 && small.moving[3] <= height && small.body.length === small.width * height * 4 && pixel(small.body, small.width, 0, 0)[3] === 255, `a figure ${height} tall`);
+  }
+  check(p.shrunkTo(figure, 100) === figure, "a figure made no larger");
+
+  let blinks = 0, shut = 0, was = false;
+  const phases = new Set();
+  for (let f = 0; f < 30 * 120; f++) {
+    const is = p.isBlinkingAt(f / 30);
+    if (is) shut++;
+    if (is && !was) phases.add(f % 120), blinks++;
+    was = is;
+  }
+  check(blinks === 30 && shut >= 90 && shut <= 120 && phases.size > 10 && !p.isBlinkingAt(-1), `blinks: ${blinks}, ${shut}`);
+  check([0.5, 1, 1.5, 2].map((b) => p.mouthAt([[1, 1.5, 0], [1.5, 2, 3]], b)).join() === "5,0,3,5", "a mouth at a moment");
+  const place = (size, across = 0.5, position = 0.5) => p.placeOf({ size, across, position }, figure, [720, 1280]);
+  check(place(0.5).y === 640 && place(0.5).height === 640 && place(1.5).y === 0.36 * 1280 && place(1.5).height === 1920 && place(0.5, 0.5, 0.25).y === 320, "where it stands");
+
+  // In a song: only which it is, and what a video is drawn from.
+  const props = `portraitHash="ab" portraitPath="c/" portraitFile="c.zip" portraitName="c" portraitBytes="9"`;
+  reader.openDocument(sungSong);
+  const xml = decode(reader.file()).replace("</GENERATORS>", `<GENERATOR id="who" name="Who" type="visual-portrait"/></GENERATORS>`).replace("</PLAYLIST>", `<VISUALCLIP id="w1" generatorId="who" start="0" length="4" ${props} visualSize="1.5"/><VISUALCLIP id="w2" generatorId="who" start="4" length="4" ${props}/></PLAYLIST>`);
+  check(reader.openDocument(encode(xml)), decode(reader.error()));
+  const song = view(), job = sceneJob(song, (...of) => reader.parts(...of), () => null, ({ hash }) => hash === "ab" && figure);
+  check([...charactersIn(song)].map(([, c]) => `${c.character.file} ${c.character.bytes} ${c.clips}`).join() === "c.zip 9 w1,w2" && characterOf({}) === null, "a song's characters");
+  check(job.portraits.size === 2 && job.parts.some((part) => part.mouths.length) && lookOf("portrait", {}, false).size === 0.62 && lookOf("portrait", { visualSize: "1.5" }, false).size === 1.5, "a character in a video");
+  const sent = structuredClone(job);
+  check(sent.portraits.has(sent.layers.find((l) => l.content === "portrait").hits[0]), "a character sent to the Worker");
+}
 const tempo = { bpm: 120, changes: [[4, 60], [8, 240]] };
 check(secondsAt(tempo, 9) === 6.25 && [0, 1, 2, 5, 6.25, 20].every((s) => Math.abs(secondsAt(tempo, beatAt(tempo, s)) - s) < 1e-9), "beats and seconds do not go there and back");
 {

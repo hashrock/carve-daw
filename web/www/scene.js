@@ -2,9 +2,10 @@
 // another, moved by their effects. src/visual/VisualRenderer.cpp and
 // SongOverlays.cpp, whose numbers these are, on a 2D canvas; for the page's
 // preview and the Worker that writes the file. What is shown when is
-// visuals.js's. Not here: a character.
+// visuals.js's.
 
 import { pixelsOf } from "./gif.js";
+import { isBlinkingAt, mouthAt, placeOf } from "./portrait.js";
 import { BANDS, levelsOf } from "./spectrum.js";
 import { clamp, COLOUR, frameAt, motionAt, roundAt, seedOf, shownAt } from "./visuals.js";
 
@@ -201,11 +202,13 @@ export class Scene {
   #hit(g, content, hit, beat, seconds) {
     const { look } = hit, { width, height } = this;
     const motion = motionAt(look, roundAt(this.signatures, beat, look.interval), seedOf(Math.floor(seconds * FPS), hit.start));
-    const picture = content === "pictures" ? this.pictures.get(hit.key) : null;
-    if (motion.hidden || look.opacity <= 0 || !(picture || ["roll", "spectrum", "text", "colour"].includes(content))) return;
+    const picture = content === "pictures" ? this.pictures.get(hit.key) : null, figure = content === "portrait" ? this.portraits.get(hit) : null;
+    if (motion.hidden || look.opacity <= 0 || !(picture || figure || ["roll", "spectrum", "text", "colour"].includes(content))) return;
 
     // Moved about its own middle. What lies over itself is faded as one piece.
-    const [x, y] = content === "text" ? [width * look.across, height * look.position] : content === "roll" || content === "spectrum" ? [width / 2, height * look.position] : [width / 2, height / 2];
+    const standing = figure && placeOf(look, figure, [width, height]);
+    const [x, y] = figure ? [standing.x + standing.width / 2, Math.min(standing.y + standing.height, height)] // from its feet, which are on the ground
+      : content === "text" ? [width * look.across, height * look.position] : content === "roll" || content === "spectrum" ? [width / 2, height * look.position] : [width / 2, height / 2];
     const inPieces = look.opacity < 1 && ["roll", "spectrum", "text"].includes(content);
     let to = g;
     if (inPieces) {
@@ -220,6 +223,7 @@ export class Scene {
     to.scale(motion.scale, motion.scale);
     to.translate(-x, -y);
     if (picture) this.#picture(to, picture, hit, beat, seconds);
+    else if (figure) this.#character(to, hit, figure, standing, beat, seconds);
     else if (content === "spectrum") this.#spectrum(to, look);
     else if (content === "roll") this.#roll(to, hit, beat);
     else if (content === "text") this.#text(to, hit);
@@ -266,6 +270,26 @@ export class Scene {
       }
     }
     g.drawImage(shown, (width - w) / 2, (height - h) / 2, w, h);
+  }
+
+  // With its mouth where whoever sings has it.
+  #character(g, hit, figure, { x, y, width, height }, beat, seconds) {
+    const singer = this.parts.find((p) => p.id === hit.look.source) ?? this.parts.find((p) => p.heard && p.mouths?.length);
+    const face = (isBlinkingAt(seconds) ? figure.faces.length / 2 : 0) + mouthAt(singer?.mouths ?? [], beat);
+    const kept = this.#of(hit), image = (pixels, w, h) => new ImageData(pixels, w, h);
+    if (!kept.canvas) {
+      kept.canvas = new OffscreenCanvas(figure.width, figure.height);
+      kept.canvas.getContext("2d").putImageData(image(figure.body, figure.width, figure.height), 0, 0);
+    }
+    if (kept.face !== face && figure.faces.length) {
+      // In place of what is there, not over it: hair's soft edges are in both.
+      const [left, top, right, bottom] = figure.moving;
+      kept.canvas.getContext("2d").putImageData(image(figure.faces[face], right - left, bottom - top), left, top);
+      kept.face = face;
+    }
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(kept.canvas, x, y, width, height);
   }
 
   // The one frame last shown of each animation is kept as a canvas.

@@ -4,10 +4,10 @@
 
 const open = () =>
   new Promise((resolve, reject) => {
-    const request = indexedDB.open("carve", 4);
+    const request = indexedDB.open("carve", 5);
     request.onupgradeneeded = () => {
       const there = request.result.objectStoreNames;
-      for (const name of ["songs", "files", "banks", "recordings", "sfz"]) if (!there.contains(name)) request.result.createObjectStore(name);
+      for (const name of ["songs", "files", "banks", "recordings", "sfz", "portraits"]) if (!there.contains(name)) request.result.createObjectStore(name);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -51,6 +51,18 @@ export async function keptSfzs() {
   const [keys, all] = await Promise.all([run("sfz", "readonly", (s) => s.getAllKeys()), run("sfz", "readonly", (s) => s.getAll())]);
   return keys.map((key, i) => [key, all[i].path, all[i].files.map(([path, bytes]) => ({ path, blob: new Blob([bytes]) }))]);
 }
+// The files characters were chosen from, by their SHA-256: for every song that
+// names them, so they stay as songs come and go.
+export const keepPortrait = async (hash, name, blob) => {
+  const bytes = await blob.arrayBuffer();
+  return run("portraits", "readwrite", (p) => p.put({ name, bytes }, hash));
+};
+export const keptPortraits = () => run("portraits", "readonly", (p) => p.getAllKeys());
+export async function keptPortrait(hash) {
+  const kept = await run("portraits", "readonly", (p) => p.get(hash));
+  return kept ? { name: kept.name, blob: new Blob([kept.bytes]) } : null;
+}
+export const forgetPortraits = () => run("portraits", "readwrite", (p) => p.clear());
 // A voicebank: its text, and of its recordings those the song has sung. The
 // rest can be hundreds of megabytes.
 export const keepBank = (key, { name, text }) => run("banks", "readwrite", (banks) => banks.put({ name, text }, key));

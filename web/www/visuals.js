@@ -2,6 +2,8 @@
 // the rules of src/model/VisualSampler.cpp and of VisualRenderer.cpp's
 // motionAt and VisualScene::build. No drawing: that is scene.js's.
 
+import { fittedTo } from "./portrait.js";
+
 const CONTENT = {
   "visual-sampler": "pictures", "visual-piano-roll": "roll", "visual-spectrum": "spectrum",
   "visual-text": "text", "visual-colour": "colour", "visual-portrait": "portrait",
@@ -27,6 +29,16 @@ const PLACES = {
   text: { upright: [0.2, 0.06], wide: [0.14, 0.1] },
 };
 const SMALLEST = 0.02, MOST_BEATS = 64;
+// A character's height, of the frame's: over 1, it is nearer and cut off.
+const PORTRAIT_SIZE = 0.62, SMALLEST_PORTRAIT = 0.3, LARGEST_PORTRAIT = 2;
+
+// Which character a clip shows, null for none chosen. A song is handed on, and
+// those who draw them mostly forbid handing them on, so it has no more of one
+// than this to know its file by.
+export function characterOf(props) {
+  const { portraitHash: hash = "", portraitPath: path = "", portraitFile: file = "", portraitName: name = "" } = props;
+  return hash ? { hash, path, file, name, bytes: Number(props.portraitBytes) || 0, key: `${hash}\n${path}` } : null;
+}
 
 // A clip's properties, as the song has them, read as the app reads them: what
 // is not there, or says nothing it knows, is at its default.
@@ -41,7 +53,8 @@ export function lookOf(content, props, portrait) {
     amount: unit("amount", 0.5),
     opacity: unit("opacity", 1),
     position: unit("visualPosition", position),
-    size: Math.max(SMALLEST, unit("visualSize", size)),
+    size: content === "portrait" ? clamp(parseFloat(props.visualSize ?? PORTRAIT_SIZE) || 0, SMALLEST_PORTRAIT, LARGEST_PORTRAIT) : Math.max(SMALLEST, unit("visualSize", size)),
+    character: content === "portrait" ? characterOf(props) : null,
     across: unit("visualAcross", 0.5),
     tint: among(TINTS, "visualTint", "auto"),
     style: among(STYLES, "visualStyle", "bars"),
@@ -178,7 +191,10 @@ export const shownAt = (hits, beat) => hits.filter((h) => h.start <= beat && bea
 // The song with the rows `video` would give it (web/src/video.rs's put), to
 // show it before it is made.
 export function withVideo(song, video) {
-  const rows = song.rows.filter((r) => !r.quickVideo), length = song.length || (song.bars[0]?.[1] ?? 4);
+  const length = song.length || (song.bars[0]?.[1] ?? 4);
+  // A character the app put in one stays, for as long as the song is.
+  const rows = song.rows.filter((r) => !r.quickVideo || contentOf(r) === "portrait").map((r) =>
+    r.quickVideo && r.clips.length ? { ...r, clips: r.clips.with(-1, { ...r.clips.at(-1), length: Math.max(r.clips.at(-1).length, length - r.clips.at(-1).start) }) } : r);
   const row = (type, look, key = "") => ({ type, quickVideo: "new", clips: [{ start: 0, length, key, look }] });
   const front = [row("visual-piano-roll", { visualSource: video.source, visualLyrics: video.lyrics ? "1" : "0" })];
   if (video.text.trim()) front.unshift(row("visual-text", { visualText: video.text }));
@@ -189,15 +205,19 @@ export function withVideo(song, video) {
 
 // What scene.js draws from, for the page and, sent to it, for the Worker that
 // writes the file. `parts(sources)`: web/src/video.rs's; `pictureOf(key)`: an
-// ImageBitmap or gif.js's animation, or nothing while it is not here.
-export function sceneJob(song, parts, pictureOf) {
+// ImageBitmap or gif.js's animation, or nothing while it is not here;
+// `characterIn(character)`, portrait.js's picture, likewise.
+export function sceneJob(song, parts, pictureOf, characterIn = () => null) {
   const layers = layersOf(song), hits = (content) => layers.filter((l) => l.drawn && l.content === content).flatMap((l) => l.hits);
   const rolls = hits("roll"), sources = [...new Set(rolls.map((h) => h.look.source).filter(Boolean))];
+  const height = song.portrait ? 1280 : 720;
+  const portraits = new Map(hits("portrait").map((h) => [h, h.look.character && characterIn(h.look.character)]).filter(([, p]) => p).map(([h, p]) => [h, fittedTo(p, Math.round(h.look.size * height))]));
   const first = song.tempoChanges[0]?.[0] === 0 ? song.tempoChanges[0][1] : song.bpm;
   return {
     portrait: song.portrait,
     layers,
-    parts: rolls.length ? parts(sources) : [],
+    parts: rolls.length || portraits.size ? parts(sources, portraits.size > 0) : [],
+    portraits,
     pictures: new Map(hits("pictures").map((h) => [h.key, pictureOf(h.key)]).filter(([, picture]) => picture)),
     tempo: { bpm: first, changes: song.tempoChanges.filter(([beat]) => beat > 0) },
     signatures: song.signatures,

@@ -21,7 +21,7 @@ const partsOf = (song) => song.rows.filter((r) => r.family === "instrument");
 const sung = (song, r) => r.sings && r.clips.some((c) => r.patterns[c.pattern]?.notes.some((n) => n[4]));
 
 export class Film {
-  // `host`: song(), title(), parts(sources), edit(ops, step), end(), media, words,
+  // `host`: song(), title(), parts(sources, mouths), character(which), ready(), edit(ops, step), end(), media, words,
   // pickPicture(done), toggle(), seek(beat), render(video), stop(), file(name).
   constructor(dialog, host) {
     Object.assign(this, { dialog, host, scene: null, drawing: 0, at: { beat: 0, playing: false }, made: null, writing: false, url: null });
@@ -125,7 +125,7 @@ export class Film {
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height });
     this.canvas.classList.toggle("portrait", video.portrait);
     // With what else there is to see of the song, as the app has it.
-    this.job = sceneJob(song.video ? song : withVideo(song, video), host.parts, (key) => host.media.get(key)?.picture);
+    this.job = sceneJob(song.video ? song : withVideo(song, video), host.parts, (key) => host.media.get(key)?.picture, host.character);
     this.scene = new Scene(this.job);
     this.#note();
     this.setPosition(this.at.beat, this.at.playing);
@@ -166,6 +166,7 @@ export class Film {
 
   async #write() {
     const { host } = this, w = host.words.film;
+    await host.ready();
     // In the song too, as long as it now is: the app then has the same video.
     this.set({});
     this.writing = true;

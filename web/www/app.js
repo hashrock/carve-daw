@@ -23,6 +23,7 @@ import { isBare, sfzsIn } from "./sfz.js";
 import { forgetAll, forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { cannotMakeVideo, videoRate } from "./video.js";
+import { Portraits } from "./portraits.js";
 import { NEEDED } from "./spectrum.js";
 import { sceneJob } from "./visuals.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
@@ -50,6 +51,14 @@ let mastering = false; // heard through the mastering chain
 let audio = null; // { context, player, node }, once something has played
 let row = null; // the chosen row's id
 const media = new Media(() => engine);
+const portraits = new Portraits(wasm, {
+  changed: () => {
+    preview.refresh(song);
+    film.refresh();
+  },
+  failed: (problem, file) => say(words.portraits[problem] ? words.portraits[problem](file) : words.portraits.unread(file)),
+  notKept: (e) => say(words.notKept(e.message)),
+});
 const patterns = new Map(); // the pattern each row last worked on
 let focus = "playlist"; // whose keys the keyboard's are
 
@@ -107,7 +116,7 @@ const patternRow = new PatternRow($("pattern-row"), {
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
-  song: () => song, title: () => song.name || stem(), parts: (sources) => engine.parts(sources), edit, end, media, words, seek,
+  song: () => song, title: () => song.name || stem(), parts: (...of) => engine.parts(...of), character: (which) => portraits.get(which), ready: () => portraits.ready(), edit, end, media, words, seek,
   toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard,
   pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
 });
@@ -201,6 +210,7 @@ function refresh(isNew = false) {
     // It plays what it has.
     r.partly = r.type === "utau" || [...r.sounds, ...r.clips].some((s) => media.has(s.key));
   }
+  portraits.want(song);
   playlist.setSong(song, isNew);
   // The chosen row was undone or deleted: another is, for the panels to show.
   if (!isNew && row && !song.rows.some((r) => r.id === row)) {
@@ -438,7 +448,7 @@ async function exportWav() {
 }
 
 function videoJob() {
-  return sceneJob(song, (sources) => engine.parts(sources), (key) => media.get(key)?.picture);
+  return sceneJob(song, (...of) => engine.parts(...of), (key) => media.get(key)?.picture, (which) => portraits.get(which));
 }
 
 // The song as its visual rows show it, an MP4. Pressed again, it is given up.
@@ -453,6 +463,7 @@ async function exportVideo() {
   preview.say(w.sound, true);
   let failed = null, blob = null;
   try {
+    await portraits.ready();
     blob = await render(videoJob(), (part) => preview.say(w.writing(Math.floor(part * 100)), true));
   } catch (e) {
     failed = e;
@@ -490,7 +501,7 @@ function showGuide() {
 function showProblems() {
   // The guide asks for a voicebank.
   const asked = new Set(song.rows.filter(isLacking).map((r) => r.sounds[0]?.key));
-  const names = [...new Set([...wanted(song)].filter(([key, w]) => !media.whole(key) && !asked.has(key)).map(([, w]) => w.name))];
+  const names = [...new Set([...wanted(song)].filter(([key, w]) => !media.whole(key) && !asked.has(key)).map(([, w]) => w.name).concat(portraits.missing(song).map(({ character }) => character.file || character.name)))];
   $("missing").hidden = !names.length;
   $("missing-text").textContent = words.missing(names.length > 4 ? `${names.slice(0, 3).join(", ")} … (${names.length})` : names.join(", "));
   const silent = [...new Set(song.rows.flatMap((r) => r.problems.filter((p) => p !== "files").map((p) => `${r.name}: ${words.problems[p]}`)))];
@@ -523,8 +534,21 @@ function holdSfz(key, sfz) {
 }
 const readingSfz = (done, all) => done % 10 === 0 && say(done < all ? words.readingSfz(done, all) : null, true);
 
+// The characters the song misses, among `files`: how many, and the files left.
+async function givePortraits(files) {
+  const { left, found, ops, several } = await portraits.give(song, files);
+  if (several) say(words.portraits.several(several));
+  if (ops.length) edit(ops);
+  else if (found) refresh();
+  if (found) say(words.portraits.kept, "brief");
+  return { left, found, several };
+}
+
 // Files looked through for the ones the song misses; how many were found.
 async function give(files) {
+  const characters = await givePortraits(files);
+  files = characters.left;
+  if (!files.length || characters.several) return characters.found || Boolean(characters.several);
   const found = [...media.match(song, files)], banks = await media.matchBanks(song, files);
   for (const [key, bank] of banks)
     try {
@@ -540,7 +564,7 @@ async function give(files) {
   heardAnew();
   const failed = results.findIndex((r) => r.status === "rejected");
   say(failed >= 0 ? words.cannotRead(nameOf(found[failed][0]), results[failed].reason.message) : unread && words.cannotRead("SFZ", unread.message));
-  return found.length + banks.length + sfzs.length;
+  return characters.found + found.length + banks.length + sfzs.length;
 }
 
 // A row's voicebank, from a folder or a zip.
@@ -845,6 +869,13 @@ let waiting = null; // a voicebank that came before there was a song: its files
 // picture. `where`: the row and the beat they were dropped at. `anew`: a .ust
 // is a song of its own.
 async function take(files, { where = null, anew = false } = {}) {
+  let brought = 0;
+  // Before zips are opened: a character's is kept whole.
+  if (song && !files.some((f) => /\.carve$/i.test(f.path))) {
+    const { left, found, several } = await givePortraits(files);
+    if (several || (found && !left.length)) return;
+    [files, brought] = [left, found];
+  }
   const found = [];
   for (const file of files) {
     if (/\.carve$/i.test(file.path)) return openFile(file.blob, files.filter((f) => f !== file));
@@ -900,7 +931,7 @@ async function take(files, { where = null, anew = false } = {}) {
   }
   // The backing goes where a .ust left room for it.
   if (sounds.length) await place(sounds.map((f) => f.blob), r ?? (begun ? song.rows.find((other) => other.type === "audio" && !other.clips.length) : null), where?.row ? where.beat : begun ? 0 : (where?.beat ?? 0));
-  else if (!picture) return say(files.some((f) => /\.zip$/i.test(f.path)) ? words.cannotOpen(nameOf(files[0].path), words.noSongInZip) : words.noneMatched);
+  else if (!picture) return brought ? undefined : say(files.some((f) => /\.zip$/i.test(f.path)) ? words.cannotOpen(nameOf(files[0].path), words.noSongInZip) : words.noneMatched);
   return behind();
 }
 
@@ -1485,6 +1516,7 @@ function fileMenu() {
     { text: w.open, act: () => $("file").click() },
     { text: w.samples, items: SAMPLES.map(([file, name]) => ({ text: `${name}  -  ${w.about[name]}`, act: () => openSample(file) })) },
     { text: w.close, act: closeSong, disabled },
+    ...(portraits.isEmpty ? [] : [{ text: w.forgetPortraits, act: forgetPortraits }]),
     null,
     { text: w.save, key: keyName("S"), act: save, disabled },
     { text: w.saveAs, key: keyName("S", true), act: saveAs, disabled },
@@ -1529,6 +1561,13 @@ async function closeSong() {
     return say(e.message);
   }
   location.reload();
+}
+
+// The characters kept in this browser, let go of.
+async function forgetPortraits() {
+  if (!confirm(words.portraits.forgets)) return;
+  await portraits.forget().catch((e) => say(e.message));
+  if (song) refresh();
 }
 
 // For a sound that is stuck, whatever it is: the instruments and effects are
@@ -1631,6 +1670,8 @@ document.addEventListener("visibilitychange", () => {
 
 // The song there was when the page was last open.
 try {
+  await portraits.load().catch((e) => console.warn("no characters kept", e));
+  if (song) refresh();
   const last = await kept();
   if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, renamed: last.renamed, held: await keptFiles(), banks: await keptBanks(), sfzs: await keptSfzs() });
 } catch (e) {
