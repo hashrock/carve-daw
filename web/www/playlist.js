@@ -564,6 +564,15 @@ export class Playlist {
     return { move: at, up: () => this.host.end(), cancel: () => this.host.cancel() };
   }
 
+  // Scrolls no further than a row needs to be seen.
+  reveal(id) {
+    const i = this.song?.rows.findIndex((r) => r.id === id) ?? -1;
+    if (i < 0) return;
+    const over = this.#top(i) + ROW - this.scroller.clientHeight, under = RULER - this.#top(i);
+    if (over > 0) this.scroller.scrollTop += over;
+    else if (under > 0) this.scroller.scrollTop -= under;
+  }
+
   // Whether a clip of its row could be as long as that where it is.
   isFree(row, clip, length) { return !row.clips.some((c) => c.id !== clip.id && c.start < clip.start + length - 1e-6 && c.start + c.length > clip.start + 1e-6); }
 
@@ -658,7 +667,7 @@ export class Playlist {
   // A row by its name to another place, where the line shows. A finger carries
   // the chosen one; on the others it scrolls.
   #carry(row, e) {
-    const tap = () => this.host.choose(row.id);
+    const tap = () => this.host.openStrip({ generator: row.id });
     if (e.right || (e.touch && this.row !== row.id)) return { scrolls: e.touch, tap };
     const rows = this.song.rows, from = rows.findIndex((r) => r.id === row.id);
     const drop = () => {

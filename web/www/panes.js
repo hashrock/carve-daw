@@ -17,19 +17,20 @@ export function keepLayout(set) {
 const LEAST = 90, UPPER = 100; // of either pane, in pixels
 
 // The divider between the playlist and the pane under it. `pane`: isOpen(),
-// open(), close(). Dragged to the bottom it puts the pane away, and back up
+// open(), close(). `knobs` is under that pane and has its room from it. Dragged to the bottom it puts the pane away, and back up
 // from there it brings it back; a double click is the height it first had.
-export function divider(el, tabs, pane) {
+export function divider(el, knobs, pane) {
   const root = document.documentElement.style;
   const set = (height) => (height ? root.setProperty("--lower", `${height}px`) : root.removeProperty("--lower"));
   const upper = document.getElementById("upper");
   const most = () => upper.offsetHeight + lower() - UPPER;
-  const lower = () => (pane.isOpen() ? innerHeight - tabs.getBoundingClientRect().bottom : 0);
+  const lower = () => innerHeight - el.getBoundingClientRect().bottom;
   set(layout.lower);
   const to = (height) => {
-    if (height < LEAST / 2) return pane.isOpen() && pane.close();
+    const least = LEAST + knobs.offsetHeight;
+    if (height < least - LEAST / 2) return pane.isOpen() && pane.close();
     if (!pane.isOpen()) pane.open();
-    layout.lower = Math.round(Math.max(LEAST, Math.min(most(), height)));
+    layout.lower = Math.round(Math.max(least, Math.min(most(), height)));
     set(layout.lower);
   };
   el.addEventListener("pointerdown", (e) => {

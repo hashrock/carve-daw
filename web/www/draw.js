@@ -34,7 +34,12 @@ export class Surface {
     this.paint = paint;
     this.waiting = false;
     scroller.addEventListener("scroll", () => this.draw());
-    new ResizeObserver(() => this.layout()).observe(scroller);
+    // The browser shows the page right after this: drawn a frame later, it
+    // would flicker all through a drag of the divider or the window's edge.
+    new ResizeObserver(() => {
+      this.layout();
+      this.render();
+    }).observe(scroller);
   }
 
   layout() {
@@ -44,9 +49,6 @@ export class Surface {
     this.space.style.width = `${width}px`;
     this.space.style.height = `${height}px`;
     const { clientWidth: w, clientHeight: h } = this.scroller;
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.draw();
@@ -56,14 +58,22 @@ export class Surface {
     if (this.waiting) return;
     this.waiting = true;
     requestAnimationFrame(() => {
-      this.waiting = false;
-      const dpr = window.devicePixelRatio || 1;
-      const w = this.scroller.clientWidth, h = this.scroller.clientHeight;
-      this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.g.fillStyle = C.bg;
-      this.g.fillRect(0, 0, w, h);
-      this.paint(this.g, w, h);
+      if (this.waiting) this.render();
     });
+  }
+
+  render() {
+    this.waiting = false;
+    const dpr = window.devicePixelRatio || 1;
+    const w = this.scroller.clientWidth, h = this.scroller.clientHeight;
+    // Another size clears it, so only where it is drawn again at once.
+    const width = Math.round(w * dpr), height = Math.round(h * dpr);
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+    this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.g.fillStyle = C.bg;
+    this.g.fillRect(0, 0, w, h);
+    this.paint(this.g, w, h);
   }
 
   // Where the mouse is over it, or null.

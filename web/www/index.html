@@ -26,6 +26,7 @@
   <button id="mastering" aria-pressed="true" hidden>MASTERING</button>
   <button id="export" disabled data-icon="exportFile">WAV</button>
   <button id="film" disabled></button>
+  <button id="edit" aria-pressed="false" disabled data-icon="pianoRoll"></button>
   <button id="mixer" aria-pressed="false" disabled data-icon="mixer"></button>
   <span id="name"></span>
   <output id="singing"></output>
@@ -70,15 +71,8 @@
   <button id="change-remove" data-icon="trash"></button>
 </div>
 <div id="divider" role="separator" aria-orientation="horizontal" tabindex="0" hidden></div>
-<nav id="tabs">
-  <div role="tablist">
-    <button id="edit" role="tab" aria-selected="false" aria-controls="editor" disabled data-icon="pianoRoll">Piano Roll</button>
-    <button id="generator" role="tab" aria-selected="false" aria-controls="generator-panel" disabled data-icon="instrument">Generator</button>
-  </div>
-</nav>
-<section id="generator-panel" class="lower" role="tabpanel" aria-labelledby="generator" hidden></section>
 <section id="mixer-panel" class="lower" hidden></section>
-<section id="editor" class="lower" role="tabpanel" aria-labelledby="edit" hidden>
+<section id="editor" class="lower" hidden>
   <div class="bar">
     <strong id="row-name"></strong>
     <button id="pen" hidden data-icon="pitchCurve"></button>
@@ -100,6 +94,10 @@
     <input id="lyric" autocomplete="off" hidden>
   </div>
 </section>
+<div id="knobs">
+  <section id="generator-panel" hidden></section>
+  <button id="knobs-close" data-icon="close"></button>
+</div>
 <dialog id="film-dialog"></dialog>
 <dialog id="about">
   <h2 id="about-title"></h2>

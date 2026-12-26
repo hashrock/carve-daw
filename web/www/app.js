@@ -52,7 +52,11 @@ const host = {
   looping: () => looping,
   mastering: () => mastering,
   master: () => actions.mastering(),
-  choose: (id, pattern) => choose(id, pattern),
+  // A place in the playlist: a row's knobs are for its name.
+  choose: (id, pattern) => {
+    choose(id, pattern);
+    showKnobs(false);
+  },
   patternOf: (r) => (r.patterns[patterns.get(r.id)] ? patterns.get(r.id) : r.patternOrder[0]),
   openPattern: (r) => {
     choose(r.id);
@@ -64,20 +68,26 @@ const host = {
   sound, lyric: askLyric,
   sungLine: (...of) => engine.sungLine(...of),
   tool: showPen,
-  song: () => song, selected: () => showDetails(), patterns: patternMenu,
+  song: () => song, selected: () => {
+    if (playlist.selected.size) showKnobs(false);
+    showDetails();
+  },
+  patterns: patternMenu,
   media, pick, use, pickBank, pickSfz, useSfz,
   pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
   rate: () => audio?.context.sampleRate ?? 48000,
-  // A strip's knobs; a bus has no row to choose.
+  // A strip's knobs; a bus has no row to choose. They are shown in place of
+  // the chosen clips' details.
   openStrip: (of, atEnd) => {
     if (of.generator) choose(of.generator);
     strip = of;
-    showPanel("generator");
+    playlist.selected = new Set();
+    showKnobs(true);
     if (atEnd) $("generator-panel").scrollLeft = $("generator-panel").scrollWidth;
   },
 };
-let strip = null; // whose knobs the Generator panel shows
-const panels = { edit: $("editor"), generator: $("generator-panel"), mixer: $("mixer-panel") };
+let strip = null; // whose knobs are shown, when they are
+const panels = { edit: $("editor"), mixer: $("mixer-panel") };
 const playlist = new Playlist($("playlist"), host);
 const roll = new PianoRoll($("roll"), { ...host, seek: seekInPattern, rows: (tall) => keepLayout({ tall }) }, layout.tall);
 const details = new ClipDetails($("details"), { edit, song: () => song, media, playlist, setPatternLength, relocate });
@@ -141,7 +151,8 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
   choose(song.rows.find((r) => r.patternOrder.length)?.id ?? null);
   $("divider").hidden = $("add-track").hidden = false;
   // A phone's height is the playlist's until something is opened.
-  if (!opened && innerHeight >= 600 && innerWidth > 700) showPanel(tab);
+  if (!opened && innerHeight >= 600 && innerWidth > 700) showPanel("edit");
+  showKnobs(false);
   focus = "playlist";
   show({ beat: 0, playing: false, peaks: [] });
   for (const id of ["play", "start", "loop", "save", "export", "film", "copy", "paste", "bpm", ...Object.keys(panels)]) $(id).disabled = false;
@@ -173,13 +184,17 @@ function refresh(isNew = false) {
     strip = row && { generator: row };
     playlist.setRow(row);
     mixer.setRow(row);
+    showKnobs(false);
   }
   showPosition();
   showChange();
   showProblems();
   showRow();
   // A bus undone out of the song leaves its row's.
-  if (strip && strip !== "master" && !strip.generator && !song[strip.group ? "groups" : "returns"].some((b) => b.id === (strip.group ?? strip.return))) strip = null;
+  if (strip && strip !== "master" && !strip.generator && !song[strip.group ? "groups" : "returns"].some((b) => b.id === (strip.group ?? strip.return))) {
+    strip = null;
+    showKnobs(false);
+  }
   generator.show(strip ?? (row && { generator: row }));
   mixer.refresh();
   showDetails();
@@ -859,8 +874,7 @@ function addTrack(kind) {
   while (taken.has(`${name} ${n}`)) n++;
   const id = newId();
   edit(newTrack(id, `${name} ${n}`, kind));
-  choose(id);
-  if (playsFiles(kind) || kind === "utau" || kind === "sfz") showPanel("generator");
+  host.openStrip({ generator: id });
   $("playlist").scrollTop = $("playlist").scrollHeight;
 }
 
@@ -906,24 +920,46 @@ function showPen() {
   $("unpen").setAttribute("aria-pressed", roll.pen === "reset");
 }
 
-// One at a time under the playlist, or none: a tab's, or the mixer.
-let opened = null, tab = "edit"; // what is open; the tab last open
+// One at a time under the playlist, or none.
+let opened = null, before = null; // what is open; what the mixer took the place of
 function showPanel(name) {
+  if (name === "mixer" && opened !== "mixer") before = opened;
   opened = name;
-  if (name && name !== "mixer") tab = name;
   for (const [id, panel] of Object.entries(panels)) {
     panel.hidden = id !== name;
-    $(id).setAttribute(id === "mixer" ? "aria-pressed" : "aria-selected", id === name);
+    $(id).setAttribute("aria-pressed", id === name);
   }
   focus = name === "edit" ? "roll" : "playlist";
   if (name === "edit") {
     roll.id = null; // finds its notes again at its new size
     showRow();
     showPosition();
-  } else if (name === "generator") generator.show(strip);
-  else mixer.refresh();
+  } else if (name) mixer.refresh();
 }
-divider($("divider"), $("tabs"), { isOpen: () => opened !== null, open: () => showPanel(tab), close: () => showPanel(null) });
+divider($("divider"), $("knobs"), { isOpen: () => opened !== null, open: () => showPanel("edit"), close: () => showPanel(null) });
+
+// The knobs of a row chosen by its name, or of a strip of the mixer: up from
+// the bottom of the page, and down again when something else is chosen. What
+// is open above gives them the room, so the playlist stays where it is.
+const SLIDE_MS = 180;
+let sliding = 0;
+function showKnobs(on) {
+  const body = document.body.classList;
+  if (on) {
+    $("generator-panel").hidden = false;
+    generator.show(strip);
+  }
+  if (body.contains("knobs") === on) return;
+  clearTimeout(sliding);
+  body.add("sliding");
+  $("knobs").getBoundingClientRect(); // from where it is
+  body.toggle("knobs", on);
+  sliding = setTimeout(() => {
+    body.remove("sliding");
+    if (on) playlist.reveal(row);
+    else $("generator-panel").hidden = true;
+  }, SLIDE_MS + 20);
+}
 
 // The chosen clips' settings, beside the playlist while any is chosen. They
 // come a moment after the click: under a double click's second one, they would
@@ -1474,11 +1510,9 @@ const actions = {
     focus = null;
     film.open();
   },
-  // The open tab pressed again puts the pane away; the mixer's button goes
-  // back to the tab there was.
   edit: () => showPanel(opened === "edit" ? null : "edit"),
-  generator: () => showPanel(opened === "generator" ? null : "generator"),
-  mixer: () => showPanel(opened === "mixer" ? tab : "mixer"),
+  mixer: () => showPanel(opened === "mixer" ? before : "mixer"),
+  "knobs-close": () => showKnobs(false),
   "rows-shorter": () => roll.setRows(roll.tall / 1.25),
   "rows-taller": () => roll.setRows(roll.tall * 1.25),
   "new-pattern": () => addPattern(null),
@@ -1506,6 +1540,7 @@ for (const id of ["generator-panel", "mixer-panel"]) $(id).addEventListener("poi
 
 document.addEventListener("keydown", (e) => {
   if (!song || e.target.closest("input, select, textarea, dialog[open]")) return;
+  if (e.key === "Escape" && focus !== "roll" && document.body.classList.contains("knobs")) return showKnobs(false);
   const command = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
   if (command && key === "z") (e.shiftKey ? redo : undo)();
   else if (command && key === "y") redo();
