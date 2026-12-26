@@ -221,6 +221,27 @@ TEST_CASE ("A menu at the bottom comes up from under the edge, and goes down aga
     window.setBounds (0, 0, 360, 600);
     window.setVisible (true);
     window.addToDesktop (0);
+
+    // The finger that opened the menu stays down. A menu asks twenty times a
+    // second where the pointer is, and closes if it is elsewhere and the app
+    // not in front, as a test is not; and for a mouse, all there is on a
+    // desktop, JUCE answers with where the machine's own is, whatever was sent
+    // to the window. It does not ask about a finger that has yet to lift.
+    struct Finger
+    {
+        explicit Finger (juce::Component& c) : pressed (c)  { send (juce::ModifierKeys::leftButtonModifier); }
+        ~Finger()                                           { send (0); }
+
+        void send (int buttons)
+        {
+            pressed.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, { 100.0f, 100.0f },
+                                                 buttons, 0.0f, 0.0f, juce::Time::currentTimeMillis());
+        }
+
+        juce::Component& pressed;
+    };
+
+    const Finger finger (window);
     auto& animator = juce::Desktop::getInstance().getAnimator();
     juce::Component::SafePointer<juce::Component> menu;
     int startedAt = 0;
@@ -243,11 +264,6 @@ TEST_CASE ("A menu at the bottom comes up from under the edge, and goes down aga
         seen.menu = menu;
         window.addComponentListener (&seen);
         animator.cancelAnimation (menu, true);
-
-        // A menu nobody points at closes in an app that is not in front, as a
-        // test is not.
-        window.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, menu->getBounds().getCentre().toFloat(),
-                                            juce::ModifierKeys(), 0.0f, 0.0f, juce::Time::currentTimeMillis());
         carve::test::deliverMessages();
         REQUIRE (menu != nullptr);
     };

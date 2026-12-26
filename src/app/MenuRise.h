@@ -58,8 +58,10 @@ namespace menurise
     }
 
     // A picture of a menu, which JUCE deletes as it is chosen from, going
-    // down in its place.
-    struct Falling final : juce::Component
+    // down in its place. Deletes itself once it is there, and not after so
+    // long: on a busy machine that was with the menu still in sight.
+    struct Falling final : juce::Component,
+                           private juce::ChangeListener
     {
         explicit Falling (juce::Component& menu)
         {
@@ -83,7 +85,25 @@ namespace menurise
             }
         }
 
+        ~Falling() override  { animator().removeChangeListener (this); }
+
+        void goDown (int depth)
+        {
+            animator().animateComponent (this, getBounds().translated (0, depth), 1.0f, fallMs, false, 1.0, 1.0);
+            animator().addChangeListener (this);
+        }
+
         void paint (juce::Graphics& g) override  { g.drawImage (picture, getLocalBounds().toFloat()); }
+
+    private:
+        static juce::ComponentAnimator& animator()  { return juce::Desktop::getInstance().getAnimator(); }
+
+        // Some animation, this or another, began or ended.
+        void changeListenerCallback (juce::ChangeBroadcaster*) override
+        {
+            if (! animator().isAnimating (this))
+                delete this;
+        }
 
         juce::Image picture;
     };
@@ -96,11 +116,7 @@ namespace menurise
             return;
 
         // From wherever it is: it may not have been all the way up.
-        juce::Component::SafePointer<juce::Component> falling (new Falling (menu));
-        juce::Desktop::getInstance().getAnimator().animateComponent (falling, falling->getBounds().translated (0, depth), 1.0f, fallMs,
-                                                                     false, 1.0, 1.0);
-        // No earlier than the animator, which may be a frame late.
-        juce::Timer::callAfterDelay (fallMs + 60, [falling]() mutable { falling.deleteAndZero(); });
+        (new Falling (menu))->goDown (depth);
     }
 
     // Sees a menu go: hidden, when nothing was chosen, or chosen from.

@@ -10,7 +10,9 @@ namespace carve::test
 // dispatch (Component::internalMouseDown and the rest, the Desktop's global
 // listeners, what happens when a press deletes the component under it),
 // which calling mouseDown by hand goes round. handleMouseEvent on it is the
-// system's touch.
+// system's touch. Sent as a mouse's, though, since a desktop has no touch: JUCE
+// code that asks a mouse where it is, rather than waiting to be told, gets the
+// place of the machine's own (a menu's timer does: TouchMenuTests.cpp).
 class WindowlessPeer : public juce::ComponentPeer
 {
 public:
