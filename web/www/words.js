@@ -92,6 +92,21 @@ const JA = {
   nothingToCopy: "ノートかクリップを選ぶとコピーできます",
   noSong: "曲のファイルではありません",
   ustLeftOut: (what) => (what.length ? `UST のうち、読まなかったもの: ${what.map((k) => ({ flags: "Flags", modulation: "Modulation", mode1Pitch: "Mode1 のピッチ", startPoint: "長い STP", envelope: "Attack と Decay" })[k]).join("、")}` : null),
+  loading: "読み込んでいます…",
+  cannotStart: (why) => `このブラウザーでは始められませんでした。読み込み直すか、新しい Chrome で試してください (${why})`,
+  about: {
+    badge: "ベータ",
+    title: "Carve Web 版 (ベータ)",
+    more: "Web 版はベータです。はじめにお読みください",
+    facts: [
+      "まだ試作の段階です。うまく動かないところがあり、予告なく変わることもあります。",
+      "選んだファイルは、このブラウザーの中だけで使います。外には送りません。",
+      "編集中の曲はこのブラウザーに残りますが、ブラウザーの都合で消えることがあります。大事な曲は「保存」でファイルに残してください。",
+      "動作を確かめたのは Mac の Chrome だけです。Safari、Firefox、Windows、スマートフォンの実機ではまだ試していません。",
+    ],
+    links: [["アプリ版 (Mac・Windows・Linux・iPad)", "https://hashrock.github.io/carve-daw/ja/"], ["不具合を知らせる", "https://github.com/hashrock/carve-daw/issues"], ["ソースとライセンス", "https://github.com/hashrock/carve-daw/blob/main/LICENSING.md"], ["使っているもの", "https://github.com/hashrock/carve-daw/blob/main/NOTICE.md"], ["英語の辞書のライセンス", "en-dict.LICENSE.txt"]],
+    close: "閉じる",
+  },
   welcome: {
     title: "UST と伴奏から、歌の動画を作る",
     steps: ["UST と伴奏を入れる", "歌い手 (UTAU の音源) を選ぶ", "動画にする"],
@@ -235,6 +250,21 @@ const EN = {
   noNotes: "there are no notes in it",
   noSong: "it is not a song",
   ustLeftOut: (what) => (what.length ? `Not read from the UST: ${what.map((k) => ({ flags: "Flags", modulation: "Modulation", mode1Pitch: "Mode1 pitch", startPoint: "long STP", envelope: "attack and decay" })[k]).join(", ")}` : null),
+  loading: "Loading…",
+  cannotStart: (why) => `Carve could not start in this browser. Reload the page, or try a current Chrome (${why})`,
+  about: {
+    badge: "Beta",
+    title: "Carve on the web (beta)",
+    more: "The web version is a beta. Read this first",
+    facts: [
+      "It is still an early version. Some things may not work, and it can change without notice.",
+      "The files you pick are used in this browser only. They are not sent anywhere.",
+      "The song you are editing is kept in this browser, but a browser can throw it away. Save the songs you care about to a file.",
+      "It has been tested in Chrome on a Mac only, and not yet in Safari or Firefox, on Windows, or on a phone.",
+    ],
+    links: [["The app (Mac, Windows, Linux, iPad)", "https://hashrock.github.io/carve-daw/"], ["Report a problem", "https://github.com/hashrock/carve-daw/issues"], ["Source and licence", "https://github.com/hashrock/carve-daw/blob/main/LICENSING.md"], ["What it is made with", "https://github.com/hashrock/carve-daw/blob/main/NOTICE.md"], ["The English dictionary's licence", "en-dict.LICENSE.txt"]],
+    close: "Close",
+  },
   welcome: {
     title: "Make a song video from a UST and its backing",
     steps: ["Add a UST and its backing", "Choose the singer (a UTAU voicebank)", "Make the video"],

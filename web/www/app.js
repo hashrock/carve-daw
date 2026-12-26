@@ -24,8 +24,11 @@ const $ = (id) => document.getElementById(id);
 const decode = (bytes) => new TextDecoder().decode(bytes);
 const encode = (text) => new TextEncoder().encode(text);
 
-const wasm = WebAssembly.compileStreaming(fetch("carve_web_app.wasm"));
+// Caught here, so a browser that cannot is told so and not left with a page
+// that does nothing (an old one has no compileStreaming to call at all).
+const wasm = (async () => WebAssembly.compileStreaming(await fetch("carve_web_app.wasm")))();
 let engine = null; // holds the document
+let notStarted = null; // why there will be none: said in place of all that fails for it
 
 let song = null; // what to draw (web/src/view.rs)
 let fileName = "";
@@ -84,6 +87,7 @@ const film = new Film($("film-dialog"), {
 let saying = 0;
 function say(message, note = false) {
   clearTimeout(saying);
+  if (notStarted) [message, note] = [notStarted, false];
   if (note === "brief") saying = setTimeout(() => say(null), 4000);
   $("message").classList.toggle("note", !!note);
   $("message").textContent = message ?? "";
@@ -1156,7 +1160,26 @@ $("samples").options[1].textContent = words.newSong;
 $("film").textContent = words.film.button;
 for (const id of ["title", "hint", "other"]) $(`welcome-${id}`).textContent = words.welcome[id];
 $("welcome-steps").replaceChildren(...words.welcome.steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
-$("begin").textContent = words.welcome.begin;
+// Some 5 MB come first: a button that did nothing yet would look broken.
+$("begin").textContent = words.loading;
+$("begin").disabled = true;
+wasm.then(
+  () => {
+    $("begin").textContent = words.welcome.begin;
+    $("begin").disabled = false;
+  },
+  (e) => {
+    notStarted = words.cannotStart(e.message);
+    say(notStarted);
+  },
+);
+$("beta").textContent = words.about.badge;
+$("beta").title = $("about-title").textContent = words.about.title;
+$("welcome-beta").textContent = words.about.more;
+$("about-list").replaceChildren(...words.about.facts.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+$("about-links").replaceChildren(...words.about.links.map(([text, href]) => Object.assign(document.createElement("a"), { textContent: text, href, target: "_blank", rel: "noopener" })));
+$("about-close").textContent = words.about.close;
+for (const id of ["beta", "welcome-beta"]) $(id).addEventListener("click", () => $("about").showModal());
 // Any file: a phone greys out the kinds it has no name for.
 const begin = () => pick("", true, (files) => take(listOf(files)));
 $("begin").addEventListener("click", begin);

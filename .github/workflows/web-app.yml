@@ -1,15 +1,15 @@
 name: web-app
 
 # The web version of Carve (web/README.md): its tests, then the wasm its page
-# loads, checked headless in node. Nothing is published: only pages.yml does
-# that, and it takes nothing from web/.
+# loads, checked headless in node, and laid out as the site has it. Only
+# pages.yml publishes.
 
 on:
   push:
     branches: [main]
-    paths: ["web/**", "carve-core/**", "assets/songs/**", ".github/workflows/web-app.yml"]
+    paths: ["web/**", "carve-core/**", "assets/songs/**", "assets/voice/**", "scripts/web-app.sh", "scripts/stage-web-app.py", ".github/workflows/web-app.yml"]
   pull_request:
-    paths: ["web/**", "carve-core/**", "assets/songs/**", ".github/workflows/web-app.yml"]
+    paths: ["web/**", "carve-core/**", "assets/songs/**", "assets/voice/**", "scripts/web-app.sh", "scripts/stage-web-app.py", ".github/workflows/web-app.yml"]
   workflow_dispatch:
 
 permissions:
@@ -41,3 +41,4 @@ jobs:
         run: |
           scripts/web-app.sh --once
           node web/check.mjs
+          python3 scripts/stage-web-app.py "$RUNNER_TEMP/app"

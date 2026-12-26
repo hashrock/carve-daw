@@ -1,7 +1,9 @@
 """Serves www/ on this machine only, never cached, so a rebuilt wasm or an
 edited page is what the next fetch gets. The app's sample songs are at
-/songs/, from assets/songs, its English dictionary at /en-dict.txt, and what draws the plugins' editors at /play/,
-from carve-core/web/www: one copy of each in the repository."""
+/songs/, from assets/songs, its English dictionary at /en-dict.txt, the icon at
+/icon.png, and what draws the plugins' editors at /play/, from
+carve-core/web/www: one copy of each in the repository. The site has the same
+files at the same places (scripts/stage-web-app.py)."""
 
 import http.server
 import sys
@@ -19,8 +21,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return str(HERE.parent / "assets/songs" / Path(super().translate_path(path)).name)
         if path.startswith("/play/"):
             return str(HERE.parent / "carve-core/web/www" / Path(super().translate_path(path)).name)
-        if path == "/en-dict.txt":
-            return str(HERE.parent / "assets/voice/en-dict.txt")
+        if path in ("/en-dict.txt", "/en-dict.LICENSE.txt"):
+            return str(HERE.parent / "assets/voice" / path[1:])
+        if path == "/icon.png":
+            return str(HERE.parent / "website/img/favicon.png")
         return super().translate_path(path)
 
     def end_headers(self):

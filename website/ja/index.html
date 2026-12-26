@@ -241,6 +241,10 @@ nav a:hover,
   font-size: 0.875rem;
 }
 
+.hero-web {
+  margin-top: 8px;
+}
+
 .hero-guide a {
   color: var(--ink-2);
   text-decoration: underline;
@@ -1179,6 +1183,8 @@ footer a:hover {
       </a>
     </div>
     <p class="hero-guide"><a class="manual-link" href="../manual.html" data-i18n="heroGuide">はじめての方はクイックスタートへ →</a></p>
+    <!-- Absolute: app/ is built at deploy time (pages.yml), not kept here. -->
+    <p class="hero-guide hero-web"><a href="https://hashrock.github.io/carve-daw/app/" data-i18n="heroWeb">ブラウザで試す（Web 版・ベータ）→</a></p>
   </section>
 
   <div class="hero-stage" id="try">
@@ -1384,6 +1390,7 @@ footer a:hover {
       <div class="footer-links">
         <span>Built with JUCE</span>
         <a class="manual-link" href="../manual.html" data-i18n="linkManual">クイックスタート</a>
+        <a href="https://hashrock.github.io/carve-daw/app/" data-i18n="linkWeb">Web 版（ベータ）</a>
         <a id="link-support" href="../support.html" data-i18n="linkSupport">サポート</a>
         <a id="link-privacy" href="../privacy.html" data-i18n="linkPrivacy">プライバシー</a>
         <a href="https://github.com/hashrock/carve-daw/blob/main/LICENSING.md" data-i18n="linkLicensing">ライセンス</a>

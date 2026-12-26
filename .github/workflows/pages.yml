@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     # carve-core/**: the playground and help under /docs/ (carve-core/web).
-    paths: [website/**, carve-core/**, scripts/update-feed.py, scripts/build-website.py, .github/workflows/pages.yml]
+    # web/** and assets: the web version of Carve under /app/.
+    paths: [website/**, carve-core/**, web/**, assets/songs/**, assets/voice/**, scripts/update-feed.py, scripts/build-website.py, scripts/web-app.sh, scripts/stage-web-app.py, .github/workflows/pages.yml]
   # A release published changes the update feed (website/update.json), which
   # is written here from it rather than kept in the tree.
   release:
@@ -68,7 +69,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: carve-core/web -> ../target
+          workspaces: |
+            carve-core/web -> ../target
+            web -> ../carve-core/target
       - name: Build the playground and help
         working-directory: carve-core/web
         env:
@@ -86,6 +89,13 @@ jobs:
           cp carve-core/target/wasm32-unknown-unknown/release/carve_web.wasm website/docs/
           rm -f website/docs/build-id.txt website/docs/.gitignore
           touch website/.nojekyll
+      # The web version of Carve (web/README.md), a beta. Checked here too:
+      # web-app.yml runs beside this one and could not stop the deploy.
+      - name: Build the web version and put it under app/
+        run: |
+          scripts/web-app.sh --once
+          node web/check.mjs
+          python3 scripts/stage-web-app.py website/app
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website

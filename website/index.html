@@ -240,6 +240,10 @@ nav a:hover,
   font-size: 0.875rem;
 }
 
+.hero-web {
+  margin-top: 8px;
+}
+
 .hero-guide a {
   color: var(--ink-2);
   text-decoration: underline;
@@ -1178,6 +1182,8 @@ footer a:hover {
       </a>
     </div>
     <p class="hero-guide"><a class="manual-link" href="manual-en.html" data-i18n="heroGuide">New to Carve? Read the Quick Start →</a></p>
+    <!-- Absolute: app/ is built at deploy time (pages.yml), not kept here. -->
+    <p class="hero-guide hero-web"><a href="https://hashrock.github.io/carve-daw/app/" data-i18n="heroWeb">Try the web version in your browser (beta) →</a></p>
   </section>
 
   <div class="hero-stage" id="try">
@@ -1383,6 +1389,7 @@ footer a:hover {
       <div class="footer-links">
         <span>Built with JUCE</span>
         <a class="manual-link" href="manual-en.html" data-i18n="linkManual">Quick Start</a>
+        <a href="https://hashrock.github.io/carve-daw/app/" data-i18n="linkWeb">Web version (beta)</a>
         <a id="link-support" href="support.html#en" data-i18n="linkSupport">Support</a>
         <a id="link-privacy" href="privacy.html#en" data-i18n="linkPrivacy">Privacy</a>
         <a href="https://github.com/hashrock/carve-daw/blob/main/LICENSING.md" data-i18n="linkLicensing">Licensing</a>

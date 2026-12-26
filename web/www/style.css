@@ -20,6 +20,15 @@ button:hover, .button:hover, select:hover { border-color: #5a5a62; }
 button:focus-visible, select:focus-visible, .button:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 button:disabled { opacity: 0.4; cursor: default; }
 select { max-width: 130px; }
+#beta { height: 22px; padding: 0 8px; border-color: var(--accent); border-radius: 11px; background: none; color: var(--accent); font-size: 11px; }
+.link { height: auto; padding: 0; border: none; background: none; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; white-space: normal; }
+#about { width: min(520px, calc(100vw - 24px)); padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); line-height: 1.7; }
+#about::backdrop { background: rgba(0, 0, 0, 0.6); }
+#about h2 { margin: 0; font-size: 16px; }
+#about ul { margin: 10px 0; padding-left: 1.4em; }
+#about li { margin: 6px 0; }
+#about-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+#about a { color: var(--accent); }
 .play { width: 48px; background: var(--accent); border-color: var(--accent); color: #17171b; }
 output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim); min-width: 112px; }
 #position { min-width: 44px; }
@@ -188,5 +197,6 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
   header button { padding: 0 9px; }
   header .play { width: 40px; }
   #position { min-width: 34px; }
-  #name { flex: 1 1 60%; order: 9; }
+  #beta { order: 9; }
+  #name { flex: 1 1 30%; order: 10; }
 }

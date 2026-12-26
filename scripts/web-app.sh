@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The web version of Carve (web/README.md): builds its wasm and serves it on
-# this machine. Not published anywhere.
+# this machine. pages.yml publishes it (scripts/stage-web-app.py).
 #
 #   scripts/web-app.sh            build, serve on 127.0.0.1:8770, rebuild the wasm on change
 #   scripts/web-app.sh --port N   another port
