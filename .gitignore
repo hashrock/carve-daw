@@ -25,3 +25,10 @@ _apalache-out/
 
 # clangd's index
 .cache/
+
+# The Android build (android/)
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties

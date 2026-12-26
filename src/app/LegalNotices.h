@@ -4,6 +4,9 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#if JUCE_ANDROID
+ #include "AndroidApp.h"
+#endif
 #include "CarveLogo.h"
 #include "Fonts.h"
 #include "TextFit.h"
@@ -19,6 +22,11 @@ namespace carve::app
 
 inline juce::File shippedResource (const juce::String& name)
 {
+   #if JUCE_ANDROID
+    if (const auto unpacked = androidapp::shippedFiles().getChildFile (name); unpacked.existsAsFile())
+        return unpacked;
+   #endif
+
     const auto bundled = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
                              .getChildFile ("Contents/Resources")
                              .getChildFile (name);

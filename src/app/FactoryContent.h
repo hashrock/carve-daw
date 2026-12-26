@@ -6,6 +6,9 @@
 #include <juce_core/juce_core.h>
 
 #include "AppFiles.h"
+#if JUCE_ANDROID
+ #include "AndroidApp.h"
+#endif
 #include "SoundLibrary.h"
 
 namespace carve::app
@@ -17,6 +20,11 @@ namespace carve::app
 // is a matter of looking in the two places the build puts it.
 inline juce::File factoryContentFolder()
 {
+   #if JUCE_ANDROID
+    const auto unpacked = androidapp::shippedFiles().getChildFile ("Content");
+    return unpacked.isDirectory() ? unpacked : juce::File();
+   #endif
+
     // The bundle, which is where a released app has it.
     const auto inBundle = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
                               .getChildFile ("Contents/Resources/Content");
@@ -83,7 +91,8 @@ inline juce::File relocateIntoThisInstall (const juce::File& file)
     // container that changes with each update. What follows the folder is
     // the same everywhere.
     for (const auto& [marker, root] : { std::pair ("/Carve DAW/Sound Library/", SoundLibrary::defaultRoot()),
-                                        std::pair ("/Carve DAW/Voicebanks/", appfiles::unpackedVoicebanks()) })
+                                        std::pair ("/Carve DAW/Voicebanks/", appfiles::unpackedVoicebanks()),
+                                        std::pair ("/Carve DAW/Shipped/Content/", factoryContentFolder()) })
     {
         if (const auto at = path.lastIndexOf (marker); at >= 0)
         {

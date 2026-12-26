@@ -16,7 +16,10 @@ namespace carve::app::appfiles
 // into its own Documents folder, which Files shows as On My iPad (or iPhone) > Carve DAW,
 // and the user carries files on from there. On the desktop nothing here is
 // used; the save panels go wherever the user likes.
-#if JUCE_IOS
+// Android is the same with a folder of the app's own: what its picker hands
+// over is a content:// address and no file at all, and the shared Documents
+// is not one an app may count on.
+#if JUCE_IOS || JUCE_ANDROID
 inline constexpr bool writesIntoDocuments = true;
 #else
 inline constexpr bool writesIntoDocuments = false;
@@ -24,7 +27,13 @@ inline constexpr bool writesIntoDocuments = false;
 
 inline juce::File documents()
 {
+   #if JUCE_ANDROID
+    const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Documents");
+    folder.createDirectory();
+    return folder;
+   #else
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+   #endif
 }
 
 // Renders, stems, MIDI and the rest: kept apart from the songs.
@@ -48,7 +57,7 @@ inline juce::File flipbooks()
 // only write in a place of its own (the Mac App Store's).
 inline juce::File recordings()
 {
-   #if JUCE_IOS
+   #if JUCE_IOS || JUCE_ANDROID
     return documents().getChildFile ("Carve Recordings");
    #elif CARVE_APP_STORE
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Application Support/Carve DAW/Recordings");
@@ -103,6 +112,10 @@ inline bool canSaveInPlace (const juce::File& file)
 // What the Files app calls the device's own storage.
 inline juce::String onThisDevice()
 {
+   #if JUCE_ANDROID
+    return TRANS ("On This Device");
+   #endif
+
     return juce::SystemStats::getDeviceDescription().startsWith ("iPhone") ? TRANS ("On My iPhone") : TRANS ("On My iPad");
 }
 

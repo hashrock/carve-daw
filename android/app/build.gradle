@@ -1,0 +1,93 @@
+// The Android app: the Java half, the manifest and the packing. All the rest
+// is the repository's own CMakeLists.txt, run from here. See docs/android.md.
+plugins {
+    id 'com.android.application'
+}
+
+def repository = rootDir.parentFile
+
+// The one version, as scripts/package-linux.sh reads it.
+def carveVersion = (new File(repository, 'CMakeLists.txt').text =~ /(?m)^set\(CARVE_VERSION "([^"]+)"\)$/)[0][1]
+def numbers = (carveVersion =~ /^(\d+)\.(\d+)\.(\d+)/)[0]
+
+// JUCE's Java sources, which CMake puts here as it configures: which JUCE it
+// is, patches and all, is CMakeLists.txt's to say.
+def juceJava = layout.buildDirectory.dir('juce-java').get().asFile
+
+android {
+    namespace 'com.hashrock.carve'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'com.hashrock.carve'
+        minSdk 29      // a font for the letters another lacks is asked of the system from 29 on
+        targetSdk 36
+        versionName carveVersion
+        versionCode numbers[1].toInteger() * 10000 + numbers[2].toInteger() * 100 + numbers[3].toInteger()
+
+        ndk {
+            // Phones, and the emulator on an Apple silicon Mac.
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                targets 'carve'
+                // Release whichever APK it is for: the sound cannot keep up otherwise.
+                arguments '-DANDROID_STL=c++_static',
+                          '-DCMAKE_BUILD_TYPE=Release',
+                          // Ninja, which Gradle starts itself, would take every core.
+                          '-DCMAKE_JOB_POOLS=compile=8',
+                          '-DCMAKE_JOB_POOL_COMPILE=compile',
+                          "-DCARVE_ANDROID_JAVA_DIR=${juceJava}"
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Beside a released one, rather than over it.
+            applicationIdSuffix '.dev'
+            versionNameSuffix '-dev'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path new File(repository, 'CMakeLists.txt')
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDir juceJava
+            assets.srcDir layout.buildDirectory.dir('carve-assets')
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // Samples: read back once, on the first start.
+        noCompress 'wav'
+    }
+}
+
+// What the other platforms' builds copy beside the program.
+def carveAssets = tasks.register('carveAssets', Sync) {
+    from(new File(repository, 'content')) { into 'carve/Content' }
+    from(new File(repository, 'THIRD_PARTY_NOTICES.txt')) { into 'carve' }
+    into layout.buildDirectory.dir('carve-assets')
+}
+
+tasks.named('preBuild') { dependsOn carveAssets }
+
+tasks.withType(JavaCompile).configureEach {
+    dependsOn tasks.matching { it.name.startsWith('configureCMake') }
+}

@@ -1,0 +1,4 @@
+// The versions JUCE 8.0.17's Projucer writes for its own Android projects.
+plugins {
+    id 'com.android.application' version '8.13.2' apply false
+}

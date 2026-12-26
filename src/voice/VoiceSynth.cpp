@@ -102,7 +102,7 @@ namespace
     // analysis is deterministic -- only how soon an edit is heard. About 1.6
     // MB a second of recording, so the desktop's holds some 50 seconds of
     // stretches, a phone's half that.
-   #if JUCE_IOS
+   #if JUCE_IOS || JUCE_ANDROID
     constexpr size_t defaultAnalysisCacheBytes = (size_t) 40 << 20;
    #else
     constexpr size_t defaultAnalysisCacheBytes = (size_t) 80 << 20;

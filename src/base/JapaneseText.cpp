@@ -6,6 +6,8 @@
 
 #if JUCE_WINDOWS
  #include <windows.h>
+#elif JUCE_ANDROID
+ #include "AndroidBridge.h"
 #else
  #include <iconv.h>
 #endif
@@ -26,6 +28,9 @@ namespace
         std::vector<wchar_t> buffer ((size_t) wide);
         MultiByteToWideChar (932, 0, data, (int) size, buffer.data(), wide);
         return juce::String (buffer.data(), (size_t) wide);
+       #elif JUCE_ANDROID
+        // Its iconv has only the Unicode ones.
+        return android::callForText ("decodeShiftJis", data, size);
        #else
         // CP932 is Microsoft's Shift_JIS, which is what Windows UTAU wrote:
         // plain SHIFT_JIS lacks its extensions (the circled numbers, ～ and a

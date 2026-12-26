@@ -7,6 +7,8 @@
 
 #if JUCE_MAC || JUCE_IOS
  #include <CoreFoundation/CoreFoundation.h>
+#elif JUCE_ANDROID
+ #include "AndroidBridge.h"
 #endif
 
 namespace carve::zip
@@ -53,6 +55,9 @@ namespace
         const auto result = juce::String::fromCFString (cf);
         CFRelease (cf);
         return result;
+       #elif JUCE_ANDROID
+        const auto result = android::callForText ("composed", name.toRawUTF8(), name.getNumBytesAsUTF8());
+        return result.isNotEmpty() ? result : name;
        #else
         return name;
        #endif

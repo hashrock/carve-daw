@@ -3,6 +3,9 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "AppSetup.h"
+#if JUCE_ANDROID
+ #include "AndroidApp.h"
+#endif
 #include "AccentColour.h"
 #include "plugins/PluginHost.h"
 #include "model/AudioFormats.h"
@@ -56,6 +59,10 @@ public:
         }
        #else
         juce::ignoreUnused (commandLine);
+       #endif
+
+       #if JUCE_ANDROID
+        androidapp::unpackShippedFiles();
        #endif
 
         // Before anything reads a setting -- the language, next -- and taking
@@ -461,7 +468,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (createMainComponent (devicesToUse).release(), true);
 
-           #if JUCE_IOS
+           #if JUCE_IOS || JUCE_ANDROID
             // The window is the screen; there is nothing to drag or resize.
             setFullScreen (true);
            #else
@@ -471,7 +478,7 @@ private:
 
             setVisible (true);
 
-           #if JUCE_IOS
+           #if JUCE_IOS || JUCE_ANDROID
             // The status bar stays, as in most iPad apps: the time and the
             // battery are worth a strip at the top during a long session.
             // Its text light, on the dark strip the window leaves for it (see
@@ -510,7 +517,7 @@ private:
             return juce::Desktop::getInstance().getDefaultLookAndFeel().findColour (backgroundColourId);
         }
 
-       #if JUCE_IOS
+       #if JUCE_IOS || JUCE_ANDROID
         // The window is the whole screen, and the screen's edges are not all
         // the app's: the status bar, the home indicator, and corners that are
         // round. The content stays inside those, and what is left over is the

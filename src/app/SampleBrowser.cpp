@@ -668,11 +668,11 @@ std::vector<browserplaces::Place> SampleBrowser::appPlaces()
     // Library folder, which the Finder hides and the iPad has no way into.
     result.push_back ({ SoundLibrary::defaultRoot(), TRANS ("Sound Library"), true });
 
-   #if JUCE_IOS
+   #if JUCE_IOS || JUCE_ANDROID
     // What the Files app shows as the app's own folder: where a sample
     // copied from AirDrop or another app lands, and the only folder an
     // iPad user can put things in without a picker.
-    result.push_back ({ juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
+    result.push_back ({ appfiles::documents(),
                         appfiles::onThisDevice(), true });
    #endif
 

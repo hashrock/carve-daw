@@ -11,14 +11,14 @@ namespace carve::app
 {
 
 // What differs on a screen that is touched rather than pointed at. Today that
-// is the iPad build, which is a prototype: one full-screen window, no window
+// is the iOS and the Android build: one full-screen window, no window
 // manager, no menu bar, and no right mouse button.
 //
 // CARVE_FORCE_TOUCH_UI (cmake -DCARVE_FORCE_TOUCH_UI=ON) builds the desktop
 // app with the touch layout, for looking at it -- and clicking through it,
 // a long mouse press standing in for a held finger -- without a simulator.
 // Release builds never set it.
-#if JUCE_IOS || CARVE_FORCE_TOUCH_UI
+#if JUCE_IOS || JUCE_ANDROID || CARVE_FORCE_TOUCH_UI
 inline constexpr bool isTouchUi = true;
 #else
 inline constexpr bool isTouchUi = false;

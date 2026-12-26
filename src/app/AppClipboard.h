@@ -17,7 +17,8 @@ namespace carve::app::appclipboard
 // brought the prompt up in the middle of unrelated taps. Notes and clips are
 // only ever pasted back into this app, so nothing is lost by keeping them in
 // it.
-#if JUCE_IOS
+// Android, which says so on the screen each time a clipboard is read, likewise.
+#if JUCE_IOS || JUCE_ANDROID
 inline juce::String& inAppText()
 {
     static juce::String text;

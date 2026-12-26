@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The sound library and the update check. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The tap a long press answers with. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
+
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <uses-feature android:name="android.software.midi" android:required="false"/>
+
+    <application
+        android:name=".CarveApp"
+        android:label="@string/app_name"
+        android:icon="@mipmap/icon"
+        android:theme="@style/Carve"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup"
+        android:fullBackupContent="@xml/backup_before_12"
+        android:hardwareAccelerated="false">
+
+        <activity
+            android:name=".CarveActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="@integer/orientation"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|smallestScreenSize|screenLayout|uiMode|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <receiver android:name="com.rmsl.juce.Receiver" android:exported="false"/>
+
+        <!-- JUCE's ContentSharer hands files on through this one. -->
+        <provider
+            android:name="com.rmsl.juce.JuceSharingContentProvider"
+            android:authorities="${applicationId}.sharingcontentprovider"
+            android:grantUriPermissions="true"
+            android:exported="true"/>
+    </application>
+</manifest>

@@ -54,6 +54,24 @@ else()
     set(CARVE_IOS FALSE)
 endif()
 
+# The Android build (experimental): android/ is a Gradle project that runs
+# this file for the native half of the APK. JUCE's CMake says it does not
+# support Android; what it lacks is the Java half, which is there too. See
+# docs/android.md.
+if(CMAKE_SYSTEM_NAME STREQUAL "Android")
+    set(CARVE_ANDROID TRUE)
+else()
+    set(CARVE_ANDROID FALSE)
+endif()
+
+# Everything but the app -- the renderer, the tests, the playground, the lab
+# -- is for a machine with a command line.
+if(CARVE_IOS OR CARVE_ANDROID)
+    set(CARVE_DESKTOP FALSE)
+else()
+    set(CARVE_DESKTOP TRUE)
+endif()
+
 # The default build is the AGPL binary described in LICENSE. The App Store
 # binary is a different licence (JUCE 8 Starter):
 # its About text says so, and it hosts no third-party plugins at all: the App
@@ -79,15 +97,15 @@ endif()
 # its source when the file is saved. Local builds are Release too, so this is
 # not tied to CMAKE_BUILD_TYPE: on by default, off where artefacts for users
 # are made -- on CI (GitHub Actions sets CI), for the App Store and the iPad
-# (no source tree on the device), and scripts/release.sh turns it off. Off,
-# LIVE(x) is just (x).
-if(CARVE_IOS OR CARVE_APP_STORE OR DEFINED ENV{CI})
+# or Android (no source tree on the device), and scripts/release.sh turns it
+# off. Off, LIVE(x) is just (x).
+if(NOT CARVE_DESKTOP OR CARVE_APP_STORE OR DEFINED ENV{CI})
     set(_carve_live_default OFF)
 else()
     set(_carve_live_default ON)
 endif()
 option(CARVE_LIVE_TWEAKS "LIVE(x) constants re-read from the source while the app runs" ${_carve_live_default})
-if(CARVE_IOS OR CARVE_APP_STORE)
+if(NOT CARVE_DESKTOP OR CARVE_APP_STORE)
     set(CARVE_LIVE_TWEAKS OFF CACHE BOOL "" FORCE)
 endif()
 unset(_carve_live_default)
@@ -97,7 +115,8 @@ if(CARVE_LIVE_TWEAKS)
     add_compile_definitions(CARVE_LIVE_TWEAKS=1)
 endif()
 
-if(CARVE_APP_STORE)
+# No plugin formats exist for Android; the licence there is the default one.
+if(CARVE_APP_STORE OR CARVE_ANDROID)
     set(CARVE_PLUGIN_HOSTING 0)
 else()
     set(CARVE_PLUGIN_HOSTING 1)
@@ -170,7 +189,7 @@ set(CARVE_JUCE_PATCHES
 #
 # -DFETCHCONTENT_SOURCE_DIR_JUCE=<dir> still overrides all of this, and
 # -DCARVE_DEPS_DIR=<dir> moves the shared directory.
-if(APPLE)
+if(CMAKE_HOST_APPLE)
     set(_carve_deps_default "$ENV{HOME}/Library/Caches/carve-daw/deps")
 elseif(DEFINED ENV{XDG_CACHE_HOME} AND NOT "$ENV{XDG_CACHE_HOME}" STREQUAL "")
     set(_carve_deps_default "$ENV{XDG_CACHE_HOME}/carve-daw/deps")
@@ -576,6 +595,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/UtauKernel.h
     src/plugins/UtauKernel.cpp
     src/voice/Voicebank.h
+    src/base/AndroidBridge.h
+    src/base/AndroidBridge.cpp
     src/base/JapaneseText.cpp
     src/base/ZipReader.cpp
     src/voice/Voicebank.cpp
@@ -668,7 +689,10 @@ target_compile_definitions(carve-engine PUBLIC
     # and an undefined macro would trip -Wundef under JUCE's warning flags.
     CARVE_PLUGIN_HOSTING=${CARVE_PLUGIN_HOSTING}
     CARVE_APP_STORE=$<BOOL:${CARVE_APP_STORE}>
-    JUCE_MODAL_LOOPS_PERMITTED=1)
+    # Android's message loop is the system's, and JUCE has no way to run one
+    # inside it.
+    JUCE_MODAL_LOOPS_PERMITTED=$<IF:$<PLATFORM_ID:Android>,0,1>
+    $<$<PLATFORM_ID:Android>:JUCE_CONTENT_SHARING=1>)
 # https on Linux. Without curl, JUCE's Linux networking is a socket of its
 # own that speaks plain http and nothing else (juce_Network_linux.cpp), so
 # the sound library -- https throughout -- could never be listed there.
@@ -895,8 +919,18 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MSVC)
         set(_rust_triples ${_rust_arch}-unknown-linux-gnu)
     endif()
     unset(_rust_arch)
+elseif(CARVE_ANDROID)
+    # A static library, which needs none of the NDK's tools: the app's link
+    # is where Rust's code meets them.
+    if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+        set(_rust_triples aarch64-linux-android)
+    elseif(CMAKE_ANDROID_ARCH_ABI STREQUAL "x86_64")
+        set(_rust_triples x86_64-linux-android)
+    else()
+        message(FATAL_ERROR "carve-core: no Rust target for ${CMAKE_ANDROID_ARCH_ABI}")
+    endif()
 else()
-    message(FATAL_ERROR "carve-core is wired up for macOS, iOS, Linux and Windows (MSVC) only")
+    message(FATAL_ERROR "carve-core is wired up for macOS, iOS, Android, Linux and Windows (MSVC) only")
 endif()
 # What cargo names the static library.
 if(MSVC)
@@ -955,6 +989,9 @@ elseif(MSVC)
     # rustc links it as a raw-dylib, which a static library does not
     # carry, so --print native-static-libs leaves it out.
     set(_rust_link ntdll userenv ws2_32 dbghelp synchronization)
+elseif(CARVE_ANDROID)
+    # Threads are in libc there, and the unwinder is clang's own.
+    set(_rust_link dl m log)
 else()
     set(_rust_link pthread dl m rt util gcc_s)
 endif()
@@ -1444,6 +1481,8 @@ if(APPLE)
     set(_carve_video_default APPLE)
 elseif(WIN32)
     set(_carve_video_default MEDIA_FOUNDATION)
+elseif(CARVE_ANDROID)
+    set(_carve_video_default NONE)
 else()
     set(_carve_video_default FFMPEG)
 endif()
@@ -1484,6 +1523,23 @@ carve_add_video_encoder(carve)
 if(CARVE_IOS)
     target_sources(carve PRIVATE src/app/Haptics.mm src/app/MenuLevel.mm src/app/PencilTaps.mm src/app/PhotosAndSharing.mm)
     target_link_libraries(carve PRIVATE "-framework PhotosUI" "-framework UniformTypeIdentifiers")
+endif()
+if(CARVE_ANDROID)
+    target_sources(carve PRIVATE src/app/AndroidApp.h src/app/AndroidApp.cpp)
+    # The name JUCE's Java loads. JNI_OnLoad is in an archive (carve-engine)
+    # and called by the system alone: asked for by name, or it is left out.
+    set_target_properties(carve PROPERTIES OUTPUT_NAME juce_jni)
+    target_link_options(carve PRIVATE "-Wl,-u,JNI_OnLoad")
+
+    # JUCE's half of the app in Java, for Gradle to compile (android/app/
+    # build.gradle): from the JUCE this file chose, patches and all.
+    set(CARVE_ANDROID_JAVA_DIR "" CACHE PATH "Where Gradle looks for JUCE's Java sources")
+    if(CARVE_ANDROID_JAVA_DIR)
+        foreach(_carve_java
+                juce_core/native/javacore/init juce_core/native/javacore/app juce_gui_basics/native/javaopt/app)
+            file(COPY "${juce_SOURCE_DIR}/modules/${_carve_java}/" DESTINATION "${CARVE_ANDROID_JAVA_DIR}")
+        endforeach()
+    endif()
 endif()
 carve_configure_target(carve)
 carve_precompile_engine(carve)
@@ -1529,10 +1585,13 @@ else()
     set(CARVE_CONTENT_DESTINATION "$<TARGET_FILE_DIR:carve>/Content")
 endif()
 
+# An APK's files are Gradle's to pack: android/app/build.gradle takes both.
+if(NOT CARVE_ANDROID)
 add_custom_command(TARGET carve POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/content" "${CARVE_CONTENT_DESTINATION}"
     COMMENT "Copying the factory content into the app")
+endif()
 
 # Beside the factory content: the notices a review of the binary can open,
 # in the same two places FactoryContent.h searches, plus the source-tree fallback compiled in above.
@@ -1544,11 +1603,13 @@ else()
     set(CARVE_RESOURCE_DIR "$<TARGET_FILE_DIR:carve>")
 endif()
 
+if(NOT CARVE_ANDROID)
 add_custom_command(TARGET carve POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
             "${CARVE_RESOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
     COMMENT "Copying third-party notices into the app")
+endif()
 
 # The privacy manifest: no tracking, nothing collected, and the reasons for
 # the handful of system calls Apple asks a reason for. In every Apple build,
@@ -1570,7 +1631,7 @@ endif()
 
 # --- Headless renderer CLI ---
 # Console programs, here and in the tests below, are for the desktop only.
-if(NOT CARVE_IOS)
+if(CARVE_DESKTOP)
 juce_add_console_app(carve-render
     PRODUCT_NAME "carve-render")
 # The playback checks and SignalPathChecks are tests, but they need a playing
@@ -1621,7 +1682,7 @@ endif()
 #   RC_PARAMS="max_success=20000 max_size=200 seed=1" ...carve-tests
 option(CARVE_BUILD_TESTS "Fetch Catch2/RapidCheck and build the test target" ON)
 
-if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
+if(CARVE_BUILD_TESTS AND CARVE_DESKTOP)
     FetchContent_Declare(Catch2
         GIT_REPOSITORY https://github.com/catchorg/Catch2.git
         GIT_TAG        v3.9.1
@@ -2011,7 +2072,7 @@ endif()
 #
 # Off with -DCARVE_BUILD_PLAYGROUND=OFF.
 option(CARVE_BUILD_PLAYGROUND "Build the UI playground (carve-playground)" ON)
-if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
+if(CARVE_BUILD_PLAYGROUND AND CARVE_DESKTOP)
     add_library(carve-playground-juce STATIC)
     target_compile_definitions(carve-playground-juce PUBLIC
         JUCE_WEB_BROWSER=0
@@ -2240,7 +2301,7 @@ endif()
 #
 #   cmake --build build --target carve-lab --parallel 8
 #   build/carve-lab_artefacts/Release/carve-lab.app/Contents/MacOS/carve-lab <song.carve>
-if(NOT CARVE_IOS)
+if(CARVE_DESKTOP)
     juce_add_gui_app(carve-lab
         PRODUCT_NAME "carve-lab"
         BUNDLE_ID    "com.hashrock.carve.lab"
@@ -2259,6 +2320,6 @@ endif()
 # on in a build directory of its own (build-fuzz), with a clang that has
 # libFuzzer. See fuzz/CMakeLists.txt and docs/DEVELOPMENT.md.
 option(CARVE_BUILD_FUZZERS "Build the fuzz targets (fuzz/) and their corpus replays" OFF)
-if(CARVE_BUILD_FUZZERS AND NOT CARVE_IOS)
+if(CARVE_BUILD_FUZZERS AND CARVE_DESKTOP)
     add_subdirectory(fuzz)
 endif()

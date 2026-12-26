@@ -13,8 +13,8 @@ namespace carve::app
 namespace updates
 {
     // Whether this build tells about updates at all. Not one the App Store
-    // updates (UpdateFeed.h).
-   #if CARVE_APP_STORE || JUCE_IOS
+    // updates (UpdateFeed.h), nor yet the Android one, which the feed does not know.
+   #if CARVE_APP_STORE || JUCE_IOS || JUCE_ANDROID
     inline constexpr bool available = false;
    #else
     inline constexpr bool available = true;
