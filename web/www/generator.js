@@ -1,5 +1,6 @@
 // The Generator panel: the knobs of a row's instrument and of the effects
-// after it, or of a bus's or the master's effects. Each plugin is drawn from
+// after it, or of a bus's or the master's effects, left to right as the sound
+// goes through them. Each plugin is drawn from
 // the app's own layout by what the help pages draw it with (/play/, which is
 // carve-core/web/www).
 
@@ -92,13 +93,12 @@ export class GeneratorPanel {
     const rows = this.host.song()?.rows.map((r) => [r.id, r.name, r.type]);
     const what = JSON.stringify([this.of, strip?.name, strip?.instrument?.plugin, this.of === "master" && this.host.mastering(), rows, soundsShown(strip?.row, this.host.media), singerShown(strip?.row, this.host.media), sfzShown(strip?.row, this.host.media), strip?.chains.map(([, c]) => c.map((e) => [e.id, e.plugin, e.enabled, e.source]))]);
     if (what === this.shown) return this.editors.forEach((e) => e.refresh());
-    const { scrollTop } = this.root, same = this.name === strip?.name;
+    const { scrollLeft } = this.root, same = this.name === strip?.name;
     this.shown = what;
     this.name = strip?.name;
     this.editors = [];
     this.root.replaceChildren(...(strip ? this.#build(strip) : []));
-    if (same) this.root.scrollTop = scrollTop;
-    else this.root.scrollTop = 0;
+    this.root.scrollLeft = same ? scrollLeft : 0;
   }
 
   #build(strip) {
@@ -163,6 +163,7 @@ export class GeneratorPanel {
     if (!plugins.has(effect.plugin)) return this.#box(on, controls, Object.assign(document.createElement("p"), { textContent: words.noKnobs }));
     const now = () => this.#strip()?.chains.flatMap((c) => c[1]).find((e) => e.id === effect.id)?.values ?? {};
     const made = this.#plugin(on, effect.plugin, of, effect.id, now, controls);
+    made.classList.add("effect");
     made.classList.toggle("off", !effect.enabled);
     return made;
   }

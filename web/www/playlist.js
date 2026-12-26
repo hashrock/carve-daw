@@ -6,12 +6,22 @@
 import { drawPeaks, fileProps } from "./sounds.js";
 import { FADERS } from "./generator.js";
 import { drawIcon } from "./icons.js";
+import { dbOf, dbText, positionOf } from "./mixer.js";
 import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
 // The lane of tempos and time signatures, and the ruler under it.
-const LANE = 18, RULER = LANE + 26, ROW = 46, METER = 3, EDGE = 7;
+const LANE = 18, RULER = LANE + 36, ROW = 46, METER = 3, EDGE = 7;
 // The lane under an unfolded row, and how far its curve stays from its edges.
 const AUTO = 48, PAD = 6;
+// The band under the last row, for the button that adds one.
+const ADD = 38;
+// The arrow at a pattern clip's corner (patternMenuBounds).
+const FINGER = matchMedia("(pointer: coarse)");
+const arrowOf = (x, y, width) => {
+  if (width < 30) return null;
+  const w = FINGER.matches ? Math.min(40, Math.max(15, width / 2)) : 15;
+  return { x: x + width - 3 - w, y: y + 1, width: w, height: FINGER.matches ? 36 : 20 };
+};
 const MIN_ZOOM = 1.5, MAX_ZOOM = 160; // pixels a beat
 // The fader's travel in dB (app/FaderTaper.h); a pan left or right.
 const valueText = ({ target }, v) =>
@@ -19,11 +29,27 @@ const valueText = ({ target }, v) =>
   : target === "pan" ? (Math.abs(v) < 0.005 ? "C" : `${v < 0 ? "L" : "R"}${Math.round(Math.abs(v) * 100)}`)
   : String(Number(v.toPrecision(3)));
 // The names' column: narrow on a phone, whose width is for the song.
-let LABEL = 132;
+let LABEL = 148;
+const HOME_DB = -6; // a new row's fader
+
+// The volume knob's middle, by the switches (volumeKnobBounds).
+const KNOB = 7.5;
+const knobAt = (top) => ({ x: LABEL - 58, y: top + 32.5 });
 
 export class Playlist {
+  // The chosen clips' ids: another set, never this one changed, so that it is
+  // known when they are others.
+  #selected = new Set();
+  get selected() { return this.#selected; }
+  set selected(ids) {
+    this.#selected = ids;
+    this.host.selected();
+  }
+
   // `host`: edit(ops, step), end(), cancel(), seek(beat), choose(row, pattern),
-  // openPattern(row), change(beat, x, y) to edit the tempo there, media, pickAudio(row, beat), loop() once a range is made.
+  // openPattern(row), change(beat, x, y) to edit the tempo there, media, pickAudio(row, beat), loop() once a range is made,
+  // selected() when other clips are chosen, patterns(row, clip, rectangle) for
+  // the menu of a clip's arrow.
   constructor(scroller, host) {
     this.host = host;
     this.song = null;
@@ -31,7 +57,6 @@ export class Playlist {
     this.at = 0;
     this.playing = false;
     this.peaks = [];
-    this.selected = new Set(); // clips' ids
     this.row = null; // the chosen row's id
     this.lanes = new Map(); // row's id → { target, param, all: what it can show, select }, for those unfolded
     this.band = null; // the range being pulled out
@@ -43,19 +68,31 @@ export class Playlist {
     onPinch(this.surface, (factor, x) => this.zoomBy(factor, x));
     scroller.addEventListener("dblclick", (e) => {
       const hit = this.#hit(this.surface.point(e));
-      if (hit.clip || hit.zone === "label") this.host.openPattern(hit.row);
+      if (hit.zone === "volume") return this.host.edit([{ op: "generator", id: hit.row.id, set: { volumeDb: HOME_DB } }]);
+      if ((hit.clip && hit.zone !== "arrow") || hit.zone === "label") this.host.openPattern(hit.row);
     });
+    scroller.addEventListener("pointerleave", () => this.#hover(null));
     scroller.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch" || e.buttons) return;
-      const { zone, marker } = this.#hit(this.surface.point(e));
-      scroller.style.cursor = zone === "edge" || zone === "head" ? "ew-resize" : zone === "clip" || marker?.start !== undefined ? "grab" : "default";
+      const { zone, marker, clip } = this.#hit(this.surface.point(e));
+      this.#hover(clip?.id ?? null);
+      scroller.style.cursor = zone === "volume" ? "ns-resize" : zone === "edge" || zone === "head" ? "ew-resize" : zone === "clip" || marker?.start !== undefined ? "grab" : "default";
     });
   }
 
+  // Its arrow shows on the clip under the mouse and on the chosen: on every
+  // one it would eat into short clips' names.
+  #hover(id) {
+    if (id === this.over) return;
+    this.over = id;
+    this.surface.draw();
+  }
+  #hasArrow(clip) { return clip.kind === "pattern" && (this.selected.has(clip.id) || (!FINGER.matches && this.over === clip.id)); }
+
   #size() {
-    LABEL = this.scroller.clientWidth < 560 ? 92 : 132;
+    LABEL = this.scroller.clientWidth < 560 ? 92 : 148;
     return this.song
-      ? { width: LABEL + (this.song.length + 64) * this.zoom, height: this.#top(this.song.rows.length) + this.scroller.scrollTop }
+      ? { width: LABEL + (this.song.length + 64) * this.zoom, height: this.#top(this.song.rows.length) + this.scroller.scrollTop + ADD }
       : { width: 0, height: 0 };
   }
 
@@ -74,8 +111,7 @@ export class Playlist {
       else this.#close(id);
     }
     const clips = new Set(song.rows.flatMap((r) => r.clips.map((c) => c.id)));
-    if (isNew) this.selected.clear();
-    for (const id of this.selected) if (!clips.has(id)) this.selected.delete(id);
+    if (isNew || [...this.selected].some((id) => !clips.has(id))) this.selected = new Set(isNew ? [] : [...this.selected].filter((id) => clips.has(id)));
     if (isNew) {
       this.at = 0;
       this.peaks = [];
@@ -117,7 +153,7 @@ export class Playlist {
 
   // Seconds into the song, for what is as long as its file: a tempo holds
   // until the next.
-  #seconds(beat) {
+  seconds(beat) {
     let at = 0, bpm = this.song.bpm, out = 0;
     for (const [start, next] of this.song.tempoChanges) {
       if (start >= beat) break;
@@ -127,7 +163,7 @@ export class Playlist {
     return out + ((beat - at) * 60) / bpm;
   }
 
-  #beatOf(seconds) {
+  beatOf(seconds) {
     let at = 0, bpm = this.song.bpm, left = seconds;
     for (const [start, next] of this.song.tempoChanges) {
       const long = ((start - at) * 60) / bpm;
@@ -172,6 +208,8 @@ export class Playlist {
     if (x < LABEL) {
       const top = this.#top(i);
       if (y > top + ROW / 2 - 2 && x >= LABEL - 46) return { zone: x < LABEL - 23 ? "mute" : "solo", row };
+      const knob = knobAt(top);
+      if (row.family !== "visual" && y > top + ROW / 2 - 2 && Math.abs(x - knob.x) < 12) return { zone: "volume", row };
       if (y > top + ROW / 2 && x < 26 && row.family !== "visual") return { zone: "fold", row };
       return { zone: "label", row };
     }
@@ -181,6 +219,8 @@ export class Playlist {
     if (!clip) return { zone: "empty", row, beat };
     const right = this.xOf(clip.start + clip.length);
     const left = this.xOf(clip.start), isWide = right - left > EDGE * 3;
+    const arrow = clip.kind === "pattern" && (!FINGER.matches || this.selected.has(clip.id)) && arrowOf(left, this.#top(i) + 2, right - left - 1);
+    if (arrow && x >= arrow.x && x < arrow.x + arrow.width && y >= arrow.y && y < arrow.y + arrow.height) return { zone: "arrow", row, clip, beat, arrow };
     const edge = clip.kind !== "visual" && right - x < EDGE && isWide;
     return { zone: edge ? "edge" : clip.kind === "audio" && x - left < EDGE && isWide ? "head" : "clip", row, clip, beat };
   }
@@ -193,6 +233,7 @@ export class Playlist {
     if (hit.zone === "ruler") return this.#rule(p, e);
     if (hit.zone === "mute" || hit.zone === "solo")
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
+    if (hit.zone === "volume") return e.right ? null : this.#turn(row, p);
     if (hit.zone === "fold") return { tap: () => this.#fold(row) };
     if (hit.zone === "lane-below") return this.#point(p, e, hit);
     if (hit.zone === "label") return this.#carry(row, e);
@@ -207,12 +248,39 @@ export class Playlist {
     if (e.touch && !this.selected.has(clip.id))
       return { scrolls: true, tap: () => this.#select(row, clip), hold: () => this.remove([clip.id]) };
     if (e.asking) return {};
+    if (hit.zone === "arrow" && !e.shift)
+      return { tap: () => {
+        const box = this.surface.canvas.getBoundingClientRect(), { arrow } = hit;
+        this.host.patterns(row, clip, new DOMRect(box.left + arrow.x, box.top + arrow.y, arrow.width, arrow.height));
+      } };
     if (e.shift) return { tap: () => this.#toggle(clip.id) };
     if (!this.selected.has(clip.id)) this.#select(row, clip);
     // A finger has no double click: tapping what is chosen opens it.
     const finger = e.touch && { hold: () => this.remove([clip.id]), tap: () => this.host.openPattern(row) };
     if (hit.zone === "head") return { ...finger, ...this.#trimHead(clip) };
     return { ...finger, ...(hit.zone === "edge" ? (clip.kind === "audio" ? this.#trim(clip) : this.#stretch(row, clip)) : this.#drag(p, e, clip)) };
+  }
+
+  // The fader's whole travel is 160 px, up or down, and with shift, cmd or alt
+  // a tenth as fast (dragVolumeTo).
+  #turn(row, from) {
+    const step = newId();
+    let last = from.y, at = positionOf(row.volumeDb);
+    const done = (how) => {
+      if (this.turning) this.host[how]();
+      this.turning = null;
+      this.surface.draw();
+    };
+    return {
+      move: ({ y }, { shift, command, alt }) => {
+        at = Math.min(1, Math.max(0, at + ((last - y) / 160) * (shift || command || alt ? 0.1 : 1)));
+        last = y;
+        this.turning = row.id;
+        this.host.edit([{ op: "generator", id: row.id, set: { volumeDb: Math.round(dbOf(at) * 100) / 100 } }], step);
+      },
+      up: () => done("end"),
+      cancel: () => done("cancel"),
+    };
   }
 
   // What the lane shows, left to right: { x, width, text, signature: which of
@@ -445,7 +513,9 @@ export class Playlist {
     });
   }
   #toggle(id) {
-    if (!this.selected.delete(id)) this.selected.add(id);
+    const ids = new Set(this.selected);
+    if (!ids.delete(id)) ids.add(id);
+    this.selected = ids;
     this.surface.draw();
   }
 
@@ -494,12 +564,15 @@ export class Playlist {
     return { move: at, up: () => this.host.end(), cancel: () => this.host.cancel() };
   }
 
-  #chosenClips() {
+  // Whether a clip of its row could be as long as that where it is.
+  isFree(row, clip, length) { return !row.clips.some((c) => c.id !== clip.id && c.start < clip.start + length - 1e-6 && c.start + c.length > clip.start + 1e-6); }
+
+  chosenClips() {
     return this.song.rows.flatMap((row) => row.clips.filter((c) => this.selected.has(c.id)).map((clip) => ({ row, clip })));
   }
 
   #drag(from, e, held) {
-    const step = newId(), clips = this.#chosenClips(), beat = this.beatAt(from.x);
+    const step = newId(), clips = this.chosenClips(), beat = this.beatAt(from.x);
     const first = Math.min(...clips.map((c) => c.clip.start));
     const copies = new Map(clips.map(({ clip }) => [clip.id, newId()]));
     return {
@@ -556,7 +629,7 @@ export class Playlist {
     return {
       move: (at, { alt }) => {
         const beat = this.beatAt(at.x), end = alt ? beat : this.#nearestBar(beat);
-        const length = Math.min(whole - clip.offset, Math.max(0.1, this.#seconds(end) - this.#seconds(clip.start)));
+        const length = Math.min(whole - clip.offset, Math.max(0.1, this.seconds(end) - this.seconds(clip.start)));
         this.host.edit([{ op: "clips", change: [[clip.id, { length }]] }], step);
       },
       up: () => this.host.end(),
@@ -567,14 +640,14 @@ export class Playlist {
   // Its start: the sound stays where it is in the song, and begins later or
   // earlier in its file.
   #trimHead(clip) {
-    const step = newId(), end = this.#seconds(clip.start) + clip.seconds;
+    const step = newId(), end = this.seconds(clip.start) + clip.seconds;
     return {
       move: (at, { alt }) => {
         const beat = Math.max(0, this.beatAt(at.x));
-        let start = alt ? beat : this.#nearestBar(beat), by = this.#seconds(start) - this.#seconds(clip.start);
+        let start = alt ? beat : this.#nearestBar(beat), by = this.seconds(start) - this.seconds(clip.start);
         // No further back than the file, or the song, begins.
-        if (by < -clip.offset) [start, by] = [this.#beatOf(this.#seconds(clip.start) - clip.offset), -clip.offset];
-        if (end - this.#seconds(start) < 0.1) return;
+        if (by < -clip.offset) [start, by] = [this.beatOf(this.seconds(clip.start) - clip.offset), -clip.offset];
+        if (end - this.seconds(start) < 0.1) return;
         this.host.edit([{ op: "clips", change: [[clip.id, { start, offset: clip.offset + by, length: clip.seconds - by }]] }], step);
       },
       up: () => this.host.end(),
@@ -634,13 +707,13 @@ export class Playlist {
   key(e) {
     if (e.key === "Delete" || e.key === "Backspace") this.remove();
     else if (e.key === "Escape") {
-      if (!this.presses.cancel()) this.selected.clear();
+      if (!this.presses.cancel()) this.selected = new Set();
       this.surface.draw();
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
       this.selected = new Set(this.song.rows.flatMap((r) => r.clips.map((c) => c.id)));
       this.surface.draw();
     } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && this.selected.size) {
-      const clips = this.#chosenClips().map((c) => c.clip), first = Math.min(...clips.map((c) => c.start));
+      const clips = this.chosenClips().map((c) => c.clip), first = Math.min(...clips.map((c) => c.start));
       const [start, length] = this.#barAt(first);
       const by = e.key === "ArrowRight" ? length : -(first - start > 1e-6 ? first - start : this.#barAt(first - 1e-3)[1]);
       if (first + by >= 0) this.host.edit([{ op: "clips", change: clips.map((c) => [c.id, { start: c.start + by }]) }]);
@@ -702,6 +775,12 @@ export class Playlist {
       const at = y + ROW + (AUTO - 26) / 2;
       Object.assign(lane.select.style, { left: `${this.scroller.scrollLeft + 10}px`, top: `${at + top}px`, width: `${LABEL - 16}px`, visibility: at < RULER ? "hidden" : "" });
     });
+    // "+ Generator", at the end of the list it adds to, as in the app.
+    const end = this.#top(song.rows.length) + 6;
+    g.fillStyle = C.ruler;
+    g.fillRect(0, end - 6, LABEL, ADD);
+    this.adder ??= this.scroller.querySelector("#add-track");
+    Object.assign(this.adder.style, { left: `${this.scroller.scrollLeft + 6}px`, top: `${end + top}px`, width: `${Math.max(LABEL - 12, 108)}px`, visibility: end < RULER ? "hidden" : "" });
     if (this.gap !== null) {
       g.fillStyle = C.loop;
       g.fillRect(0, this.#top(this.gap) - 2, w, 3);
@@ -751,8 +830,8 @@ export class Playlist {
     if (pattern) this.#notes(g, clip, pattern, i, x, y + (name ? 14 : 3), height - (name ? 17 : 6), w);
     const sound = clip.kind === "audio" && this.host.media.get(clip.key);
     if (sound) {
-      const began = this.#seconds(clip.start) - clip.offset, from = Math.max(x, LABEL), to = Math.min(x + width, w);
-      drawPeaks(g, sound, (px) => this.#seconds(this.beatAt(px)) - began, from, to, y + (name ? 14 : 3), height - (name ? 17 : 6), rowColour(i, 0.95));
+      const began = this.seconds(clip.start) - clip.offset, from = Math.max(x, LABEL), to = Math.min(x + width, w);
+      drawPeaks(g, sound, (px) => this.seconds(this.beatAt(px)) - began, from, to, y + (name ? 14 : 3), height - (name ? 17 : 6), rowColour(i, 0.95));
     }
     if (name) {
       g.fillStyle = chosen ? C.white : C.ink;
@@ -763,6 +842,19 @@ export class Playlist {
     if (silent) {
       g.fillStyle = C.wash;
       g.fillRect(x, y, width, height);
+    }
+    const arrow = this.#hasArrow(clip) && arrowOf(x, y, width);
+    if (arrow) {
+      g.fillStyle = "#17171b";
+      g.beginPath();
+      g.roundRect(arrow.x, arrow.y, arrow.width, arrow.height, 2);
+      g.fill();
+      const cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2;
+      g.beginPath();
+      for (const [dx, dy] of [[-3.5, -1.5], [0, 2], [3.5, -1.5]]) g.lineTo(cx + dx, cy + dy);
+      g.strokeStyle = C.white;
+      g.lineWidth = 1.4;
+      g.stroke();
     }
     g.restore();
     g.strokeStyle = chosen ? C.white : rowColour(i);
@@ -791,6 +883,26 @@ export class Playlist {
     }
   }
 
+  // Three quarters of a turn over the fader's travel (paintVolumeKnob).
+  #knob(g, row, { x, y }, held) {
+    const start = Math.PI * 0.75, angle = start + positionOf(row.volumeDb) * Math.PI * 1.5;
+    const arc = (to, colour) => {
+      g.beginPath();
+      g.arc(x, y, KNOB - 0.5, start, to);
+      g.strokeStyle = colour;
+      g.stroke();
+    };
+    g.lineWidth = 2;
+    arc(start + Math.PI * 1.5, "#4c4c56");
+    arc(angle, held ? C.loop : C.rulerInk);
+    g.beginPath();
+    g.moveTo(x + Math.cos(angle), y + Math.sin(angle));
+    g.lineTo(x + Math.cos(angle) * (KNOB - 2), y + Math.sin(angle) * (KNOB - 2));
+    g.strokeStyle = held ? C.white : "#c8c8d0";
+    g.lineWidth = 1.6;
+    g.stroke();
+  }
+
   #label(g, row, i, y, anySolo) {
     g.fillStyle = row.id === this.row ? C.chosen : C.label;
     g.fillRect(0, y, LABEL, ROW - 1);
@@ -800,9 +912,12 @@ export class Playlist {
     g.textBaseline = "middle";
     g.fillStyle = row.mute || (anySolo && !row.solo) ? C.dim : C.ink;
     const warn = row.problems.length > 0;
-    let name = row.name;
+    // What it is turned to, while it is.
+    const turning = this.turning === row.id, said = turning ? `${dbText(row.volumeDb)} dB` : row.name;
+    if (turning) g.fillStyle = C.loop;
+    let name = said;
     while (name.length > 1 && g.measureText(name).width > LABEL - (warn ? 32 : 18)) name = name.slice(0, -1);
-    g.fillText(name === row.name ? name : `${name.slice(0, -1)}…`, 12, y + 14);
+    g.fillText(name === said ? name : `${name.slice(0, -1)}…`, 12, y + 14);
     if (warn) {
       g.strokeStyle = C.warn;
       drawIcon(g, "warning", LABEL - 19, y + 7, 13);
@@ -820,11 +935,15 @@ export class Playlist {
     g.textAlign = "start";
     // -60 dB to 0.
     const level = Math.min(1, Math.max(0, 1 + Math.log10(Math.max(1e-6, this.peaks[i] ?? 0)) / 3));
-    const sounds = row.family !== "visual", left = sounds ? 25 : 12, width = LABEL - 50 - left;
-    g.fillStyle = C.ruler;
-    g.fillRect(left, y + 31, width, METER);
-    g.fillStyle = rowColour(i, 0.9);
-    g.fillRect(left, y + 31, width * level, METER);
+    const sounds = row.family !== "visual", left = sounds ? 25 : 12, width = LABEL - (sounds ? 72 : 50) - left;
+    if (sounds) this.#knob(g, row, knobAt(y), turning);
+    // A phone's column has no room for both.
+    if (width > 12) {
+      g.fillStyle = C.ruler;
+      g.fillRect(left, y + 31, width, METER);
+      g.fillStyle = rowColour(i, 0.9);
+      g.fillRect(left, y + 31, width * level, METER);
+    }
     if (!sounds) return;
     // Opens the lane; lit where something moves.
     const open = this.lanes.has(row.id);

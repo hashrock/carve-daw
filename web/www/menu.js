@@ -5,7 +5,8 @@ let current = null; // the one that is open
 const HOVER_MS = 150; // a pointer on its way to a menu crosses other items
 
 // `items`: { text, act, key: the shortcut's name, items: a menu of its own,
-// disabled }, or null for a line between. Pressed again, `button` closes it.
+// disabled, checked }, or null for a line between. Pressed again, `button`
+// closes it.
 export function toggleMenu(button, items) {
   if (current) return current.close();
   const shown = []; // [{ el, from: the item it hangs on }], the deepest last
@@ -26,7 +27,12 @@ export function toggleMenu(button, items) {
     if (refocus) button.focus();
   };
   const resized = () => close();
-  const outside = (e) => shown.some(({ el }) => el.contains(e.target)) || button.contains(e.target) || close();
+  const outside = (e) => {
+    if (shown.some(({ el }) => el.contains(e.target)) || button.contains(e.target)) return;
+    close();
+    // The press that puts it away is not one on the song.
+    if (e.target.closest("canvas")) e.stopPropagation();
+  };
 
   const show = (items, from, depth) => {
     closeTo(depth);
@@ -52,6 +58,10 @@ export function toggleMenu(button, items) {
     const b = Object.assign(document.createElement("button"), { type: "button", disabled: !!item.disabled, tabIndex: -1 });
     b.setAttribute("role", "menuitem");
     b.append(Object.assign(document.createElement("span"), { textContent: item.text }));
+    if (item.checked !== undefined) {
+      b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", item.checked);
+    }
     if (item.key) b.append(Object.assign(document.createElement("kbd"), { textContent: item.key }));
     if (item.items) {
       b.setAttribute("aria-haspopup", "menu");
@@ -98,3 +108,6 @@ export function toggleMenu(button, items) {
   addEventListener("resize", resized);
   first(show(items, button, 0));
 }
+
+// The same from a place on a canvas, `at` a rectangle on the page.
+export const menuAt = (at, items) => toggleMenu({ getBoundingClientRect: () => at, contains: () => false, setAttribute() {}, focus() {} }, items);

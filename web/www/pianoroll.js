@@ -3,7 +3,9 @@
 
 import { C, FONT, Surface, line, newId, onPinch, onPress, paintBand, pullBand, rowColour } from "./draw.js";
 
-const KEYS = 46, RULER = 20, KEY = 14, VELOCITY = 56, EDGE = 6;
+const KEYS = 46, RULER = 32, VELOCITY = 56, EDGE = 6;
+// A key's row: as it first is, and how far it goes (setRowZoom).
+const TALL = 14, MIN_TALL = 9, MAX_TALL = 42;
 const MIN_ZOOM = 12, MAX_ZOOM = 400;
 const black = (key) => [1, 3, 6, 8, 10].includes(key % 12);
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -21,8 +23,10 @@ export class PianoRoll {
   // `host`: edit, end, cancel, sound(row, key, velocity) to hear a key,
   // lyric(note's place on screen, text, done) to type one, sungLine(row,
   // pattern, from, step, count) for the pitch a UTAU singer sings, tool()
-  // when the pen is taken or put away.
-  constructor(scroller, host) {
+  // when the pen is taken or put away, seek(beat of the pattern), rows(height)
+  // when the keys' rows are made another. `tall`: that height, if known.
+  constructor(scroller, host, tall = TALL) {
+    this.tall = Math.min(MAX_TALL, Math.max(MIN_TALL, tall));
     this.host = host;
     this.scroller = scroller;
     this.row = null; // the song's row, and its place
@@ -54,7 +58,7 @@ export class PianoRoll {
       this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
       this.surface.layout();
       scroller.scrollLeft = beat * this.zoom - (Math.max(KEYS, x) - KEYS);
-    });
+    }, (factor, y) => this.setRows(this.tall * factor, y));
     scroller.addEventListener("dblclick", (e) => {
       const { note } = this.#hit(this.surface.point(e));
       if (note !== undefined && this.row.sings && !this.pen) this.editLyric(note);
@@ -67,7 +71,7 @@ export class PianoRoll {
   }
 
   #size() {
-    return this.pattern ? { width: KEYS + (this.pattern.length + 4) * this.zoom, height: RULER + 128 * KEY + VELOCITY } : { width: 0, height: 0 };
+    return this.pattern ? { width: KEYS + (this.pattern.length + 4) * this.zoom, height: RULER + 128 * this.tall + VELOCITY } : { width: 0, height: 0 };
   }
 
   show(row, index, id, bars) {
@@ -91,8 +95,19 @@ export class PianoRoll {
       const middle = keys.length ? (Math.max(...keys) + Math.min(...keys)) / 2 : 60;
       this.zoom = Math.min(160, Math.max(24, (this.scroller.clientWidth - KEYS - 12) / Math.min(16, this.pattern.length)));
       this.surface.layout();
-      this.scroller.scrollTo(0, (127 - middle) * KEY - (this.scroller.clientHeight - RULER - VELOCITY) / 2);
+      this.scroller.scrollTo(0, (127 - middle) * this.tall - (this.scroller.clientHeight - RULER - VELOCITY) / 2);
     }
+  }
+
+  // The keys' rows as tall as that, what is at `y` staying where it is.
+  setRows(tall, y = (RULER + this.#lane()) / 2) {
+    tall = Math.min(MAX_TALL, Math.max(MIN_TALL, tall));
+    if (tall === this.tall) return;
+    const keys = (y - RULER + this.scroller.scrollTop) / this.tall;
+    this.tall = tall;
+    this.surface.layout();
+    this.scroller.scrollTop = keys * tall - (y - RULER);
+    this.host.rows(tall);
   }
 
   setPosition(at) {
@@ -103,8 +118,8 @@ export class PianoRoll {
 
   beatAt(x) { return (x - KEYS + this.scroller.scrollLeft) / this.zoom; }
   xOf(beat) { return KEYS + beat * this.zoom - this.scroller.scrollLeft; }
-  yOf(key) { return RULER + (127 - key) * KEY - this.scroller.scrollTop; }
-  keyAt(y) { return Math.max(0, Math.min(127, 127 - Math.floor((y - RULER + this.scroller.scrollTop) / KEY))); }
+  yOf(key) { return RULER + (127 - key) * this.tall - this.scroller.scrollTop; }
+  keyAt(y) { return Math.max(0, Math.min(127, 127 - Math.floor((y - RULER + this.scroller.scrollTop) / this.tall))); }
   #snap(beat, alt) { return alt ? round6(beat) : round6(Math.round(beat / this.grid) * this.grid); }
   #lane() { return this.scroller.clientHeight - VELOCITY; }
 
@@ -125,7 +140,7 @@ export class PianoRoll {
       if (x < KEYS) return { zone: "none" };
       return { zone: "velocity" };
     }
-    if (y < RULER) return { zone: "none" };
+    if (y < RULER) return { zone: x < KEYS ? "none" : "ruler" };
     const key = this.keyAt(y);
     if (x < KEYS) return { zone: "keys", key };
     const beat = this.beatAt(x);
@@ -142,6 +157,12 @@ export class PianoRoll {
   #press(p, e) {
     const hit = this.#hit(p);
     if (hit.zone === "none") return null;
+    if (hit.zone === "ruler") {
+      // The transport goes there, and along with a drag.
+      const seek = ({ x }) => this.host.seek(Math.max(0, Math.min(this.pattern.length, this.beatAt(Math.max(KEYS, x)))));
+      if (!e.asking && !e.right) seek(p);
+      return e.right ? null : { move: seek };
+    }
     if (this.pen && hit.key !== undefined && hit.zone !== "keys") return e.asking ? {} : this.#drawPitch(p, e);
     if (e.asking) {
       const scrolls = hit.zone === "empty" || (hit.note !== undefined && !this.selected.has(hit.note));
@@ -213,7 +234,7 @@ export class PianoRoll {
     const step = newId(), path = [], reset = e.right || this.pen === "reset";
     const at = ({ x, y }) => {
       const beat = Math.max(0, Math.min(this.pattern.length, this.beatAt(x)));
-      path.push([round6(beat), Math.round((127.5 - (y - RULER + this.scroller.scrollTop) / KEY) * 1000) / 1000]);
+      path.push([round6(beat), Math.round((127.5 - (y - RULER + this.scroller.scrollTop) / this.tall) * 1000) / 1000]);
       this.host.edit([{ op: "pitch", generator: this.row.id, pattern: this.id, path, reset }], step);
     };
     at(p);
@@ -275,7 +296,7 @@ export class PianoRoll {
   }
 
   #lasso(p) {
-    const keyOf = (y) => 127 - Math.floor((y - RULER) / KEY);
+    const keyOf = (y) => 127 - Math.floor((y - RULER) / this.tall);
     return pullBand(this, p, ([a, b], [top, bottom]) => {
       this.selected = new Set(this.pattern.notes.flatMap(([s, l, k], i) => (s < b && s + l > a && k <= keyOf(top) && k >= keyOf(bottom) ? [i] : [])));
     });
@@ -370,7 +391,7 @@ export class PianoRoll {
     this.selected = new Set(now.slice(count).map((_, i) => count + i));
     // In view, up and down: another row's may be octaves away.
     const keys = now.slice(count).map((n) => n[2]), [low, high] = [Math.min(...keys), Math.max(...keys)];
-    if (this.yOf(high) < RULER || this.yOf(low) + KEY > this.#lane()) this.scroller.scrollTop = (127 - (low + high) / 2) * KEY - (this.#lane() - RULER) / 2;
+    if (this.yOf(high) < RULER || this.yOf(low) + this.tall > this.#lane()) this.scroller.scrollTop = (127 - (low + high) / 2) * this.tall - (this.#lane() - RULER) / 2;
     this.surface.draw();
   }
 
@@ -380,7 +401,7 @@ export class PianoRoll {
     this.host.sound(null);
     const [start, , key, , text] = this.pattern.notes[note];
     if (this.xOf(start) < KEYS || this.xOf(start) > this.scroller.clientWidth - 60) this.scroller.scrollLeft = start * this.zoom - 40;
-    this.host.lyric({ x: this.xOf(start), y: this.yOf(key), height: KEY }, text, (typed, go) => {
+    this.host.lyric({ x: this.xOf(start), y: this.yOf(key), height: this.tall }, text, (typed, go) => {
       if (typed !== null && typed !== text) this.#edit({ change: [[note, { lyric: typed || null }]] });
       if (!go) return;
       const order = this.pattern.notes.map((_, i) => i).sort((a, b) => this.pattern.notes[a][0] - this.pattern.notes[b][0]);
@@ -442,7 +463,7 @@ export class PianoRoll {
       g.beginPath();
       let on = false;
       points.forEach((midi, i) => {
-        if (midi !== null) g[on ? "lineTo" : "moveTo"](KEYS + i * every, this.yOf(midi) + KEY / 2);
+        if (midi !== null) g[on ? "lineTo" : "moveTo"](KEYS + i * every, this.yOf(midi) + this.tall / 2);
         on = midi !== null;
       });
       g.strokeStyle = colour;
@@ -464,11 +485,11 @@ export class PianoRoll {
       const y = this.yOf(key);
       if (black(key)) {
         g.fillStyle = "#1c1c20";
-        g.fillRect(KEYS, y, w, KEY);
+        g.fillRect(KEYS, y, w, this.tall);
       }
       if (key % 12 === 11) line(g, 0, y, y + 1, C.bar, 0);
       g.fillStyle = key % 12 === 0 ? C.bar : C.beat;
-      g.fillRect(KEYS, y + KEY - 1, w, 1);
+      g.fillRect(KEYS, y + this.tall - 1, w, 1);
     }
     // The grid, as fine as there is room for.
     let step = this.grid;
@@ -486,10 +507,10 @@ export class PianoRoll {
     g.textBaseline = "middle";
     pattern.notes.forEach(([start, length, key, velocity, lyric], i) => {
       const x = this.xOf(start), y = this.yOf(key), width = Math.max(3, length * this.zoom - 1);
-      if (x > w || x + width < KEYS || y > lane || y + KEY < RULER) return;
+      if (x > w || x + width < KEYS || y > lane || y + this.tall < RULER) return;
       const chosen = this.selected.has(i);
       g.beginPath();
-      g.roundRect(x, y + 0.5, width, KEY - 2, 2);
+      g.roundRect(x, y + 0.5, width, this.tall - 2, 2);
       // Under the pen the notes step back, for the line to be read.
       g.globalAlpha = this.pen ? 0.5 : 1;
       g.fillStyle = chosen ? "#f7d6b4" : rowColour(this.index, 0.45 + (velocity / 127) * 0.45);
@@ -499,7 +520,7 @@ export class PianoRoll {
         g.save();
         g.clip();
         g.fillStyle = C.ruler;
-        g.fillText(lyric || "あ", x + 3, y + KEY / 2);
+        g.fillText(lyric || "あ", x + 3, y + this.tall / 2);
         g.restore();
       }
     });
@@ -520,7 +541,7 @@ export class PianoRoll {
     });
 
     paintBand(g, this);
-    if (this.at !== null) line(g, Math.max(KEYS, this.xOf(this.at)), RULER, h, C.playhead, 1.5);
+    if (this.at !== null && this.xOf(this.at) >= KEYS) line(g, this.xOf(this.at), RULER, h, C.playhead, 1.5);
 
     // The keys and the ruler, over what scrolls under them.
     g.save();
@@ -529,10 +550,10 @@ export class PianoRoll {
     g.clip();
     for (let key = top; key >= bottom; key--) {
       g.fillStyle = black(key) ? "#2a2a2e" : "#d8d8dc";
-      g.fillRect(0, this.yOf(key), KEYS, KEY - 1);
+      g.fillRect(0, this.yOf(key), KEYS, this.tall - 1);
       if (key % 12 === 0) {
         g.fillStyle = C.ruler;
-        g.fillText(`${NAMES[key % 12]}${Math.floor(key / 12) - 2}`, KEYS - 22, this.yOf(key) + KEY / 2);
+        g.fillText(`${NAMES[key % 12]}${Math.floor(key / 12) - 2}`, KEYS - 22, this.yOf(key) + this.tall / 2);
       }
     }
     g.restore();
@@ -546,6 +567,14 @@ export class PianoRoll {
     if (this.drawn !== null && this.shows !== "vel") g.fillText(CURVES[this.shows].text(this.drawn), 6, lane + VELOCITY - 12);
     g.fillStyle = C.ruler;
     g.fillRect(0, 0, w, RULER);
+    // Where the song is, to be seen where it is set.
+    if (this.at !== null && this.xOf(this.at) >= KEYS) {
+      const x = this.xOf(this.at);
+      g.fillStyle = C.playhead;
+      g.beginPath();
+      for (const [dx, y] of [[-5, RULER - 7], [5, RULER - 7], [0, RULER]]) g.lineTo(x + dx, y);
+      g.fill();
+    }
     g.fillStyle = C.rulerInk;
     for (let b = 0; b < pattern.length; b += this.bars) if (this.xOf(b) >= KEYS - 1) g.fillText(String(b / this.bars + 1), this.xOf(b) + 4, RULER / 2);
   }

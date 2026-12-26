@@ -81,10 +81,15 @@ export class Surface {
 
 // Pinches: a trackpad's (a wheel with ctrl held), ctrl or cmd and the wheel,
 // two fingers, which carry what is under them along as well: where one finger
-// draws, that is how to get about.
-export function onPinch(surface, zoom) {
+// draws, that is how to get about. `rows(factor, y)`, where there is one, is
+// told of alt and the wheel, and of fingers one above the other.
+export function onPinch(surface, zoom, rows = null) {
   const { scroller } = surface;
   scroller.addEventListener("wheel", (e) => {
+    if (rows && e.altKey) {
+      e.preventDefault();
+      return rows(Math.exp(-e.deltaY * 0.01), surface.point(e).y);
+    }
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     zoom(Math.exp(-e.deltaY * 0.01), surface.point(e).x);
@@ -101,7 +106,9 @@ export function onPinch(surface, zoom) {
     e.preventDefault();
     const now = spread(e.touches), to = between(e.touches);
     scroller.scrollBy(middle.x - to.x, middle.y - to.y);
-    zoom(now / last, surface.point({ clientX: to.x, clientY: 0 }).x);
+    const [a, b] = e.touches, isUpright = Math.abs(a.clientY - b.clientY) > Math.abs(a.clientX - b.clientX) * 1.5;
+    if (rows && isUpright) rows(now / last, surface.point({ clientX: 0, clientY: to.y }).y);
+    else zoom(now / last, surface.point({ clientX: to.x, clientY: 0 }).x);
     [last, middle] = [now, to];
   }, { passive: false });
 }
@@ -159,7 +166,7 @@ export function onPress(surface, press) {
     now.moved = true;
     clearTimeout(now.timer);
     if (now.on.scrolls) return;
-    now.on.move?.(at, { alt: e.altKey, command: e.metaKey || e.ctrlKey });
+    now.on.move?.(at, { alt: e.altKey, command: e.metaKey || e.ctrlKey, shift: e.shiftKey });
   });
   canvas.addEventListener("pointerup", (e) => {
     if (!now || e.pointerId !== now.id) return;

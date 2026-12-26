@@ -48,7 +48,7 @@ solid/skip-prev regular/arrow-left regular/arrow-right regular/warning-triangle
 # Web 版で使うもの。IconButton.h の Icon の名前。
 WEB = """
 play pause loop undo redo save exportFile video clone paste trash close plus minus
-mixer instrument pianoRoll pitchCurve eraser
+mixer instrument pianoRoll pitchCurve eraser rowsTaller rowsShorter
 """.split()
 
 # アプリに同じ操作のボタンがないもの。Web 版での名前と、上の ICONS から作る名前。

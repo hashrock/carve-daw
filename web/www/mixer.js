@@ -6,9 +6,9 @@ import { Gesture, button, iconButton, menu, slider } from "./gesture.js";
 import { words } from "./words.js";
 
 // app/FaderTaper.h
-const positionOf = (db) => (db > -100 ? Math.min(1, Math.exp((db - 6) / 20)) : 0);
-const dbOf = (position) => (position > 0 ? Math.max(-100, 20 * Math.log(position) + 6) : -100);
-const dbText = (db) => (db > -100 ? db.toFixed(1) : "-inf");
+export const positionOf = (db) => (db > -100 ? Math.min(1, Math.exp((db - 6) / 20)) : 0);
+export const dbOf = (position) => (position > 0 ? Math.max(-100, 20 * Math.log(position) + 6) : -100);
+export const dbText = (db) => (db > -100 ? db.toFixed(1) : "-inf");
 const round = (v, by) => Math.round(v * by) / by;
 // A send's: straight in dB, and off at the bottom.
 const SEND_OFF = -60, SEND_TOP = 6;

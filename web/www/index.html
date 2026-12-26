@@ -26,6 +26,7 @@
   <button id="mastering" aria-pressed="true" hidden>MASTERING</button>
   <button id="export" disabled data-icon="exportFile">WAV</button>
   <button id="film" disabled></button>
+  <button id="mixer" aria-pressed="false" disabled data-icon="mixer"></button>
   <span id="name"></span>
   <output id="singing"></output>
 </header>
@@ -45,9 +46,11 @@
   <button id="guide-film" class="primary"></button>
   <button id="guide-close" data-icon="close"></button>
 </div>
+<div id="upper">
 <main id="playlist" class="surface">
   <canvas></canvas>
   <div class="space"></div>
+  <select id="add-track" hidden></select>
   <div id="welcome">
     <h1 id="welcome-title"></h1>
     <ol id="welcome-steps"></ol>
@@ -58,21 +61,24 @@
     <p><button id="welcome-beta" class="link"></button></p>
   </div>
 </main>
+<aside id="details" hidden></aside>
+</div>
 <div id="change" hidden>
   <output id="change-at"></output>
   <input id="change-bpm" inputmode="decimal" autocomplete="off"> BPM
   <select id="change-signature"></select>
   <button id="change-remove" data-icon="trash"></button>
 </div>
+<div id="divider" role="separator" aria-orientation="horizontal" tabindex="0" hidden></div>
 <nav id="tabs">
-  <button id="edit" aria-pressed="false" disabled data-icon="pianoRoll">Piano Roll</button>
-  <button id="generator" aria-pressed="false" disabled data-icon="instrument">Generator</button>
-  <button id="mixer" aria-pressed="false" disabled data-icon="mixer">Mixer</button>
-  <select id="add-track" disabled></select>
+  <div role="tablist">
+    <button id="edit" role="tab" aria-selected="false" aria-controls="editor" disabled data-icon="pianoRoll">Piano Roll</button>
+    <button id="generator" role="tab" aria-selected="false" aria-controls="generator-panel" disabled data-icon="instrument">Generator</button>
+  </div>
 </nav>
-<section id="generator-panel" class="lower" hidden></section>
+<section id="generator-panel" class="lower" role="tabpanel" aria-labelledby="generator" hidden></section>
 <section id="mixer-panel" class="lower" hidden></section>
-<section id="editor" class="lower" hidden>
+<section id="editor" class="lower" role="tabpanel" aria-labelledby="edit" hidden>
   <div class="bar">
     <strong id="row-name"></strong>
     <button id="pen" hidden data-icon="pitchCurve"></button>
@@ -85,6 +91,7 @@
       <option value="bar"></option><option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25" selected>1/16</option>
       <option value="0.125">1/32</option><option value="0.3333333333333333">1/8T</option><option value="0.16666666666666666">1/16T</option>
     </select>
+    <button id="rows-shorter" data-icon="rowsShorter"></button><button id="rows-taller" data-icon="rowsTaller"></button>
     <button id="delete" data-icon="trash"></button>
   </div>
   <div class="over">

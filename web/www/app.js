@@ -4,11 +4,13 @@
 
 import { Choir } from "./choir.js";
 import { newId } from "./draw.js";
+import { ClipDetails } from "./details.js";
 import { Engine } from "./engine.js";
 import { Film } from "./film.js";
 import { GeneratorPanel, paramsOf } from "./generator.js";
-import { toggleMenu } from "./menu.js";
+import { menuAt, toggleMenu } from "./menu.js";
 import { Mixer, levelIds } from "./mixer.js";
+import { divider, keepLayout, layout } from "./panes.js";
 import { PianoRoll } from "./pianoroll.js";
 import { Playlist } from "./playlist.js";
 import { setFace } from "./icons.js";
@@ -62,7 +64,7 @@ const host = {
   sound, lyric: askLyric,
   sungLine: (...of) => engine.sungLine(...of),
   tool: showPen,
-  song: () => song,
+  song: () => song, selected: () => showDetails(), patterns: patternMenu,
   media, pick, use, pickBank, pickSfz, useSfz,
   pickAudio: (r, beat) => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", true, (files) => place(files, r, beat)),
   rate: () => audio?.context.sampleRate ?? 48000,
@@ -71,13 +73,14 @@ const host = {
     if (of.generator) choose(of.generator);
     strip = of;
     showPanel("generator");
-    if (atEnd) $("generator-panel").scrollTop = $("generator-panel").scrollHeight;
+    if (atEnd) $("generator-panel").scrollLeft = $("generator-panel").scrollWidth;
   },
 };
 let strip = null; // whose knobs the Generator panel shows
 const panels = { edit: $("editor"), generator: $("generator-panel"), mixer: $("mixer-panel") };
 const playlist = new Playlist($("playlist"), host);
-const roll = new PianoRoll($("roll"), host);
+const roll = new PianoRoll($("roll"), { ...host, seek: seekInPattern, rows: (tall) => keepLayout({ tall }) }, layout.tall);
+const details = new ClipDetails($("details"), { edit, song: () => song, media, playlist, setPatternLength, relocate });
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
@@ -136,8 +139,12 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
   say(null);
   refresh(true);
   choose(song.rows.find((r) => r.patternOrder.length)?.id ?? null);
+  $("divider").hidden = $("add-track").hidden = false;
+  // A phone's height is the playlist's until something is opened.
+  if (!opened && innerHeight >= 600 && innerWidth > 700) showPanel(tab);
+  focus = "playlist";
   show({ beat: 0, playing: false, peaks: [] });
-  for (const id of ["play", "start", "loop", "save", "export", "film", "copy", "paste", "bpm", "add-track", ...Object.keys(panels)]) $(id).disabled = false;
+  for (const id of ["play", "start", "loop", "save", "export", "film", "copy", "paste", "bpm", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
   if (files.length) await give(files);
   return true;
@@ -160,6 +167,13 @@ function refresh(isNew = false) {
     r.partly = r.type === "utau" || [...r.sounds, ...r.clips].some((s) => media.has(s.key));
   }
   playlist.setSong(song, isNew);
+  // The chosen row was undone or deleted: another is, for the panels to show.
+  if (!isNew && row && !song.rows.some((r) => r.id === row)) {
+    row = song.rows.at(-1)?.id ?? null;
+    strip = row && { generator: row };
+    playlist.setRow(row);
+    mixer.setRow(row);
+  }
   showPosition();
   showChange();
   showProblems();
@@ -168,6 +182,7 @@ function refresh(isNew = false) {
   if (strip && strip !== "master" && !strip.generator && !song[strip.group ? "groups" : "returns"].some((b) => b.id === (strip.group ?? strip.return))) strip = null;
   generator.show(strip ?? (row && { generator: row }));
   mixer.refresh();
+  showDetails();
   showStatus();
   showGuide();
   film.refresh();
@@ -891,18 +906,46 @@ function showPen() {
   $("unpen").setAttribute("aria-pressed", roll.pen === "reset");
 }
 
-// One at a time under the playlist, or none.
+// One at a time under the playlist, or none: a tab's, or the mixer.
+let opened = null, tab = "edit"; // what is open; the tab last open
 function showPanel(name) {
+  opened = name;
+  if (name && name !== "mixer") tab = name;
   for (const [id, panel] of Object.entries(panels)) {
     panel.hidden = id !== name;
-    $(id).setAttribute("aria-pressed", id === name);
+    $(id).setAttribute(id === "mixer" ? "aria-pressed" : "aria-selected", id === name);
   }
   focus = name === "edit" ? "roll" : "playlist";
   if (name === "edit") {
     roll.id = null; // finds its notes again at its new size
     showRow();
+    showPosition();
   } else if (name === "generator") generator.show(strip);
   else mixer.refresh();
+}
+divider($("divider"), $("tabs"), { isOpen: () => opened !== null, open: () => showPanel(tab), close: () => showPanel(null) });
+
+// The chosen clips' settings, beside the playlist while any is chosen. They
+// come a moment after the click: under a double click's second one, they would
+// be what it hit.
+const CLICKS_MS = 300;
+let coming = 0;
+function showDetails(now = false) {
+  const clips = song ? playlist.chosenClips() : [], pane = $("details");
+  if (!clips.length) {
+    clearTimeout(coming);
+    coming = 0;
+    pane.hidden = true;
+  } else if (!pane.hidden || now) {
+    coming = 0;
+    pane.hidden = false;
+    details.show(clips);
+  } else coming ||= setTimeout(() => showDetails(true), CLICKS_MS);
+}
+
+// Another file for an audio clip to play, from where it is.
+function relocate(clip) {
+  pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", false, (files) => bringEach(files, (key) => edit([{ op: "clips", change: [[clip.id, fileProps(key)]] }])));
 }
 
 // Bass 1, Bass 2...: after the last pattern's name, or the row's first letters.
@@ -913,6 +956,38 @@ function nextName(r) {
   let n = 1;
   while (taken.has(`${stem}${n}`)) n++;
   return `${stem}${n}`;
+}
+
+// What a clip plays, from the arrow at its corner: another of its row's
+// patterns, a new one or a copy, and its length against the pattern's. The
+// app's (PlaylistComponent::showPatternMenu), but for Split and Bounce.
+function patternMenu(r, clip, at) {
+  const w = words.patternMenu, { length } = r.patterns[clip.pattern];
+  const differs = clip.own && Math.abs(clip.length - clip.played) > 1e-6;
+  const play = (id) => {
+    const next = r.patterns[id].length, long = clip.own ? clip.length : Math.max(1 / 16, next - clip.offset);
+    if (id === clip.pattern) return;
+    // A longer one still has to fit.
+    if (!playlist.isFree(r, clip, long)) return say(w.noRoom, "brief");
+    edit([{ op: "clips", change: [[clip.id, { patternId: id }]] }]);
+    choose(r.id, id);
+  };
+  // As long as the one it plays now, so there is always room for it.
+  const make = (from) => {
+    const id = newId();
+    edit([{ op: "addPattern", generator: r.id, id, ...(from && { from }), set: { name: nextName(r), ...(!from && { lengthBeats: length }) } }, { op: "clips", change: [[clip.id, { patternId: id }]] }]);
+    choose(r.id, id);
+    showPanel("edit");
+  };
+  menuAt(at, [
+    ...r.patternOrder.map((id) => ({ text: r.patterns[id].name || "–", checked: id === clip.pattern, act: () => play(id) })),
+    null,
+    { text: w.new, act: () => make(null) },
+    { text: w.clone, act: () => make(clip.pattern) },
+    null,
+    { text: w.toClip, disabled: !differs, act: () => setPatternLength(r, clip.pattern, clip.offset + clip.length) },
+    { text: w.toPattern, disabled: !differs, act: () => (playlist.isFree(r, clip, clip.played) ? edit([{ op: "clips", change: [[clip.id, { length: null }]] }]) : say(w.noRoom, "brief")) },
+  ]);
 }
 
 // The chosen clip, when it plays the pattern being copied, goes to the copy.
@@ -927,6 +1002,12 @@ function addPattern(from) {
 function resizePattern(bars) {
   const { row: r, id } = chosen(), { length } = r.patterns[id], to = length + bars * barLength();
   if (to < barLength() - 1e-6) return;
+  setPatternLength(r, id, to);
+}
+
+// With it goes every clip that is as long as it is.
+function setPatternLength(r, id, to) {
+  const { length } = r.patterns[id];
   const same = r.clips.filter((c) => c.pattern === id && c.own && !c.offset && Math.abs(c.length - length) < 1e-6);
   edit([{ op: "pattern", generator: r.id, id, set: { lengthBeats: to } }, { op: "clips", change: same.map((c) => [c.id, { length: to }]) }]);
 }
@@ -1059,14 +1140,26 @@ function show({ beat, playing, peaks }) {
   film.setPosition(beat, playing);
   mixer.setLevels(peaks);
   showPosition();
-  if (!$("editor").hidden) roll.setPosition(playing ? inPattern(beat) : null);
 }
 
-// Where in the pattern being edited the song is, if it is playing it.
+// The clip whose pattern is being edited: the chosen one, or the one the song
+// is in, or the first there is.
+function editedClip() {
+  const now = chosen(), clips = now?.row.clips.filter((c) => c.pattern === now.id) ?? [];
+  return clips.find((c) => playlist.selected.has(c.id)) ?? clips.findLast((c) => isIn(c, state.beat)) ?? clips.toSorted((a, b) => a.start - b.start)[0];
+}
+const isIn = (c, beat) => beat >= c.start && beat < c.start + c.length;
+
+// Where in the pattern being edited the song is, if it is in it.
 function inPattern(beat) {
-  const now = chosen();
-  const clip = now?.row.clips.findLast((c) => c.pattern === now.id && beat >= c.start && beat < c.start + c.length);
+  const now = chosen(), clip = now?.row.clips.findLast((c) => c.pattern === now.id && isIn(c, beat));
   return clip ? ((beat - clip.start) % clip.played) + clip.offset : null;
+}
+
+// Placed nowhere, the pattern has no place in the song to go to.
+function seekInPattern(beat) {
+  const clip = editedClip();
+  if (clip) seek(Math.max(0, clip.start - clip.offset + beat));
 }
 
 // Bar.beat, as the app's transport has it, and the tempo there.
@@ -1075,6 +1168,7 @@ function showPosition() {
   if (!song) return;
   const { beat } = state;
   $("position").textContent = barAndBeat(beat);
+  if (!$("editor").hidden) roll.setPosition(inPattern(beat));
   if (document.activeElement !== $("bpm")) $("bpm").value = Math.round(tempoAt(beat) * 100) / 100;
 }
 
@@ -1298,7 +1392,7 @@ function fileMenu() {
     { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.bundle, act: exportBundle }] },
     { text: w.video, act: () => actions.film(), disabled },
     null,
-    { text: "Mixer", act: () => showPanel("mixer"), disabled },
+    { text: "Mixer", act: () => actions.mixer(), disabled },
     { text: w.reset, key: keyName("."), act: resetSound, disabled },
     null,
     { text: w.help, items: [{ text: w.guide, act: () => link(w.guideAt) }, null, { text: w.aboutCarve, act: () => $("about").showModal() }, { text: w.notices, act: () => link("https://github.com/hashrock/carve-daw/blob/main/THIRD_PARTY_NOTICES.txt") }] },
@@ -1380,7 +1474,13 @@ const actions = {
     focus = null;
     film.open();
   },
-  ...Object.fromEntries(Object.entries(panels).map(([id, panel]) => [id, () => showPanel(panel.hidden ? id : null)])),
+  // The open tab pressed again puts the pane away; the mixer's button goes
+  // back to the tab there was.
+  edit: () => showPanel(opened === "edit" ? null : "edit"),
+  generator: () => showPanel(opened === "generator" ? null : "generator"),
+  mixer: () => showPanel(opened === "mixer" ? tab : "mixer"),
+  "rows-shorter": () => roll.setRows(roll.tall / 1.25),
+  "rows-taller": () => roll.setRows(roll.tall * 1.25),
   "new-pattern": () => addPattern(null),
   clone: () => addPattern(chosen().id),
   shorter: () => resizePattern(-1),
