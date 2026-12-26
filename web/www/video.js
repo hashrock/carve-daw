@@ -6,6 +6,7 @@
 import { drawLogo, LOGO_SECONDS } from "./logo.js";
 import { aacConfig, mp4 } from "./mp4.js";
 import { beatAt, FPS, Scene, sizeOf } from "./scene.js";
+import { NEEDED, WINDOW } from "./spectrum.js";
 
 const KEY_EVERY = 60;
 // The song's last picture goes to black under the logo's first line.
@@ -125,6 +126,14 @@ async function leadOf(config) {
   }
 }
 
+// What a spectrum at a moment is of: the last of its windows centred on the
+// frame, so that a hit shows as it is heard. Silence outside the song.
+function around(samples, rate, seconds) {
+  const first = Math.floor(seconds * rate) + WINDOW / 2 - NEEDED, mono = new Float32Array(NEEDED);
+  for (let i = Math.max(0, -first); i < NEEDED && (first + i) * 2 < samples.length; i++) mono[i] = (samples[(first + i) * 2] + samples[(first + i) * 2 + 1]) / 2;
+  return mono;
+}
+
 // `samples`: the song, interleaved stereo at `rate`. `job`: visuals.js's
 // sceneJob, with `logo`. → the MP4 as a Blob.
 export async function makeVideo(samples, rate, job, progress) {
@@ -156,7 +165,7 @@ export async function makeVideo(samples, rate, job, progress) {
     const after = (i - songFrames) / FPS;
     if (after < FADE) {
       const seconds = Math.min(i, songFrames - 1) / FPS;
-      scene.draw(g, beatAt(job.tempo, seconds), seconds);
+      scene.draw(g, beatAt(job.tempo, seconds), () => ({ mono: around(samples, rate, seconds), rate }), seconds);
       g.globalAlpha = 1;
     }
     if (after >= 0) {

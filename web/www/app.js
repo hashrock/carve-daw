@@ -23,6 +23,7 @@ import { isBare, sfzsIn } from "./sfz.js";
 import { forgetAll, forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { cannotMakeVideo, videoRate } from "./video.js";
+import { NEEDED } from "./spectrum.js";
 import { sceneJob } from "./visuals.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
 import { words } from "./words.js";
@@ -107,12 +108,20 @@ const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
   song: () => song, title: () => song.name || stem(), parts: (sources) => engine.parts(sources), edit, end, media, words, seek,
-  toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport,
+  toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard,
   pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
 });
 const preview = new Preview($("preview"), {
-  job: videoJob, edit, write: exportVideo, isCovered: () => $("film-dialog").open, over: $("upper"),
+  job: videoJob, edit, write: exportVideo, heard: justHeard, isCovered: () => $("film-dialog").open, over: $("upper"),
 });
+
+// The last of what was heard, for a spectrum.
+const recent = new Float32Array(16384);
+function justHeard() {
+  if (!audio) return null;
+  audio.analyser.getFloatTimeDomainData(recent);
+  return { mono: recent.subarray(recent.length - NEEDED), rate: audio.context.sampleRate };
+}
 
 // `note`: nothing went wrong; "brief": and it need not stay.
 let saying = 0;
@@ -1135,6 +1144,9 @@ async function startAudio() {
   node.port.postMessage({ port: between.port1 }, [between.port1]);
   player.postMessage({ module: await wasm, rate: context.sampleRate, port: between.port2 }, [between.port2]);
   node.connect(context.destination);
+  // For what is drawn of the sound: the last of it, both sides as one.
+  const analyser = new AnalyserNode(context, { fftSize: 16384 });
+  node.connect(analyser);
   node.port.onmessage = ({ data }) => heard(data);
   player.onmessage = ({ data }) => {
     if (data.type === "asks") sung("player", data.asks, (m, transfer) => player.postMessage(m, transfer));
@@ -1142,7 +1154,7 @@ async function startAudio() {
   };
   player.onerror = (e) => say(words.noAudio(e.message));
   node.onprocessorerror = () => say(words.noAudio("AudioWorklet"));
-  audio = { context, player, node };
+  audio = { context, player, node, analyser };
   if (dictionary) send({ type: "dictionary", text: dictionary });
   sendSong("open");
   if (state.beat > 0) send({ type: "seek", beat: state.beat });

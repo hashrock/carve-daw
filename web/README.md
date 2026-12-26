@@ -24,7 +24,7 @@
 - UST と伴奏から、すぐ動画にする: 最初の画面のボタンか、ドロップで始める。UST・伴奏・音源・背景の画像は、どの順でも、1 つずつでも、zip でも、まとめてでもよい。次にすることは、上の帯が 1 つずつ案内する
 - 歌い手の音源がまだない UTAU の行は、仮に Modelled Voice が歌う。曲は書き換えないので、音源を選べばそのまま入れ替わる (アプリでは無音)
 - 動画の書き出し (MP4。H.264 と AAC、720p、30 fps): 縦か横、見せるパート、歌詞、文字、背景の画像か色、終わりのロゴ。アプリの Quick Video と同じ行を曲に作るので、`.carve` をアプリで開いても同じ動画になる。ブラウザーの WebCodecs を使い、書き出せないブラウザーでは理由を出す
-- Visual の行の表示: Video track の静止画・Piano Roll・Text・Solid Colour を、エフェクト・不透明度・行の重なり・ミュートとソロも含めてアプリと同じ絵で出す。Visual の行がある曲を開くと「ビデオのプレビュー」が出て、再生について動く。縦横の切り替えと、そのままの動画の書き出しができる。設定を変えるのと、行やクリップを足すのは、まだアプリでだけ
+- Visual の行の表示: Video track (静止画・GIF・Flipbook)・Piano Roll・Spectrum・Text・Solid Colour を、エフェクト・不透明度・行の重なり・ミュートとソロも含めてアプリと同じ絵で出す。Visual の行がある曲を開くと「ビデオのプレビュー」が出て、再生について動く。縦横の切り替えと、そのままの動画の書き出しができる。設定を変えるのと、行やクリップを足すのは、まだアプリでだけ
 - UTAU の `.ust` を開く・落とす (伴奏の音や、2 つの入った zip でも)。音符・歌詞・テンポ・Mode2 のピッチ・ビブラート・エンベロープ・先行発声とオーバーラップを読む。空の曲か伴奏だけの曲には、UST のテンポで入る。ほかのトラックがある曲に落とすと、曲のテンポは変えず、秒で同じ位置に入る。音源は UST に書かれた名前で頼む
 - OpenUtau の `.ustx` も同じように開く・落とす。トラックごとに 1 行になり、拍子とその変化、描いたピッチ (PITD) とダイナミクス (DYN) も読む
 - ノートとクリップのコピー・切り取り・貼り付け (⌘C・⌘X・⌘V か上のボタン)。クリップボードの形はアプリと同じなので、アプリとの間でも使える。マウスの下か、再生位置に入る
@@ -60,7 +60,7 @@
 | グリッドを無視 | Alt | — |
 | 範囲を選ぶ | 空いた所から Shift + ドラッグ | 空いた所を長押しし、そのままなぞる |
 
-ないもの: 動画の立ち絵とスペクトラム (アプリで作った曲にあっても描かない)、GIF と Flipbook の動き (1 コマ目だけ出る)。この端末にないフォントは、既定のフォントで描く。LFO (アプリでも、今は LFO を割り当てたトラックは鳴らない)。
+ないもの: 動画の立ち絵 (アプリで作った曲にあっても描かない)、Flipbook を描くこと (アプリで描いたものは動く)。この端末にないフォントは、既定のフォントで描く。LFO (アプリでも、今は LFO を割り当てたトラックは鳴らない)。
 
 鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、LFO を割り当てたトラック。
 
@@ -83,6 +83,7 @@
 | `src/ustx.rs` | OpenUtau のプロジェクトを読む (使う分だけの YAML も) | `UstxImport.cpp` |
 | `src/video.rs`、`www/film.js` | 動画の行を曲に作る、動画に出す音符と歌う線を並べる。設定の画面 | `QuickVideo.cpp`、`VisualNotes.cpp`、`QuickVideoComponent.cpp` |
 | `www/visuals.js` | Visual の行を、奥からの並び・設定の既定値・エフェクトの動きにする | `VisualSampler.cpp`、`VisualRenderer.cpp` |
+| `www/gif.js`、`www/spectrum.js` | GIF と Flipbook の全コマ、動画のスペクトラムの高さ | `GifDecoder.cpp`、`Spectrum.cpp` |
 | `www/preview.js` | ビデオのプレビュー、クリップの呼び名 | `VideoWindow.h`、`VisualClipNames.h` |
 | `www/scene.js`、`www/logo.js` | 動画の絵 (canvas) | `VisualRenderer.cpp`、`SongOverlays.cpp`、`LogoEnding.cpp` |
 | `www/video.js`、`www/mp4.js` | 絵と音を圧縮し、MP4 に並べる | `VideoEncoderCommon.cpp`、`VideoEncoderApple.mm` |

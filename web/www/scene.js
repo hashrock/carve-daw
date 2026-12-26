@@ -2,9 +2,11 @@
 // another, moved by their effects. src/visual/VisualRenderer.cpp and
 // SongOverlays.cpp, whose numbers these are, on a 2D canvas; for the page's
 // preview and the Worker that writes the file. What is shown when is
-// visuals.js's. Not here: a spectrum, a GIF's other frames, a character.
+// visuals.js's. Not here: a character.
 
-import { clamp, COLOUR, motionAt, roundAt, seedOf, shownAt } from "./visuals.js";
+import { pixelsOf } from "./gif.js";
+import { BANDS, levelsOf } from "./spectrum.js";
+import { clamp, COLOUR, frameAt, motionAt, roundAt, seedOf, shownAt } from "./visuals.js";
 
 export const FPS = 30;
 export const sizeOf = (portrait) => (portrait ? [720, 1280] : [1280, 720]);
@@ -160,6 +162,10 @@ export class Scene {
     this.fonts = new Map();
   }
 
+  // Whether the sound showed in what was drawn last: it is to be drawn again
+  // until it has died away.
+  get isLoud() { return Boolean(this.levels?.some((l) => l > 0)); }
+
   get isEmpty() { return !this.layers.some((l) => l.drawn && l.hits.length); }
 
   // The first note just struck: what a still shows of it.
@@ -169,8 +175,11 @@ export class Scene {
     return Number.isFinite(first) ? first + 0.5 : 0;
   }
 
-  // `seconds`: where the beat is, for one who knows it better.
-  draw(g, beat, seconds = secondsAt(this.tempo, beat)) {
+  // `heard()`: the sound around the moment, for a spectrum: { mono, rate }, or
+  // null. `seconds`: where the beat is, for one who knows it better.
+  draw(g, beat, heard = null, seconds = secondsAt(this.tempo, beat)) {
+    this.levels = null;
+    this.heard = heard;
     g.globalAlpha = 1;
     g.fillStyle = "#000";
     g.fillRect(0, 0, this.width, this.height);
@@ -193,11 +202,11 @@ export class Scene {
     const { look } = hit, { width, height } = this;
     const motion = motionAt(look, roundAt(this.signatures, beat, look.interval), seedOf(Math.floor(seconds * FPS), hit.start));
     const picture = content === "pictures" ? this.pictures.get(hit.key) : null;
-    if (motion.hidden || look.opacity <= 0 || !(picture || ["roll", "text", "colour"].includes(content))) return;
+    if (motion.hidden || look.opacity <= 0 || !(picture || ["roll", "spectrum", "text", "colour"].includes(content))) return;
 
     // Moved about its own middle. What lies over itself is faded as one piece.
-    const [x, y] = content === "text" ? [width * look.across, height * look.position] : content === "roll" ? [width / 2, height * look.position] : [width / 2, height / 2];
-    const inPieces = look.opacity < 1 && (content === "roll" || content === "text");
+    const [x, y] = content === "text" ? [width * look.across, height * look.position] : content === "roll" || content === "spectrum" ? [width / 2, height * look.position] : [width / 2, height / 2];
+    const inPieces = look.opacity < 1 && ["roll", "spectrum", "text"].includes(content);
     let to = g;
     if (inPieces) {
       this.piece ??= new OffscreenCanvas(width, height);
@@ -210,7 +219,8 @@ export class Scene {
     to.rotate(motion.radians);
     to.scale(motion.scale, motion.scale);
     to.translate(-x, -y);
-    if (picture) this.#picture(to, picture, hit);
+    if (picture) this.#picture(to, picture, hit, beat, seconds);
+    else if (content === "spectrum") this.#spectrum(to, look);
     else if (content === "roll") this.#roll(to, hit, beat);
     else if (content === "text") this.#text(to, hit);
     else {
@@ -232,9 +242,17 @@ export class Scene {
 
   // Whole and in the middle, never larger than it is; or filling the frame,
   // cut where it is another shape.
-  #picture(g, picture, hit) {
+  #picture(g, picture, hit, beat, seconds) {
     const { width, height } = this, fits = [width / picture.width, height / picture.height];
-    const scale = hit.look.fit === "fill" ? Math.max(...fits) : Math.min(1, ...fits), [w, h] = [picture.width * scale, picture.height * scale];
+    const scale = hit.look.fit === "fill" ? Math.max(...fits) : Math.min(picture.fills ? Infinity : 1, ...fits), [w, h] = [picture.width * scale, picture.height * scale];
+    if (picture.frames) {
+      const i = frameAt(picture, hit.look, Math.max(0, beat - hit.start), Math.max(0, seconds - secondsAt(this.tempo, hit.start)));
+      // A flipbook pixel for pixel: its dithers are drawn to be seen, not
+      // smoothed into grey.
+      g.imageSmoothingEnabled = !picture.fills;
+      g.imageSmoothingQuality = "high";
+      return g.drawImage(this.#frame(picture, i), (width - w) / 2, (height - h) / 2, w, h);
+    }
     let shown = picture;
     // A photo made small once, and well, not anew each frame.
     if (scale < 1) {
@@ -248,6 +266,16 @@ export class Scene {
       }
     }
     g.drawImage(shown, (width - w) / 2, (height - h) / 2, w, h);
+  }
+
+  // The one frame last shown of each animation is kept as a canvas.
+  #frame(animation, i) {
+    const kept = this.#of(animation);
+    if (kept.at === i) return kept.canvas;
+    kept.canvas ??= new OffscreenCanvas(animation.width, animation.height);
+    kept.canvas.getContext("2d").putImageData(new ImageData(pixelsOf(animation, i), animation.width, animation.height), 0, 0);
+    kept.at = i;
+    return kept.canvas;
   }
 
   // The parts a roll shows, and the pitches anywhere in its clip, so that it
@@ -386,6 +414,66 @@ export class Scene {
       words.edge(g, lyric, x + 2, y, height, edgeOf(USUAL_OUTLINE, height), alpha);
       words.fill(g, lyric, x + 2, y, height, rgba(WHITE, alpha));
     }
+  }
+
+  #spectrum(g, { position, size, style, tint }) {
+    if (!this.levels) {
+      const sound = this.heard?.();
+      this.levels = sound ? levelsOf(sound.mono, sound.rate) : new Float32Array(BANDS);
+    }
+    const width = this.width * 0.88, height = size * this.height, left = (this.width - width) / 2, top = position * this.height - height / 2, bottom = top + height;
+    // Fewer, wider bars where the frame is narrow.
+    const each = this.portrait ? 2 : 1, bars = BANDS / each;
+    const levelOf = (bar) => Math.max(...this.levels.subarray(bar * each, (bar + 1) * each));
+    const fill = (alpha) => {
+      if (tint !== "auto") return rgba(TINTS[tint], alpha);
+      const spread = g.createLinearGradient(left, 0, left + width, 0);
+      [PINK, VIOLET, CYAN].forEach((colour, i) => spread.addColorStop(i / 2, rgba(colour, alpha)));
+      return spread;
+    };
+
+    if (style === "line") {
+      const point = (bar) => {
+        const b = clamp(bar, 0, bars - 1);
+        return [left + (width * b) / (bars - 1), bottom - height * levelOf(b)];
+      };
+      // Curved through the points between each two bands.
+      const trace = () => {
+        g.beginPath();
+        g.moveTo(...point(0));
+        for (let bar = 1; bar < bars; bar++) {
+          const [x, y] = point(bar), [nextX, nextY] = point(bar + 1);
+          g.quadraticCurveTo(x, y, (x + nextX) / 2, (y + nextY) / 2);
+        }
+      };
+      trace();
+      g.lineTo(left + width, bottom);
+      g.lineTo(left, bottom);
+      g.closePath();
+      g.fillStyle = fill(0.35);
+      g.fill();
+      g.lineJoin = g.lineCap = "round";
+      trace();
+      for (const [wide, colour] of [[7, rgba(BLACK, 0.4)], [4, fill(1)]]) {
+        g.lineWidth = wide;
+        g.strokeStyle = colour;
+        g.stroke();
+      }
+      return;
+    }
+
+    const pitch = width / bars, wide = pitch * 0.62, shapes = new Path2D(), edges = new Path2D();
+    for (let bar = 0; bar < bars; bar++) {
+      // Never less than a dot: silence is a row of them.
+      const tall = Math.max(wide, height * levelOf(bar)), x = left + pitch * (bar + 0.5) - wide / 2;
+      const y = style === "mirror" ? top + height / 2 - tall / 2 : bottom - tall;
+      shapes.roundRect(x, y, wide, tall, wide / 2);
+      edges.roundRect(x - 1.5, y - 1.5, wide + 3, tall + 3, wide / 2 + 1.5);
+    }
+    g.fillStyle = rgba(BLACK, 0.35);
+    g.fill(edges);
+    g.fillStyle = fill(1);
+    g.fill(shapes);
   }
 
   // Where each line of a text goes: [line, x, y, height].

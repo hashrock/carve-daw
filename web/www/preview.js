@@ -25,7 +25,8 @@ export function visualName(song, row, clip) {
 }
 
 export class Preview {
-  // `host`: job() (visuals.js's sceneJob), edit(ops), write(), isCovered(),
+  // `host`: job() (visuals.js's sceneJob), edit(ops), write(), isCovered(), heard()
+  // (what is sounding: scene.js's draw),
   // over: what it lies over until it is moved.
   constructor(root, host) {
     Object.assign(this, { root, host, scene: null, drawing: 0, drawn: null, at: 0, song: null });
@@ -93,10 +94,13 @@ export class Preview {
     this.drawing ||= requestAnimationFrame(() => {
       this.drawing = 0;
       if (!this.isOpen || this.host.isCovered()) return;
-      const seconds = secondsAt(this.scene.tempo, this.at), frame = Math.floor(seconds * FPS + 1e-6);
+      const seconds = secondsAt(this.scene.tempo, this.at);
+      // Stopped, a spectrum goes on until the sound has died away.
+      const frame = `${Math.floor(seconds * FPS + 1e-6)} ${this.scene.isLoud ? Math.floor((performance.now() * FPS) / 1000) : ""}`;
+      if (this.scene.isLoud) queueMicrotask(() => this.#draw());
       if (frame === this.drawn) return;
       this.drawn = frame;
-      this.scene.draw(this.canvas.getContext("2d"), this.at, seconds);
+      this.scene.draw(this.canvas.getContext("2d"), this.at, this.host.heard, seconds);
     });
   }
 

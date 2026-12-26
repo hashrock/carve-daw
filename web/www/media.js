@@ -2,6 +2,7 @@
 // page: found by name, decoded here, and handed to what plays. They stay in
 // this browser.
 
+import { pixelsOf, readGif } from "./gif.js";
 import { isBare, isSfz, readSfz } from "./sfz.js";
 import { bankNamed, banksIn, plain, readBank } from "./voicebank.js";
 
@@ -86,8 +87,10 @@ export class Media {
   async add(key, blob) {
     if (isPicture(nameOf(key))) {
       // One of a zip's is no Blob yet.
-      const picture = await createImageBitmap(blob instanceof Blob ? blob : new Blob([await blob.arrayBuffer()]));
-      return void this.held.set(key, { blob, picture, thumb: thumbOf(picture) });
+      const whole = blob instanceof Blob ? blob : new Blob([await blob.arrayBuffer()]);
+      const moving = /\.gif$/i.test(key) ? await readGif(new Uint8Array(await whole.arrayBuffer())) : null;
+      const first = moving ? await createImageBitmap(new ImageData(pixelsOf(moving, 0), moving.width, moving.height)) : await createImageBitmap(whole);
+      return void this.held.set(key, { blob, picture: moving ?? first, thumb: thumbOf(first) });
     }
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (isFont(nameOf(key))) this.held.set(key, { blob, font: bytes, presets: presetsOf(bytes) });

@@ -151,7 +151,9 @@ export class Film {
       this.drawing = 0;
       const { beat, playing } = this.at;
       // Before it starts there is little to see: a note being sung, instead.
-      this.scene?.draw(this.canvas.getContext("2d"), playing || beat > 0 ? beat : this.scene.still());
+      this.scene?.draw(this.canvas.getContext("2d"), playing || beat > 0 ? beat : this.scene.still(), this.host.heard);
+      // Stopped, the sound of it is still dying away.
+      if (this.scene?.isLoud && !playing) this.setPosition(beat, playing);
     });
   }
 

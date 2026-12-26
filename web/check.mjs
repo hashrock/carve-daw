@@ -430,6 +430,29 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   check(near(Math.hypot(shake.x, shake.y), 36) && near(moved("shake", 0.5, 0, 0, 12345).x, shake.x), "a shake");
   check(lookOf("roll", { visualLyrics: "0", amount: "7", visualTint: "mauve" }, false).lyrics === false && lookOf("roll", { amount: "7" }, false).amount === 1 && lookOf("roll", { visualTint: "mauve" }, false).tint === "auto", "a look that says nonsense");
 }
+{
+  // GIFs, and the flipbooks that are GIFs, frame by frame (fuzz/corpus/gif).
+  const { framesOf, pixelsOf, readGif } = await import("./www/gif.js");
+  const { frameAt } = await import("./www/visuals.js");
+  const gif = (name) => new Uint8Array(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../fuzz/corpus/gif", name)));
+  const moving = await readGif(gif("animated.gif")), book = await readGif(gif("flipbook-upright.gif"));
+  check(moving.width === 8 && moving.height === 6 && !moving.fills && moving.delays.join() === "0.1,0.05" && pixelsOf(moving, 1).length === 8 * 6 * 4, `a GIF: ${JSON.stringify([moving.width, moving.height, moving.delays])}`);
+  check(book.width === 360 && book.height === 640 && book.fills && book.frames.length === 2 && !book.delays.length, "a flipbook");
+  check((await readGif(gif("frame-bigger-than-canvas.gif"))) === null && (await readGif(new Uint8Array(40))) === null, "a broken GIF");
+  const whole = gif("animated.gif"), counted = [...framesOf(whole)].length;
+  for (let n = 0; n < whole.length; n++) check([...framesOf(whole.subarray(0, n))].length <= counted, `a GIF cut at ${n}`);
+  const three = { frames: [0, 1, 2], delays: [0.1, 0.2, 0.3] }, up = (rate, play, times) => times.map((t) => frameAt(three, { rate, play }, t, t)).join("");
+  check(up("source", "loop", [0, 0.11, 0.31, 0.61, 0.75]) === "01201" && up("8fps", "once", [0, 0.13, 9]) === "012" && up("1/4", "pingpong", [0, 1, 2, 3, 4, 5]) === "012101" && up("1/8", "loop", [0.4, 0.5, 1.5]) === "010"
+    && frameAt({ ...three, delays: [] }, { rate: "source", play: "loop" }, 0, 1 / 12 + 1e-6) === 1, "the frame of an animation");
+
+  // A sine reads as loud as it is, in its own band, and is gone in time.
+  const { BANDS, levelsOf, NEEDED } = await import("./www/spectrum.js");
+  const tone = (hz, gain, until = NEEDED) => levelsOf(Float32Array.from({ length: NEEDED }, (_, i) => (i < until ? gain * Math.sin((2 * Math.PI * hz * i) / 48000) : 0)), 48000);
+  const band = (hz) => Math.floor((BANDS * Math.log2(hz / 40)) / Math.log2(400)), quiet = tone(1000, 0.01), high = tone(8000, 0.01);
+  check(tone(1000, 1)[band(1000)] === 1 && Math.abs(quiet[band(1000)] - 18 / 44) < 0.04 && quiet[band(8000)] === 0 && Math.abs(high[band(8000)] - quiet[band(1000)] - 10.5 / 44) < 0.04, `a sine: ${quiet[band(1000)]}, ${high[band(8000)]}`);
+  const fell = tone(1000, 1, NEEDED - 4096 - 1600)[band(1000)];
+  check(fell > 0.6 && fell < 0.9 && tone(1000, 0).every((l) => l === 0), `a sine gone quiet: ${fell}`);
+}
 const tempo = { bpm: 120, changes: [[4, 60], [8, 240]] };
 check(secondsAt(tempo, 9) === 6.25 && [0, 1, 2, 5, 6.25, 20].every((s) => Math.abs(secondsAt(tempo, beatAt(tempo, s)) - s) < 1e-9), "beats and seconds do not go there and back");
 {

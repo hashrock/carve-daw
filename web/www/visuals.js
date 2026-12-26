@@ -16,6 +16,7 @@ const EFFECTS = ["none", "shake", "bounce", "zoom", "flash", "spin", "strobe", "
 const INTERVALS = ["bar", "1/2", "1/4", "1/8"];
 const TINTS = ["auto", "white", "pink", "orange", "yellow", "green", "cyan", "violet"];
 const STYLES = ["bars", "mirror", "line"], ALIGNS = ["left", "centre", "right"], FITS = ["whole", "fill"];
+const RATES = ["1/16", "1/8", "1/4", "8fps", "12fps", "source"], PLAYS = ["loop", "once", "pingpong"];
 export const COLOUR = "ff20202a";
 
 // VisualLook::defaultPlaceOf: its middle down the frame and its height, of the
@@ -45,6 +46,8 @@ export function lookOf(content, props, portrait) {
     tint: among(TINTS, "visualTint", "auto"),
     style: among(STYLES, "visualStyle", "bars"),
     align: among(ALIGNS, "visualAlign", "centre"),
+    rate: among(RATES, "rate", "1/8"),
+    play: among(PLAYS, "playMode", "loop"),
     fit: among(FITS, "visualFit", "whole"),
     source: props.visualSource ?? "",
     beats: clamp(parseInt(props.visualBeats, 10) || 0, 0, MOST_BEATS),
@@ -132,6 +135,24 @@ export function motionAt({ effect, amount }, { index, phase }, seed) {
   return motion;
 }
 
+// Which frame of an animation is up, `beats` and `seconds` after its clip
+// begins. `delays`: how long each stays; empty where it does not say.
+export function frameAt({ frames: { length: count }, delays }, { rate, play }, beats, seconds) {
+  if (count <= 1) return 0;
+  let step;
+  if (rate === "source" && delays.length) {
+    const total = delays.reduce((a, b) => a + b, 0), loops = Math.floor(seconds / total);
+    let left = seconds - loops * total, i = 0;
+    while (i + 1 < count && left >= delays[i]) left -= delays[i++];
+    step = loops * count + i;
+  } else step = Math.floor({ "1/16": beats * 4, "1/8": beats * 2, "1/4": beats, "8fps": seconds * 8 }[rate] ?? seconds * 12);
+  step = Math.max(0, step);
+  if (play === "loop") return step % count;
+  if (play === "once") return Math.min(step, count - 1);
+  const phase = step % (2 * (count - 1));
+  return phase < count ? phase : 2 * (count - 1) - phase;
+}
+
 // ---------------------------------------------------------------- the layers
 
 // Past the song's end, in beats, for the rows of a video made in one go: its
@@ -168,7 +189,7 @@ export function withVideo(song, video) {
 
 // What scene.js draws from, for the page and, sent to it, for the Worker that
 // writes the file. `parts(sources)`: web/src/video.rs's; `pictureOf(key)`: an
-// ImageBitmap, or nothing while it is not here.
+// ImageBitmap or gif.js's animation, or nothing while it is not here.
 export function sceneJob(song, parts, pictureOf) {
   const layers = layersOf(song), hits = (content) => layers.filter((l) => l.drawn && l.content === content).flatMap((l) => l.hits);
   const rolls = hits("roll"), sources = [...new Set(rolls.map((h) => h.look.source).filter(Boolean))];
