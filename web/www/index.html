@@ -10,7 +10,7 @@
 </head>
 <body>
 <header>
-  <label class="button"><input id="file" type="file" accept=".carve,.zip,.ust,.ustx,audio/*" multiple><span id="open-label"></span></label>
+  <label class="button"><input id="file" type="file" accept=".carve,.zip,.ust,.ustx,audio/*,image/*" multiple><span id="open-label"></span></label>
   <select id="samples">
     <option value=""></option>
     <option value="new"></option>
@@ -29,6 +29,7 @@
   <label id="tempo"><input id="bpm" inputmode="decimal" autocomplete="off" disabled> BPM</label>
   <button id="mastering" aria-pressed="true" hidden>MASTERING</button>
   <button id="export" disabled>WAV</button>
+  <button id="film" disabled></button>
   <span id="name"></span>
   <output id="singing"></output>
 </header>
@@ -38,10 +39,27 @@
   <label class="button"><input id="give" type="file" multiple><span id="give-label"></span></label>
   <label class="button"><input id="give-folder" type="file" webkitdirectory><span id="give-folder-label"></span></label>
 </div>
+<div id="guide" hidden>
+  <span id="guide-text"></span>
+  <button id="guide-begin" class="primary"></button>
+  <button id="guide-folder" class="primary"></button>
+  <button id="guide-zip"></button>
+  <button id="guide-backing"></button>
+  <button id="guide-play"></button>
+  <button id="guide-film" class="primary"></button>
+  <button id="guide-close">✕</button>
+</div>
 <main id="playlist" class="surface">
   <canvas></canvas>
   <div class="space"></div>
-  <p id="welcome"></p>
+  <div id="welcome">
+    <h1 id="welcome-title"></h1>
+    <ol id="welcome-steps"></ol>
+    <button id="begin" class="primary"></button>
+    <p id="begun" hidden></p>
+    <p id="welcome-hint"></p>
+    <p id="welcome-other"></p>
+  </div>
 </main>
 <div id="change" hidden>
   <output id="change-at"></output>
@@ -78,6 +96,7 @@
     <input id="lyric" autocomplete="off" hidden>
   </div>
 </section>
+<dialog id="film-dialog"></dialog>
 <input id="pick" type="file" hidden>
 </body>
 </html>

@@ -16,7 +16,7 @@ The choice is not really a choice: it follows from what the app is built on.
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (the pitch shifter) | 1.4.0 | MIT |
 | [world-rs](https://github.com/JamesFysh/world-rs) (the UTAU singer's vocoder, a Rust port of [WORLD](https://github.com/mmorise/World)) | v0.2.0 with one fix, from [our fork](https://github.com/hashrock/world-rs), commit 0d3560d | BSD-3-Clause |
 | [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) (Modelled Voice (EN)'s word list) | bundled, `assets/voice/en-dict.txt` | BSD-2-Clause-style |
-| [Host Grotesk](https://github.com/Element-Type/HostGrotesk) (the letters of the Carve logo a video can end with) | weight 500, five letters as outlines in `src/visual/LogoEnding.cpp`; the font itself is not included | OFL-1.1 |
+| [Host Grotesk](https://github.com/Element-Type/HostGrotesk) (the letters of the Carve logo a video can end with) | weight 500, five letters as outlines in `src/visual/LogoEnding.cpp` and `web/www/logo.js`; the font itself is not included | OFL-1.1 |
 | [Iconoir](https://iconoir.com) (the button icons) | 7.12.2, bundled as `src/app/IconoirPaths.h` | MIT |
 | FLAC, Ogg Vorbis, zlib, HarfBuzz, and the rest inside JUCE | bundled | Apache-2.0 / BSD / zlib / MIT |
 

@@ -9,6 +9,7 @@ use crate::singer::STYLE;
 use crate::tables::{Content, EffectType, GeneratorType, engine_effect_type};
 use crate::tempo::{Tempo, signatures, song_bpm, tempo_changes};
 use crate::tree::Tree;
+use crate::video;
 
 /// More bar lines than any ruler shows.
 const MAX_BARS: usize = 20_000;
@@ -60,6 +61,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
         "bars": bars,
         "length": length,
         "seconds": tempo.to_seconds(length),
+        "video": video::read(song),
         "loop": (to > from).then_some([from, to]),
         "rows": rows,
         "groups": song.list("GROUPS", "GROUP").map(bus).collect::<Vec<_>>(),
@@ -141,8 +143,11 @@ fn effects_of(owner: &Tree) -> Vec<Value> {
 
 /// Where the last placement ends, in beats.
 pub fn length(song: &Tree, tempo: &Tempo) -> f64 {
+    length_of(song, tempo, generators(song))
+}
+pub fn length_of<'a>(song: &Tree, tempo: &Tempo, rows: impl Iterator<Item = &'a Tree>) -> f64 {
     let end = |c: &Value| c["start"].as_f64().unwrap_or(0.0) + c["length"].as_f64().unwrap_or(0.0);
-    generators(song).flat_map(|g| clips_of(song, g, tempo)).map(|c| end(&c)).fold(0.0, f64::max)
+    rows.flat_map(|g| clips_of(song, g, tempo)).map(|c| end(&c)).fold(0.0, f64::max)
 }
 
 pub fn clips_of(song: &Tree, generator: &Tree, tempo: &Tempo) -> Vec<Value> {

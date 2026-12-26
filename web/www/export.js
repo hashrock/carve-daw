@@ -1,7 +1,8 @@
-// Writes the song as a WAV, in a Worker of its own: it takes a while, and the
-// song plays on meanwhile.
+// Writes the song as a WAV, or as a video, in a Worker of its own: it takes a
+// while, and the song plays on meanwhile.
 
 import { Engine } from "./engine.js";
+import { makeVideo } from "./video.js";
 
 // 24 bits, the app's default. `samples` are interleaved stereo.
 export function wav(samples, rate) {
@@ -30,13 +31,15 @@ export function wav(samples, rate) {
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
   (() => {
-    let engine = null, rate = 0;
+    let engine = null, rate = 0, video = null;
     const failed = () => self.postMessage({ error: new TextDecoder().decode(engine.error()) });
-    self.onmessage = ({ data }) => {
+    self.onmessage = async ({ data }) => {
       if (data.sung) return engine.giveSung(data.serial, data.sung);
       if (data.module) {
         engine = new Engine(data.module);
         engine.start((rate = data.rate));
+        engine.standIn(true);
+        video = data.video ?? null;
         if (data.dictionary) engine.giveDictionary(data.dictionary);
         for (const f of data.files) engine.giveFile(f.key, f);
         // Every note is sung before any is written: { go } comes after the
@@ -45,6 +48,13 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
       }
       const samples = engine.export(rate);
       if (!samples) return failed();
+      if (video) {
+        try {
+          return self.postMessage({ file: await makeVideo(samples, rate, video, (progress) => self.postMessage({ progress })) });
+        } catch (e) {
+          return self.postMessage({ error: e.message });
+        }
+      }
       const file = wav(samples, rate);
       self.postMessage({ file }, [file]);
     };

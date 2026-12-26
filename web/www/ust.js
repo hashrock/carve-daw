@@ -55,7 +55,10 @@ export const singerName = (dir) => dir.replaceAll("\\", "/").replace(/\/+$/, "")
 
 // Whether the parts belong in this song, taking its tempo over: it is empty,
 // or holds nothing but its backing.
-export const takesParts = (song) => song.rows.length === 0 || (song.rows.length === 1 && song.rows[0].type === "audio" && song.rows[0].clips.length <= 1);
+export function takesParts(song) {
+  const rows = song.rows.filter((r) => r.family !== "visual");
+  return rows.length === 0 || (rows.length === 1 && rows[0].type === "audio" && rows[0].clips.length <= 1);
+}
 
 // `bankFor(name)`: { key, text } for a voicebank, its text only when it is
 // here. `backing`: { props, seconds } or null. → { ops, made: [{ row, pattern, of: what of a .ust it is, tempos, timed }] }.

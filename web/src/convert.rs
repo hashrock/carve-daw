@@ -21,6 +21,7 @@ use crate::singer::{Style, Voice};
 use crate::tables::{Content, EffectType, GeneratorType, PluginType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
 use crate::tree::Tree;
+use crate::video::sung_lyric;
 
 /// Why something is not heard; the page has the words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +205,9 @@ impl<'a> Converter<'a> {
     fn instrument(&mut self, g: &Tree) -> Result<(Value, Vec<carve_core::song::Clip>), String> {
         let silent = || Ok((json!({ "type": "silence" }), Vec::new()));
         let id = g.text("id");
+        if self.live.stand_in.get() && g.text("type") == "utau" && self.live.files.bank(g.list("SOUNDS", "SOUND").next().map_or("", key_of)).is_none() {
+            return self.stand_in(g);
+        }
         let mut problem = |why| self.problems.push((id.into(), String::new(), why));
         let kind = GeneratorType::of(g.text("type"));
         let Some((kind, name)) = kind.and_then(|k| Some((k, k.plugin()?))) else {
@@ -249,6 +253,25 @@ impl<'a> Converter<'a> {
         let sings = kind.content() == Content::Modelled;
         let live = self.bind(&spec, plugin, name, state, if sings { Sings::Plans { english: kind.english() } } else { Sings::Nothing })?;
         let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::Modelled(&mut |part| plan(part, state, plugin, &live, kind.english())));
+        Ok((spec, clips))
+    }
+
+    /// A singer whose voicebank is not here, its notes sung by a Modelled Voice
+    /// as it comes.
+    fn stand_in(&mut self, g: &Tree) -> Result<(Value, Vec<carve_core::song::Clip>), String> {
+        let kind = GeneratorType::of("vocal-model").ok_or("no voice")?;
+        let name = kind.plugin().ok_or("no voice")?;
+        let plugin = PluginType::of(name).ok_or("no voice")?;
+        let state = kind.new_state();
+        let mut spec = json!({ "type": "native", "plugin": name, "generator": g.text("id") });
+        self.settings(&mut spec, plugin, None, &[], patch_of(name, &state)?);
+        let live = self.bind(&spec, plugin, name, &state, Sings::Plans { english: false })?;
+        let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::Modelled(&mut |mut part| {
+            for n in &mut part.notes {
+                n.lyric = sung_lyric(&n.lyric).to_string();
+            }
+            plan(part, &state, plugin, &live, false)
+        }));
         Ok((spec, clips))
     }
 

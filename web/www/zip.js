@@ -16,7 +16,7 @@ function crcOf(bytes) {
 
 const END = 0x06054b50, ENTRY = 0x02014b50, LOCAL = 0x04034b50;
 
-// The files in a zip: [{ path, bytes() }]. Throws for what is not one.
+// The files in a zip: [{ path, size, bytes() }]. Throws for what is not one.
 export async function unzip(blob) {
   const tail = new DataView(await blob.slice(Math.max(0, blob.size - 65557)).arrayBuffer());
   let end = tail.byteLength - 22;
@@ -28,7 +28,7 @@ export async function unzip(blob) {
   const files = [];
   for (let i = 0, at = 0; i < count && at + 46 <= list.byteLength && list.getUint32(at, true) === ENTRY; i++) {
     const [flags, method] = [list.getUint16(at + 8, true), list.getUint16(at + 10, true)];
-    const [packed, name, extra, comment] = [list.getUint32(at + 20, true), list.getUint16(at + 28, true), list.getUint16(at + 30, true), list.getUint16(at + 32, true)];
+    const [packed, unpacked, name, extra, comment] = [list.getUint32(at + 20, true), list.getUint32(at + 24, true), list.getUint16(at + 28, true), list.getUint16(at + 30, true), list.getUint16(at + 32, true)];
     const from = list.getUint32(at + 42, true);
     // UTAU's voicebanks were packed on Windows, their names in Shift_JIS.
     const path = decodeText(new Uint8Array(list.buffer, at + 46, name)).replaceAll("\\", "/");
@@ -36,6 +36,7 @@ export async function unzip(blob) {
     if (path.endsWith("/")) continue;
     files.push({
       path,
+      size: unpacked,
       async bytes() {
         if (flags & 1 || (method !== 0 && method !== 8)) throw new Error(`${path}: a kind of zip this cannot read`);
         const head = new DataView(await blob.slice(from, from + 30).arrayBuffer());

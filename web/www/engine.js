@@ -120,6 +120,9 @@ export class Engine {
     const at = this.#with(encoded[0], (p, n) => this.#with(encoded[1], (q, m) => this.w.wa_doc_line(p, n, q, m, from, step, count)));
     return at ? JSON.parse(new TextDecoder().decode(this.#bytes(at, this.w.wa_text_len()))) : null;
   }
+  // Every part's notes over the song, and the pitch one is sung at
+  // (web/src/video.rs).
+  parts(source) { return JSON.parse(new TextDecoder().decode(this.#given(this.#with(encode(source), (p, n) => this.w.wa_doc_parts(p, n))))); }
   // A plugin's knobs that can be automated: [id, property, min, max, default].
   params(type) {
     const at = this.#with(encode(type), (p, n) => this.w.wa_params(p, n));
@@ -143,6 +146,8 @@ export class Engine {
 
   // Whether what is opened or updated next is heard through its mastering chain.
   mastering(on) { this.w.wa_mastering(this.app, on ? 1 : 0); }
+  // Whether a UTAU row without its voicebank is sung by a Modelled Voice.
+  standIn(on) { this.w.wa_stand_in(this.app, on ? 1 : 0); }
   open(song) { return this.#with(song, (p, n) => this.w.wa_open(this.app, p, n)) === 1; }
   update(song) { return this.#with(song, (p, n) => this.w.wa_update(this.app, p, n)) === 1; }
   key(id, note, velocity) { return this.#with(id, (p, n) => this.w.wa_key(this.app, p, n, note, velocity)) === 1; }

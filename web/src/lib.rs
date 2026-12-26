@@ -23,6 +23,7 @@ pub mod tempo;
 pub mod tree;
 pub mod ust;
 pub mod ustx;
+pub mod video;
 pub mod view;
 
 use std::cell::RefCell;
@@ -303,6 +304,12 @@ pub extern "C" fn wa_open(a: *mut App, xml: *const u8, len: usize) -> i32 {
 pub extern "C" fn wa_mastering(a: *mut App, on: i32) {
     app(a).live.unmastered.set(on == 0);
 }
+/// Whether, from the next open or update, a UTAU row without its voicebank is
+/// sung by a Modelled Voice.
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_stand_in(a: *mut App, on: i32) {
+    app(a).live.stand_in.set(on != 0);
+}
 /// The song as edited, playing on.
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_update(a: *mut App, xml: *const u8, len: usize) -> i32 {
@@ -364,6 +371,13 @@ pub extern "C" fn wa_doc_line(generator: *const u8, generator_len: usize, patter
         Ok(line::Sung::new(&clips::Pattern::of(p), &singer::Style::of(g), tempo::song_bpm(song)).view(from, step, count))
     });
     line.map_or(std::ptr::null(), |l| give(l.to_string()))
+}
+
+/// Every part's notes over the song, and the pitch `source` is sung at
+/// (video.rs).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_doc_parts(source: *const u8, len: usize) -> *const u8 {
+    document(|d| Ok(video::parts(d.tree(), text(source, len)))).map_or(std::ptr::null(), |p| give(p.to_string()))
 }
 
 /// A plugin's knobs that can be automated: [what a lane calls it, its

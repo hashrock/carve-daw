@@ -15,6 +15,8 @@ export class Player {
   constructor(module, rate, send, tell) {
     this.engine = new Engine(module);
     this.engine.start(rate);
+    // The tune is heard before its singer is here.
+    this.engine.standIn(true);
     this.send = send;
     this.tell = tell;
     this.rows = []; // whose levels are asked for: rows' ids, busses', "master", as bytes

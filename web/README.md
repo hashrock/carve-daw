@@ -20,6 +20,9 @@
 - Break Slicer の切り分け: 線をドラッグで動かす、ダブルクリックで切る、右クリックか長押しで消す。音の頭での自動と等分もある。音符は鳴らしていた区間についていく
 - UTAU の音源で歌う: 見る人がフォルダーか zip を選ぶ。連続音・単独音・CVVC・多音階、韓国語と英語も。声のつまみ 12 個。歌は曲を鳴らしながら裏で作り、できた音符から聞こえる (残りの数は右上に出る)。書き出しは全部できてから
 - SFZ の音源: フォルダーか zip を選ぶ・落とす。同じフォルダーのほかの `.sfz` には一覧で替えられる。作者が付けたつまみ (オートメーションもできる)、奏法の切り替え、読まなかった命令の表示もある。録音は展開して 512 MB まで
+- UST と伴奏から、すぐ動画にする: 最初の画面のボタンか、ドロップで始める。UST・伴奏・音源・背景の画像は、どの順でも、1 つずつでも、zip でも、まとめてでもよい。次にすることは、上の帯が 1 つずつ案内する
+- 歌い手の音源がまだない UTAU の行は、仮に Modelled Voice が歌う。曲は書き換えないので、音源を選べばそのまま入れ替わる (アプリでは無音)
+- 動画の書き出し (MP4。H.264 と AAC、720p、30 fps): 縦か横、見せるパート、歌詞、文字、背景の画像か色、終わりのロゴ。アプリの Quick Video と同じ行を曲に作るので、`.carve` をアプリで開いても同じ動画になる。ブラウザーの WebCodecs を使い、書き出せないブラウザーでは理由を出す
 - UTAU の `.ust` を開く・落とす (伴奏の音や、2 つの入った zip でも)。音符・歌詞・テンポ・Mode2 のピッチ・ビブラート・エンベロープ・先行発声とオーバーラップを読む。空の曲か伴奏だけの曲には、UST のテンポで入る。ほかのトラックがある曲に落とすと、曲のテンポは変えず、秒で同じ位置に入る。音源は UST に書かれた名前で頼む
 - OpenUtau の `.ustx` も同じように開く・落とす。トラックごとに 1 行になり、拍子とその変化、描いたピッチ (PITD) とダイナミクス (DYN) も読む
 - ノートとクリップのコピー・切り取り・貼り付け (⌘C・⌘X・⌘V か上のボタン)。クリップボードの形はアプリと同じなので、アプリとの間でも使える。マウスの下か、再生位置に入る
@@ -49,7 +52,7 @@
 | グリッドを無視 | Alt | — |
 | 範囲を選ぶ | 空いた所から Shift + ドラッグ | 空いた所を長押しし、そのままなぞる |
 
-ないもの: LFO (アプリでも、今は LFO を割り当てたトラックは鳴らない)。
+ないもの: 動画の立ち絵とスペクトラム (アプリで作った曲にあっても描かない)。LFO (アプリでも、今は LFO を割り当てたトラックは鳴らない)。
 
 鳴らせないトラックは、黙って違う音にせず無音にして、理由を画面に出す: 外部プラグイン、LFO を割り当てたトラック。
 
@@ -70,6 +73,9 @@
 | `src/line.rs` | UTAU の歌い手が歌うピッチの線と、ペンで描いた線 | `Singing.h`、`PianoRollSinging.cpp` |
 | `src/ust.rs`、`www/ust.js` | UST から曲を始める | `UstImport.cpp`、`UstSongImport.cpp` |
 | `src/ustx.rs` | OpenUtau のプロジェクトを読む (使う分だけの YAML も) | `UstxImport.cpp` |
+| `src/video.rs`、`www/film.js` | 動画の行を曲に作る、動画に出す音符と歌う線を並べる。設定の画面 | `QuickVideo.cpp`、`VisualNotes.cpp`、`QuickVideoComponent.cpp` |
+| `www/scene.js`、`www/logo.js` | 動画の絵 (canvas) | `VisualRenderer.cpp`、`SongOverlays.cpp`、`LogoEnding.cpp` |
+| `www/video.js`、`www/mp4.js` | 絵と音を圧縮し、MP4 に並べる | `VideoEncoderCommon.cpp`、`VideoEncoderApple.mm` |
 | `src/live.rs` | 再生中に読むつまみの値、歌の計画 | `CoreRender.cpp` の `bind` |
 | `src/document.rs` | 編集・取り消し・未保存の判定 | — |
 | `src/view.rs` | 画面が描く JSON | — |
@@ -81,6 +87,8 @@ wasm は 2 つ動く。ページの側は曲を編集して描くため、Worker
 UTAU の歌だけは、別の Worker (`www/sing.js`、最大 4 つ) が作る。1 音符に数十 ms かかり、音を作る側で待つと途切れるため。`player.js` が足りない音符を頼み、`www/choir.js` が配って、できたものを返す。音源のフォルダーを読むのは `www/voicebank.js`。英語の辞書 (`assets/voice/en-dict.txt`、3.3 MB) は、英語の歌がある曲を開いたときだけ読む。`serve.py` が `/en-dict.txt` として配る。
 
 ファイルは `www/media.js` が読み、ページと Worker の両方が持つ。WAV と AIFF はアプリと同じ値になるように自分で読み、ほかの形式 (MP3、FLAC など) はブラウザーに任せる。形式とブラウザーによっては、アプリとわずかに違う音になる。
+
+動画は、WAV と同じ Worker (`www/export.js`) が書き出す。画面の見本も書き出しも `www/scene.js` の同じ絵。AAC の圧縮は頭に無音を足すが、その長さはブラウザーによって違い、教えてもくれない。`www/video.js` が短い音を圧縮して戻し、ずれを測って、MP4 の編集リストで飛ばす。MP4 を並べる `www/mp4.js` は自前で、映像 1 本と音 1 本の形だけを書く。
 
 保存は、足したファイルがある曲だけ zip になる。中身はアプリの「曲とファイルをまとめる」と同じ並びで、展開した `.carve` をアプリで開ける。アプリで作った曲は、元のファイルの場所を書いたままの `.carve` で保存する。
 
@@ -95,5 +103,7 @@ cd web && CARGO_TARGET_DIR=../carve-core/target cargo test --release
 scripts/web-app.sh --once && node web/check.mjs
 scripts/check-web-song.sh     # アプリと比べる。build/carve-render が要る
 ```
+
+動画の絵 (`scene.js`、`logo.js`) を数字で比べる検査はない。元を変えたら、同じ曲の 1 コマをアプリと並べて見る。
 
 同じ規則が C++ と Rust に 2 つある。**左の列の元を変えたら Rust も直し、`scripts/check-web-song.sh` で確かめる。** エンジンに渡す曲が数値まで同じで、書き出しの差が -80 dBFS 以下であることを見る。UST と `.ustx` は、アプリ (`carve-render --ust-song`) と同じ音符・ピッチ・ダイナミクスになるかを見る。ファイルを使う曲は `examples/files_song.rs` がその場で作る (UTAU の音源も。音はリポジトリに入れない)。wasm の歌だけは波形が変わりうるので (声のモデルが最下位ビットの差に敏感)、そのときは音量で比べる。新しい規則は `tests/everything.carve` に足し、`CARVE_DUMP_SONG=web/tests/everything.json` で正解を作り直す。型やつまみを足したら `scripts/web-app.sh --once --refresh`。

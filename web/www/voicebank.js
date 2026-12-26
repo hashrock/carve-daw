@@ -17,7 +17,7 @@ export function decodeText(bytes) {
 
 const folderOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const lastOf = (path) => path.slice(path.lastIndexOf("/") + 1);
-const within = (folder, path) => folder === "" || path.startsWith(`${folder}/`);
+export const within = (folder, path) => folder === "" || path.startsWith(`${folder}/`);
 
 // The folders in `files` ([{ path, blob }]) that are voicebanks: a
 // character.txt with an oto.ini beside it or under it, or, for a bank with

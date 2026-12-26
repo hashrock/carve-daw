@@ -93,6 +93,21 @@ fn chords(notes: &[Placed]) -> Vec<(f64, f64)> {
     out
 }
 
+/// The line as it is seen in a video, a point every 64th of a beat: a stretch
+/// each, (beat, MIDI), where one note sings. `drawn` bends it.
+pub fn drawn(notes: &[Placed], style: &Style, ms_per_beat: f64, drawn: &[(f64, f32)]) -> Vec<Vec<(f64, f64)>> {
+    let gaps = chords(notes);
+    let mut out = Vec::new();
+    for s in segments(notes, style, ms_per_beat) {
+        let at = |beat: f64| (beat, snapped(s.shape.at((beat - s.start) * ms_per_beat) + f64::from(value_on(drawn, beat)), style.snap()));
+        for (from, to) in outside(s.from, s.to, &gaps).into_iter().filter(|(from, to)| to > from) {
+            let steps = ((to - from) / SPACING).ceil() as usize;
+            out.push((0..steps).map(|k| from + k as f64 * SPACING).chain([to]).map(at).collect());
+        }
+    }
+    out
+}
+
 /// The parts of `from`..`to` clear of `spans` by the pin.
 fn outside(from: f64, to: f64, spans: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let spans = spans.iter().map(|s| (s.0 - PIN, s.1 + PIN));

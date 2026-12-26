@@ -23,6 +23,7 @@ use crate::tempo::{MAX_BPM, MIN_BPM, Tempo, song_bpm};
 use crate::tree::Tree;
 use crate::ust::{self, Ust};
 use crate::ustx;
+use crate::video::{self, Video};
 
 /// Steps kept to go back.
 const MAX_UNDO: usize = 200;
@@ -90,6 +91,8 @@ enum Op {
         #[serde(flatten)]
         from: UstText,
     },
+    /// A video of the song in one go (video.rs), in place of the one it has.
+    QuickVideo { set: Video },
     /// With it go its placements, and what listens to it does no longer.
     RemoveGenerator { id: String },
     /// The files a row plays, by where they are among its own before this
@@ -340,7 +343,7 @@ impl Document {
     }
 }
 
-fn write(tree: &mut Tree, props: &Props) -> Result<(), String> {
+pub(crate) fn write(tree: &mut Tree, props: &Props) -> Result<(), String> {
     for (key, value) in props {
         match value {
             Value::Null => tree.remove(key),
@@ -648,6 +651,7 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             generators.children.insert(at, generator);
             Ok(())
         }
+        Op::QuickVideo { set } => video::put(song, set),
         Op::RemoveGenerator { id } => {
             find(list(song, "GENERATORS"), "GENERATOR", &id)?;
             list(song, "GENERATORS").children.retain(|g| g.text("id") != id);

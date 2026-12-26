@@ -107,6 +107,9 @@ pub struct LiveTable {
     /// The mastering chain is left out: a mix is balanced without it, and only
     /// what is rendered to a file always goes through (model::MasteringChain).
     pub unmastered: Cell<bool>,
+    /// A UTAU row whose voicebank is not here is sung by a Modelled Voice, for
+    /// the tune to be heard before there is one. The app leaves it silent.
+    pub stand_in: Cell<bool>,
     /// The last ask's number (singer.rs).
     asked: Cell<u32>,
     /// Sounds made for the player this one renders beside.
@@ -129,7 +132,7 @@ impl LiveTable {
     pub fn rendered_beside(&self) -> LiveTable {
         let plugins = self.plugins.borrow();
         let made = plugins.values().filter_map(|l| l.snippets.as_ref()).flat_map(|s| s.borrow().made().collect::<Vec<_>>()).collect();
-        LiveTable { made, ..LiveTable::to_render(&self.files) }
+        LiveTable { made, stand_in: self.stand_in.clone(), ..LiveTable::to_render(&self.files) }
     }
 
     /// What a singer makes new sounds with.

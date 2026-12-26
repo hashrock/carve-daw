@@ -8,10 +8,12 @@ import { bankNamed, banksIn, plain, readBank } from "./voicebank.js";
 const encode = (text) => new TextEncoder().encode(text);
 export const nameOf = (key) => key.split(/[/\\]/).at(-1);
 export const isSound = (name) => /\.(wav|aiff?|aifc|flac|mp3|ogg|m4a|aac|caf|opus)$/i.test(name);
+export const isPicture = (name) => /\.(png|jpe?g|webp|gif|avif|bmp|heic)$/i.test(name);
 export const isFont = (name) => /\.sf2$/i.test(name);
 
-// Every file the song names: key → { name, font, bank, sfz, rows }. A voicebank
-// is a folder, and an SFZ comes with one.
+// Every file the song names: key → { name, font, bank, sfz, picture, rows }. A
+// voicebank is a folder, and an SFZ comes with one. Of the pictures, the one
+// this page shows: behind the video.
 export function wanted(song) {
   const out = new Map();
   for (const row of song.rows) {
@@ -22,6 +24,7 @@ export function wanted(song) {
       out.get(key).rows.add(row.id);
     }
   }
+  if (song.video?.picture) out.set(song.video.picture, { name: nameOf(song.video.picture), picture: true, rows: new Set() });
   return out;
 }
 
@@ -30,12 +33,14 @@ export class Media {
   constructor(engine) {
     this.engine = engine;
     this.given = 0;
-    this.held = new Map(); // key → { blob, sound | font, seconds, peaks, presets }, or { bank }, or { sfz }
+    this.held = new Map(); // key → { blob, sound | font | picture, seconds, peaks, presets }, or { bank }, or { sfz }
   }
 
   has(key) { return this.held.has(key); }
   get(key) { return this.held.get(key); }
   clear() { this.held.clear(); }
+  // Whether it is for the engine: a picture is not.
+  isHeard(key) { return this.has(key) && !this.held.get(key).picture; }
   // Here, with every recording asked of it.
   whole(key) { return this.has(key) && !this.held.get(key).bank?.short; }
 
@@ -81,6 +86,11 @@ export class Media {
 
   // Reads `blob` as the file the song calls `key`. Throws when it cannot be.
   async add(key, blob) {
+    if (isPicture(nameOf(key))) {
+      // One of a zip's is no Blob yet.
+      const picture = await createImageBitmap(blob instanceof Blob ? blob : new Blob([await blob.arrayBuffer()]));
+      return void this.held.set(key, { blob, picture });
+    }
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (isFont(nameOf(key))) this.held.set(key, { blob, font: bytes, presets: presetsOf(bytes) });
     else {
@@ -95,8 +105,9 @@ export class Media {
   // file for an only gap needs neither, but for its kind.
   match(song, files) {
     const missing = [...wanted(song)].filter(([key, w]) => !w.bank && !w.sfz && !this.has(key));
+    const isKind = (w, name) => (w.picture ? isPicture : w.font ? isFont : isSound)(name);
     const found = this.#nearest(missing, files, (f) => f.blob);
-    if (!found.size && missing.length === 1 && files.length === 1 && missing[0][1].font === isFont(files[0].path) && (missing[0][1].font || isSound(files[0].path)))
+    if (!found.size && missing.length === 1 && files.length === 1 && isKind(missing[0][1], files[0].path))
       found.set(missing[0][0], files[0].blob);
     return found;
   }

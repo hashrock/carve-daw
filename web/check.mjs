@@ -5,7 +5,8 @@
 // goes on through an edit; a file that is no song is refused and leaves the
 // open one as it was; a song plays the files it is given, and only those; a
 // UTAU voicebank is found in a folder, and its notes are sung beside the song;
-// a .ust begins a cover; an SFZ is found with its recordings.
+// a .ust begins a cover; an SFZ is found with its recordings; a video's rows
+// are put in the song, and its MP4 holds what it was given.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -373,6 +374,58 @@ const english = encode(decode(sungSong).replace('"utau"', '"vocal-model-en"').re
 check(reader.openDocument(english) && view().rows[0].problems.join() === "english", "English is sung without its dictionary");
 reader.giveDictionary(readFileSync(join(here, "../assets/voice/en-dict.txt")));
 check(reader.openDocument(english) && view().rows[0].problems.length === 0, `English is not sung with its dictionary: ${view().rows[0].problems}`);
+
+// A singer whose voicebank is not here is stood in for, when that is asked.
+const alone = new Engine(module);
+alone.start(RATE);
+check(alone.open(sungSong) && peak(alone.export(RATE)) === 0, "a singer without a voicebank sounds unasked");
+alone.standIn(true);
+check(alone.open(sungSong) && peak(alone.export(RATE)) > 0.05, "nobody stands in for a singer without a voicebank");
+
+// The video: its rows in the song, the tempo it goes by, and its file.
+const { beatAt, secondsAt } = await import("./www/scene.js");
+const { aacConfig, mp4 } = await import("./www/mp4.js");
+reader.openDocument(sungSong);
+check(edit([{ op: "quickVideo", set: { portrait: false, source: "a", lyrics: true, picture: null, colour: "ff102030", text: "x" } }]), decode(reader.error()));
+check(view().video?.source === "a" && view().video.portrait === false && view().rows.length === 4 && reader.parts("a")[0].notes[0][4] === "あ" && reader.parts("a")[0].lines.length > 0, `a video's rows: ${JSON.stringify(view().video)}`);
+const tempo = { bpm: 120, changes: [[4, 60], [8, 240]] };
+check(secondsAt(tempo, 9) === 6.25 && [0, 1, 2, 5, 6.25, 20].every((s) => Math.abs(secondsAt(tempo, beatAt(tempo, s)) - s) < 1e-9), "beats and seconds do not go there and back");
+{
+  // 65 pictures, the second and third encoded the other way round.
+  const order = Array.from({ length: 65 }, (_, i) => ({ 1: 2, 2: 1 })[i] ?? i);
+  const pictures = order.map((frame, i) => ({ data: new Uint8Array(10 + i).fill(i), key: i % 60 === 0, frame })), packets = Array.from({ length: 100 }, (_, i) => new Uint8Array(5 + (i % 3)).fill(100 + i));
+  const file = Buffer.concat(mp4({ width: 720, height: 1280, fps: 30, config: Uint8Array.of(1, 100, 0, 31), colour: null, samples: pictures }, { rate: 48000, channels: 2, bitrate: 256000, config: aacConfig(48000, 2), samples: packets, frames: 100000, skip: 2112 }));
+  const find = (path, from = 0, to = file.length) => {
+    const out = [];
+    for (let at = from; at < to; at += file.readUInt32BE(at)) {
+      if (file.toString("latin1", at + 4, at + 8) !== path[0]) continue;
+      const end = at + file.readUInt32BE(at);
+      out.push(...(path.length === 1 ? [file.subarray(at + 8, end)] : find(path.slice(1), at + 8, end)));
+    }
+    return out;
+  };
+  const table = (name) => find(["moov", "trak", "mdia", "minf", "stbl", name]);
+  // Every sample, found again by what the tables say.
+  [pictures.map((x) => x.data), packets].forEach((samples, track) => {
+    const [sizes, chunks, per] = ["stsz", "stco", "stsc"].map((name) => table(name)[track]);
+    let n = 0, wrong = 0;
+    for (let c = 0, run = 0; c < chunks.readUInt32BE(4); c++) {
+      if (run + 1 < per.readUInt32BE(4) && per.readUInt32BE(8 + (run + 1) * 12) <= c + 1) run++;
+      let at = chunks.readUInt32BE(8 + c * 4);
+      for (let k = per.readUInt32BE(12 + run * 12); k > 0; k--, n++) {
+        const size = sizes.readUInt32BE(12 + n * 4);
+        if (!file.subarray(at, at + size).equals(Buffer.from(samples[n]))) wrong++;
+        at += size;
+      }
+    }
+    check(n === samples.length && !wrong, `an MP4's track ${track}: ${n} of ${samples.length} samples, ${wrong} wrong`);
+  });
+  const shifts = table("ctts")[0], shown = [];
+  for (let i = 0, n = 0; i < shifts.readUInt32BE(4); i++) for (let k = shifts.readUInt32BE(8 + i * 8); k > 0; k--, n++) shown.push(n + shifts.readUInt32BE(12 + i * 8) / 512 - 1);
+  check(shown.join() === order.join(), `pictures shown in another order: ${shown.slice(0, 5)}`);
+  const lists = find(["moov", "trak", "edts", "elst"]);
+  check(lists[0].readUInt32BE(12) === 512 && lists[1].readUInt32BE(8) === 100000 && lists[1].readUInt32BE(12) === 2112 && table("stss")[0].readUInt32BE(12) === 61, "an MP4's times");
+}
 
 console.log(failed ? `${failed} failed` : `OK: ${files.length} songs`);
 process.exit(failed ? 1 : 0);

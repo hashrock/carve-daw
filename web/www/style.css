@@ -48,7 +48,47 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 .surface canvas { position: sticky; top: 0; left: 0; display: block; }
 .surface .lane { position: absolute; height: 26px; padding: 0 4px; border-color: transparent; background: none; color: var(--dim); font-size: 12px; max-width: none; text-overflow: ellipsis; }
 .surface .space { position: absolute; top: 0; left: 0; pointer-events: none; }
-#welcome { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: var(--dim); }
+#welcome { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; margin: 0; padding: 24px; text-align: center; color: var(--dim); }
+#welcome h1 { margin: 0; font-size: 22px; color: var(--text); }
+#welcome ol { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 26px; margin: 0; padding: 0; list-style-position: inside; }
+#welcome p { margin: 0; max-width: 560px; line-height: 1.7; }
+#welcome #begun { color: var(--accent); }
+#welcome .primary { height: 46px; padding: 0 28px; font-size: 16px; }
+#welcome-other { font-size: 12px; }
+.primary { background: var(--accent); border-color: var(--accent); color: #17171b; font-weight: 600; }
+#guide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: #2c2c34; border-bottom: 1px solid var(--line); }
+#guide span { margin-right: auto; }
+#guide button { height: 30px; }
+#film-dialog { width: min(1040px, 100vw); height: min(860px, 100dvh); max-width: none; max-height: none; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+#film-dialog[open] { display: flex; }
+#film-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #101013; }
+.stage canvas { flex: 1; min-height: 0; width: 100%; object-fit: contain; cursor: pointer; }
+.transport { display: flex; align-items: center; gap: 10px; }
+.transport input { flex: 1; accent-color: var(--accent); }
+.settings { width: 360px; display: flex; flex-direction: column; gap: 14px; padding: 16px; overflow: auto; }
+.settings > * { flex: none; }
+.settings h2 { display: flex; align-items: center; margin: 0; font-size: 16px; }
+.settings .close { margin-left: auto; width: 32px; padding: 0; }
+.settings .field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.settings .field > span { width: 100%; color: var(--dim); font-size: 12px; }
+.settings label { display: flex; align-items: center; gap: 6px; }
+.settings .file { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+.settings textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #101013; color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+.settings select { max-width: 190px; }
+.settings input[type="color"] { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #2b2b30; cursor: pointer; }
+.settings .hint { margin: 0; color: #e7a24a; line-height: 1.6; }
+.settings .hint:empty { display: none; }
+.settings #film-write { height: 42px; font-size: 15px; }
+.settings progress { width: 100%; accent-color: var(--accent); }
+.settings output { white-space: normal; }
+.settings a.button { text-decoration: none; }
+@media (max-width: 700px) {
+  #film-dialog { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+  #film-dialog[open] { flex-direction: column; }
+  .stage { flex: none; height: 46dvh; padding: 8px 12px; }
+  .settings { flex: 1; width: auto; min-height: 0; }
+}
 [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #tabs { display: flex; gap: 4px; padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--line); }
 #tabs button, #tabs select { height: 28px; }
@@ -148,5 +188,5 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
   header button { padding: 0 9px; }
   header .play { width: 40px; }
   #position { min-width: 34px; }
-  #name { flex-basis: 100%; order: 9; }
+  #name { flex: 1 1 60%; order: 9; }
 }
