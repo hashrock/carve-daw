@@ -11,6 +11,7 @@ import { contentOf, lookOf } from "./visuals.js";
 import { words } from "./words.js";
 
 const NARROWEST = 200, EDGE = 8;
+const UPRIGHT = 0.8, TALLEST = 0.65; // how wide one is beside one that lies down, and of the page's height, until it is made larger
 
 export const hasVisuals = (song) => song.rows.some(contentOf);
 
@@ -135,9 +136,8 @@ export class Preview {
     if (!this.isOpen || !this.song) return;
     const { left, top, width: wide } = layout.video ?? {}, { style } = this.root, isSmall = innerWidth <= 700;
     const [w, h] = sizeOf(this.song.portrait), bar = this.root.querySelector(".bar").offsetHeight;
-    // As large upright as across.
-    const usual = isSmall ? 200 : 380, most = Math.min(innerWidth - 2 * EDGE, ((innerHeight - 2 * EDGE - bar) * w) / h);
-    const width = Math.min(most, Math.max(NARROWEST, (wide ?? usual) * (w < h ? 0.62 : 1))), height = (width * h) / w + bar;
+    const usual = isSmall ? 200 : w < h ? Math.min(380, (innerHeight * TALLEST * w) / h / UPRIGHT) : 380, most = Math.min(innerWidth - 2 * EDGE, ((innerHeight - 2 * EDGE - bar) * w) / h);
+    const width = Math.min(most, Math.max(NARROWEST, (wide ?? usual) * (w < h ? UPRIGHT : 1))), height = (width * h) / w + bar;
     const free = this.host.beside.getBoundingClientRect(), isBeside = free.width > 0;
     const right = isBeside && !isSmall ? free.left : innerWidth, bottom = isBeside && isSmall ? free.top : innerHeight;
     style.width = `${width}px`;
@@ -149,7 +149,7 @@ export class Preview {
     handle.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.target.closest("button")) return;
       handle.setPointerCapture(e.pointerId);
-      const box = this.root.getBoundingClientRect(), from = [box.left, box.top, layout.video?.width ?? box.width / (this.song.portrait ? 0.62 : 1)];
+      const box = this.root.getBoundingClientRect(), from = [box.left, box.top, layout.video?.width ?? box.width / (this.song.portrait ? UPRIGHT : 1)];
       handle.onpointermove = (m) => {
         move(from, m.clientX - e.clientX, m.clientY - e.clientY);
         this.#place();

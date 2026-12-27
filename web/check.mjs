@@ -617,6 +617,9 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   check(alone.from === 4 && alone.song.rows.length === 1 && alone.song.rows[0].clips.length === 1 && withOnly(song, { ...who, type: "visual-text" }, who.clips[1]).song.rows.length === 2, "a clip alone");
   globalThis.OffscreenCanvas ??= class { getContext() { return {}; } }; // nothing is drawn here
   const scene = new Scene(job), stands = scene.boundsOf("w2");
+  // A part silent at first is seen from where it is not.
+  const late = new Scene({ ...job, parts: [{ id: "x", heard: true, notes: [[1, 2, 60]], lines: [] }, { id: "y", heard: true, notes: [[260, 261, 60], [262, 263, 60]], lines: [], mouths: [[260, 261, 0]] }], portraits: new Map(), layers: [["roll", "y"], ["roll", ""], ["roll", "none"], ["portrait", ""], ["text", ""]].map(([content, source], i) => ({ content, drawn: true, hits: [{ id: String(i), start: i === 2 ? 1.5 : 0, end: 300, look: { source } }] })) });
+  check(["0", "1", "2", "3", "4", "5"].map((id) => late.firstNote(id)).join() === "260,1,1.5,260,,", `the first notes: ${["0", "1", "2", "3", "4", "5"].map((id) => late.firstNote(id))}`);
   check(Math.abs(stands.height - 0.62 * scene.height) < 1 && scene.boundsOf("w1").height > stands.height && scene.boundsOf("none") === null, "where a character is");
   check(JSON.stringify([placeProps(who, { across: 0.5, down: 0.5 }), placeProps({ type: "visual-text" }, { across: 0.2, down: 0.5 })]) === '[{"visualAcross":null,"visualPosition":null},{"visualAcross":0.2,"visualPosition":0.5}]', "a place that goes unsaid");
   const sent = structuredClone(job);

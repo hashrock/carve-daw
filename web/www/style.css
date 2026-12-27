@@ -362,7 +362,7 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 /* How a visual clip looks (cliplook.js), under a picture of it. */
 #details .looks { align-items: stretch; }
 #details .stage-of-clip { position: relative; overflow: hidden; border: 1px solid #3a3a42; }
-#details .stage-of-clip.upright { width: 46%; margin: 0 auto; }
+#details .stage-of-clip.upright { width: 62%; margin: 0 auto; }
 #details .stage-of-clip canvas { display: block; width: 100%; }
 #details .row { gap: 8px; }
 #details .row > span { flex: 0 0 66px; overflow: hidden; text-overflow: ellipsis; }

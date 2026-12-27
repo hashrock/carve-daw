@@ -68,6 +68,10 @@ export class ClipLook {
     const { row, clip } = this.#first, song = this.host.song();
     this.shown = withOnly(song, row, clip);
     this.scene = new Scene(this.host.job(this.shown.song));
+    // From where there is something to see: a part can be silent for minutes,
+    // as a harmony is until the chorus.
+    const first = this.scene.firstNote(clip.id);
+    if (first !== null) this.shown.from = Math.max(this.shown.from, first - 1);
     this.stage.classList.toggle("upright", song.portrait);
     const [w, h] = [this.scene.width, this.scene.height], wide = song.portrait ? 300 : 424;
     if (this.canvas.width !== wide || this.canvas.height !== Math.round((wide * h) / w)) Object.assign(this.canvas, { width: wide, height: Math.round((wide * h) / w) });
@@ -91,7 +95,7 @@ export class ClipLook {
     const frame = Math.floor((performance.now() / 1000) * FPS);
     if (frame === this.frame || !this.canvas.offsetParent) return;
     this.frame = frame;
-    const { from, seconds } = this.shown, { tempo } = this.scene, start = secondsAt(tempo, from), long = secondsAt(tempo, from + Math.min(this.#first.clip.length, 1e4)) - start;
+    const { from, seconds } = this.shown, { tempo } = this.scene, start = secondsAt(tempo, from), long = secondsAt(tempo, this.#first.clip.start + Math.min(this.#first.clip.length, 1e4)) - start;
     const past = (performance.now() / 1000) % (this.content === "pictures" ? seconds : Math.min(seconds, Math.max(0.1, long)));
     const g = this.canvas.getContext("2d"), scale = this.canvas.width / this.scene.width;
     g.setTransform(scale, 0, 0, scale, 0, 0);

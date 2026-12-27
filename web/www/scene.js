@@ -192,6 +192,20 @@ export class Scene {
     return Number.isFinite(first) ? first + 0.5 : 0;
   }
 
+  // Whose mouth a character has.
+  #singerOf(hit) { return this.parts.find((p) => p.id === hit.look.source) ?? this.parts.find((p) => p.heard && p.mouths?.length); }
+
+  // The beat of the first note a clip that shows notes, or who sings them, has
+  // to show; null for any other, and with none.
+  firstNote(id) {
+    const layer = this.layers.find((l) => ["roll", "portrait"].includes(l.content) && l.hits.some((h) => h.id === id)), hit = layer?.hits.find((h) => h.id === id);
+    if (!hit) return null;
+    const parts = layer.content === "roll" ? this.#shown(hit).parts.map(({ part }) => part) : [this.#singerOf(hit)].filter(Boolean);
+    let first = Infinity;
+    for (const part of parts) for (const [start, end] of part.notes) if (end > hit.start && start < hit.end) first = Math.min(first, Math.max(start, hit.start));
+    return Number.isFinite(first) ? first : null;
+  }
+
   // Where in the frame the words or the character of a clip are, { x, y, width,
   // height }; null for any other, and for one that is not drawn.
   boundsOf(id) {
@@ -309,7 +323,7 @@ export class Scene {
 
   // With its mouth where whoever sings has it.
   #character(g, hit, figure, { x, y, width, height }, beat, seconds) {
-    const singer = this.parts.find((p) => p.id === hit.look.source) ?? this.parts.find((p) => p.heard && p.mouths?.length);
+    const singer = this.#singerOf(hit);
     const face = (isBlinkingAt(seconds) ? figure.faces.length / 2 : 0) + mouthAt(singer?.mouths ?? [], beat);
     const kept = this.#of(hit), image = (pixels, w, h) => new ImageData(pixels, w, h);
     if (!kept.canvas) {
