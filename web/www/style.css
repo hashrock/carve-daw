@@ -169,7 +169,7 @@ body > header [data-group="view"] { margin-left: auto; }
 #upper { flex: 1 1 0; min-height: 100px; display: flex; }
 #upper .surface { min-width: 0; }
 #divider { flex: none; position: relative; height: 5px; background: var(--panel); border-top: 1px solid var(--line); cursor: ns-resize; touch-action: none; }
-#divider::after { content: ""; position: absolute; inset: -4px 0; } /* more to take hold of */
+#divider::after { content: ""; position: absolute; inset: -6px 0 0; } /* more to take hold of; not below, where the page can end */
 #divider:hover, #divider:active, #divider:focus-visible { background: var(--accent); outline: none; }
 @media (pointer: coarse) { #divider { height: 12px; } #divider::before { content: ""; position: absolute; left: calc(50% - 20px); top: 4px; width: 40px; height: 3px; border-radius: 2px; background: #5a5a62; } }
 /* The mixer's height is with the knobs' under it, which slide in over 180 ms
