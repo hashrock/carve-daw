@@ -60,6 +60,18 @@ reader.end();
 check(startNow() === clip.start + 8 && reader.status().unsaved && reader.status().canUndo, "a clip did not move");
 reader.undo();
 check(startNow() === clip.start && !reader.status().unsaved && !reader.status().canUndo && reader.status().canRedo, "one undo does not take a drag back");
+{
+  // Patterns in another order: the same song, and one undo puts them back.
+  const order = () => view().rows.find((r) => r.id === row.id).patternOrder, was = order(), added = "check order";
+  edit([{ op: "addPattern", generator: row.id, id: added, set: { name: "Another", lengthBeats: 4 } }]);
+  check(edit([{ op: "movePattern", generator: row.id, id: added, at: 0 }]) && String(order()) === String([added, ...was]), `a pattern did not move: ${order()}`);
+  const moved = reader.file().slice();
+  reader.undo();
+  check(String(order()) === String([...was, added]), "one undo does not put a pattern back");
+  reader.undo();
+  check(reader.openDocument(moved) && String(order()) === String([added, ...was]), "saved, the patterns are in another order");
+  reader.openDocument(bytes);
+}
 check(!edit([{ op: "clips", remove: ["none"] }]) && decode(reader.error()).includes("no clip"), "an edit of nothing is not refused");
 
 // Every effect the page offers can be added, has knobs the editors' table

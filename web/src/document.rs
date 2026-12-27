@@ -181,6 +181,8 @@ enum Op {
     },
     /// With it go the clips that play it. A row's last one stays.
     RemovePattern { generator: String, id: String },
+    /// To be the `at`th of its row's: the order the app lists them in too.
+    MovePattern { generator: String, id: String, at: usize },
     /// A strip: its level, pan, mute, solo, group; a bus's name too.
     Strip { of: Strip, set: Props },
     /// The level a row sends to a return; none takes the send away.
@@ -699,6 +701,13 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             list(song, "PLAYLIST").children.retain(|c| c.text("generatorId") != generator || c.text("patternId") != id);
             Ok(())
         }
+        Op::MovePattern { generator, id, at } => {
+            let patterns = &mut list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS").children;
+            let from = patterns.iter().position(|p| p.name == "PATTERN" && p.text("id") == id).ok_or_else(|| format!("no pattern {id}"))?;
+            let moved = patterns.remove(from);
+            patterns.insert(at.min(patterns.len()), moved);
+            Ok(())
+        }
         Op::Strip { of, set } => write(of.of(song)?, &set),
         Op::Send { generator, to, db } => {
             find(list(song, "RETURNS"), "RETURN", &to)?;
@@ -932,6 +941,22 @@ mod tests {
         assert!(!ids(&d).1.contains(&"d".to_string()) && ids(&d).1.contains(&"c".to_string()));
         d.undo();
         assert_eq!(ids(&d), before);
+    }
+
+    #[test]
+    fn a_pattern_moves_among_its_rows_and_nothing_else_does() {
+        let mut d = Document::open(SONG).unwrap();
+        d.edit(r#"[{"op":"addPattern","generator":"g","id":"q","from":"p","set":{"name":"Two"}},{"op":"addPattern","generator":"g","id":"r","set":{"name":"Three"}}]"#, "").unwrap();
+        let ids = |d: &Document| d.tree().list("GENERATORS", "GENERATOR").next().unwrap().list("PATTERNS", "PATTERN").map(|p| p.text("id").to_string()).collect::<Vec<_>>();
+        let clips = |d: &Document| d.tree().list("PLAYLIST", "CLIP").map(|c| (c.text("id").to_string(), c.text("patternId").to_string())).collect::<Vec<_>>();
+        let before = clips(&d);
+        d.edit(r#"[{"op":"movePattern","generator":"g","id":"p","at":2}]"#, "").unwrap();
+        assert_eq!((ids(&d), clips(&d)), (vec!["q".into(), "r".into(), "p".into()], before));
+        d.undo();
+        assert_eq!(ids(&d), ["p", "q", "r"]);
+        d.edit(r#"[{"op":"movePattern","generator":"g","id":"r","at":0}]"#, "").unwrap();
+        assert_eq!(ids(&d), ["r", "p", "q"]);
+        assert!(d.edit(r#"[{"op":"movePattern","generator":"g","id":"none","at":0}]"#, "").is_err());
     }
 
     #[test]

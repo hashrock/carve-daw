@@ -201,7 +201,13 @@ body.sliding :is(.lower, #knobs) { transition: 180ms var(--ease); transition-pro
 .pattern[aria-current="true"] .name { color: var(--text); }
 .pattern[aria-current="true"] .more { opacity: 1; color: var(--text); }
 .pattern input { height: 100%; padding: 0 8px; border: none; border-radius: 3px; background: #101013; color: var(--text); font: inherit; outline: none; }
-#patterns .end { position: sticky; right: 0; flex: none; display: flex; background: var(--panel); }
+/* One carried, and the others out of its way. */
+.pattern[aria-current="true"] { touch-action: none; }
+#patterns.moving .pattern:not(.held) { transition: transform 180ms var(--ease); }
+#patterns.moving, #patterns.moving button { cursor: grabbing; }
+.pattern.held { z-index: 1; border-color: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+@media (prefers-reduced-motion: reduce) { #patterns.moving .pattern:not(.held) { transition: none; } }
+#patterns .end { z-index: 2; position: sticky; right: 0; flex: none; display: flex; background: var(--panel); }
 #patterns.after .end::before { content: ""; position: absolute; right: 100%; width: 24px; height: 100%; background: linear-gradient(to right, transparent, var(--panel)); pointer-events: none; }
 #new-pattern { height: 24px; padding: 0 7px; border-color: transparent; background: none; }
 #all-patterns { flex: none; height: 24px; padding: 0 8px; }

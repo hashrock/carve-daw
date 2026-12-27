@@ -127,6 +127,11 @@ const patternRow = new PatternRow($("pattern-row"), {
   clone: (id) => addPattern(id),
   rename: (id, name) => edit([{ op: "pattern", generator: row, id, set: { name } }]),
   remove: removePattern,
+  // The one shown stays so, though it was only for being the first.
+  move: (id, at) => {
+    patterns.set(row, chosen().id);
+    edit([{ op: "movePattern", generator: row, id, at }]);
+  },
 });
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
