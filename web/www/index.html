@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Carve Web (beta)</title>
-<meta name="description" content="Carve in the browser (beta): open a .carve song, or make a song video from a UST and its backing. ブラウザーで動く Carve (ベータ)。">
+<meta name="description" content="Carve in the browser (beta): open a .carve song or start a new one, play it and edit it. ブラウザーで動く Carve (ベータ)。">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
@@ -46,16 +46,7 @@
   <label class="button"><input id="give" type="file" multiple><span id="give-label"></span></label>
   <label class="button"><input id="give-folder" type="file" webkitdirectory><span id="give-folder-label"></span></label>
 </div>
-<div id="guide" hidden>
-  <span id="guide-text"></span>
-  <button id="guide-begin" class="primary"></button>
-  <button id="guide-folder" class="primary"></button>
-  <button id="guide-zip"></button>
-  <button id="guide-backing"></button>
-  <button id="guide-play"></button>
-  <button id="guide-film" class="primary"></button>
-  <button id="guide-close" data-icon="close"></button>
-</div>
+<div id="singer" hidden><span id="singer-text"></span><button id="singer-folder"></button><button id="singer-zip"></button></div>
 <div id="upper">
 <main id="playlist" class="surface">
   <canvas></canvas>
@@ -63,11 +54,9 @@
   <select id="add-track" hidden></select>
   <div id="welcome">
     <h1 id="welcome-title"></h1>
-    <ol id="welcome-steps"></ol>
-    <button id="begin" class="primary"></button>
-    <p id="begun" hidden></p>
+    <button id="welcome-new" class="primary" disabled></button>
+    <div><button id="welcome-open" disabled></button><button id="welcome-samples" aria-haspopup="menu" aria-expanded="false" disabled></button></div>
     <p id="welcome-hint"></p>
-    <p id="welcome-other"></p>
     <p><button id="welcome-beta" class="link"></button></p>
   </div>
 </main>

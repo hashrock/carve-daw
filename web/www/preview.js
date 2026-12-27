@@ -36,12 +36,10 @@ export class Preview {
     const w = words.preview;
     this.shapes = [true, false].map((portrait) =>
       button(portrait ? "9:16" : "16:9", portrait ? words.film.portrait : words.film.landscape, () => this.song.portrait !== portrait && host.edit([{ op: "song", set: { videoShape: portrait ? "portrait" : "landscape" } }])));
-    this.writer = iconButton("exportFile", w.write, () => host.write(), { text: "MP4" });
-    this.status = document.createElement("output");
     this.canvas = document.createElement("canvas");
     const bar = Object.assign(document.createElement("div"), { className: "bar" });
     const corner = Object.assign(document.createElement("div"), { className: "corner", title: w.size });
-    bar.append(...this.shapes, this.writer, iconButton("close", w.close, () => this.show(false), { className: "close" }));
+    bar.append(...this.shapes, iconButton("exportFile", w.write, () => host.write(), { text: "MP4" }), iconButton("close", w.close, () => this.show(false), { className: "close" }));
     // The one chosen clip's words or character are moved where they are seen.
     const frame = Object.assign(document.createElement("div"), { className: "frame" });
     frame.append(this.canvas);
@@ -58,7 +56,7 @@ export class Preview {
         gesture.say("place", { op: "clips", change: [[clip.id, placeProps(row, place)]] });
       },
     });
-    root.append(bar, frame, this.status, corner);
+    root.append(bar, frame, corner);
     root.setAttribute("aria-label", w.title);
     this.#drag(bar, ([left, top], x, y) => (layout.video = { ...layout.video, left: left + x, top: top + y }));
     // Its other corner stays where it is.
@@ -114,13 +112,6 @@ export class Preview {
     this.at = beat;
     if (this.isOpen && !this.handle.drag) this.handle.refresh();
     this.#draw();
-  }
-
-  // What is being written of it: a line, and what the button then does.
-  say(text, writing = false) {
-    this.status.textContent = text;
-    this.writer.setAttribute("aria-pressed", writing);
-    this.writer.title = this.writer.ariaLabel = writing ? words.film.stop : words.preview.write;
   }
 
   // No more often than the video has frames.

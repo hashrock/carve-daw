@@ -23,7 +23,7 @@ import { fileProps, playsFiles, useFile } from "./sounds.js";
 import { isBare, sfzsIn } from "./sfz.js";
 import { forgetAll, forgetFiles, keep, keepBank, keepFile, keepRecording, keepSfz, kept, keptBanks, keptFiles, keptRecording, keptSfzs } from "./store.js";
 import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
-import { cannotMakeVideo, videoRate } from "./video.js";
+import { videoRate } from "./video.js";
 import { Portraits, referenceOf } from "./portraits.js";
 import { NEEDED } from "./spectrum.js";
 import { characterOf, contentOf, lookOf, sceneJob } from "./visuals.js";
@@ -137,12 +137,11 @@ const patternRow = new PatternRow($("pattern-row"), {
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
 const film = new Film($("film-dialog"), {
-  song: () => song, title: () => song.name || stem(), parts: partsOf, credits: () => portraits.credits(song), character: (which) => portraits.get(which), ready: () => portraits.ready(), edit, end, media, words, seek,
+  song: () => song, title: () => song.name || stem(), job: videoJob, credits: () => portraits.credits(song), ready: () => portraits.ready(), edit, media, words, seek,
   toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard,
-  pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
 });
 const preview = new Preview($("preview"), {
-  job: videoJob, edit, end, write: exportVideo, heard: justHeard, isCovered: () => $("film-dialog").open, over: $("upper"), beside: $("details"),
+  job: videoJob, edit, end, write: () => actions.film(), heard: justHeard, isCovered: () => $("film-dialog").open, over: $("upper"), beside: $("details"),
   chosen: () => playlist.chosenClips(), keepPlace,
 });
 
@@ -182,7 +181,6 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
   if (!unsaved) engine.markSaved();
   fileName = name;
   renamed = other;
-  begun = false;
   neverSaved = unsaved;
   media.clear();
   imported.clear();
@@ -211,7 +209,7 @@ async function open(name, bytes, { unsaved = false, renamed: other = false, file
   showKnobs(false);
   focus = "playlist";
   show({ beat: 0, playing: false, peaks: [] });
-  for (const id of ["play", "start", "loop", "save", "export", "film", "copy", "paste", "bpm", ...Object.keys(panels)]) $(id).disabled = false;
+  for (const id of ["play", "start", "loop", "save", "export", "copy", "paste", "bpm", ...Object.keys(panels)]) $(id).disabled = false;
   if (audio) sendSong("open");
   if (files.length) await give(files);
   preview.opened(song);
@@ -258,7 +256,7 @@ function refresh(isNew = false) {
   mixer.refresh();
   showDetails();
   showStatus();
-  showGuide();
+  $("film").disabled = !hasVisuals(song);
   film.refresh();
   if (!isNew) preview.refresh(song);
 }
@@ -487,64 +485,20 @@ function videoJob() {
   return sceneJob(song, partsOf, (key) => media.get(key)?.picture, (which) => portraits.get(which));
 }
 
-// The song as its visual rows show it, an MP4. Pressed again, it is given up.
-let writingVideo = false;
-async function exportVideo() {
-  if (writingVideo) return stopExport();
-  preview.show(true);
-  const w = words.film, name = `${safeStem()}.mp4`;
-  const why = await cannotMakeVideo(host.rate());
-  if (why) return say(w.cannot[why]);
-  writingVideo = true;
-  preview.say(w.sound, true);
-  let failed = null, blob = null;
-  try {
-    await portraits.ready();
-    blob = await render(videoJob(), (part) => preview.say(w.writing(Math.floor(part * 100)), true));
-  } catch (e) {
-    failed = e;
-  }
-  writingVideo = false;
-  preview.say("");
-  if (failed) say(words.cannotExport(failed.message));
-  else if (blob) {
-    download(blob, "video/mp4", name);
-    sayCredit();
-  }
-}
-// Whom the characters in it ask to be named, for beside the video.
-function sayCredit() {
-  const credit = portraits.credits(song).join("\n"), w = words.portraits;
-  if (credit) say(w.credit(credit.replaceAll("\n", ", ")), true, [words.faces.copyCredit, () => navigator.clipboard?.writeText(credit).then(() => say(w.copied, "brief"), () => {})]);
-}
-
-// ------------------------------------------------- from a .ust to its video
-
-let begun = false; // this song came of a .ust or its backing here: it is led on
+// Sung by a stand-in, its voicebank not being here.
 const isLacking = (r) => r.type === "utau" && !media.whole(r.sounds[0]?.key) && r.clips.some((c) => r.patterns[c.pattern]?.notes.length);
 const lacking = () => song?.rows.find(isLacking) ?? null;
 
-// The one thing to do next, and how.
-function showGuide() {
-  const singers = song.rows.filter((r) => r.type === "utau"), r = lacking(), w = words.guide;
-  const backed = song.rows.some((other) => other.type === "audio" && other.clips.length);
-  let text = null, offers = [];
-  if (r) {
-    const key = r.sounds[0]?.key, name = key ? nameOf(key) : null;
-    text = media.has(key) ? w.again(name) : w.singer(name);
-    offers = ["folder", "zip", ...(begun && !backed ? ["backing"] : [])];
-  } else if (begun && singers.length) {
-    text = backed ? w.ready : w.noBacking;
-    offers = [...(backed ? [] : ["backing"]), "play", "film", "close"];
-  } else if (begun) [text, offers] = [w.needUst, ["begin", "close"]];
-  $("guide").hidden = !text;
-  $("guide-text").textContent = text ?? "";
-  for (const button of $("guide").querySelectorAll("button")) button.hidden = !offers.includes(button.id.slice(6));
+// Asks for the voicebank of one singer after another.
+function showLacking() {
+  const r = lacking(), key = r?.sounds[0]?.key, name = key ? nameOf(key) : null;
+  $("singer").hidden = !r;
+  $("singer-text").textContent = !r ? "" : media.has(key) ? words.singer.again(name) : words.singer.lacking(name);
 }
 
 const missingShown = () => !$("missing").hidden;
 function showProblems() {
-  // The guide asks for a voicebank.
+  showLacking();
   const asked = new Set(song.rows.filter(isLacking).map((r) => r.sounds[0]?.key));
   const names = [...new Set([...wanted(song)].filter(([key, w]) => !media.whole(key) && !asked.has(key)).map(([, w]) => w.name).concat(portraits.missing(song).map(({ character }) => character.file || character.name)))];
   $("missing").hidden = !names.length;
@@ -604,8 +558,8 @@ async function givePortraits(files) {
 // Files looked through for the ones the song misses; how many were found.
 async function give(files) {
   const characters = await givePortraits(files);
-  files = characters.left;
-  if (!files.length || characters.several) return characters.found || Boolean(characters.several);
+  files = characters.several ? [] : await unpacked(characters.left);
+  if (!files.length) return characters.found || Boolean(characters.several);
   const found = [...media.match(song, files)], banks = await media.matchBanks(song, files);
   for (const [key, bank] of banks)
     try {
@@ -731,14 +685,10 @@ async function openUsts(files, anew) {
   engine ??= await Engine.made(await wasm);
   const read = await readUsts(engine, files), { parts, unreadable } = read;
   if (!parts.length) return void say(words.cannotOpen(unreadable[0], words.noNotes));
-  const first = !song || anew || takesParts(song);
-  // On its backing, the song goes by the .ust's name.
-  if (song && begun && takesParts(song)) fileName = `${parts[0].name}.carve`;
   if (!song || (anew && !takesParts(song))) {
     if (song && isUnsaved() && !confirm(words.loses)) return;
     if (!(await open(`${parts[0].name}.carve`, encode(BLANK)))) return;
   }
-  begun ||= first;
   const bankFor = (name) => {
     const here = [...media.held].find(([key, { bank }]) => bank && plain(nameOf(key)) === plain(name));
     return here ? { key: here[0], text: decode(here[1].bank.text) } : { key: `Media/${name}`, text: null };
@@ -943,7 +893,8 @@ async function inside({ path, blob }) {
   return packed.map((f) => ({ path: `${folder}/${f.path}`, blob: { name: nameOf(f.path), size: f.size, arrayBuffer: async () => (await f.bytes()).buffer } }));
 }
 
-let waiting = null; // a voicebank that came before there was a song: its files
+// The same files with what is in their zips in place of those.
+const unpacked = async (files) => (await Promise.all(files.map(async (f) => (/\.zip$/i.test(f.path) ? ((await inside(f)) ?? []) : [f])))).flat();
 
 // Files, dropped or picked, in any order and in or out of zips: a song, a .ust
 // with or without its backing, a voicebank, what the song misses, sounds, a
@@ -972,36 +923,21 @@ async function take(files, { where = null, anew = false } = {}) {
       return say(words.cannotOpen(nameOf(file.path), e.message));
     }
   }
-  // Pictures alone, dropped on the playlist, are placed there; those with a song,
-  // or while one is being made of a .ust, are behind it.
-  if (song && where && !begun && found.length && found.every((f) => isPicture(f.path))) {
-    if (await give(found)) return;
-    return placePictures(await Promise.all(found.map(async (f) => new File([await f.blob.arrayBuffer()], nameOf(f.path)))), where.row, where.fine);
-  }
   const banks = banksIn(found), loose = found.filter((f) => !banks.some((folder) => within(folder, f.path)));
-  const sounds = loose.filter((f) => isSound(f.path)), picture = loose.find((f) => isPicture(f.path));
-  const behind = async () => {
-    if (picture) await bringEach([{ name: nameOf(picture.path), arrayBuffer: () => picture.blob.arrayBuffer() }], (key) => film.set({ picture: key }));
-  };
+  const sounds = loose.filter((f) => isSound(f.path)), pictures = loose.filter((f) => isPicture(f.path)), beat = where?.beat ?? 0;
+  const placeSeen = async () => placePictures(await Promise.all(pictures.map(async (f) => new File([await f.blob.arrayBuffer()], nameOf(f.path)))), where?.row, where?.fine ?? 0);
 
   if (loose.some((f) => isUst(f.path))) {
     if (!(await openUsts(loose, anew))) return;
-    const with_ = banks.length ? found : waiting;
-    waiting = null;
-    if (with_ && lacking()) await useBank(lacking(), with_);
-    return behind();
-  }
-  if (!song && banks.length) {
-    if (banks.length > 1) return useBank(null, found);
-    waiting = found;
-    $("begun").textContent = words.welcome.bank((await readBank(found, banks[0])).name);
-    $("begun").hidden = false;
-    return say(null);
+    if (banks.length && lacking()) await useBank(lacking(), found);
+    return pictures.length ? placeSeen() : undefined;
   }
   if (!song) {
-    if (!sounds.length || sfzsIn(found).length) return say(picture ? words.welcome.picture : words.cannotOpen(nameOf(files[0].path), words.noSong), Boolean(picture));
-    if (!(await open(`${nameOf(sounds[0].path).replace(/\.[^.]*$/, "")}.carve`, encode(BLANK), { unsaved: true }))) return;
-    begun = true;
+    if (banks.length > 1) return useBank(null, found);
+    // A song of its own for whatever it is.
+    if (!banks.length && !sfzsIn(found).length && !sounds.length && !pictures.length) return say(words.cannotOpen(nameOf(files[0].path), words.noSong));
+    const name = sounds.length && !sfzsIn(found).length ? nameOf(sounds[0].path).replace(/\.[^.]*$/, "") : words.untitled;
+    if (!(await open(`${name}.carve`, encode(BLANK)))) return;
   } else if (await give(found)) return;
   if (banks.length) {
     const chosenRow = song.rows.find((r) => r.id === row && r.voice);
@@ -1016,10 +952,10 @@ async function take(files, { where = null, anew = false } = {}) {
     const fit = loose.filter((f) => (r.type === "soundfont" ? isFont : isSound)(f.path)).map((f) => f.blob);
     if (fit.length) return use(r, fit);
   }
-  // The backing goes where a .ust left room for it.
-  if (sounds.length) await place(sounds.map((f) => f.blob), r ?? (begun ? song.rows.find((other) => other.type === "audio" && !other.clips.length) : null), where?.row ? where.beat : begun ? 0 : (where?.beat ?? 0));
-  else if (!picture) return brought ? undefined : say(files.some((f) => /\.zip$/i.test(f.path)) ? words.cannotOpen(nameOf(files[0].path), words.noSongInZip) : words.noneMatched);
-  return behind();
+  // A backing goes where a .ust left room for it.
+  if (sounds.length) await place(sounds.map((f) => f.blob), r ?? song.rows.find((other) => other.type === "audio" && !other.clips.length), beat);
+  if (pictures.length) await placeSeen();
+  if (!sounds.length && !pictures.length && !brought) say(files.some((f) => /\.zip$/i.test(f.path)) ? words.cannotOpen(nameOf(files[0].path), words.noSongInZip) : words.noneMatched);
 }
 
 // ---------------------------------------------------------------- tracks
@@ -1066,7 +1002,7 @@ function rowMenu({ id }, at) {
   menuAt(at, [
     { text: w.rename, act: () => renameRow(id) },
     { text: w.duplicate, act: () => duplicateRow(id) },
-    ...(r.type === "utau" ? [{ text: w.bank, items: [{ text: words.guide.folder, act: () => pickBank(r, false) }, { text: words.guide.zip, act: () => pickBank(r, true) }] }] : []),
+    ...(r.type === "utau" ? [{ text: w.bank, items: [{ text: words.singer.folder, act: () => pickBank(r, false) }, { text: words.singer.zip, act: () => pickBank(r, true) }] }] : []),
     ...(r.family === "instrument" ? [{ text: w.replace, items: groups }] : []),
     null,
     { text: w.remove, act: () => edit([{ op: "removeGenerator", id }]) },
@@ -1660,21 +1596,22 @@ $("follow").setAttribute("aria-pressed", isFollowing());
 for (const el of document.querySelectorAll("[data-icon]")) setFace(el, el.dataset.icon, el.textContent);
 setFace($("save"), "save", words.save);
 setFace($("film"), "video", words.film.button);
-for (const id of ["title", "hint", "other"]) $(`welcome-${id}`).textContent = words.welcome[id];
-$("welcome-steps").replaceChildren(...words.welcome.steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+for (const id of ["title", "open", "samples", "hint"]) $(`welcome-${id}`).textContent = words.welcome[id];
 // Some 5 MB come first: a button that did nothing yet would look broken.
-$("begin").textContent = words.loading;
-$("begin").disabled = true;
+$("welcome-new").textContent = words.loading;
 wasm.then(
   () => {
-    $("begin").textContent = words.welcome.begin;
-    $("begin").disabled = false;
+    $("welcome-new").textContent = words.welcome.new;
+    for (const id of ["new", "open", "samples"]) $(`welcome-${id}`).disabled = false;
   },
   (e) => {
     notStarted = words.cannotStart(e.message);
     say(notStarted);
   },
 );
+$("welcome-new").addEventListener("click", () => newSong());
+$("welcome-open").addEventListener("click", () => $("file").click());
+$("welcome-samples").addEventListener("click", () => toggleMenu($("welcome-samples"), sampleItems()));
 $("beta").textContent = words.about.badge;
 $("beta").title = $("about-title").textContent = words.about.title;
 $("welcome-beta").textContent = words.about.more;
@@ -1682,22 +1619,9 @@ $("about-list").replaceChildren(...words.about.facts.map((text) => Object.assign
 $("about-links").replaceChildren(...words.about.links.map(([text, href]) => Object.assign(document.createElement("a"), { textContent: text, href, target: "_blank", rel: "noopener" })));
 $("about-close").textContent = words.about.close;
 for (const id of ["beta", "welcome-beta"]) $(id).addEventListener("click", () => $("about").showModal());
-// Any file: a phone greys out the kinds it has no name for.
-const begin = () => pick("", true, (files) => take(listOf(files)));
-$("begin").addEventListener("click", begin);
-const lead = {
-  begin, folder: () => pickBank(lacking(), false), zip: () => pickBank(lacking(), true), play: () => togglePlay(), film: () => actions.film(),
-  backing: () => pick("audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a", false, (files) => take(listOf(files))),
-  close: () => {
-    begun = false;
-    showGuide();
-  },
-};
-for (const [id, act] of Object.entries(lead)) {
-  $(`guide-${id}`).addEventListener("click", act);
-  if (id === "close") $("guide-close").title = $("guide-close").ariaLabel = words.guide.close;
-  else if (id === "play" || id === "film") setFace($(`guide-${id}`), id === "play" ? "play" : "video", words.guide[id]);
-  else $(`guide-${id}`).textContent = words.guide[id];
+for (const [id, asZip] of [["folder", false], ["zip", true]]) {
+  $(`singer-${id}`).textContent = words.singer[id];
+  $(`singer-${id}`).addEventListener("click", () => pickBank(lacking(), asZip));
 }
 for (const option of $("grid").options) if (option.value === "bar") option.textContent = words.bar;
 show({ beat: 0, playing: false, peaks: [] });
@@ -1728,7 +1652,11 @@ for (const id of ["give", "give-folder"])
   $(id).addEventListener("change", async (e) => {
     const files = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, blob: f }));
     e.target.value = "";
-    if (files.length && !(await give(files))) say(words.noneMatched);
+    try {
+      if (files.length && !(await give(files))) say(words.noneMatched);
+    } catch (error) {
+      say(words.cannotRead(files[0].path, error.message));
+    }
   });
 $("give-label").textContent = words.giveFiles;
 $("give-folder-label").textContent = words.giveFolder;
@@ -1748,12 +1676,14 @@ const isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const keyName = (key, shift = false) => (isMac ? `${shift ? "⇧" : ""}⌘${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`);
 const SAMPLES = [["upstream.carve", "Upstream"], ["beyond-dusk.carve", "Beyond Dusk"]];
 const link = (href) => window.open(href, "_blank", "noopener");
+const newSong = () => openFile(new File([BLANK], `${words.untitled}.carve`));
+const sampleItems = () => SAMPLES.map(([file, name]) => ({ text: `${name}  -  ${words.menu.about[name]}`, act: () => openSample(file) }));
 function fileMenu() {
   const w = words.menu, disabled = !song;
   return [
-    { text: w.new, act: () => openFile(new File([BLANK], `${words.untitled}.carve`)) },
+    { text: w.new, act: newSong },
     { text: w.open, act: () => $("file").click() },
-    { text: w.samples, items: SAMPLES.map(([file, name]) => ({ text: `${name}  -  ${w.about[name]}`, act: () => openSample(file) })) },
+    { text: w.samples, items: sampleItems() },
     { text: w.close, act: closeSong, disabled },
     ...(portraits.isEmpty ? [] : [{ text: w.forgetPortraits, act: forgetPortraits }]),
     null,
@@ -1761,8 +1691,7 @@ function fileMenu() {
     { text: w.saveAs, key: keyName("S", true), act: saveAs, disabled },
     null,
     { text: w.import, items: [{ text: w.ust, act: () => pick("", true, (files) => take(listOf(files), { anew: true })) }] },
-    { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.exportVideo, act: exportVideo, disabled: disabled || !hasVisuals(song) }, { text: w.bundle, act: exportBundle }] },
-    { text: w.video, act: () => actions.film(), disabled },
+    { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.exportVideo, act: () => actions.film(), disabled: disabled || !hasVisuals(song) }, { text: w.bundle, act: exportBundle }] },
     { text: w.preview, act: () => preview.show(true), disabled: disabled || !hasVisuals(song) },
     null,
     { text: "Mixer", act: () => actions.mixer(), disabled },
