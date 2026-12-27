@@ -3,7 +3,7 @@
 // pane over the page (src/app/PortraitChooser.cpp, PortraitSettings.cpp).
 
 import { button } from "./gesture.js";
-import { menuAt } from "./menu.js";
+import { menuAt, topDialog } from "./menu.js";
 import { findPortraits, fittedTo, isPlainNote, notesIn, plainName } from "./portrait.js";
 import { isCharacterFile, NOBODY, referenceOf } from "./portraits.js";
 import { characterOf } from "./visuals.js";
@@ -48,6 +48,7 @@ export class Characters {
     addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || e.isComposing || !this.open || document.querySelector(".menu")) return;
       e.stopImmediatePropagation();
+      e.preventDefault(); // nor is it for a dialog this is over
       const reader = pane.querySelector(".reader");
       if (reader) reader.remove();
       else this.close();
@@ -163,6 +164,7 @@ export class Characters {
       el("label", { title: w.creditHint }, w.credit, credit, readme),
     );
     this.pane.setAttribute("aria-label", character.name);
+    (topDialog() ?? document.body).append(this.pane);
     this.pane.hidden = false;
     this.portraits.fileOf(character).then((file) => notesIn(file.blob, file.name)).then((notes) => {
       open.notes = notes;

@@ -10,6 +10,7 @@ import { Characters, placeOf } from "./faces.js";
 import { isFollowing } from "./follow.js";
 import { Film } from "./film.js";
 import { GeneratorPanel, paramsOf } from "./generator.js";
+import { Materials, filesIn, isJunk } from "./materials.js";
 import { menuAt, toggleMenu } from "./menu.js";
 import { Mixer, levelIds } from "./mixer.js";
 import { divider, keepLayout, layout } from "./panes.js";
@@ -26,6 +27,7 @@ import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { videoRate } from "./video.js";
 import { Portraits, referenceOf } from "./portraits.js";
 import { NEEDED } from "./spectrum.js";
+import { VideoSettings, characterIn, characterOps } from "./ustvideo.js";
 import { characterOf, contentOf, lookOf, sceneJob } from "./visuals.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
 import { words } from "./words.js";
@@ -34,6 +36,10 @@ import { unzip, zip } from "./zip.js";
 const $ = (id) => document.getElementById(id);
 const decode = (bytes) => new TextDecoder().decode(bytes);
 const encode = (text) => new TextEncoder().encode(text);
+
+// How the page was asked for, ?mode=...: "ust-video" makes a video of a .ust
+// from what is dropped on it. Any other is the page for any song.
+const makesVideo = new URLSearchParams(location.search).get("mode") === "ust-video";
 
 // Caught here, so a browser that cannot is told so and not left with a page
 // that does nothing (an old one has no compileStreaming to call at all).
@@ -136,10 +142,18 @@ const patternRow = new PatternRow($("pattern-row"), {
 });
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
+const settings = makesVideo ? new VideoSettings({
+  song: () => song, title: () => song.name || stem(), media, characters, edit, end, materials: () => materials.open(),
+  pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
+}) : null;
 const film = new Film($("film-dialog"), {
   song: () => song, title: () => song.name || stem(), job: videoJob, credits: () => portraits.credits(song), ready: () => portraits.ready(), edit, media, words, seek,
-  toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard,
+  toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard, choices: settings,
 });
+const materials = makesVideo ? new Materials($("materials"), {
+  engine: async () => (engine ??= await Engine.made(await wasm)), now: () => song && materialsNow(), pick, characters,
+  addCharacter: (name, blob, source) => portraits.add(name, blob, source), make: makeVideo, resume: () => actions.film(), say,
+}) : null;
 const preview = new Preview($("preview"), {
   job: videoJob, edit, end, write: () => actions.film(), heard: justHeard, isCovered: () => $("film-dialog").open, over: $("upper"), beside: $("details"),
   chosen: () => playlist.chosenClips(), keepPlace,
@@ -159,6 +173,9 @@ let saying = 0;
 function say(message, note = false, offer = null) {
   clearTimeout(saying);
   if (notStarted) [message, note] = [notStarted, false];
+  // Under a dialog it would not be seen.
+  const over = materials?.isOpen ? materials : film.isOpen ? film : null;
+  if (over && message) return over.say(message);
   if (note === "brief") saying = setTimeout(() => say(null), 4000);
   $("message").classList.toggle("note", !!note);
   $("message").textContent = message ?? "";
@@ -256,7 +273,7 @@ function refresh(isNew = false) {
   mixer.refresh();
   showDetails();
   showStatus();
-  $("film").disabled = !hasVisuals(song);
+  $("film").disabled = !makesVideo && !hasVisuals(song);
   film.refresh();
   if (!isNew) preview.refresh(song);
 }
@@ -290,7 +307,7 @@ function showStatus() {
   $("name").textContent = title;
   $("name").classList.toggle("unsaved", unsaved);
   $("name").title = unsaved ? words.unsaved(title) : title;
-  document.title = `${title}${unsaved ? " *" : ""} – Carve`;
+  document.title = `${title}${unsaved ? " *" : ""} – ${makesVideo ? words.ustVideo.title : "Carve"}`;
   $("loop").setAttribute("aria-pressed", looping);
   $("mastering").hidden = !mastering;
 }
@@ -676,7 +693,7 @@ async function useSfz(r, files, path = sfzsIn(files)[0]) {
 
 // ---------------------------------------------------------------- UTAU sequences
 
-const imported = new Map(); // row → what its .ust said, until a voicebank says the rest
+const imported = new Map(); // row → what its .ust said, and the voicebank it is timed for
 
 // The .ust among `files`, and the backing there is with them. `anew`: as a
 // song of their own, unless this one waits for them.
@@ -704,7 +721,7 @@ async function openUsts(files, anew) {
     }
   const { ops, made } = ustOps(song, read, bankFor, backing, words.backing);
   edit(ops);
-  for (const m of made) if (!m.timed) imported.set(m.row, m);
+  for (const m of made) imported.set(m.row, { ...m, bank: m.timed ? decode(media.get(song.rows.find((r) => r.id === m.row).sounds[0].key).bank.text) : null });
   choose(made[0].row);
   openRoll();
   const left = parts.reduce((sum, p) => Object.fromEntries(Object.entries(p.leftOut).map(([k, n]) => [k, n + (sum[k] ?? 0)])), {});
@@ -716,14 +733,80 @@ async function openUsts(files, anew) {
 // What the .ust say of the consonants' timing is against the voicebank's own.
 function timeUsts() {
   const ops = [];
-  for (const [id, { pattern, of, tempos }] of imported) {
-    const r = song.rows.find((other) => other.id === id), bank = r && media.get(r.sounds[0]?.key)?.bank;
-    if (!r) imported.delete(id);
-    if (!bank) continue;
-    imported.delete(id);
-    if (r.patterns[pattern]) ops.push({ op: "ustTiming", generator: id, id: pattern, ...of, tempos, bank: decode(bank.text) });
+  for (const [id, it] of imported) {
+    const r = song.rows.find((other) => other.id === id), text = r && media.get(r.sounds[0]?.key)?.bank?.text, bank = text && decode(text);
+    if (!bank || bank === it.bank) continue;
+    it.bank = bank;
+    if (r.patterns[it.pattern]) ops.push({ op: "ustTiming", generator: id, id: it.pattern, ...it.of, tempos: it.tempos, bank });
   }
   if (ops.length) edit(ops);
+}
+
+// ------------------------------------------------- a video of a .ust (ustvideo.js)
+
+// What the song is made of, as materials.js has it.
+function materialsNow() {
+  const singers = song.rows.filter((r) => r.type === "utau"), clip = song.rows.find((r) => r.type === "audio" && r.clips.length)?.clips[0], character = characterIn(song);
+  const file = (key) => key && { name: nameOf(key), blob: media.get(key)?.blob };
+  const banks = [...new Set(singers.map((r) => r.sounds[0]?.key))].filter((key) => media.has(key)).map((key) => ({ name: nameOf(key), bank: media.get(key).bank }));
+  return {
+    ust: singers.length ? { name: singers.map((r) => r.name).join(", "), singers: singers.map((r) => r.sounds[0]?.key).filter(Boolean).map(nameOf) } : null,
+    banks: banks.length ? banks : null, backing: file(clip?.key) || null, picture: file(song.video?.picture) || null,
+    character: character && (portraits.characters.get(character.key) ?? character),
+  };
+}
+
+// The song and its video out of `given`: another song when there is a .ust in
+// it, with what the one before was made of unless `isFresh`; or this one with
+// only that changed. → whether it was made.
+async function makeVideo(given, isFresh) {
+  const isNew = Boolean(given.ust), was = !isFresh && isNew && song ? materialsNow() : {}, look = isFresh ? null : song?.video;
+  // What this browser kept from the last visit gives way unasked.
+  if (isNew && !isFresh && isUnsaved() && !confirm(words.loses)) return false;
+  // A file that is not here cannot be carried over.
+  for (const id of ["backing", "picture"]) if (was[id] && !was[id].blob) delete was[id];
+  given = { ...was, ...given };
+  const wasUsual = !isNew && song.video?.text === settings.usualText();
+  if (isNew) {
+    if (!(await open(`${stemOf(given.ust.name.split(", ")[0])}.carve`, encode(BLANK)))) return false;
+    if (!(await openUsts(given.ust.files, false))) return false;
+  }
+  const ops = [];
+  if (given.banks !== undefined) ops.push(...singersOps(given.banks));
+  if (given.backing !== undefined) ops.push(...(await backingOps(given.backing)));
+  if (ops.length) edit(ops);
+  timeUsts();
+  const change = isNew && look ? { portrait: look.portrait, lyrics: look.lyrics, colour: look.colour } : {};
+  if (given.picture !== undefined) change.picture = given.picture ? await bring(given.picture.blob, given.picture.name) : "";
+  if (wasUsual) change.text = settings.usualText();
+  settings.set(change);
+  if (given.character !== undefined) {
+    if (given.character) portraits.usual = given.character;
+    const changes = characterOps(song, given.character);
+    if (changes.length) edit(changes);
+  }
+  film.open();
+  return true;
+}
+const stemOf = (name) => name.replace(/\.[^.]*$/, "");
+
+// Each singer's own voicebank by the name the .ust has for it, or else the first.
+function singersOps(banks) {
+  for (const { name, bank } of banks ?? []) holdBank(`Media/${name}`, bank);
+  return song.rows.filter((r) => r.type === "utau").flatMap((r) => {
+    const own = r.sounds[0]?.key, remove = r.sounds.map((_, i) => i);
+    if (!banks) return remove.length ? [{ op: "sounds", generator: r.id, remove }] : [];
+    const { name } = banks.find((b) => own && plain(b.name) === plain(nameOf(own))) ?? banks[0], key = `Media/${name}`;
+    return key === own ? [] : [{ op: "sounds", generator: r.id, remove, add: [{ id: newId(), ...fileProps(key), name }] }];
+  });
+}
+async function backingOps(backing) {
+  const r = song.rows.find((r) => r.type === "audio" && r.clips.length) ?? song.rows.find((r) => r.type === "audio"), id = r?.id ?? newId();
+  const key = backing && (await bring(backing.blob, backing.name));
+  return [
+    ...(!r && key ? [{ op: "addGenerator", id, name: words.backing, kind: "audio" }] : []),
+    { op: "clips", remove: r?.clips.map((c) => c.id) ?? [], add: key ? [{ id: newId(), generatorId: id, ...fileProps(key), start: 0, length: media.get(key).seconds }] : [] },
+  ];
 }
 
 // ------------------------------------------------------ what UTAU singers sing
@@ -882,15 +965,11 @@ async function takeDrop(e) {
 }
 
 const listOf = (files) => [...files].map((f) => ({ path: f.webkitRelativePath || f.name, blob: f }));
-const isJunk = (path) => /^__MACOSX\//.test(path) || /(^|\/)\./.test(path);
 
-// A zip's files, as they would be from a folder of its name, unpacked as each
-// is read; null for a song's.
-async function inside({ path, blob }) {
-  const packed = (await unzip(blob)).filter((f) => !isJunk(f.path));
-  if (packed.some((f) => /\.carve$/i.test(f.path))) return null;
-  const folder = path.replace(/\.zip$/i, "");
-  return packed.map((f) => ({ path: `${folder}/${f.path}`, blob: { name: nameOf(f.path), size: f.size, arrayBuffer: async () => (await f.bytes()).buffer } }));
+// A zip's files; null for a song's.
+async function inside(file) {
+  const packed = await filesIn(file);
+  return packed.some((f) => /\.carve$/i.test(f.path)) ? null : packed;
 }
 
 // The same files with what is in their zips in place of those.
@@ -1690,6 +1769,7 @@ function fileMenu() {
     { text: w.save, key: keyName("S"), act: save, disabled },
     { text: w.saveAs, key: keyName("S", true), act: saveAs, disabled },
     null,
+    ...(materials ? [{ text: words.ustVideo.menu, act: () => materials.open(!song) }] : []),
     { text: w.import, items: [{ text: w.ust, act: () => pick("", true, (files) => take(listOf(files), { anew: true })) }] },
     { text: w.export, disabled, items: [{ text: writingWav ? words.exporting : w.exportSong, key: keyName("E"), act: exportWav }, { text: w.exportVideo, act: () => actions.film(), disabled: disabled || !hasVisuals(song) }, { text: w.bundle, act: exportBundle }] },
     { text: w.preview, act: () => preview.show(true), disabled: disabled || !hasVisuals(song) },
@@ -1753,7 +1833,11 @@ function resetSound() {
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
-  takeDrop(e);
+  // Over the video or what it is made of, it is one of those.
+  if (!materials || !(materials.isOpen || film.isOpen)) return takeDrop(e);
+  const files = dropped(e.dataTransfer); // at once: it is gone after the event
+  if (!materials.isOpen) materials.open();
+  files.then((files) => materials.take(files), (error) => materials.say(error.message));
 });
 
 const actions = {
@@ -1782,6 +1866,7 @@ const actions = {
   export: exportWav,
   film: () => {
     focus = null;
+    if (!song) return materials.open(true);
     film.open();
   },
   follow: () => {
@@ -1837,12 +1922,22 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+if (materials) {
+  $("film").disabled = false;
+  $("film").title = $("film").ariaLabel = document.title = words.ustVideo.title;
+  $("film-dialog").addEventListener("close", () => characters.close());
+  $("materials").addEventListener("close", () => characters.close());
+  materials.open(true);
+}
+
 // The song there was when the page was last open.
 try {
   await portraits.load().catch((e) => console.warn("no characters kept", e));
   if (song) refresh();
+  materials?.refresh();
   const last = await kept();
   if (last && !song) await open(last.name, last.file, { unsaved: last.unsaved, renamed: last.renamed, held: await keptFiles(), banks: await keptBanks(), sfzs: await keptSfzs() });
+  materials?.refresh();
 } catch (e) {
   console.warn("nothing kept", e);
 }

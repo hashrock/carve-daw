@@ -297,6 +297,23 @@ const written = decode(reader.file());
 check(written.includes('kind="pitch"') && !written.includes("singPre"), "a UST's pitch and timing");
 check(edit([{ op: "ustTiming", generator: made[0].row, id: made[0].pattern, ...made[0].of, tempos: made[0].tempos, bank: decode(bank.text) }]) && decode(reader.file()).includes('singPre="30"'), `a UST is not timed: ${decode(reader.error())}`);
 check(!takesParts(view()), "a song with singers in it gives its tempo up");
+// What a video is made of, by what it is, however it is packed.
+{
+  const { sortMaterials } = await import("./www/materials.js");
+  const file = (path, text = "x") => ({ path, blob: new Blob([text]) }), bytes = (text) => encode(text);
+  const packed = (path, names) => ({ path, blob: zip(names.map((n) => [n, bytes("x")])) });
+  const drawn = ["who/体/a.png", "who/口/a.png", "who/目/a.png"], bank = ["koe/oto.ini", "koe/a.wav", "koe/face.png", "koe/face.psd"];
+  const say = (s) => JSON.stringify([s.usts.map((f) => f.path), s.sounds.map((f) => f.path), s.pictures.map((f) => f.path), s.banks.map((b) => b.folder), s.characters.map((c) => c.sources.map((x) => x.name)), s.others]);
+  const loose = say(await sortMaterials([file("d/a.ust"), file("d/b.mp3"), file("d/c.png"), ...bank.map((p) => file(`d/${p}`)), packed("d/who.zip", drawn), file("d/.DS_Store"), file("d/note.txt")]));
+  check(loose === '[["d/a.ust"],["d/b.mp3"],["d/c.png"],["d/koe"],[["who"]],["note.txt"]]', `materials: ${loose}`);
+  const all = zip([["a.ust", bytes("x")], ["c.png", bytes("x")], ...bank.map((n) => [n, bytes("x")]), ["who.zip", new Uint8Array(await zip(drawn.map((n) => [n, bytes("x")])).arrayBuffer())]]);
+  const whole = say(await sortMaterials([{ path: "all.zip", blob: all }]));
+  check(whole === '[["all/a.ust"],[],["all/c.png"],["all/koe"],[["who"]],[]]', `materials in one zip: ${whole}`);
+  const pitches = say(await sortMaterials(["d/a.ust", "d/koe/C4/oto.ini", "d/koe/D4/oto.ini", "d/koe/readme.txt"].map((p) => file(p))));
+  check(pitches === '[["d/a.ust"],[],[],["d/koe"],[],[]]', `a voicebank of two pitches: ${pitches}`);
+  const parts = say(await sortMaterials(drawn.map((p) => file(p))));
+  check(parts === '[[],[],["who/体/a.png"],[],[],["a.png","a.png"]]', `a character unpacked: ${parts}`);
+}
 // The pen, over the line the singer sings.
 const inked = Object.keys(sungRow.patterns)[0], [noteAt, , noteKey] = sungRow.patterns[inked].notes[0];
 const lineAt = () => reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).sung[0];
@@ -422,7 +439,7 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
 {
   // The rows of any song: read as the app reads them, from the back to the
   // front, moved as VisualRenderer.cpp moves them.
-  const { layersOf, lookOf, motionAt, roundAt, sceneJob, shownAt, withVideo } = await import("./www/visuals.js");
+  const { layersOf, lookOf, motionAt, roundAt, sceneJob, shownAt } = await import("./www/visuals.js");
   const visual = (id, type, props, clips) => `<GENERATOR id="${id}" name="${id}" type="visual-${type}" ${props}/>|${clips}`;
   const rows = [
     visual("words", "text", "", `<VISUALCLIP id="t" generatorId="words" start="4" length="2" visualText="One&#10;Two" visualWeight="400" visualShadow="0.8"/>`),
@@ -440,8 +457,16 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   check([...wanted(song)].map(([key, w]) => `${key} ${w.picture}`).join() === "Media/a.png true,Media/b.png true", "the pictures are asked for");
   const job = sceneJob(song, () => [], (key) => key.endsWith("a.png") && "a");
   check(job.portrait && job.pictures.size === 1 && job.tempo.bpm === 120 && structuredClone(job).layers.length === 3, "what a video is drawn from");
-  const made = withVideo(song, { portrait: false, source: "", lyrics: true, picture: "", colour: "ff000000", text: "x" });
-  check(layersOf(made).map((l) => l.content).join() === "colour,colour,text,roll,text", `a video not yet made: ${layersOf(made).map((l) => l.content)}`);
+  // Somebody in a .ust's video, by the marks the app finds its own by, and gone
+  // again. What was put somewhere by hand stays there.
+  const { characterIn, characterOps } = await import("./www/ustvideo.js");
+  reader.openDocument(sungSong);
+  const film = (text) => ({ op: "quickVideo", set: { portrait: true, source: "a", lyrics: true, picture: null, colour: "ff102030", text } });
+  const seen = () => view().rows.filter((r) => r.quickVideo).map((r) => `${r.quickVideo} ${r.clips[0].look.visualPosition ?? "-"}`).join();
+  check(edit([film("x")]) && edit(characterOps(view(), { hash: "h", path: "", file: "a.psd", name: "a", bytes: 1, size: 0.62, across: 0.5, down: 0.5 })), decode(reader.error()));
+  check(seen() === "title 0.075,roll 0.27,portrait -,background -" && characterIn(view()).file === "a.psd", `a character in a video: ${seen()}`);
+  check(layersOf(view()).every((l) => l.hits[0].end > view().length + 1), "a character is gone before the sound has died away");
+  check(edit([film("y"), { op: "clips", change: [[view().rows.find((r) => r.quickVideo === "roll").clips[0].id, { visualPosition: 0.4 }]] }]) && edit(characterOps(view(), null)) && seen() === "title -,roll 0.4,background -", `a character taken out: ${seen()}`);
 
   // 3/4 for two bars, 7/8 from beat 6: the rounds begin again at each bar line.
   const signatures = [[0, 3, 4], [6, 7, 8]], at = (beat, interval) => {

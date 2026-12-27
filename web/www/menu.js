@@ -1,5 +1,8 @@
 // A menu that drops from a button, with menus of its own a level down.
 
+// The dialog over all else; the page has them in the order they open over each other.
+export const topDialog = () => [...document.querySelectorAll("dialog[open]")].at(-1) ?? null;
+
 let current = null; // the one that is open
 
 const HOVER_MS = 150; // a pointer on its way to a menu crosses other items
@@ -40,7 +43,8 @@ export function toggleMenu(button, items) {
     el.setAttribute("role", "menu");
     el.append(...items.map((item) => (item ? entry(item, depth) : document.createElement("hr"))));
     el.addEventListener("keydown", (e) => onKey(e, el, depth));
-    document.body.append(el);
+    // Over a dialog, only what is in it can be seen or pressed.
+    (topDialog() ?? document.body).append(el);
     from.setAttribute("aria-expanded", "true");
     shown.push({ el, from });
     const at = from.getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = el;

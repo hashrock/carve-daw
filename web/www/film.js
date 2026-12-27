@@ -15,7 +15,7 @@ const el = (tag, props = {}, ...children) => {
 
 export class Film {
   // `host`: song(), title(), job() (visuals.js's sceneJob), credits(), ready(), edit(ops), media, words, heard(), rate(),
-  // toggle(), seek(beat), render(video), stop().
+  // toggle(), seek(beat), render(video), stop(); choices: more of them, { fields: elements, refresh() } (ustvideo.js), or null.
   constructor(dialog, host) {
     Object.assign(this, { dialog, host, scene: null, drawing: 0, at: { beat: 0, playing: false }, made: null, writing: false, url: null });
     this.#build();
@@ -49,14 +49,18 @@ export class Film {
       el("div", { className: "stage" }, this.canvas, el("div", { className: "transport" }, this.play, this.where)),
       el("div", { className: "settings" },
         el("h2", {}, w.title, iconButton("close", w.close, () => this.dialog.close(), { className: "close" })),
+        ...(this.host.choices?.fields ?? []),
         field(w.shape, ...this.shapes),
         field(w.ending, el("label", {}, this.logo, w.logo)),
         this.note, this.write, this.bar, this.status, this.done),
     );
   }
 
+  get isOpen() { return this.dialog.open; }
+  say(text) { if (!this.writing) this.status.textContent = text ?? ""; }
+
   open() {
-    this.dialog.showModal();
+    if (!this.isOpen) this.dialog.showModal();
     this.write.focus();
     this.#look();
     cannotMakeVideo(this.host.rate()).then((why) => {
@@ -81,6 +85,7 @@ export class Film {
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height });
     this.canvas.classList.toggle("portrait", portrait);
     this.scene = new Scene(this.host.job());
+    this.host.choices?.refresh();
     this.#note();
     this.setPosition(this.at.beat, this.at.playing);
   }

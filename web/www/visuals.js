@@ -188,21 +188,6 @@ export function layersOf(song) {
 }
 export const shownAt = (hits, beat) => hits.filter((h) => h.start <= beat && beat < h.end);
 
-// The song with the rows `video` would give it (web/src/video.rs's put), to
-// show it before it is made.
-export function withVideo(song, video) {
-  const length = song.length || (song.bars[0]?.[1] ?? 4);
-  // A character the app put in one stays, for as long as the song is.
-  const rows = song.rows.filter((r) => !r.quickVideo || contentOf(r) === "portrait").map((r) =>
-    r.quickVideo && r.clips.length ? { ...r, clips: r.clips.with(-1, { ...r.clips.at(-1), length: Math.max(r.clips.at(-1).length, length - r.clips.at(-1).start) }) } : r);
-  const row = (type, look, key = "") => ({ type, quickVideo: "new", clips: [{ start: 0, length, key, look }] });
-  const front = [row("visual-piano-roll", { visualSource: video.source, visualLyrics: video.lyrics ? "1" : "0" })];
-  if (video.text.trim()) front.unshift(row("visual-text", { visualText: video.text }));
-  const first = rows.findIndex(contentOf), at = first < 0 ? rows.length : first;
-  const back = video.picture ? row("visual-sampler", { visualFit: "fill" }, video.picture) : row("visual-colour", { visualColour: video.colour });
-  return { ...song, length, portrait: video.portrait, rows: [...rows.slice(0, at), ...front, ...rows.slice(at), back] };
-}
-
 // The song with one clip of a visual row alone, to see its look by
 // (VisualClipPanel::buildOverlayPreview): { song, from, seconds }, from where
 // and for how long to go round. A picture for a bar at 120, so that every
