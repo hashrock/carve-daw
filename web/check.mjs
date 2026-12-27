@@ -468,6 +468,15 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   check(layersOf(view()).every((l) => l.hits[0].end > view().length + 1), "a character is gone before the sound has died away");
   check(edit([film("y"), { op: "clips", change: [[view().rows.find((r) => r.quickVideo === "roll").clips[0].id, { visualPosition: 0.4 }]] }]) && edit(characterOps(view(), null)) && seen() === "title -,roll 0.4,background -", `a character taken out: ${seen()}`);
 
+  // How high it is sung, and with what (?mode=ust-sing).
+  const { backingToggleOps, heightOf, heightOps } = await import("./www/voices.js");
+  reader.openDocument(sungSong);
+  const singer = () => view().rows.find((r) => r.id === "a");
+  check(edit(heightOps(singer(), 3)) && heightOf(singer()) === 3 && edit(heightOps(singer(), -3)) && heightOf(singer()) === 0 && !decode(reader.file()).includes("transpose"), "a singer raised and put back");
+  check(!heightOps(singer(), 25).length, "a singer raised out of reach");
+  const backed = { rows: [{ id: "x", type: "audio", clips: [{}], mute: true }, { id: "y", type: "audio", clips: [{}], mute: false }, { id: "z", type: "utau", clips: [{}], mute: false }] };
+  check(JSON.stringify(backingToggleOps(backed).map((o) => [o.id, o.set.mute])) === '[["x",1],["y",1]]', "a backing silenced");
+
   // 3/4 for two bars, 7/8 from beat 6: the rounds begin again at each bar line.
   const signatures = [[0, 3, 4], [6, 7, 8]], at = (beat, interval) => {
     const { index, phase } = roundAt(signatures, beat, interval);

@@ -184,15 +184,23 @@ const JA = {
     },
   },
   materials: {
-    title: "UST動画作成くん", hint: "使うものを、ここにまとめて落としてください。フォルダーでも zip でも、1 つずつでもかまいません。ファイルはこのブラウザーの中だけで使い、どこにも送りません。",
+    hint: "使うものを、ここにまとめて落としてください。フォルダーでも zip でも、1 つずつでもかまいません。ファイルはこのブラウザーの中だけで使い、どこにも送りません。",
     slots: { ust: "UST（必須）", banks: "音源", backing: "伴奏", character: "キャラクター", picture: "背景" },
     none: { ust: ".ust か OpenUtau の .ustx", banks: "UTAU の音源。なければ仮の声で歌います", backing: "なければ歌だけ", character: "立ち絵の PSD か zip。なければ出しません", picture: "画像か GIF。なければ単色" },
     wants: (names) => `UST に書かれた音源: ${names}。なければ仮の声で歌います`,
     pick: "選ぶ...", folder: "フォルダー...", zip: "zip...", off: "外す", close: "閉じる", looking: "調べています…", making: "組んでいます…",
-    unread: (names) => `使えないファイル: ${names}`, make: "動画を組む", change: "この素材に替える", resume: "前の続きから",
+    unread: (names) => `使えないファイル: ${names}`, change: "この素材に替える", resume: "前の続きから",
+  },
+  ustSing: {
+    title: "UST歌わせくん", make: "歌わせる", menu: "UST と音源...", many: true,
+    hint: "UST と、歌わせたい UTAU の音源を落としてください。音源はいくつでも並べて、あとから聴き比べられます。ファイルはこのブラウザーの中だけで使い、どこにも送りません。",
+  },
+  voices: {
+    singer: "歌い手", part: "替えるパート", folder: "フォルダーを足す...", zip: "zip を足す...",
+    height: "高さ", down: "半音下げる", up: "半音上げる", asWritten: "UST の高さに戻す", backing: "伴奏", backingHint: "伴奏を鳴らす・止める",
   },
   ustVideo: {
-    title: "UST動画作成くん", menu: "動画の素材...", materials: "素材", change: "素材を替える...",
+    title: "UST動画作成くん", make: "動画を組む", menu: "動画の素材...", materials: "素材", change: "素材を替える...",
     text: "文字", noText: "曲名や歌い手 (なくてもよい)", singer: (name) => `歌: ${name}`,
     character: "キャラクター", pickCharacter: "立ち絵を選ぶ...", background: "背景", pickPicture: "画像を選ぶ...", noPicture: "画像を外す", colour: "背景の色",
     part: "見せるパート", all: "すべて", lyrics: "歌詞",
@@ -396,15 +404,23 @@ const EN = {
     },
   },
   materials: {
-    title: "UST Video Maker", hint: "Drop all it is made of here: folders, zips, or one file at a time. Files are used in this browser only, and sent nowhere.",
+    hint: "Drop all it is made of here: folders, zips, or one file at a time. Files are used in this browser only, and sent nowhere.",
     slots: { ust: "UST (needed)", banks: "Voicebank", backing: "Backing", character: "Character", picture: "Background" },
     none: { ust: "A .ust or OpenUtau's .ustx", banks: "A UTAU voicebank. Without one, a stand-in sings", backing: "Without one, the voice alone", character: "A PSD, or a zip. Without one, nobody is seen", picture: "A picture or a GIF. Without one, a plain colour" },
     wants: (names) => `The UST names ${names}. Without it, a stand-in sings`,
     pick: "Pick...", folder: "Folder...", zip: "Zip...", off: "Take off", close: "Close", looking: "Looking…", making: "Making it…",
-    unread: (names) => `Cannot be used: ${names}`, make: "Make the video", change: "Change to these", resume: "Go on with the last one",
+    unread: (names) => `Cannot be used: ${names}`, change: "Change to these", resume: "Go on with the last one",
+  },
+  ustSing: {
+    title: "UST Singer", make: "Sing it", menu: "UST and Voicebanks...", many: true,
+    hint: "Drop a UST and the UTAU voicebanks to sing it. Bring as many as you like, and hear one after another. Files are used in this browser only, and sent nowhere.",
+  },
+  voices: {
+    singer: "Singer", part: "Part to change", folder: "Add a folder...", zip: "Add a zip...",
+    height: "Pitch", down: "A semitone down", up: "A semitone up", asWritten: "Back to what the UST has", backing: "Backing", backingHint: "Play or silence the backing",
   },
   ustVideo: {
-    title: "UST Video Maker", menu: "Video Materials...", materials: "Materials", change: "Change the materials...",
+    title: "UST Video Maker", make: "Make the video", menu: "Video Materials...", materials: "Materials", change: "Change the materials...",
     text: "Text", noText: "Title and singer (or nothing)", singer: (name) => `Sung by ${name}`,
     character: "Character", pickCharacter: "Choose a character...", background: "Background", pickPicture: "Pick a picture...", noPicture: "Remove the picture", colour: "Background colour",
     part: "Part to show", all: "All", lyrics: "Lyrics",

@@ -74,13 +74,14 @@ const el = (tag, props = {}, ...children) => {
 const AUDIO = "audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a";
 
 export class Materials {
-  // `host`: engine(): a promise of the page's wasm; now(): what the song is made
+  // `host`: words: { title, hint, make, many: whether voicebanks add up } of what it is for; slots: which
+  // there are; engine(): a promise of the page's wasm; now(): what the song is made
   // of, as `given` has it, or null without one; pick(accept, multiple, done,
   // folder); characters (faces.js); addCharacter(name, blob, source);
   // make(given, isFresh) → whether it was made; resume(); say(text, note).
   constructor(dialog, host) {
     Object.assign(this, { dialog, host, given: {}, isFresh: true, busy: 0 });
-    const w = words.materials, button = (text, act, props = {}) => el("button", { type: "button", textContent: text, onclick: act, ...props });
+    const w = { ...words.materials, ...host.words }, button = (text, act, props = {}) => el("button", { type: "button", textContent: text, onclick: act, ...props });
     const take = (files) => this.take([...files].map((f) => ({ path: f.webkitRelativePath || f.name, blob: f })));
     const picks = (accept, many = false, folder = false) => () => host.pick(accept, many, take, folder);
     const ways = {
@@ -90,7 +91,7 @@ export class Materials {
       character: [[w.pick, (e) => host.characters.menu(e.currentTarget, this.#of("character") ?? null, (character) => this.set({ character }))]],
       picture: [[w.pick, picks("image/*")]],
     };
-    this.slots = Object.fromEntries(Object.entries(ways).map(([id, ways]) => {
+    this.slots = Object.fromEntries(host.slots.map((id) => [id, ways[id]]).map(([id, ways]) => {
       const what = el("span", { className: "what" }), off = button("", () => this.set({ [id]: null }), { title: w.off, ariaLabel: `${w.slots[id]}: ${w.off}`, className: "off" });
       setFace(off, "close");
       const root = el("div", { className: "slot" }, el("strong", { textContent: w.slots[id] }), what, el("div", { className: "ways" }, ...ways.map(([text, act]) => button(text, act)), off));
@@ -136,7 +137,7 @@ export class Materials {
       off.hidden = !it || id === "ust";
     }
     if (!this.#of("banks") && ust?.singers?.length) this.slots.banks.what.textContent = w.wants(ust.singers.join(", "));
-    this.go.textContent = this.isFresh || this.given.ust ? w.make : w.change;
+    this.go.textContent = this.isFresh || this.given.ust ? this.host.words.make : w.change;
     this.go.disabled = !ust || this.busy > 0;
     this.resume.hidden = !this.isFresh || !this.host.now();
   }
@@ -161,13 +162,15 @@ export class Materials {
         if (engine.bankProblem(bank.text) === null) unread.push(name);
         else banks.push({ name, bank });
       }
-      if (banks.length) this.set({ banks });
+      // To choose from, all that are brought; or else the last.
+      if (banks.length) this.set({ banks: this.host.words.many ? [...(this.given.banks ?? []).filter((b) => !banks.some((other) => other.name === b.name)), ...banks] : banks });
       const backing = backingAmong(found.sounds);
       if (backing) this.set({ backing: { name: nameOf(backing.path), blob: backing.blob } });
       const [picture] = found.pictures;
-      if (picture) this.set({ picture: { name: nameOf(picture.path), blob: picture.blob } });
+      if (!this.slots.picture) unread.push(...found.pictures.map((f) => nameOf(f.path)), ...found.characters.map((c) => c.name));
+      else if (picture) this.set({ picture: { name: nameOf(picture.path), blob: picture.blob } });
       this.say(unread.length ? w.unread(unread.length > 4 ? `${unread.slice(0, 3).join(", ")} … (${unread.length})` : unread.join(", ")) : null);
-      const [drawn] = found.characters;
+      const [drawn] = this.slots.character ? found.characters : [];
       if (drawn?.sources.length === 1) await this.#read(drawn, drawn.sources[0]);
       else if (drawn) this.host.characters.which(this.slots.character.root.getBoundingClientRect(), drawn.sources, (source) => this.#read(drawn, source));
     } catch (e) {
