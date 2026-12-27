@@ -75,8 +75,11 @@ export function toggleMenu(button, items) {
       clearTimeout(timer);
       timer = setTimeout(() => (item.items ? isOpen() || show(item.items, b, depth + 1) : closeTo(depth + 1)), HOVER_MS);
     });
-    b.addEventListener("click", () => {
+    b.addEventListener("click", (e) => {
       clearTimeout(timer);
+      // On a phone it may lie over the items next to this one: a second tap
+      // puts it away.
+      if (item.items && isOpen() && e.pointerType === "touch") return closeTo(depth + 1);
       if (item.items) return void (isOpen() || show(item.items, b, depth + 1));
       close();
       item.act();

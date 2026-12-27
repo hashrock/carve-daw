@@ -124,6 +124,7 @@ export function onPinch(surface, zoom, rows = null) {
 }
 
 const HOLD_MS = 450, SLOP = 6;
+const IS_MAC = /Mac/.test(navigator.platform); // where ctrl and a click asks for a menu
 
 // Presses and drags on a surface. `press(point, event)` says what one takes
 // hold of: null leaves it to the browser (a finger scrolls); else an object of
@@ -155,7 +156,7 @@ export function onPress(surface, press) {
     if (now) return;
     const touch = e.pointerType === "touch";
     const from = surface.point(e);
-    const on = press(from, { touch, right: e.button === 2, shift: e.shiftKey, alt: e.altKey, command: e.metaKey || e.ctrlKey, asking: false });
+    const on = press(from, { touch, right: e.button === 2, menu: e.button === 2 || (IS_MAC && e.ctrlKey), shift: e.shiftKey, alt: e.altKey, command: e.metaKey || e.ctrlKey, asking: false });
     if (!on) return;
     now = { id: e.pointerId, from, moved: false, on };
     if (touch && on.hold)

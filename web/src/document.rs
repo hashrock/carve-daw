@@ -17,6 +17,7 @@ use crate::convert::instrument_state;
 use crate::files::key_of;
 use crate::line::Sung;
 use crate::load;
+use crate::rows;
 use crate::tables::{EffectType, GeneratorType};
 use crate::singer::{Bank, Style};
 use crate::tempo::{MAX_BPM, MIN_BPM, Tempo, song_bpm};
@@ -95,6 +96,10 @@ enum Op {
     QuickVideo { set: Video },
     /// With it go its placements, and what listens to it does no longer.
     RemoveGenerator { id: String },
+    /// Another instrument for a row's notes, by its type (rows.rs).
+    ReplaceInstrument { id: String, kind: String },
+    /// A copy of a row, of that id, after it.
+    DuplicateGenerator { id: String, copy: String },
     /// The files a row plays, by where they are among its own before this
     /// operation, as for notes.
     Sounds {
@@ -673,6 +678,8 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             stop_hearing(song, &id);
             Ok(())
         }
+        Op::ReplaceInstrument { id, kind } => rows::replace_instrument(find(list(song, "GENERATORS"), "GENERATOR", &id)?, &kind),
+        Op::DuplicateGenerator { id, copy } => rows::duplicate(song, &id, &copy),
         Op::Pattern { generator, id, set } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
             write(find(list(generator, "PATTERNS"), "PATTERN", &id)?, &set)

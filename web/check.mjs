@@ -72,6 +72,21 @@ check(startNow() === clip.start && !reader.status().unsaved && !reader.status().
   check(reader.openDocument(moved) && String(order()) === String([added, ...was]), "saved, the patterns are in another order");
   reader.openDocument(bytes);
 }
+{
+  // Every instrument can take a row's notes, and a copy is another row.
+  const rows = () => view().rows, of = (id) => rows().find((r) => r.id === id), notes = (r) => r.clips.length;
+  const kinds = JSON.parse(readFileSync(join(here, "src/tables.json"), "utf8")).generators.filter((g) => g.family === "instrument" && g.type !== "plugin").map((g) => g.type);
+  for (const kind of kinds) check(edit([{ op: "replaceInstrument", id: row.id, kind }]) && of(row.id).type === kind && notes(of(row.id)) === notes(row), `${kind}: ${decode(reader.error())}`);
+  for (const _ of kinds) reader.undo();
+  check(JSON.stringify(view()) === JSON.stringify(song), "undone, a row is not as it was");
+  for (const r of song.rows) {
+    check(edit([{ op: "duplicateGenerator", id: r.id, copy: "copied" }]), `${r.name}: ${decode(reader.error())}`);
+    const { id, name, clips, patterns, patternOrder, effects, ...copy } = of("copied"), next = rows()[rows().findIndex((o) => o.id === r.id) + 1];
+    check(next.id === "copied" && copy.type === r.type && clips.length === r.clips.length && effects.length === r.effects.length, `${r.name}: the copy is another`);
+    check(clips.every((c, i) => c.start === r.clips[i].start && patternOrder.indexOf(c.pattern) === r.patternOrder.indexOf(r.clips[i].pattern)), `${r.name}: the copy plays something else`);
+    reader.undo();
+  }
+}
 check(!edit([{ op: "clips", remove: ["none"] }]) && decode(reader.error()).includes("no clip"), "an edit of nothing is not refused");
 
 // Every effect the page offers can be added, has knobs the editors' table

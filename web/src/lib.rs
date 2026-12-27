@@ -18,6 +18,7 @@ pub mod live;
 pub mod sfz;
 pub mod singer;
 pub mod load;
+pub mod rows;
 pub mod tables;
 pub mod tempo;
 pub mod tree;

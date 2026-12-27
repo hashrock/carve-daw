@@ -97,6 +97,7 @@ const host = {
     preview.chose();
   },
   patterns: patternMenu,
+  rowMenu,
   media, pick, use, pickBank, pickSfz, useSfz,
   pickPictures: (r, beat) => pick("image/*", true, (files) => placePictures(files, r, beat)),
   newLook,
@@ -1023,12 +1024,16 @@ async function take(files, { where = null, anew = false } = {}) {
 
 // ---------------------------------------------------------------- tracks
 
-// What a new one can be: the app's names and order (GeneratorController.cpp).
+// What a new one can be: the app's names and order, and for the instruments
+// the menu each is in, the name it gave rows before, and whether it is empty
+// at first and opens to be filled (GeneratorController.cpp).
 const TRACKS = [
-  ["internal-synth", "Slate Synth"], ["wavetable", "Wavetable Synth"], ["piano", "Modelled Piano"], ["electric-bass", "Electric Bass"], ["bass-model", "Modelled Bass"],
-  ["drum-synth", "Drum Synth"], ["acoustic-drums", "Acoustic Drums"], ["drum-sampler", "Drum Sampler"], ["gabber-kick", "Kick Designer"], ["vocal-model", "Modelled Voice (JP)"],
-  ["vocal-model-en", "Modelled Voice (EN)"], ["utau", "UTAU Singer"],
-  ["sampler", "Sampler"], ["sfz", "SFZ Player"], ["soundfont", "SF2 Player"], ["break", "Break Slicer"],
+  ["internal-synth", "Slate Synth", "keys", "Slate"], ["wavetable", "Wavetable Synth", "keys", "Wavetable"], ["piano", "Modelled Piano", "keys", "Piano"],
+  ["electric-bass", "Electric Bass", "keys", "Bass"], ["bass-model", "Modelled Bass", "keys", "Bass Model"],
+  ["drum-synth", "Drum Synth", "drums", "Drums"], ["acoustic-drums", "Acoustic Drums", "drums", "Drums"], ["drum-sampler", "Drum Sampler", "drums", "Drum Kit"],
+  ["gabber-kick", "Kick Designer", "drums", "Gabber Kick", true],
+  ["vocal-model", "Modelled Voice (JP)", "voice", "Vocal"], ["vocal-model-en", "Modelled Voice (EN)", "voice", "Vocal EN"], ["utau", "UTAU Singer", "voice", "Singer", true],
+  ["sampler", "Sampler", "sampler", "Sampler", true], ["sfz", "SFZ Player", "sampler", "SFZ", true], ["soundfont", "SF2 Player", "sampler", "SF2", true], ["break", "Break Slicer", "sampler", "Break", true],
   ["visual-sampler", "Video track"], ["visual-piano-roll", "Piano Roll"], ["visual-spectrum", "Spectrum"], ["visual-text", "Text"], ["visual-colour", "Solid Colour"], ["visual-portrait", "Character"],
   ["audio", "Audio"],
 ];
@@ -1047,6 +1052,68 @@ function addTrack(kind) {
   edit(newTrack(id, `${name} ${n}`, kind));
   host.openStrip({ generator: id });
   $("playlist").scrollTop = $("playlist").scrollHeight;
+}
+
+// A row's menu (GeneratorController::buildGeneratorMenu), but for what there
+// is none of here: web/README.md.
+function rowMenu({ id }, at) {
+  choose(id);
+  const r = song.rows.find((r) => r.id === id), w = words.rowMenu;
+  const groups = Object.entries(w.groups).map(([group, text]) => {
+    const items = TRACKS.filter((t) => t[2] === group).map(([type, text]) => ({ text, checked: type === r.type, act: () => replaceInstrument(id, type) }));
+    return { text, items, checked: items.some((i) => i.checked) };
+  });
+  menuAt(at, [
+    { text: w.rename, act: () => renameRow(id) },
+    { text: w.duplicate, act: () => duplicateRow(id) },
+    ...(r.type === "utau" ? [{ text: w.bank, items: [{ text: words.guide.folder, act: () => pickBank(r, false) }, { text: words.guide.zip, act: () => pickBank(r, true) }] }] : []),
+    ...(r.family === "instrument" ? [{ text: w.replace, items: groups }] : []),
+    null,
+    { text: w.remove, act: () => edit([{ op: "removeGenerator", id }]) },
+  ]);
+}
+
+function renameRow(id) {
+  playlist.reveal(id);
+  renaming = id;
+  placeRename();
+  const { name } = song.rows.find((r) => r.id === id);
+  typeOver($("row-rename"), name, (typed) => typed && typed !== name && song.rows.some((r) => r.id === id) && edit([{ op: "generator", id, set: { name: typed } }]));
+}
+let renaming = null;
+function placeRename() {
+  if (!song?.rows.some((r) => r.id === renaming)) return;
+  const { x, y, width, height } = playlist.nameBox(renaming);
+  Object.assign($("row-rename").style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+}
+$("playlist").addEventListener("scroll", placeRename);
+addEventListener("resize", placeRename);
+
+// The copy is chosen, on the pattern its source was showing.
+function duplicateRow(id) {
+  const copy = newId(), r = song.rows.find((r) => r.id === id), shown = r.patternOrder.indexOf(host.patternOf(r));
+  edit([{ op: "duplicateGenerator", id, copy }]);
+  const made = song.rows.find((r) => r.id === copy);
+  if (!made) return;
+  choose(copy, made.patternOrder[shown]);
+  playlist.reveal(copy);
+}
+
+// Everything but what plays the notes stays. A name the app gave goes with the
+// instrument it named: "Modelled Piano 3" (replaceInstrumentNow). A singer
+// takes a voicebank there is here already, if it sings what was written.
+function replaceInstrument(id, kind) {
+  const r = song.rows.find((r) => r.id === id), of = (type) => TRACKS.find((t) => t[0] === type), [, name, , , isEmpty] = of(kind);
+  if (kind === r.type) return;
+  const given = (of(r.type) ?? []).filter((_, i) => i === 1 || i === 3).find((stem) => /^ \d+$/.test(r.name.slice(stem.length)) && r.name.startsWith(stem));
+  const ops = [{ op: "replaceInstrument", id, kind }];
+  if (given) ops.push({ op: "generator", id, set: { name: name + r.name.slice(given.length) } });
+  const bank = kind === "utau" && [...media.held].findLast(([, { bank }]) => bank && (!r.sings || !!bank.english === (r.type === "vocal-model-en")));
+  if (bank) ops.push({ op: "sounds", generator: id, add: [{ id: newId(), ...fileProps(bank[0]), name: nameOf(bank[0]) }] });
+  imported.delete(id); // its .ust was for the singer it had
+  edit(ops);
+  if (isEmpty && !bank) host.openStrip({ generator: id });
+  else choose(id);
 }
 
 // What a clip drawn from the song says when it is made: words to be seen at
@@ -1304,8 +1371,12 @@ function setPatternLength(r, id, to) {
 }
 
 function askLyric({ x, y, height }, text, done) {
-  const input = $("lyric");
-  Object.assign(input.style, { left: `${x}px`, top: `${y - 3}px`, height: `${height + 6}px` });
+  Object.assign($("lyric").style, { left: `${x}px`, top: `${y - 3}px`, height: `${height + 6}px` });
+  typeOver($("lyric"), text, done);
+}
+
+// `done` is told what was typed, or null, and which way Tab goes on.
+function typeOver(input, text, done) {
   input.value = text;
   input.hidden = false;
   input.focus();

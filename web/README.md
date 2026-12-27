@@ -45,6 +45,7 @@
 - Piano Roll の下の帯に、ベロシティのほか、歌のダイナミクス (UTAU)・Bend・Mod の線を描く。帯の左の一覧で選ぶ (音源が読むものだけ出る)。右ドラッグで消す
 - 英語の歌 (Modelled Voice (EN) と英語の UTAU 音源)
 - トラックの追加と削除、新しい曲
+- 行の名前の右クリック (指では長押し) のメニュー: 名前の変更 (その場で入力)、複製、UTAU の音源を選ぶ、楽器の差し替え、削除。差し替えの規則 (残すもの、名前、歌詞の書き直し) はアプリと同じ。アプリのメニューのうち、秒でのオフセット・Bounce・プラグイン・Flipbook はまだない
 - 行の音量のつまみ: 縦のドラッグ (Shift で細かく)、ダブルクリックで -6 dB
 - Mixer (上のバーのボタン): 音量・パン・ミュート・ソロ・センド・グループ・リターン・マスター、レベルメーター
 - WAV の書き出し (24 bit)
@@ -96,6 +97,7 @@
 | `www/video.js`、`www/mp4.js` | 絵と音を圧縮し、MP4 に並べる | `VideoEncoderCommon.cpp`、`VideoEncoderApple.mm` |
 | `src/live.rs` | 再生中に読むつまみの値、歌の計画 | `CoreRender.cpp` の `bind` |
 | `src/document.rs` | 編集・取り消し・未保存の判定 | — |
+| `src/rows.rs` | 楽器の差し替え、行の複製 | `GeneratorModel.cpp` の `replaceInstrument`、`SingerSwap.cpp`、`SongModel.cpp` の `duplicateGenerator` |
 | `src/view.rs` | 画面が描く JSON | — |
 | `src/tables.json` | 型とつまみの表。手で直さない | `carve-render --dump-web-tables` |
 | `www/patterns.js` | Pattern の列 | `PatternPicker.cpp`、`GeneratorController.cpp` の `deletePattern` |

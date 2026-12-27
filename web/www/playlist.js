@@ -242,6 +242,8 @@ export class Playlist {
     if (hit.zone === "none") return !this.song || p.y < RULER || p.x < LABEL ? null : e.shift ? band(p) : e.touch ? { scrolls: true, hold: band } : null;
     if (hit.zone === "lane") return this.#change(p, e, hit.marker);
     if (hit.zone === "ruler") return this.#rule(p, e);
+    // All over a row's name and its switches, as in the app.
+    if (e.menu && row && p.x < LABEL) return { tap: (at) => this.#rowMenu(row, at) };
     if (hit.zone === "mute" || hit.zone === "solo")
       return { tap: () => this.host.edit([{ op: "generator", id: row.id, set: { [hit.zone]: row[hit.zone] ? 0 : 1 } }]) };
     if (hit.zone === "volume") return e.right ? null : this.#turn(row, p);
@@ -751,18 +753,31 @@ export class Playlist {
     };
   }
 
+  #rowMenu(row, { x, y }) {
+    const { left, top } = this.surface.canvas.getBoundingClientRect();
+    this.host.rowMenu(row, new DOMRect(left + x, top + y, 0, 0));
+  }
+
+  // Where a row's name is on the page, to be typed over.
+  nameBox(id) {
+    const { left, top } = this.surface.canvas.getBoundingClientRect();
+    return new DOMRect(left + 5, top + this.#top(this.song.rows.findIndex((r) => r.id === id)) + 2, LABEL - 9, 24);
+  }
+
   // A row by its name to another place, where the line shows. A finger carries
-  // the chosen one; on the others it scrolls.
+  // the chosen one; on the others it scrolls. One that stays put asks for the
+  // menu.
   #carry(row, e) {
     const tap = () => this.host.openStrip({ generator: row.id });
-    if (e.right || (e.touch && this.row !== row.id)) return { scrolls: e.touch, tap };
+    const hold = (at) => this.#rowMenu(row, at);
+    if (e.touch && this.row !== row.id) return { scrolls: true, tap, hold };
     const rows = this.song.rows, from = rows.findIndex((r) => r.id === row.id);
     const drop = () => {
       this.gap = null;
       this.surface.draw();
     };
     return {
-      tap,
+      tap, hold,
       move: ({ y }) => {
         // Past the top or the bottom of what shows, the rows follow.
         const { scroller } = this, height = scroller.clientHeight;
