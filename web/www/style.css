@@ -1,6 +1,8 @@
 :root { color-scheme: dark; --bg: #232327; --panel: #17171b; --line: #3a3a40; --text: #d8d8dc; --dim: #9a9aa4; --accent: #e08a3c; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* EaseOutQuint, for everything that moves (AGENTS.md); in JS it is 1 - (1 - t) ** 5. */
+:root { --ease: cubic-bezier(0.22, 1, 0.36, 1); }
 html, body { height: 100%; margin: 0; overscroll-behavior: none; }
 body {
   display: flex; flex-direction: column; background: var(--bg); color: var(--text);
@@ -142,12 +144,16 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #divider::after { content: ""; position: absolute; inset: -4px 0; } /* more to take hold of */
 #divider:hover, #divider:active, #divider:focus-visible { background: var(--accent); outline: none; }
 @media (pointer: coarse) { #divider { height: 12px; } #divider::before { content: ""; position: absolute; left: calc(50% - 20px); top: 4px; width: 40px; height: 3px; border-radius: 2px; background: #5a5a62; } }
-/* Its height is with the knobs' under it, which slide in over 180 ms (app.js). */
+/* The mixer's height is with the knobs' under it, which slide in over 180 ms
+   (app.js). The piano roll goes under them, as tall as it was: nothing in it is
+   drawn again or scrolled on the way. */
 body { --tall: clamp(214px, 30vh, 290px); --knobs: 0px; }
 body.knobs { --knobs: var(--tall); }
 .lower { flex: 0 1 calc(var(--lower, 54%) - var(--knobs)); min-height: 90px; }
-#knobs { flex: none; display: flex; align-items: flex-start; height: var(--knobs); overflow: hidden; background: var(--bg); }
-body.sliding :is(.lower, #knobs) { transition: flex-basis 180ms ease-out, height 180ms ease-out; }
+#editor { flex-basis: var(--lower, 54%); }
+#editor.aside { margin-bottom: calc(-1 * var(--away, 100vh)); }
+#knobs { z-index: 1; flex: none; display: flex; align-items: flex-start; height: var(--knobs); overflow: hidden; background: var(--bg); }
+body.sliding :is(.lower, #knobs) { transition: 180ms var(--ease); transition-property: flex-basis, margin-bottom, height; }
 @media (prefers-reduced-motion: reduce) { body.sliding :is(.lower, #knobs) { transition: none; } }
 #knobs-close { flex: none; width: 24px; height: 24px; margin: 7px 6px; padding: 0; }
 #knobs-close .icon { --icon: 12; }

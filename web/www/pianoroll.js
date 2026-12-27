@@ -79,6 +79,7 @@ export class PianoRoll {
   show(row, index, id, bars) {
     const other = id !== this.id || row?.id !== this.row?.id;
     Object.assign(this, { row, index, id, bars, pattern: row?.patterns[id] ?? null });
+    this.unplaced ||= other;
     if (other) {
       this.selected.clear();
       this.at = null;
@@ -91,7 +92,9 @@ export class PianoRoll {
     const count = this.pattern?.notes.length ?? 0;
     for (const n of this.selected) if (n >= count) this.selected.delete(n);
     this.surface.layout();
-    if (other && this.pattern) {
+    // Out of sight it has no size to go by yet.
+    if (this.unplaced && this.pattern && this.scroller.clientHeight) {
+      this.unplaced = false;
       // The notes in the middle, and the pattern as wide as there is room.
       const keys = this.pattern.notes.map((n) => n[2]);
       const middle = keys.length ? (Math.max(...keys) + Math.min(...keys)) / 2 : 60;

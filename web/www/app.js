@@ -83,7 +83,7 @@ const host = {
     choose(r.id);
     // What is seen has no pattern: its settings are all there is.
     if (r.family === "visual") return showDetails(true);
-    showPanel("edit");
+    openRoll();
   },
   loop: () => looping || actions.loop(),
   change: openChange,
@@ -748,7 +748,7 @@ async function openUsts(files, anew) {
   edit(ops);
   for (const m of made) if (!m.timed) imported.set(m.row, m);
   choose(made[0].row);
-  showPanel("edit");
+  openRoll();
   const left = parts.reduce((sum, p) => Object.fromEntries(Object.entries(p.leftOut).map(([k, n]) => [k, n + (sum[k] ?? 0)])), {});
   if (failed) say(failed);
   else say(words.ustLeftOut(Object.entries(left).filter(([, n]) => n).map(([k]) => k)), true);
@@ -1127,22 +1127,39 @@ let opened = null, before = null; // what is open; what the mixer took the place
 function showPanel(name) {
   if (name === "mixer" && opened !== "mixer") before = opened;
   opened = name;
-  for (const [id, panel] of Object.entries(panels)) {
-    panel.hidden = id !== name;
-    $(id).setAttribute("aria-pressed", id === name);
-  }
-  focus = name === "edit" ? "roll" : "playlist";
+  layPanels();
+  focus = isUp("edit") ? "roll" : "playlist";
   if (name === "edit") {
     roll.id = null; // finds its notes again at its new size
     showRow();
     showPosition();
   } else if (name) mixer.refresh();
 }
-divider($("divider"), $("knobs"), { isOpen: () => opened !== null, open: () => showPanel("edit"), close: () => showPanel(null) });
+divider($("divider"), $("knobs"), { isOpen: () => isUp("mixer") || isUp("edit"), open: openRoll, close: () => showPanel(null) });
+
+// The piano roll is not there beside a row's knobs, and comes back once they
+// have gone.
+function isUp(name) {
+  return opened === name && !(name === "edit" && document.body.classList.contains("knobs"));
+}
+function layPanels() {
+  for (const [id, panel] of Object.entries(panels)) {
+    panel.hidden = !isUp(id);
+    $(id).setAttribute("aria-pressed", isUp(id));
+  }
+  $("editor").classList.toggle("aside", opened === "edit" && !isUp("edit"));
+}
+// Asked for, it takes the knobs' place.
+function openRoll() {
+  if (opened !== "edit") showPanel("edit");
+  showKnobs(false);
+  focus = "roll";
+}
 
 // The knobs of a row chosen by its name, or of a strip of the mixer: up from
-// the bottom of the page, and down again when something else is chosen. What
-// is open above gives them the room, so the playlist stays where it is.
+// the bottom of the page, and down again when something else is chosen. The
+// mixer gives them the room, so the playlist stays where it is; the piano roll
+// goes down as they come up.
 const SLIDE_MS = 180;
 let sliding = 0;
 function showKnobs(on) {
@@ -1153,11 +1170,30 @@ function showKnobs(on) {
   }
   if (body.contains("knobs") === on) return;
   clearTimeout(sliding);
-  body.add("sliding");
+  const editor = $("editor"), hasRoll = opened === "edit";
+  if (hasRoll) {
+    if (editor.hidden) {
+      body.remove("sliding");
+      editor.classList.add("aside");
+      editor.hidden = false;
+    }
+    editor.style.setProperty("--away", `${editor.offsetHeight}px`);
+  }
   $("knobs").getBoundingClientRect(); // from where it is
+  body.add("sliding");
   body.toggle("knobs", on);
+  if (hasRoll) {
+    editor.classList.toggle("aside", on);
+    $("edit").setAttribute("aria-pressed", !on);
+    if (on && focus === "roll") focus = "playlist";
+    if (!on) {
+      showRow();
+      showPosition();
+    }
+  }
   sliding = setTimeout(() => {
     body.remove("sliding");
+    layPanels();
     if (on) playlist.reveal(row);
     else $("generator-panel").hidden = true;
   }, SLIDE_MS + 20);
@@ -1216,7 +1252,7 @@ function patternMenu(r, clip, at) {
     const id = newId();
     edit([{ op: "addPattern", generator: r.id, id, ...(from && { from }), set: { name: nextName(r), ...(!from && { lengthBeats: length }) } }, { op: "clips", change: [[clip.id, { patternId: id }]] }]);
     choose(r.id, id);
-    showPanel("edit");
+    openRoll();
   };
   menuAt(at, [
     ...r.patternOrder.map((id) => ({ text: r.patterns[id].name || "–", checked: id === clip.pattern, act: () => play(id) })),
@@ -1512,7 +1548,7 @@ function copied() {
 }
 function paste(text) {
   if (text.includes("<CARVENOTES")) {
-    if ($("editor").hidden) showPanel("edit");
+    if (!isUp("edit")) openRoll();
     roll.paste(text);
   } else if (!text.includes("<CARVECLIPS")) say(words.nothingToPaste, "brief");
   else if (!playlist.paste(text)) say(words.noRoom, "brief");
@@ -1741,7 +1777,7 @@ const actions = {
     keepLayout({ follow: !isFollowing() });
     $("follow").setAttribute("aria-pressed", isFollowing());
   },
-  edit: () => showPanel(opened === "edit" ? null : "edit"),
+  edit: () => (isUp("edit") ? showPanel(null) : openRoll()),
   mixer: () => showPanel(opened === "mixer" ? before : "mixer"),
   "knobs-close": () => showKnobs(false),
   "rows-shorter": () => roll.setRows(roll.tall / 1.25),
