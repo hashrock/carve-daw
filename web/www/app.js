@@ -1249,6 +1249,7 @@ function showRow() {
   $("bars").textContent = pattern ? words.bars(Math.round((pattern.length / barLength()) * 100) / 100) : "";
   roll.show(now?.row ?? null, now?.index ?? 0, now?.id, barLength());
   showPen();
+  followRow();
 }
 
 // The pitch pen, for the rows whose pitch it draws.
@@ -1274,20 +1275,44 @@ function showPanel(name) {
 }
 divider($("divider"), $("knobs"), { isOpen: () => isUp("mixer") || isUp("edit"), open: openRoll, close: () => showPanel(null) });
 
-// The piano roll is not there beside a row's knobs, and comes back once they
-// have gone.
+// The piano roll is not there beside a row's knobs, nor for a row that is seen,
+// which has no notes, and comes back once they have gone.
+let isAway = false; // for a row that is seen
 function isUp(name) {
-  return opened === name && !(name === "edit" && document.body.classList.contains("knobs"));
+  return opened === name && !(name === "edit" && (isAway || document.body.classList.contains("knobs")));
+}
+// Not under a press, nor under a double click's second one: the playlist gets
+// another height by it.
+let following = 0, isPressed = false;
+for (const [type, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) addEventListener(type, () => (isPressed = on), true);
+function followRow(now = false) {
+  clearTimeout(following);
+  const away = song?.rows.find((r) => r.id === row)?.family === "visual";
+  if (away === isAway) return;
+  if (!now) return void (following = setTimeout(() => followRow(!isPressed), CLICKS_MS));
+  const slides = opened === "edit" && !document.body.classList.contains("knobs");
+  if (slides) readyToSlide();
+  isAway = away;
+  if (!slides) return layPanels();
+  $("editor").classList.toggle("aside", away);
+  if (away && focus === "roll") focus = "playlist";
+  if (!away) {
+    showRow();
+    showPosition();
+  }
+  slid(() => playlist.reveal(row));
 }
 function layPanels() {
   for (const [id, panel] of Object.entries(panels)) {
     panel.hidden = !isUp(id);
     $(id).setAttribute("aria-pressed", isUp(id));
   }
+  $("edit").disabled = !song || isAway;
   $("editor").classList.toggle("aside", opened === "edit" && !isUp("edit"));
 }
 // Asked for, it takes the knobs' place.
 function openRoll() {
+  followRow(true);
   if (opened !== "edit") showPanel("edit");
   showKnobs(false);
   focus = "roll";
@@ -1306,18 +1331,8 @@ function showKnobs(on) {
     generator.show(strip);
   }
   if (body.contains("knobs") === on) return;
-  clearTimeout(sliding);
-  const editor = $("editor"), hasRoll = opened === "edit";
-  if (hasRoll) {
-    if (editor.hidden) {
-      body.remove("sliding");
-      editor.classList.add("aside");
-      editor.hidden = false;
-    }
-    editor.style.setProperty("--away", `${editor.offsetHeight}px`);
-  }
-  $("knobs").getBoundingClientRect(); // from where it is
-  body.add("sliding");
+  const editor = $("editor"), hasRoll = opened === "edit" && !isAway;
+  readyToSlide(hasRoll);
   body.toggle("knobs", on);
   if (hasRoll) {
     editor.classList.toggle("aside", on);
@@ -1328,11 +1343,31 @@ function showKnobs(on) {
       showPosition();
     }
   }
-  sliding = setTimeout(() => {
-    body.remove("sliding");
-    layPanels();
+  slid(() => {
     if (on) playlist.reveal(row);
     else $("generator-panel").hidden = true;
+  });
+}
+// Before what moves the panels, and after it.
+function readyToSlide(hasRoll = true) {
+  const body = document.body.classList, editor = $("editor");
+  clearTimeout(sliding);
+  if (hasRoll) {
+    if (editor.hidden) {
+      body.remove("sliding");
+      editor.classList.add("aside");
+      editor.hidden = false;
+    }
+    editor.style.setProperty("--away", `${editor.offsetHeight}px`);
+  }
+  $("knobs").getBoundingClientRect(); // from where it is
+  body.add("sliding");
+}
+function slid(done) {
+  sliding = setTimeout(() => {
+    document.body.classList.remove("sliding");
+    layPanels();
+    done();
   }, SLIDE_MS + 20);
 }
 
