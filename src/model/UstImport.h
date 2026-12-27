@@ -27,6 +27,10 @@
 //                            UTAU has them. What UTAU leaves out is still sung,
 //                            under the crossfade
 //   PBS, PBW, PBY, PBM       the Mode2 pitch: what the note's line is, drawn
+//   PitchBend, PBStart       the old Mode1 pitch, on a note with no Mode2 one:
+//                            cents from the note's own, one every five ticks.
+//                            All 0, which UTAU writes on a note nobody drew
+//                            on, is no pitch of its own
 //   VBR                      its vibrato, drawn the same way (exactly as
 //                            UTAU shapes it, which the voice's own vibrato
 //                            does not), with the note's own vibrato off
@@ -45,9 +49,9 @@
 // An OpenUtau project (.ustx) is read into the same thing, one for each of its
 // tracks (parseProject, UstxImport.cpp).
 //
-// Not read: Modulation, Flags, a StartPoint further in than those offsets go,
-// and the old Mode1 pitch (PitchBend=) -- counted, so the importer can say so (app::describeUstLeftOut). Only on the
-// notes where they say something: UTAU writes Modulation=0 on every note.
+// Not read: Modulation, Flags, and a StartPoint further in than those offsets
+// go -- counted, so the importer can say so (app::describeUstLeftOut). Only on
+// the notes where they say something: UTAU writes Modulation=0 on every note.
 namespace carve::voice::ust
 {
 
@@ -56,7 +60,7 @@ inline const char* const projectWildcard = "*.ustx";
 
 struct ImportedUst
 {
-    // A point of a note's Mode2 pitch: ms from the note's start, semitones
+    // A point of a note's pitch: ms from the note's start, semitones
     // from its own pitch, and how the line leaves it for the next point.
     struct PitchPoint
     {
@@ -133,7 +137,7 @@ struct ImportedUst
 
     // What was left out, for the importer to say. The envelope is a .ustx's
     // (attack and decay): a .ust's is read.
-    int numRests = 0, numWithFlags = 0, numWithModulation = 0, numWithMode1Pitch = 0;
+    int numRests = 0, numWithFlags = 0, numWithModulation = 0;
     int numWithEnvelope = 0, numWithStartPoint = 0;
 };
 

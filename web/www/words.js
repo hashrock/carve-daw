@@ -122,7 +122,7 @@ const JA = {
   nothingToPaste: "貼り付けられるノートやクリップがありません",
   nothingToCopy: "ノートかクリップを選ぶとコピーできます",
   noSong: "曲のファイルではありません",
-  ustLeftOut: (what) => (what.length ? `UST のうち、読まなかったもの: ${what.map((k) => ({ flags: "Flags", modulation: "Modulation", mode1Pitch: "Mode1 のピッチ", startPoint: "長い STP", envelope: "Attack と Decay" })[k]).join("、")}` : null),
+  ustLeftOut: (what) => (what.length ? `UST のうち、読まなかったもの: ${what.map((k) => ({ flags: "Flags", modulation: "Modulation", startPoint: "長い STP", envelope: "Attack と Decay" })[k]).join("、")}` : null),
   loading: "読み込んでいます…",
   cannotStart: (why) => `このブラウザーでは始められませんでした。読み込み直すか、新しい Chrome で試してください (${why})`,
   about: {
@@ -339,7 +339,7 @@ const EN = {
   nothingToCopy: "Choose notes or clips to copy",
   noNotes: "there are no notes in it",
   noSong: "it is not a song",
-  ustLeftOut: (what) => (what.length ? `Not read from the UST: ${what.map((k) => ({ flags: "Flags", modulation: "Modulation", mode1Pitch: "Mode1 pitch", startPoint: "long STP", envelope: "attack and decay" })[k]).join(", ")}` : null),
+  ustLeftOut: (what) => (what.length ? `Not read from the UST: ${what.map((k) => ({ flags: "Flags", modulation: "Modulation", startPoint: "long STP", envelope: "attack and decay" })[k]).join(", ")}` : null),
   loading: "Loading…",
   cannotStart: (why) => `Carve could not start in this browser. Reload the page, or try a current Chrome (${why})`,
   about: {

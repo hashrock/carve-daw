@@ -84,7 +84,6 @@ pub struct Note {
 pub struct LeftOut {
     pub flags: usize,
     pub modulation: usize,
-    pub mode1_pitch: usize,
     pub start_point: usize,
     /// A .ustx's, attack and decay; a .ust's is read.
     pub envelope: usize,
@@ -250,6 +249,25 @@ fn pitch_points(keys: &Keys, before: Option<i32>) -> Vec<PitchPoint> {
     out
 }
 
+/// The old Mode1 pitch: PitchBend is cents from the note's own pitch, one every
+/// five ticks from PBStart (ms), without the vibrato. All 0 says nothing.
+fn mode1_points(keys: &Keys, bpm: f64) -> Vec<PitchPoint> {
+    let mut cents = numbers(text_of(keys, "PitchBend"));
+    cents.truncate(MAX_POINTS_PER_NOTE);
+    if cents.iter().all(|c| *c == 0.0) {
+        return Vec::new();
+    }
+    cents.push(0.0); // what is not said
+    let from = number(keys, "PBStart").unwrap_or(0.0);
+    let step = 5.0 / TICKS_PER_BEAT * 60000.0 / bpm;
+    let at = |i: usize| from + i as f64 * step;
+    // At rest before the note's start, the note before is still sung.
+    let first = (0..cents.len()).find(|&i| cents[i] != 0.0 || at(i) >= 0.0).unwrap_or(0);
+    // Only where the line bends: a level stretch is two points.
+    let bends = |i: usize| i == first || i + 1 == cents.len() || cents[i] - cents[i - 1] != cents[i + 1] - cents[i];
+    (first..cents.len()).filter(|&i| bends(i)).map(|i| PitchPoint { ms: at(i), semitones: cents[i] / 100.0, shape: Some(b's') }).collect()
+}
+
 /// None for text that holds no notes.
 pub fn parse(text: &str) -> Option<Ust> {
     let mut sections: Vec<(&str, Keys)> = Vec::new();
@@ -294,7 +312,10 @@ pub fn parse(text: &str) -> Option<Ust> {
             continue;
         }
         let pitch = number(keys, "NoteNum").unwrap_or(60.0).clamp(0.0, 127.0) as i32;
-        let points = pitch_points(keys, pitch_before.map(|before| before - pitch));
+        let mut points = pitch_points(keys, pitch_before.map(|before| before - pitch));
+        if points.is_empty() {
+            points = mode1_points(keys, tempo);
+        }
         let vbr = numbers(text_of(keys, "VBR"));
         let at = |i: usize| vbr.get(i).copied().unwrap_or(0.0);
         let left = &mut ust.left_out;
@@ -302,7 +323,6 @@ pub fn parse(text: &str) -> Option<Ust> {
         // UTAU spelled it so for years.
         let modulation = number(keys, "Modulation").or_else(|| number(keys, "Moduration")).unwrap_or(0.0);
         left.modulation += usize::from(modulation.abs() > 1.0e-9);
-        left.mode1_pitch += usize::from(points.is_empty() && !text_of(keys, "PitchBend").is_empty());
         let start_point = number(keys, "StartPoint").unwrap_or(0.0);
         let reads_start = start_point.abs() <= 150.0;
         left.start_point += usize::from(!reads_start);

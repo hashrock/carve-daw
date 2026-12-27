@@ -843,7 +843,6 @@ R"ja(
 "The start point (STP) on <n> notes is too far in, and was not read." = "<n> 個のノートの STP（原音の再生開始位置）は、150 ms を超えるため読み込んでいません。"
 "Modulation on <n> notes was not read." = "<n> 個のノートのモジュレーション（Modulation）は読み込んでいません。"
 "Flags on <n> notes were not read." = "<n> 個のノートのフラグは読み込んでいません。"
-"The old-style (Mode1) pitch on <n> notes was not read." = "<n> 個のノートの旧形式（Mode1）のピッチは読み込んでいません。"
 "No voicebank is loaded, so the UST's preutterance and overlap were not read." = "ボイスバンクが読み込まれていないため、UST の先行発声とオーバーラップは読み込んでいません。"
 "Imported" = "読み込みました"
 

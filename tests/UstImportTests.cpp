@@ -386,6 +386,47 @@ TEST_CASE ("A UST's envelopes are the pattern's dynamics", "[ust]")
     }
 }
 
+TEST_CASE ("A UST's old Mode1 pitch is what the pattern sings", "[ust]")
+{
+    // At 120 a value every 5.2 ms, from 52 ms before the note: at rest until it
+    // starts, then up to 100 cents over by 52 ms after, held to 104 ms.
+    juce::String bend = "0";
+
+    for (int i = 1; i <= 30; ++i)
+        bend << "," << juce::jlimit (0, 100, (i - 10) * 10);
+
+    const auto parsed = voice::ust::parse (ust ("PBStart=-52.083333333\nPitchBend=" + bend + "\nVBR=50,200,40,20,20,0,0\n"));
+    REQUIRE (parsed);
+    const auto& note = parsed->notes[1];
+    REQUIRE (note.pitchPoints.size() == 4);   // where it bends, and back after the last
+    CHECK_THAT (note.pitchPoints[0].ms, WithinAbs (0.0, 5.3));
+    CHECK_THAT (voice::ust::pitchOffsetAt (note, 26.0), WithinAbs (0.5, 0.01));
+    CHECK_THAT (voice::ust::pitchOffsetAt (note, 80.0), WithinAbs (1.0, 1e-9));
+    CHECK_THAT (voice::ust::pitchOffsetAt (note, 200.0), WithinAbs (0.0, 1e-9));
+    CHECK (note.vibrato);
+    CHECK (app::describeUstLeftOut ({ *parsed }).size() == 1);   // the flags of the last note
+
+    Fixture f;
+    voice::ust::ApplyOptions options;
+    options.voice = { 30.0, 5.5, 40.0 };
+    CHECK (voice::ust::applyToPattern (*parsed, f.pattern, options, &f.um).numWithPitch == 1);
+
+    for (const auto ms : { 26.0, 80.0, 200.0, 700.0 })
+    {
+        INFO ("ms into the note: " << ms);
+        CHECK_THAT (sungAt (f.pattern, options, 1.0 + ms / 500.0),
+                    WithinAbs (62.0 + voice::ust::pitchOffsetAt (note, ms) + voice::ust::vibratoAt (note, 1000.0, ms), 0.06));
+    }
+
+    // Mode2's is the one sung where a note has both, and all 0 is none.
+    const auto both = voice::ust::parse (ust ("PBS=-40\nPBW=100\nPBStart=0\nPitchBend=0,50,100\n"));
+    REQUIRE (both);
+    CHECK (both->notes[1].pitchPoints.size() == 2);
+    const auto level = voice::ust::parse (ust ("PBStart=-20\nPitchBend=0,0,,0\n"));
+    REQUIRE (level);
+    CHECK (level->notes[1].pitchPoints.empty());
+}
+
 TEST_CASE ("What a UST says that is not read is said, with how many notes", "[ust]")
 {
     const auto plain = voice::ust::parse (notesWith ({ "StartPoint=42\nModulation=0\nFlags=", "StartPoint=\nModuration=0" }));

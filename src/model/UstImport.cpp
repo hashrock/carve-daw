@@ -112,6 +112,39 @@ namespace
         return e;
     }
 
+    // The old Mode1 pitch: PitchBend is cents from the note's own pitch, one
+    // every five ticks from PBStart (ms), without the vibrato. All 0 says
+    // nothing.
+    std::vector<ImportedUst::PitchPoint> mode1Points (const std::map<juce::String, juce::String>& keys, double bpm)
+    {
+        auto cents = numbersIn (valueOf (keys, "PitchBend"));
+        cents.resize (juce::jmin (cents.size(), (size_t) maxPointsPerNote));
+
+        std::vector<ImportedUst::PitchPoint> points;
+
+        if (std::all_of (cents.begin(), cents.end(), [] (double c) { return juce::exactlyEqual (c, 0.0); }))
+            return points;
+
+        cents.push_back (0.0);   // what is not said
+        const auto from = numberIfSet (keys, "PBStart").value_or (0.0);
+        const auto step = 5.0 / ticksPerBeat * 60000.0 / bpm;
+        const auto msAt = [from, step] (size_t i) { return from + (double) i * step; };
+
+        // At rest before the note's start, the note before is still sung.
+        size_t first = 0;
+
+        while (juce::exactlyEqual (cents[first], 0.0) && msAt (first) < 0.0)
+            ++first;
+
+        // Only where the line bends: a level stretch is two points.
+        for (auto i = first; i < cents.size(); ++i)
+            if (i == first || i + 1 == cents.size()
+                || ! juce::exactlyEqual (cents[i] - cents[i - 1], cents[i + 1] - cents[i]))
+                points.push_back ({ msAt (i), cents[i] / 100.0, 's' });
+
+        return points;
+    }
+
     // Half a dB: tools leave 96 or 101 on every note they write, and nobody
     // hears it.
     constexpr double fullTolerance = 0.05;
@@ -435,6 +468,9 @@ std::optional<ImportedUst> parse (const juce::String& text)
             }
         }
 
+        if (note.pitchPoints.empty())
+            note.pitchPoints = mode1Points (keys, tempo);
+
         if (const auto vbr = numbersIn (valueOf (keys, "VBR")); vbr.size() >= 3 && vbr[0] > 0.0 && vbr[2] > 0.0)
         {
             ImportedUst::Vibrato v;
@@ -454,9 +490,6 @@ std::optional<ImportedUst> parse (const juce::String& text)
         // UTAU spelled it "Moduration" for years; either way, 0 is none.
         if (std::abs (numberIfSet (keys, "Modulation").value_or (numberIfSet (keys, "Moduration").value_or (0.0))) > 1.0e-9)
             ++ust.numWithModulation;
-
-        if (valueOf (keys, "PitchBend").trim().isNotEmpty() && note.pitchPoints.empty())
-            ++ust.numWithMode1Pitch;
 
         // One past the offsets' range is there to sing another part of the
         // recording, which moving the note's sound does not do.
