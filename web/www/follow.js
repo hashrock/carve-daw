@@ -7,11 +7,15 @@ import { layout } from "./panes.js";
 
 const LEAD = 10; // one part in this many of the view is left before the playhead
 
-// Nothing moves under a pointer that is down.
+// Nothing moves under a pointer that is down. A menu of the browser's own (a
+// select's) keeps the release to itself: a mouse seen with no button down has
+// been let go.
 let held = false;
+export const isHeld = () => held;
 if (globalThis.document) {
   addEventListener("pointerdown", () => (held = true), true);
   for (const kind of ["pointerup", "pointercancel"]) addEventListener(kind, () => (held = false), true);
+  addEventListener("pointermove", (e) => e.pointerType === "mouse" && !e.buttons && (held = false), true);
 }
 
 export const isFollowing = () => layout.follow !== false;
@@ -21,6 +25,11 @@ export class Follower {
     this.scroller = scroller;
     this.wasActive = this.following = false;
     this.last = 0; // where it was scrolled to when last looked at
+  }
+
+  // Scrolled by the page itself, to show something else: not by hand.
+  restart() {
+    this.wasActive = false;
   }
 
   // Once a tick. `x`: the playhead in what scrolls, or null when it is nowhere

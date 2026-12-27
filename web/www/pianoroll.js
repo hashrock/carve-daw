@@ -101,6 +101,7 @@ export class PianoRoll {
       this.zoom = Math.min(160, Math.max(24, (this.scroller.clientWidth - KEYS - 12) / Math.min(16, this.pattern.length)));
       this.surface.layout();
       this.scroller.scrollTo(0, (127 - middle) * this.tall - (this.scroller.clientHeight - RULER - VELOCITY) / 2);
+      this.follower.restart();
     }
   }
 

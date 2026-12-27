@@ -7,7 +7,7 @@ import { newId } from "./draw.js";
 import { ClipDetails } from "./details.js";
 import { Engine } from "./engine.js";
 import { Characters, placeOf } from "./faces.js";
-import { isFollowing } from "./follow.js";
+import { isFollowing, isHeld } from "./follow.js";
 import { Film } from "./film.js";
 import { GeneratorPanel, paramsOf } from "./generator.js";
 import { Materials, filesIn, isJunk } from "./materials.js";
@@ -1283,13 +1283,12 @@ function isUp(name) {
 }
 // Not under a press, nor under a double click's second one: the playlist gets
 // another height by it.
-let following = 0, isPressed = false;
-for (const [type, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) addEventListener(type, () => (isPressed = on), true);
+let following = 0;
 function followRow(now = false) {
   clearTimeout(following);
   const away = song?.rows.find((r) => r.id === row)?.family === "visual";
   if (away === isAway) return;
-  if (!now) return void (following = setTimeout(() => followRow(!isPressed), CLICKS_MS));
+  if (!now) return void (following = setTimeout(() => followRow(!isHeld()), CLICKS_MS));
   const slides = opened === "edit" && !document.body.classList.contains("knobs");
   if (slides) readyToSlide();
   isAway = away;

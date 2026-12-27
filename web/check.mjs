@@ -671,5 +671,18 @@ check(secondsAt(tempo, 9) === 6.25 && [0, 1, 2, 5, 6.25, 20].every((s) => Math.a
   check(lists[0].readUInt32BE(12) === 512 && lists[1].readUInt32BE(8) === 100000 && lists[1].readUInt32BE(12) === 2112 && table("stss")[0].readUInt32BE(12) === 61, "an MP4's times");
 }
 
+// The playhead is followed until the user scrolls away, and again once the page
+// has scrolled to show something else.
+{
+  const { Follower } = await import("./www/follow.js");
+  const scroller = { scrollLeft: 0, clientWidth: 100, scrollWidth: 1000 }, follower = new Follower(scroller);
+  const at = (x) => (follower.update(true, x, 0), scroller.scrollLeft);
+  check(at(50) === 0 && at(150) === 140, "the playhead was not followed");
+  scroller.scrollLeft = 0;
+  check(at(160) === 0, "scrolled away by hand, it was pulled back");
+  follower.restart();
+  check(at(170) === 160, "another pattern shown, the playhead was no longer followed");
+}
+
 console.log(failed ? `${failed} failed` : `OK: ${files.length} songs`);
 process.exit(failed ? 1 : 0);
