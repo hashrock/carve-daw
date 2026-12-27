@@ -6,7 +6,7 @@
 //! bundles it), step for step, so a clip comes out the same samples:
 //! `sinc_best_coeffs.bin` is its `high_qual_coeffs.h` table as 32-bit floats.
 //! Its sums are written with `mul_add` where the C++ build contracts them
-//! into fused multiply-adds.
+//! into fused multiply-adds (`fused`).
 //!
 //! libsamplerate: Copyright (c) 2002-2016, Erik de Castro Lopo. Released
 //! under the 2-clause BSD license (see COPYING.libsamplerate in this folder).
@@ -39,6 +39,15 @@ fn fmod_one(x: f64) -> f64 {
 
 fn double_to_fp(x: f64) -> i32 {
     lrint(x * FP_ONE)
+}
+
+// a * b + c. wasm has no instruction for the fused one: it is worked out in
+// software there, some twenty times as slowly, and a song's backing took half as
+// long to convert as it lasts. Rounded twice, the sum differs only below what
+// is left of it in the f32 written.
+#[inline(always)]
+fn fused(a: f64, b: f64, c: f64) -> f64 {
+    if cfg!(target_arch = "wasm32") { a * b + c } else { a.mul_add(b, c) }
 }
 
 fn fp_to_int(x: i32) -> i32 {
@@ -256,7 +265,7 @@ impl SincStereo {
             let fraction = fp_to_double(filter_index);
             let indx = fp_to_int(filter_index) as usize;
             let (c0, c1) = (self.coeffs[indx], self.coeffs[indx + 1]);
-            fraction.mul_add(f64::from(c1 - c0), f64::from(c0))
+            fused(fraction, f64::from(c1 - c0), f64::from(c0))
         };
         let max_filter_index = self.coeff_half_len << SHIFT_BITS;
 
@@ -274,7 +283,7 @@ impl SincStereo {
         while filter_index >= 0 {
             let icoeff = coeff(filter_index);
             for (ch, l) in left.iter_mut().enumerate() {
-                *l = icoeff.mul_add(f64::from(self.buffer[data_index as usize + ch]), *l);
+                *l = fused(icoeff, f64::from(self.buffer[data_index as usize + ch]), *l);
             }
             filter_index -= increment;
             data_index += 2;
@@ -289,7 +298,7 @@ impl SincStereo {
         loop {
             let icoeff = coeff(filter_index);
             for (ch, r) in right.iter_mut().enumerate() {
-                *r = icoeff.mul_add(f64::from(self.buffer[data_index as usize + ch]), *r);
+                *r = fused(icoeff, f64::from(self.buffer[data_index as usize + ch]), *r);
             }
             filter_index -= increment;
             data_index -= 2;

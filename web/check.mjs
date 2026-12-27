@@ -186,6 +186,18 @@ check(engine.open(bytes), "not opened");
 const exported = engine.export(RATE);
 check(exported && peak(exported) > 0.1 && exported.every(Number.isFinite), "the export is silent or broken");
 
+// A file at another rate is converted far sooner than it plays: it once took
+// half as long, by multiply-adds wasm has no instruction for. Ten times what it
+// takes is let by, for a slow machine.
+{
+  const seconds = 4, other = new Engine(module), side = Float32Array.from({ length: 44100 * seconds }, (_, i) => 0.5 * Math.sin(i * 0.05));
+  other.start(RATE);
+  other.giveFile(encode("Media/b.wav"), { channels: [side, side], rate: 44100 });
+  check(other.open(encode('<SONG tempo="120"><GENERATORS><GENERATOR id="g" name="B" type="audio"/></GENERATORS><PLAYLIST><AUDIOCLIP id="c" generatorId="g" relPath="Media/b.wav" start="0" length="4"/></PLAYLIST></SONG>')), "a backing not opened");
+  const from = performance.now(), converted = other.export(RATE), took = (performance.now() - from) / 1000;
+  check(peak(converted) > 0.1 && took < seconds / 4, `a backing at another rate: ${took.toFixed(2)} s for ${seconds} s of it`);
+}
+
 check(engine.open(allEffects) && peak(engine.export(RATE)) > 0.01, "silent through every effect");
 const { wav } = await import("./www/export.js");
 const file = new DataView(wav(Float32Array.of(0, 1, -1, 0.5), RATE));
