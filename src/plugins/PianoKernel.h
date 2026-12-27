@@ -24,8 +24,8 @@ public:
     static constexpr kernels::PluginInfo info { .xmlTypeName = "carvePiano", .name = "Modelled Piano", .shortName = "Piano",
                                                 .instrument = true, .takesMidi = true };
 
-    enum Parameter { hardness, knock, detune, sympathetic, brightness, board, reverb, volume, pedal };
-    static const std::array<kernels::ParameterInfo, 9> parameters;
+    enum Parameter { hardness, knock, detune, brightness, board, reverb, volume, pedal };
+    static const std::array<kernels::ParameterInfo, 8> parameters;
 
     // Its knobs as a layout table (kernels/plugin/EditorLayout.h): the app's
     // editor builds its panel from it, over the keyboard it draws itself

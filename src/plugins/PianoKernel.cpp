@@ -15,8 +15,9 @@ namespace
 }
 
 // In the order the plugin added them before it moved onto this type, with
-// the same properties and defaults: songs keep their state.
-const std::array<kernels::ParameterInfo, 9> PianoKernel::parameters {{
+// the same properties and defaults: songs keep their state. (An older song's
+// "sympathetic", a String Resonance knob since removed, is not read.)
+const std::array<kernels::ParameterInfo, 8> PianoKernel::parameters {{
     // Hardness is stored as an exponent: the felt's stiffness is 4^v times
     // the modelled one, so the knob's centre is the instrument as designed.
     { "hardness", "hardness", "Hammer Hardness", -2.0f, 2.0f, 0.0f, 1.0f, 0.0f,
@@ -28,7 +29,6 @@ const std::array<kernels::ParameterInfo, 9> PianoKernel::parameters {{
       } },
     { "knock", "knock", "Knock", 0.0f, 4.0f, 0.0f, 1.0f, 1.0f, times, plain },
     { "detune", "detune", "Unison Detune", 0.0f, 5.0f, 0.0f, 1.0f, 1.0f, times, plain },
-    { "sympathetic", "sympathetic", "String Resonance", 0.0f, 3.0f, 0.0f, 1.0f, 1.0f, times, plain },
     { "brightness", "brightness", "Brightness", 0.0f, 2.0f, 0.0f, 1.0f, 0.6f, percent, percentValue },
     { "board", "board", "Soundboard", 0.0f, 2.0f, 0.0f, 1.0f, 1.0f, times, plain },
     { "reverb", "reverb", "Room", 0.0f, 0.6f, 0.0f, 1.0f, 0.18f, percent, percentValue },
@@ -57,7 +57,6 @@ namespace
         section ("Strings"),
             toggle (P::pedal, "Pedal"),
             knob (P::detune, "Detune", Size::medium),
-            knob (P::sympathetic, "Resonance", Size::medium),
 
         section ("Body"),
             knob (P::brightness, "Bright", Size::medium),

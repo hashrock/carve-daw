@@ -25,7 +25,7 @@ namespace
             { "Dry Close Mic", {
                 { "brightness", 0.9 }, { "knock", 1.5 }, { "board", 0.85 }, { "reverb", 0.0 }, { "volume", 0.9 } } },
             { "Ballad Hall", {
-                { "hardness", -0.3 }, { "sympathetic", 2.0 }, { "brightness", 0.5 }, { "reverb", 0.5 } } },
+                { "hardness", -0.3 }, { "brightness", 0.5 }, { "reverb", 0.5 } } },
         } };
     }
 } // namespace

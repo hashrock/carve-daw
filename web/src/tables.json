@@ -1744,13 +1744,6 @@
           "default": 1.0
         },
         {
-          "id": "sympathetic",
-          "property": "sympathetic",
-          "min": 0.0,
-          "max": 3.0,
-          "default": 1.0
-        },
-        {
           "id": "brightness",
           "property": "brightness",
           "min": 0.0,

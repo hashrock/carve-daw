@@ -65,7 +65,7 @@ public:
     explicit PianoTarget (PluginRef ref) : KernelTarget (std::move (ref)) {}
 
     const ParameterPtr hardness = getParameterPtr (K::hardness), knock = getParameterPtr (K::knock),
-        detune = getParameterPtr (K::detune), sympathetic = getParameterPtr (K::sympathetic),
+        detune = getParameterPtr (K::detune),
         brightness = getParameterPtr (K::brightness), board = getParameterPtr (K::board),
         reverb = getParameterPtr (K::reverb), volume = getParameterPtr (K::volume), pedal = getParameterPtr (K::pedal);
 

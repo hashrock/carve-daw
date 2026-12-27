@@ -5018,10 +5018,10 @@
         {
           "property": "clapDecay",
           "name": "Clap Decay",
-          "min": 0.050000000745058,
+          "min": 0.009999999776483,
           "max": 0.800000011920929,
           "interval": 0.0,
-          "skew": 0.600000023841858,
+          "skew": 0.659115672111511,
           "default": 0.050000000745058,
           "text": "50 ms"
         },
@@ -8362,16 +8362,6 @@
           "text": "×1.00"
         },
         {
-          "property": "sympathetic",
-          "name": "String Resonance",
-          "min": 0.0,
-          "max": 3.0,
-          "interval": 0.0,
-          "skew": 1.0,
-          "default": 1.0,
-          "text": "×1.00"
-        },
-        {
           "property": "brightness",
           "name": "Brightness",
           "min": 0.0,
@@ -8430,7 +8420,6 @@
             "hardness": 0.0,
             "knock": 1.0,
             "detune": 1.0,
-            "sympathetic": 1.0,
             "brightness": 0.600000023841858,
             "board": 1.0,
             "reverb": 0.180000007152557,
@@ -8448,7 +8437,6 @@
             "pedal": 0.0,
             "knock": 1.0,
             "detune": 1.0,
-            "sympathetic": 1.0,
             "volume": 0.800000011920929
           }
         },
@@ -8462,7 +8450,6 @@
             "pedal": 0.0,
             "knock": 1.6,
             "detune": 1.0,
-            "sympathetic": 1.0,
             "volume": 0.800000011920929
           }
         },
@@ -8476,8 +8463,7 @@
             "pedal": 0.0,
             "volume": 0.9,
             "knock": 1.0,
-            "detune": 1.0,
-            "sympathetic": 1.0
+            "detune": 1.0
           }
         },
         {
@@ -8489,7 +8475,6 @@
             "pedal": 0.0,
             "detune": 4.0,
             "knock": 1.0,
-            "sympathetic": 1.0,
             "board": 1.0,
             "volume": 0.800000011920929
           }
@@ -8504,8 +8489,7 @@
             "board": 0.85,
             "volume": 0.9,
             "hardness": 0.0,
-            "detune": 1.0,
-            "sympathetic": 1.0
+            "detune": 1.0
           }
         },
         {
@@ -8515,7 +8499,6 @@
             "reverb": 0.5,
             "pedal": 0.0,
             "hardness": -0.3,
-            "sympathetic": 2.0,
             "knock": 1.0,
             "detune": 1.0,
             "board": 1.0,
@@ -8553,7 +8536,7 @@
           },
           {
             "kind": "toggle",
-            "parameter": 8,
+            "parameter": 7,
             "property": "pedal",
             "text": "Pedal"
           },
@@ -8565,13 +8548,6 @@
             "size": "medium"
           },
           {
-            "kind": "knob",
-            "parameter": 3,
-            "property": "sympathetic",
-            "text": "Resonance",
-            "size": "medium"
-          },
-          {
             "kind": "section",
             "text": "Body",
             "columns": 0,
@@ -8579,14 +8555,14 @@
           },
           {
             "kind": "knob",
-            "parameter": 4,
+            "parameter": 3,
             "property": "brightness",
             "text": "Bright",
             "size": "medium"
           },
           {
             "kind": "knob",
-            "parameter": 5,
+            "parameter": 4,
             "property": "board",
             "text": "Board",
             "size": "medium"
@@ -8599,14 +8575,14 @@
           },
           {
             "kind": "knob",
-            "parameter": 6,
+            "parameter": 5,
             "property": "reverb",
             "text": "Room",
             "size": "medium"
           },
           {
             "kind": "knob",
-            "parameter": 7,
+            "parameter": 6,
             "property": "volume",
             "text": "Volume",
             "size": "large"

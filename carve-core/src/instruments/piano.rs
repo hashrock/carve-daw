@@ -2,8 +2,8 @@
 //! (src/plugins/PianoKernel.cpp keeps its parameter table):
 //! a nonlinear felt hammer, the unison strings as digital waveguides
 //! (stiffness as an allpass cascade, loss as a one-pole lowpass), the bridge
-//! they all share, the soundboard (low modes plus a short FDN, the hammer's
-//! knock), the open strings that ring along with the pedal down, and the room.
+//! a key's strings share, the soundboard (low modes plus a short FDN, the hammer's
+//! knock) and the room.
 //! Nothing is loaded: every key is computed a sample at a time.
 //!
 //! It is played as a ported kernel (effects::PORTS, through ffi_effects and
@@ -27,7 +27,7 @@
 //! travelling waves and nonlinear hammer contact sample by sample.
 //! `prepare` builds the soundboard's fixed resonators and short FDN separately
 //! from the string design, without deriving joint string/soundboard modal
-//! coefficients. In `process`, strings share a bridge junction, but the
+//! coefficients. In `process`, a key's strings share a bridge junction, but the
 //! soundboard output is not fed back into the strings; the Board knob scales
 //! its output mix rather than recalculating the coupled system's modes.
 //! These are architectural distinctions, not a legal non-infringement opinion:
@@ -43,13 +43,12 @@ use crate::libm::sin_cos_f64;
 pub const HARDNESS: usize = 0;
 pub const KNOCK: usize = 1;
 pub const DETUNE: usize = 2;
-pub const SYMPATHETIC: usize = 3;
-pub const BRIGHTNESS: usize = 4;
-pub const BOARD: usize = 5;
-pub const REVERB: usize = 6;
-pub const VOLUME: usize = 7;
-pub const PEDAL: usize = 8;
-pub const NUM_PARAMS: usize = 9;
+pub const BRIGHTNESS: usize = 3;
+pub const BOARD: usize = 4;
+pub const REVERB: usize = 5;
+pub const VOLUME: usize = 6;
+pub const PEDAL: usize = 7;
+pub const NUM_PARAMS: usize = 8;
 
 /// A0 to C8, as on the instrument.
 pub const LOWEST_KEY: i32 = 21;
@@ -429,13 +428,12 @@ pub struct Options {
     pub board: f64,       // how much soundboard there is
     pub brightness: f64,  // treble lift (where the mic is, how far the lid is open)
     pub knock: f64,       // how much of the hammer's blow reaches the soundboard
-    pub sympathetic: f64, // open strings ringing along while the pedal is down
     pub reverb: f64,      // the room
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { volume: 0.8, hardness: 1.0, detune: 1.0, board: 1.0, brightness: 0.6, knock: 1.0, sympathetic: 1.0, reverb: 0.18 }
+        Options { volume: 0.8, hardness: 1.0, detune: 1.0, board: 1.0, brightness: 0.6, knock: 1.0, reverb: 0.18 }
     }
 }
 
@@ -450,7 +448,8 @@ struct Voice {
     a: f64,
     b: f64,
     g1: f64,
-    g2: f64,
+    bridge_norm: f64, // the junction's 2 / (1 + the coupling of the key's strings)
+    vhat: f64,        // the key's bridge velocity a sample ago
 
     // Every buffer at the size the lowest key needs, so a voice can play
     // any key.
@@ -504,7 +503,8 @@ impl Voice {
             a: 0.0,
             b: 0.0,
             g1: 0.0,
-            g2: 0.0,
+            bridge_norm: 2.0,
+            vhat: 0.0,
             buf_l: std::array::from_fn(|_| vec![0.0; longest / 4]),
             buf_o: std::array::from_fn(|_| vec![0.0; longest]),
             len_l: [0; MAX_STRINGS],
@@ -552,7 +552,8 @@ impl Voice {
         self.a = self.d.dispersion.a;
         self.b = self.d.lowpass;
         self.g1 = self.d.loop_gain;
-        self.g2 = 0.0;
+        self.vhat = 0.0;
+        let mut coupling = 0.0;
 
         for i in 0..self.ns {
             let s = self.d.strings[i];
@@ -565,8 +566,9 @@ impl Voice {
             self.af[i] = s.fractional_allpass;
             self.gam[i] = s.gamma;
             self.hk[i] = s.hammer_weight / (2.0 * self.d.impedance);
-            self.g2 += s.gamma * s.gamma;
+            coupling += s.gamma * s.gamma;
         }
+        self.bridge_norm = 2.0 / (1.0 + coupling);
 
         self.ap.fill(0.0);
         self.lp.fill(0.0);
@@ -924,82 +926,6 @@ impl Modes {
 }
 
 // ---------------------------------------------------------------------------
-// The open strings that ring along while the pedal is down: the fourteen
-// lowest, each a delay-line loop, so they take up whole harmonic series
-// rather than one frequency each.
-struct SymString {
-    buf: Vec<f64>,
-    i: usize,
-    z: f64,
-    g_open: f64,
-    g_shut: f64,
-    l: f64,
-    r: f64,
-}
-
-struct Sympathetic {
-    strings: Vec<SymString>,
-    l: f64,
-    r: f64,
-    alive: bool,
-}
-
-impl Sympathetic {
-    fn new(rate: f64) -> Self {
-        const KEYS: [i32; 14] = [28, 29, 31, 33, 34, 36, 38, 40, 41, 43, 45, 46, 48, 50];
-        let mut strings = Vec::with_capacity(KEYS.len());
-        for (k, &m) in KEYS.iter().enumerate() {
-            let f = 440.0 * 2.0f64.powf(f64::from(m - 69) / 12.0);
-            let len = ((rate / f - 0.5).round() as i64).max(1) as usize;
-            let sign = if k & 1 != 0 { -1.0 } else { 1.0 };
-            strings.push(SymString {
-                buf: vec![0.0; len],
-                i: 0,
-                z: 0.0,
-                g_open: 10.0f64.powf(-3.0 / (f * 5.0)),
-                g_shut: 10.0f64.powf(-3.0 / (f * 0.25)),
-                l: (if k % 3 == 0 { 1.0 } else { 0.4 }) * sign,
-                r: (if k % 3 == 2 { 1.0 } else { 0.4 }) * sign,
-            });
-        }
-        Sympathetic { strings, l: 0.0, r: 0.0, alive: false }
-    }
-
-    fn clear(&mut self) {
-        for s in self.strings.iter_mut() {
-            s.buf.fill(0.0);
-            s.i = 0;
-            s.z = 0.0;
-        }
-        self.l = 0.0;
-        self.r = 0.0;
-        self.alive = false;
-    }
-
-    /// `open`: how far the dampers are up, 0..1.
-    #[inline]
-    fn tick(&mut self, x: f64, open: f64) {
-        let (mut left, mut right, mut energy) = (0.0, 0.0, 0.0);
-        for s in self.strings.iter_mut() {
-            let o = s.buf[s.i];
-            let f = (o + s.z) * 0.5;
-            s.z = o;
-            s.buf[s.i] = x + f * (s.g_shut + (s.g_open - s.g_shut) * open) + 1e-24;
-            s.i += 1;
-            if s.i >= s.buf.len() {
-                s.i = 0;
-            }
-            left += o * s.l;
-            right += o * s.r;
-            energy += o.abs();
-        }
-        self.l = left;
-        self.r = right;
-        self.alive = energy > 1e-9;
-    }
-}
-
-// ---------------------------------------------------------------------------
 /// The model: PianoModel.h's Piano. Realtime-safe once prepared: `prepare`
 /// allocates every voice and buffer, and nothing after it allocates or locks.
 pub struct Model {
@@ -1021,13 +947,9 @@ pub struct Model {
     modes: Option<Box<Modes>>,
     board: Option<Box<Fdn>>,
     room: Option<Box<Fdn>>,
-    sym: Option<Box<Sympathetic>>,
 
-    vhat: f64,
-    coupling_sum: f64,
     sustain: bool,
     knock_lp: f64,
-    sym_gain: f64,
     hp1: f64,
     hp2: f64,
     hpc: f64,
@@ -1058,12 +980,8 @@ impl Default for Model {
             modes: None,
             board: None,
             room: None,
-            sym: None,
-            vhat: 0.0,
-            coupling_sum: 0.0,
             sustain: false,
             knock_lp: 0.0,
-            sym_gain: 0.0,
             hp1: 0.0,
             hp2: 0.0,
             hpc: 0.0,
@@ -1114,7 +1032,6 @@ impl Model {
         self.modes = Some(Box::new(Modes::new(fs, &low)));
         self.board = Some(Box::new(Fdn::new(fs, [2.03, 2.71, 3.37, 4.19, 5.33, 6.47, 7.93, 9.61], 0.3, 0.09, 11)));
         self.room = Some(Box::new(Fdn::new(fs, [29.3, 37.1, 41.9, 47.3, 53.9, 61.7, 71.3, 79.9], 1.7, 0.6, 23)));
-        self.sym = Some(Box::new(Sympathetic::new(fs)));
         // The room's first reflections come back 14ms late.
         self.pre_delay = vec![0.0; (0.014 * fs).round() as usize];
 
@@ -1141,13 +1058,6 @@ impl Model {
         }
     }
 
-    fn recompute_coupling(&mut self) {
-        self.coupling_sum = 0.0;
-        for i in 0..self.num_active {
-            self.coupling_sum += self.voices[self.active[i]].g2;
-        }
-    }
-
     fn drop_voice(&mut self, v: usize) {
         for i in 0..self.num_active {
             if self.active[i] == v {
@@ -1160,7 +1070,6 @@ impl Model {
         if self.by_key[key] == Some(v) {
             self.by_key[key] = None;
         }
-        self.recompute_coupling();
     }
 
     fn steal(&mut self) {
@@ -1194,7 +1103,6 @@ impl Model {
         self.by_key[key] = Some(free);
         self.active[self.num_active] = free;
         self.num_active += 1;
-        self.coupling_sum += self.voices[free].g2;
         Some(free)
     }
 
@@ -1253,10 +1161,7 @@ impl Model {
     pub fn all_notes_off(&mut self) {
         self.num_active = 0;
         self.by_key = [None; 128];
-        self.coupling_sum = 0.0;
-        self.vhat = 0.0;
         self.sustain = false;
-        self.sym_gain = 0.0;
         self.knock_lp = 0.0;
 
         if self.prepared {
@@ -1268,9 +1173,6 @@ impl Model {
             }
             if let Some(r) = self.room.as_mut() {
                 r.clear();
-            }
-            if let Some(s) = self.sym.as_mut() {
-                s.clear();
             }
             self.pre_delay.fill(0.0);
         }
@@ -1301,9 +1203,7 @@ impl Model {
         if !self.prepared || self.asleep {
             return;
         }
-        let (Some(modes), Some(board), Some(room), Some(sym)) =
-            (self.modes.as_mut(), self.board.as_mut(), self.room.as_mut(), self.sym.as_mut())
-        else {
+        let (Some(modes), Some(board), Some(room)) = (self.modes.as_mut(), self.board.as_mut(), self.room.as_mut()) else {
             return;
         };
 
@@ -1312,10 +1212,8 @@ impl Model {
         let vol = o.volume * 1.5;
         let bd = o.board;
         let rv = o.reverb;
-        let sy = o.sympathetic * 0.012;
         let br = o.brightness * 2.0;
         let kn = o.knock * 3e-3;
-        let sym_t = if self.sustain { 1.0 } else { 0.0 };
         let pd_len = self.pre_delay.len();
         let mut last_heard: i32 = -1; // the last sample above -120dB
 
@@ -1326,43 +1224,31 @@ impl Model {
         };
 
         for s in 0..n {
-            let (mut sum, mut ol, mut or, mut knock) = (0.0, 0.0, 0.0, 0.0);
-            let vh = self.vhat;
+            let (mut xl, mut xr, mut knock) = (0.0, 0.0, 0.0);
 
             for k in 0..self.num_active {
                 let nt = &mut self.voices[self.active[k]];
-                let c = nt.step(vh);
-                sum += c;
-                ol += c * nt.pan_l;
-                or += c * nt.pan_r;
+                // Each key has a bridge point of its own: only its own strings
+                // scatter there, and the soundboard hears the keys summed.
+                let c = nt.step(nt.vhat) * nt.bridge_norm;
+                nt.vhat = c;
+                xl += c * nt.pan_l;
+                xr += c * nt.pan_r;
                 knock += nt.f * nt.d.radiation;
             }
 
-            let norm = 2.0 / (1.0 + self.coupling_sum);
-            self.vhat = sum * norm;
-            let xl = ol * norm;
-            let xr = or * norm;
             let x = (xl + xr) * 0.5;
 
             // The knock: the force of the hammer on the string, through the
             // bridge into the soundboard.
             self.knock_lp += (knock * kn - self.knock_lp) * 0.25;
 
-            // Open strings ringing along.
-            self.sym_gain += (sym_t - self.sym_gain) * 0.0006;
-            let (mut sy_l, mut sy_r) = (0.0, 0.0);
-            if self.sym_gain > 1e-4 || sym.alive {
-                sym.tick(x * self.sym_gain, self.sym_gain);
-                sy_l = sym.l * sy;
-                sy_r = sym.r * sy;
-            }
-
             // Soundboard: the direct sound, the low modes, the dense resonance.
-            let xb = x + self.knock_lp + (sy_l + sy_r) * 0.5;
+            let xb = x + self.knock_lp;
             modes.tick(xb);
             board.tick(xb);
-            let mut l = xl * 0.75 + sy_l * 0.5 + bd * (0.55 * modes.l + 0.5 * board.l);
-            let mut r = xr * 0.75 + sy_r * 0.5 + bd * (0.55 * modes.r + 0.5 * board.r);
+            let mut l = xl * 0.75 + bd * (0.55 * modes.l + 0.5 * board.l);
+            let mut r = xr * 0.75 + bd * (0.55 * modes.r + 0.5 * board.r);
 
             // Brightness: a lift from 1.5kHz up.
             self.hp1 += (l - self.hp1) * (1.0 - self.hpc);
@@ -1393,8 +1279,6 @@ impl Model {
             right[s] += soft(r) as f32;
         }
 
-        let sym_alive = sym.alive;
-
         let mut i = self.num_active;
         while i > 0 {
             i -= 1;
@@ -1408,7 +1292,7 @@ impl Model {
         // a quarter of a second, sleep. What is left of the tail is far below
         // hearing, and picks up from where it was when a key wakes it.
         let n = n as i32;
-        if self.num_active > 0 || sym_alive {
+        if self.num_active > 0 {
             self.quiet_samples = 0;
         } else {
             self.quiet_samples = if last_heard < 0 { self.quiet_samples + n } else { n - 1 - last_heard };
@@ -1554,7 +1438,6 @@ impl KernelEffect for Piano {
             hardness: 4.0f64.powf(f64::from(p[HARDNESS])),
             knock: f64::from(p[KNOCK]),
             detune: f64::from(p[DETUNE]),
-            sympathetic: f64::from(p[SYMPATHETIC]),
             brightness: f64::from(p[BRIGHTNESS]),
             board: f64::from(p[BOARD]),
             reverb: f64::from(p[REVERB]),
@@ -1592,7 +1475,6 @@ mod tests {
         p[HARDNESS] = 0.0;
         p[KNOCK] = o.knock as f32;
         p[DETUNE] = o.detune as f32;
-        p[SYMPATHETIC] = o.sympathetic as f32;
         p[BRIGHTNESS] = o.brightness as f32;
         p[BOARD] = o.board as f32;
         p[REVERB] = o.reverb as f32;
@@ -1642,6 +1524,25 @@ mod tests {
         a.prepare(44100.0, 2048);
         b.prepare(44100.0, 2048);
         assert_eq!(play(&mut a, &p, &notes, 2048), play(&mut b, &p, &notes, 2048));
+    }
+
+    /// Each key's strings meet at a bridge point of their own, so keys played
+    /// together are the keys played alone, summed.
+    #[test]
+    fn keys_sound_independently() {
+        let mut p = defaults();
+        p[PEDAL] = 1.0;
+        let render = |keys: &[u8]| {
+            let mut piano = Piano::default();
+            piano.prepare(48000.0, 24000);
+            let midi: Vec<_> = keys.iter().map(|&k| MidiMessage::short(0.0, [0x90, k, 40])).collect();
+            play(&mut piano, &p, &midi, 24000).0
+        };
+        let (low, high, both) = (render(&[48]), render(&[60]), render(&[48, 60]));
+        assert!(both.iter().any(|x| x.abs() > 0.01));
+        for i in 0..both.len() {
+            assert!((both[i] - low[i] - high[i]).abs() < 1e-5, "sample {i}");
+        }
     }
 
     #[test]
