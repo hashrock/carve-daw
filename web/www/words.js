@@ -15,6 +15,8 @@ const JA = {
   play: "再生 (Space)",
   stop: "一時停止 (Space)",
   bar: "小節",
+  groups: { file: "ファイル", edits: "編集", transport: "再生", view: "表示", length: "長さ", notes: "ノート", grid: "グリッド" },
+  unsaved: (name) => `${name}（まだ保存していない変更があります）`,
   bars: (n) => `${n} 小節`,
   automated: "オートメーションするつまみ (* は点があるもの)",
   buttons: {
@@ -221,6 +223,8 @@ const EN = {
   play: "Play (Space)",
   stop: "Pause (Space)",
   bar: "Bar",
+  groups: { file: "File", edits: "Edit", transport: "Playback", view: "View", length: "Length", notes: "Notes", grid: "Grid" },
+  unsaved: (name) => `${name} (with changes not saved yet)`,
   bars: (n) => `${n} ${n === 1 ? "bar" : "bars"}`,
   automated: "The knob to automate (* has points)",
   buttons: {

@@ -9,8 +9,8 @@ body {
   font: 13px -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
 }
 header {
-  display: flex; align-items: center; gap: 8px; min-width: 0; background: var(--panel); border-bottom: 1px solid var(--line);
-  padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; background: var(--panel); border-bottom: 1px solid var(--line);
+  padding: 6px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
 }
 button, .button, select {
   height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: #2b2b30; color: inherit; font: inherit;
@@ -21,6 +21,13 @@ button, .button, select {
 button:hover, .button:hover, select:hover { border-color: #5a5a62; }
 button:focus-visible, select:focus-visible, .button:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 button:disabled { opacity: 0.4; cursor: default; }
+/* What belongs together, on a panel of its own with a gap to the next, as in
+   the app's transport strip. The panel is the edge there is: a button in
+   it has its own only while it is on. */
+.cluster { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px; border-radius: 8px; background: #26262b; }
+.cluster :is(button, select):not(.play, [aria-pressed="true"]) { border-color: transparent; background: none; }
+.cluster :is(button, select):not(.play, [aria-pressed="true"], :disabled):hover { background: #3a3a42; }
+.cluster .caption { padding: 0 2px 0 8px; color: var(--dim); font-size: 11px; white-space: nowrap; }
 /* An icon as the app draws it: 0.54 of its button's height, up to 16, its
    lines at least 1.2 px (IconButton.h). --icon is its size in pixels. */
 .icon { --icon: 16; flex: none; display: block; width: calc(var(--icon) * 1px); height: calc(var(--icon) * 1px); overflow: visible; fill: none; stroke: currentColor; stroke-width: max(1.5px, 1.2px * 21.5 / var(--icon)); stroke-linecap: round; stroke-linejoin: round; }
@@ -49,7 +56,7 @@ select { max-width: 130px; }
 #save-as label { display: flex; align-items: center; gap: 6px; color: var(--dim); }
 #save-as input { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #101013; color: var(--text); font: inherit; font-size: 16px; }
 #save-as p { display: flex; justify-content: flex-end; gap: 8px; margin: 14px 0 0; }
-#beta { height: 22px; padding: 0 8px; border-color: var(--accent); border-radius: 11px; background: none; color: var(--accent); font-size: 11px; }
+#beta { flex: none; height: 22px; padding: 0 8px; border-color: var(--accent); border-radius: 11px; background: none; color: var(--accent); font-size: 11px; }
 .link { height: auto; padding: 0; border: none; background: none; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; white-space: normal; }
 #about { width: min(520px, calc(100vw - 24px)); padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); line-height: 1.7; }
 #about::backdrop { background: rgba(0, 0, 0, 0.6); }
@@ -59,9 +66,9 @@ select { max-width: 130px; }
 #about-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 #about a { color: var(--accent); }
 .play { width: 48px; background: var(--accent); border-color: var(--accent); color: #17171b; }
-output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim); min-width: 112px; }
-#position { min-width: 44px; }
-#tempo { color: var(--dim); white-space: nowrap; }
+output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim); }
+#position { min-width: 52px; margin-left: 10px; }
+#tempo { padding-right: 8px; color: var(--dim); white-space: nowrap; }
 #bpm { width: 46px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 #bpm:hover, #bpm:focus { border-color: var(--line); background: #232327; }
 /* A phone's browser zooms in on smaller ones. */
@@ -72,8 +79,15 @@ output { font-variant-numeric: tabular-nums; white-space: pre; color: var(--dim)
 #change input { width: 56px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: #101013; color: var(--text); font: inherit; text-align: right; }
 #change select, #change button { height: 28px; padding: 0 8px; color: var(--text); }
 @media (pointer: coarse) { #change input { font-size: 16px; } }
-#singing { color: var(--dim); margin-left: auto; white-space: nowrap; }
-#name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#singing:empty { display: none; }
+#singing { color: var(--dim); white-space: nowrap; }
+body > header [data-group="view"] { margin-left: auto; }
+/* With a lamp, lit while there is something to save, as in the app: a mark
+   that came and went would move all that is after it. */
+#name { max-width: 200px; margin: 0 8px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#name:empty { display: none; }
+#name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #3a3a40; }
+#name.unsaved::before { background: var(--accent); }
 #message { margin: 0; padding: 8px 12px; background: #4a2420; }
 #message.note { background: #2c2c34; }
 #problems { padding: 6px 12px; background: #35302a; border-bottom: 1px solid var(--line); }
@@ -213,8 +227,9 @@ body.sliding :is(.lower, #knobs) { transition: 180ms var(--ease); transition-pro
 #all-patterns { flex: none; height: 24px; padding: 0 8px; }
 #all-patterns::after { margin-left: 6px; }
 @media (pointer: coarse) { .pattern, #new-pattern, #all-patterns { height: 32px; } .pattern .more { width: 30px; } .pattern input { font-size: 16px; } }
-#editor .bar { display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--panel); overflow-x: auto; }
+#editor .bar { display: flex; align-items: center; gap: 10px; padding: 4px 10px; background: var(--panel); overflow-x: auto; }
 #editor .bar > * { flex: none; }
+#editor .bar .view { margin-left: auto; }
 #editor .bar button, #editor .bar select { height: 26px; padding: 0 9px; }
 #editor .over { flex: 1; min-height: 0; position: relative; display: flex; }
 #lyric { position: absolute; width: 84px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 3px; background: #17171b; color: inherit; font-size: 16px; }
@@ -307,16 +322,22 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .keys .mute[aria-pressed="true"] { background: #d9a53a; }
 .keys .solo[aria-pressed="true"] { background: #62b866; }
 #mixer-panel > .add { flex: none; align-self: flex-start; }
+@media (max-width: 1100px) { body > header button:not(.play) { padding: 0 8px; } #name { max-width: 130px; } }
 @media (max-width: 560px) {
-  header { flex-wrap: wrap; gap: 6px; }
-  /* All of the transport in one line. */
-  header button { padding: 0 9px; }
-  header .play { width: 40px; }
-  #position { min-width: 34px; }
-  #singing:empty { display: none; }
-  #menu-word { display: none; }
-  #beta { order: 9; }
-  #name { flex: 1 1 30%; order: 10; }
+  /* A line for the file, one for the edits and what is shown, and the whole of
+     the transport in the last, by what it plays. */
+  body > header { gap: 6px; }
+  body > header button:not(.play) { padding: 0 9px; }
+  body > header .play { width: 44px; }
+  [data-group="file"] { flex: 1 0 100%; }
+  [data-group="transport"] { order: 1; flex: 1 0 100%; flex-wrap: wrap; }
+  #position { min-width: 40px; margin-left: auto; }
+  #menu-word, #save span { display: none; }
+  #name { flex: 1 1 0; max-width: none; }
+  #editor .bar { gap: 6px; padding-inline: 6px; }
+  #editor .bar .cluster button { padding: 0 6px; }
+  #editor .bar .cluster select { padding: 0 2px 0 6px; }
+  #editor .bar .caption { display: none; }
 }
 /* How a visual clip looks (cliplook.js), under a picture of it. */
 #details .looks { align-items: stretch; }

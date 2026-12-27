@@ -288,7 +288,9 @@ function showStatus() {
   $("undo").disabled = !status.canUndo;
   $("redo").disabled = !status.canRedo;
   const title = (!renamed && song.name) || stem();
-  $("name").textContent = `${title}${unsaved ? " *" : ""}`;
+  $("name").textContent = title;
+  $("name").classList.toggle("unsaved", unsaved);
+  $("name").title = unsaved ? words.unsaved(title) : title;
   document.title = `${title}${unsaved ? " *" : ""} – Carve`;
   $("loop").setAttribute("aria-pressed", looping);
   $("mastering").hidden = !mastering;
@@ -1579,6 +1581,10 @@ for (const kind of ["beforecopy", "beforecut", "beforepaste"]) document.addEvent
 // ---------------------------------------------------------------- controls
 
 for (const [id, text] of Object.entries(words.buttons)) $(id).title = $(id).ariaLabel = text;
+for (const el of document.querySelectorAll("[data-group]")) {
+  el.ariaLabel = words.groups[el.dataset.group];
+  for (const caption of el.querySelectorAll(".caption")) caption.textContent = el.ariaLabel;
+}
 $("follow").setAttribute("aria-pressed", isFollowing());
 for (const el of document.querySelectorAll("[data-icon]")) setFace(el, el.dataset.icon, el.textContent);
 setFace($("save"), "save", words.save);

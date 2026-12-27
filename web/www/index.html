@@ -11,26 +11,34 @@
 </head>
 <body>
 <header>
-  <button id="menu" aria-haspopup="menu" aria-expanded="false"><svg viewBox="5 26 90 49" aria-hidden="true"><path d="M5 26H27.5H43L50.625 38L58.25 26H72.5H95V75H5V26Z"/></svg><span id="menu-word" hidden></span></button>
-  <button id="beta" aria-haspopup="dialog"></button>
-  <button id="save" disabled></button>
-  <button id="undo" disabled data-icon="undo"></button>
-  <button id="redo" disabled data-icon="redo"></button>
-  <button id="copy" disabled data-icon="clone"></button>
-  <button id="paste" disabled data-icon="paste"></button>
-  <button id="start" disabled data-icon="toStart"></button>
-  <button id="play" class="play" disabled></button>
-  <button id="loop" aria-pressed="false" disabled data-icon="loop"></button>
-  <button id="follow" aria-pressed="false" data-icon="followPlayhead"></button>
-  <output id="position"></output>
-  <label id="tempo"><input id="bpm" inputmode="decimal" autocomplete="off" disabled> BPM</label>
-  <button id="mastering" aria-pressed="true" hidden>MASTERING</button>
-  <button id="export" disabled data-icon="exportFile">WAV</button>
-  <button id="film" disabled></button>
-  <button id="edit" aria-pressed="false" disabled data-icon="pianoRoll"></button>
-  <button id="mixer" aria-pressed="false" disabled data-icon="mixer"></button>
-  <span id="name"></span>
+  <div class="cluster" role="group" data-group="file">
+    <button id="menu" aria-haspopup="menu" aria-expanded="false"><svg viewBox="5 26 90 49" aria-hidden="true"><path d="M5 26H27.5H43L50.625 38L58.25 26H72.5H95V75H5V26Z"/></svg><span id="menu-word" hidden></span></button>
+    <span id="name"></span>
+    <button id="save" disabled></button>
+    <button id="export" disabled data-icon="exportFile">WAV</button>
+    <button id="film" disabled></button>
+  </div>
+  <div class="cluster" role="group" data-group="edits">
+    <button id="undo" disabled data-icon="undo"></button>
+    <button id="redo" disabled data-icon="redo"></button>
+    <button id="copy" disabled data-icon="clone"></button>
+    <button id="paste" disabled data-icon="paste"></button>
+  </div>
+  <div class="cluster" role="group" data-group="transport">
+    <button id="start" disabled data-icon="toStart"></button>
+    <button id="play" class="play" disabled></button>
+    <button id="loop" aria-pressed="false" disabled data-icon="loop"></button>
+    <button id="follow" aria-pressed="false" data-icon="followPlayhead"></button>
+    <output id="position"></output>
+    <label id="tempo"><input id="bpm" inputmode="decimal" autocomplete="off" disabled> BPM</label>
+    <button id="mastering" aria-pressed="true" hidden>MASTERING</button>
+  </div>
   <output id="singing"></output>
+  <div class="cluster" role="group" data-group="view">
+    <button id="edit" aria-pressed="false" disabled data-icon="pianoRoll"></button>
+    <button id="mixer" aria-pressed="false" disabled data-icon="mixer"></button>
+  </div>
+  <button id="beta" aria-haspopup="dialog"></button>
 </header>
 <p id="message" role="alert" hidden></p>
 <details id="problems" hidden><summary id="problems-title"></summary><ul id="problems-list"></ul></details>
@@ -80,15 +88,21 @@
     <button id="all-patterns" aria-haspopup="menu" hidden></button>
   </div>
   <div class="bar">
-    <button id="pen" hidden data-icon="pitchCurve"></button>
-    <button id="unpen" hidden data-icon="eraser"></button>
-    <button id="shorter" data-icon="minus"></button><span id="bars"></span><button id="longer" data-icon="plus"></button>
-    <select id="grid">
-      <option value="bar"></option><option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25" selected>1/16</option>
-      <option value="0.125">1/32</option><option value="0.3333333333333333">1/8T</option><option value="0.16666666666666666">1/16T</option>
-    </select>
-    <button id="rows-shorter" data-icon="rowsShorter"></button><button id="rows-taller" data-icon="rowsTaller"></button>
-    <button id="delete" data-icon="trash"></button>
+    <div class="cluster" role="group" data-group="length">
+      <span class="caption"></span><button id="shorter" data-icon="minus"></button><span id="bars"></span><button id="longer" data-icon="plus"></button>
+    </div>
+    <div class="cluster" role="group" data-group="notes">
+      <button id="pen" hidden data-icon="pitchCurve"></button>
+      <button id="unpen" hidden data-icon="eraser"></button>
+      <button id="delete" data-icon="trash"></button>
+    </div>
+    <div class="cluster view" role="group" data-group="grid">
+      <span class="caption"></span><select id="grid">
+        <option value="bar"></option><option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25" selected>1/16</option>
+        <option value="0.125">1/32</option><option value="0.3333333333333333">1/8T</option><option value="0.16666666666666666">1/16T</option>
+      </select>
+      <button id="rows-shorter" data-icon="rowsShorter"></button><button id="rows-taller" data-icon="rowsTaller"></button>
+    </div>
   </div>
   <div class="over">
     <div id="roll" class="surface"><canvas></canvas><div class="space"></div></div>
