@@ -200,10 +200,7 @@ const JA = {
     height: "高さ", down: "半音下げる", up: "半音上げる", asWritten: "UST の高さに戻す", backing: "伴奏", backingHint: "伴奏を鳴らす・止める",
   },
   ustVideo: {
-    title: "UST動画作成くん", make: "動画を組む", menu: "動画の素材...", materials: "素材", change: "素材を替える...",
-    text: "文字", noText: "曲名や歌い手 (なくてもよい)", singer: (name) => `歌: ${name}`,
-    character: "キャラクター", pickCharacter: "立ち絵を選ぶ...", background: "背景", pickPicture: "画像を選ぶ...", noPicture: "画像を外す", colour: "背景の色",
-    part: "見せるパート", all: "すべて", lyrics: "歌詞",
+    title: "UST動画作成くん", make: "動画を組む", menu: "動画の素材...", singer: (name) => `歌: ${name}`,
   },
   loses: "今の曲には保存していない変更があります。別の曲を開くと失われます。開きますか?",
   notKept: (why) => `このブラウザーに曲を残せません。「保存」でファイルにしてください: ${why}`,
@@ -420,10 +417,7 @@ const EN = {
     height: "Pitch", down: "A semitone down", up: "A semitone up", asWritten: "Back to what the UST has", backing: "Backing", backingHint: "Play or silence the backing",
   },
   ustVideo: {
-    title: "UST Video Maker", make: "Make the video", menu: "Video Materials...", materials: "Materials", change: "Change the materials...",
-    text: "Text", noText: "Title and singer (or nothing)", singer: (name) => `Sung by ${name}`,
-    character: "Character", pickCharacter: "Choose a character...", background: "Background", pickPicture: "Pick a picture...", noPicture: "Remove the picture", colour: "Background colour",
-    part: "Part to show", all: "All", lyrics: "Lyrics",
+    title: "UST Video Maker", make: "Make the video", menu: "Video Materials...", singer: (name) => `Sung by ${name}`,
   },
   loses: "This song has changes that are not saved. Opening another loses them. Open it?",
   notKept: (why) => `This browser cannot keep the song. Save it as a file: ${why}`,

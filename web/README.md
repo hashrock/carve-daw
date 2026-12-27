@@ -23,8 +23,8 @@
 - SFZ の音源: フォルダーか zip を選ぶ・落とす。同じフォルダーのほかの `.sfz` には一覧で替えられる。作者が付けたつまみ (オートメーションもできる)、奏法の切り替え、読まなかった命令の表示もある。録音は展開して 512 MB まで
 - 最初の画面: 新しい曲、曲を開く、サンプル曲。`.carve`・zip・UST・音・画像・音源は、曲がないときに落としても開ける (音や画像には新しい曲を作る)
 - 歌い手の音源がまだない UTAU の行は、仮に Modelled Voice が歌い、上の帯が音源を頼む。曲は書き換えないので、音源を選べばそのまま入れ替わる (アプリでは無音)
-- 動画の書き出し (MP4。H.264 と AAC、720p、30 fps): 曲の Visual の行をそのまま書く。選ぶのは縦か横と、終わりのロゴだけ。Quick Video の画面は `?mode=ust-video` のときだけ。アプリの Quick Video が作った行は、ほかの行と同じように出て、直せる。ブラウザーの WebCodecs を使い、書き出せないブラウザーでは理由を出す
-- UST動画作成くん (`?mode=ust-video` を付けて開く): 最初のダイアログに UST・音源・伴奏・キャラクター・背景を落とすと、曲と動画の行を組む。必須は UST だけ。フォルダーでも zip でも、まとめてでもよく、どの欄に落としても中身で振り分ける。組んだら動画の画面で、文字・見せるパート・歌詞・立ち絵・背景を変えて書き出す。「素材を替える」で、UST のほかは今の曲のまま入れ替わる (UST を替えると曲を作り直す)。閉じれば普通の画面で直せる。作る行はアプリの Quick Video と同じ (題名の行だけ Web 版のもの)
+- 動画の書き出し (MP4。H.264 と AAC、720p、30 fps): 曲の Visual の行をそのまま書く。選ぶのは縦か横と、終わりのロゴだけ。Quick Video の画面はない。アプリの Quick Video が作った行は、ほかの行と同じように出て、直せる。ブラウザーの WebCodecs を使い、書き出せないブラウザーでは理由を出す
+- UST動画作成くん (`?mode=ust-video` を付けて開く): 最初のダイアログに UST・音源・伴奏・キャラクター・背景を落とすと、曲と動画の行を組む。必須は UST だけ。フォルダーでも zip でも、まとめてでもよく、どの欄に落としても中身で振り分ける。組んだら動画の書き出しの画面を開く (普通の画面と同じもの)。文字・見せるパート・歌詞・立ち絵・背景は、閉じて Playlist のクリップを選び、詳細で変える。File メニューの「動画の素材...」で、UST のほかは今の曲のまま入れ替わる (UST を替えると曲を作り直す)。作る行はアプリの Quick Video と同じ (題名の行だけ Web 版のもの)
 - UST歌わせくん (`?mode=ust-sing` を付けて開く): UST と UTAU の音源 (いくつでも) と伴奏を落とし、「歌わせる」で曲を作って再生する。普通の画面の上に「歌い手」の帯が付き、音源の入れ替え、半音ずつの高さ (クリップの Transpose)、伴奏の入り切りができる。音源を替えるたびに、UST の先行発声とオーバーラップをその音源に合わせて計算し直す (手で直した値も置き換わる。取り消しは 1 回で戻る)
 - Visual の行の表示: Video track (静止画・GIF・Flipbook)・Character (立ち絵)・Piano Roll・Spectrum・Text・Solid Colour を、エフェクト・不透明度・行の重なり・ミュートとソロも含めてアプリと同じ絵で出す。Visual の行がある曲を開くと「ビデオのプレビュー」が出て、再生について動く。縦横の切り替えができ、動画の書き出しの画面を開ける
 - Visual の行の編集: 「+ Generator」の Visual から行を足す (Video track 以外は、最初のクリップも置く)。行の空いた所を押すと 1 小節、ドラッグするとその長さのクリップができる。画像は Playlist に落としても置ける。端のドラッグで長さ、⌘D で続けて複製。格子は音のクリップより細かい (拡大に応じて 1/4 拍まで)。クリップを選ぶと、右に見た目の設定が出る。項目・並び・既定値はアプリの `VisualClipPanel` と同じ。文字と立ち絵は、絵の上でドラッグしても動かせる
@@ -89,7 +89,7 @@
 | `src/ustx.rs` | OpenUtau のプロジェクトを読む (使う分だけの YAML も) | `UstxImport.cpp` |
 | `src/video.rs`、`www/film.js` | Quick Video の行を曲に作る、動画に出す音符と歌う線と口の動きを並べる。書き出しの画面 | `QuickVideo.cpp`、`VisualNotes.cpp`、`QuickVideoComponent.cpp` |
 | `www/materials.js` | 曲を作る素材のダイアログと、落としたファイルの振り分け | — |
-| `www/ustvideo.js` | UST動画作成くんの動画の設定と、立ち絵の行 | `QuickVideo.cpp`、`QuickVideoComponent.cpp` |
+| `www/ustvideo.js` | UST動画作成くんの動画の行と、立ち絵の行 | `QuickVideo.cpp` |
 | `www/voices.js` | UST歌わせくんの歌い手の帯 | — |
 | `www/visuals.js` | Visual の行を、奥からの並び・設定の既定値・エフェクトの動きにする | `VisualSampler.cpp`、`VisualRenderer.cpp` |
 | `www/portrait.js` | 立ち絵を探し、口と目を見つけ、口の形ごとに組む (Worker でも動く)。PSD を読むのは carve-core の `psd` | `Portrait.cpp`、`PortraitGuess.cpp`、`PortraitLayers.cpp`、`PortraitPictures.cpp` |

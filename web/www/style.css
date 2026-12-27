@@ -125,10 +125,6 @@ body > header [data-group="view"] { margin-left: auto; }
 .settings .field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings .field > span { width: 100%; color: var(--dim); font-size: 12px; }
 .settings label { display: flex; align-items: center; gap: 6px; }
-.settings .file { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-.settings textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #101013; color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
-.settings select { max-width: 190px; }
-.settings input[type="color"] { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #2b2b30; cursor: pointer; }
 .settings .hint { margin: 0; color: #e7a24a; line-height: 1.6; }
 .settings .hint:empty { display: none; }
 .settings #film-write { height: 42px; font-size: 15px; }

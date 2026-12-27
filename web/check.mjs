@@ -480,6 +480,13 @@ check(view().video?.source === "a" && view().video.portrait === false && view().
   check(layersOf(view()).every((l) => l.hits[0].end > view().length + 1), "a character is gone before the sound has died away");
   check(edit([film("y"), { op: "clips", change: [[view().rows.find((r) => r.quickVideo === "roll").clips[0].id, { visualPosition: 0.4 }]] }]) && edit(characterOps(view(), null)) && seen() === "title -,roll 0.4,background -", `a character taken out: ${seen()}`);
 
+  // Made with what is said for it, and changed in one thing: the rest stays.
+  const { usualText, videoOps } = await import("./www/ustvideo.js");
+  reader.openDocument(sungSong);
+  check(edit(videoOps(view(), { colour: "ff102030" }, "a title")) && view().video.text === "a title" && view().video.source === "a" && view().video.portrait, decode(reader.error()));
+  check(edit(videoOps(view(), { text: "another" }, "")) && view().video.text === "another" && view().video.colour === "ff102030", `a video changed: ${decode(reader.error())}`);
+  check(usualText(view(), "T", { get: () => ({ bank: { name: "N" } }) }).startsWith("T\n"), "the usual title");
+
   // How high it is sung, and with what (?mode=ust-sing).
   const { backingToggleOps, heightOf, heightOps } = await import("./www/voices.js");
   reader.openDocument(sungSong);

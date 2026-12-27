@@ -27,7 +27,7 @@ import { backingAmong, isUst, readUsts, takesParts, ustOps } from "./ust.js";
 import { videoRate } from "./video.js";
 import { Portraits, referenceOf } from "./portraits.js";
 import { NEEDED } from "./spectrum.js";
-import { VideoSettings, characterIn, characterOps } from "./ustvideo.js";
+import { characterIn, characterOps, usualText, videoOps } from "./ustvideo.js";
 import { Voices, singersOf } from "./voices.js";
 import { characterOf, contentOf, lookOf, sceneJob } from "./visuals.js";
 import { banksIn, plain, readBank, within } from "./voicebank.js";
@@ -145,13 +145,9 @@ const patternRow = new PatternRow($("pattern-row"), {
 });
 const generator = new GeneratorPanel($("generator-panel"), host, wasm);
 const mixer = new Mixer($("mixer-panel"), host);
-const settings = makesVideo ? new VideoSettings({
-  song: () => song, title: () => song.name || stem(), media, characters, edit, end, materials: () => materials.open(),
-  pickPicture: (done) => pick("image/*", false, (files) => bringEach(files, done)),
-}) : null;
 const film = new Film($("film-dialog"), {
   song: () => song, title: () => song.name || stem(), job: videoJob, credits: () => portraits.credits(song), ready: () => portraits.ready(), edit, media, words, seek,
-  toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard, choices: settings,
+  toggle: () => togglePlay(), rate: () => host.rate(), render, stop: stopExport, heard: justHeard,
 });
 const materials = modeWords ? new Materials($("materials"), {
   words: modeWords, slots: makesVideo ? ["ust", "banks", "backing", "character", "picture"] : ["ust", "banks", "backing"],
@@ -824,13 +820,13 @@ async function makeSung(given, isFresh) {
 }
 
 async function makeVideo(given, isFresh) {
-  const isNew = Boolean(given.ust), look = isFresh ? null : song?.video, wasUsual = !isNew && song.video?.text === settings.usualText();
+  const isNew = Boolean(given.ust), look = isFresh ? null : song?.video, usual = () => usualText(song, song.name || stem(), media), wasUsual = !isNew && song.video?.text === usual();
   given = await makeSong(given, isFresh);
   if (!given) return false;
   const change = isNew && look ? { portrait: look.portrait, lyrics: look.lyrics, colour: look.colour } : {};
   if (given.picture !== undefined) change.picture = given.picture ? await bring(given.picture.blob, given.picture.name) : "";
-  if (wasUsual) change.text = settings.usualText();
-  settings.set(change);
+  if (wasUsual) change.text = usual();
+  edit(videoOps(song, change, usual()));
   if (given.character !== undefined) {
     if (given.character) portraits.usual = given.character;
     const changes = characterOps(song, given.character);
@@ -1976,10 +1972,7 @@ document.addEventListener("visibilitychange", () => {
 
 if (materials) {
   document.title = modeWords.title;
-  if (makesVideo) {
-    $("film").disabled = false;
-    $("film").title = $("film").ariaLabel = words.ustVideo.title;
-  }
+  if (makesVideo) $("film").disabled = false;
   $("film-dialog").addEventListener("close", () => characters.close());
   $("materials").addEventListener("close", () => characters.close());
   materials.open(true);

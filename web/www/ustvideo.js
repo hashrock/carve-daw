@@ -1,18 +1,14 @@
-// The video of a song made from a .ust, in a few choices: its notes going by,
+// The video of a song made from a .ust: its notes going by,
 // who sings them, words and something behind. They are the app's Quick Video's
 // rows (src/model/QuickVideo.cpp) and a title, so it opens there as the same.
 
-import { setFace } from "./icons.js";
-import { nameOf } from "./media.js";
 import { placeOf } from "./faces.js";
 import { referenceOf } from "./portraits.js";
-import { css } from "./scene.js";
 import { fileProps } from "./sounds.js";
 import { characterOf, COLOUR } from "./visuals.js";
 import { newId } from "./draw.js";
 import { words } from "./words.js";
 
-const COLOUR_KEY = "carve.video.colour";
 // Over the singer's head: in the middle, the notes would go by in front of the
 // mouth there is to watch. The title then goes over them.
 const OVER = { roll: { visualPosition: 0.27, visualSize: 0.28 }, title: { visualPosition: 0.075, visualSize: 0.045 } };
@@ -41,83 +37,26 @@ export function characterOps(song, character) {
   ];
 }
 
-const el = (tag, props = {}, ...children) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-};
-const partsOf = (song) => song.rows.filter((r) => r.family === "instrument");
 const isSung = (r) => r.sings && r.clips.some((c) => r.patterns[c.pattern]?.notes.some((n) => n[4]));
+const singerIn = (song) => {
+  const singers = song.rows.filter(isSung);
+  return singers.find((r) => !r.mute) ?? singers[0];
+};
 
-// The choices, beside the video's preview (film.js).
-export class VideoSettings {
-  // `host`: song(), title(), media, characters (faces.js), edit(ops, step), end(),
-  // pickPicture(done), materials().
-  constructor(host) {
-    this.host = host;
-    const w = words.ustVideo, button = (text, act, props = {}) => el("button", { type: "button", textContent: text, onclick: act, ...props });
-    const field = (label, ...what) => el("div", { className: "field" }, el("span", { textContent: label }), ...what);
-    this.text = el("textarea", { rows: 2, placeholder: w.noText, oninput: () => this.set({ text: this.text.value }, "film-text"), onblur: () => host.end() });
-    this.source = el("select", { ariaLabel: w.part, onchange: () => this.set({ source: this.source.value }) });
-    this.lyrics = el("input", { type: "checkbox", onchange: () => this.set({ lyrics: this.lyrics.checked }) });
-    this.character = button("", () => host.characters.menu(this.character, characterIn(host.song()), (character) => host.edit(characterOps(host.song(), character))), { className: "file", ariaHasPopup: "menu" });
-    this.picture = button("", () => host.pickPicture((picture) => this.set({ picture })), { className: "file" });
-    this.unpicture = button("", () => this.set({ picture: "" }), { title: w.noPicture, ariaLabel: w.noPicture });
-    setFace(this.unpicture, "close");
-    const typed = () => `ff${this.colour.value.slice(1)}`;
-    this.colour = el("input", {
-      type: "color", ariaLabel: w.colour, oninput: () => this.set({ colour: typed(), picture: "" }, "film-colour"),
-      onchange: () => {
-        localStorage.setItem(COLOUR_KEY, typed());
-        host.end();
-      },
-    });
-    this.fields = [
-      field(w.materials, button(w.change, () => host.materials())),
-      field(w.text, this.text),
-      field(w.part, this.source, el("label", {}, this.lyrics, w.lyrics)),
-      field(w.character, this.character),
-      field(w.background, this.picture, this.unpicture, this.colour),
-    ];
-  }
+// The title and who sings, until something else is typed.
+export function usualText(song, title, media) {
+  const singer = media.get(singerIn(song)?.sounds[0]?.key)?.bank?.name;
+  return [title, singer && words.ustVideo.singer(singer)].filter(Boolean).join("\n");
+}
 
-  // The title and who sings, until something else is typed.
-  usualText() {
-    const song = this.host.song(), singers = partsOf(song).filter(isSung), r = singers.find((s) => !s.mute) ?? singers[0];
-    const singer = r && this.host.media.get(r.sounds[0]?.key)?.bank?.name;
-    return [this.host.title(), singer && words.ustVideo.singer(singer)].filter(Boolean).join("\n");
-  }
-
-  // The song's, or what it would be.
-  now() {
-    const { video, rows } = this.host.song();
-    if (video) return video;
-    const singers = rows.filter(isSung);
-    return { portrait: true, source: (singers.find((r) => !r.mute) ?? singers[0])?.id ?? "", lyrics: true, picture: "", colour: localStorage.getItem(COLOUR_KEY) ?? COLOUR, text: this.usualText() };
-  }
-
-  set(change, step = "") {
-    const { portrait, source, lyrics, picture, colour, text } = { ...this.now(), ...change }, song = this.host.song();
-    const row = rowOf(song, "portrait"), singer = change.source === undefined ? null : row;
-    this.host.edit([
-      { op: "quickVideo", set: { portrait, source, lyrics, picture: picture ? fileProps(picture) : null, colour: colour || COLOUR, text } },
-      // A title made while there is somebody is out of the way at once.
-      ...(row && !rowOf(song, "title") && text.trim() ? [{ op: "clips", change: [["quickVideo-title-clip", OVER.title]] }] : []),
-      ...(singer ? [{ op: "clips", change: singer.clips.map((c) => [c.id, { visualSource: source || null }]) }] : []),
-    ], step);
-  }
-
-  refresh() {
-    const { host } = this, song = host.song(), video = this.now(), w = words.ustVideo, character = characterIn(song);
-    if (document.activeElement !== this.text) this.text.value = video.text;
-    this.source.replaceChildren(new Option(w.all, ""), ...partsOf(song).map((r) => new Option(r.name, r.id)));
-    this.source.value = video.source;
-    this.lyrics.checked = video.lyrics;
-    this.lyrics.disabled = !video.source;
-    this.character.textContent = character?.name ?? w.pickCharacter;
-    if (video.picture && !host.media.get(video.picture)?.picture) setFace(this.picture, "warning", nameOf(video.picture));
-    else this.picture.textContent = video.picture ? nameOf(video.picture) : w.pickPicture;
-    this.unpicture.hidden = !video.picture;
-    this.colour.value = css(video.colour || COLOUR);
-  }
+// The video's rows, made or changed by what is in `change`: { portrait, source,
+// lyrics, picture, colour, text }. `text`: what they say when they are made.
+export function videoOps(song, change, text) {
+  const usual = { portrait: true, source: singerIn(song)?.id ?? "", lyrics: true, picture: "", colour: COLOUR, text };
+  const { portrait, source, lyrics, picture, colour, text: said } = { ...(song.video ?? usual), ...change };
+  return [
+    { op: "quickVideo", set: { portrait, source, lyrics, picture: picture ? fileProps(picture) : null, colour: colour || COLOUR, text: said } },
+    // A title made while there is somebody is out of the way at once.
+    ...(rowOf(song, "portrait") && !rowOf(song, "title") && said.trim() ? [{ op: "clips", change: [["quickVideo-title-clip", OVER.title]] }] : []),
+  ];
 }
