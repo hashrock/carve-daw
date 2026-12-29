@@ -1,5 +1,6 @@
 #include "voice/VoicebankArchive.h"
 
+#include "base/FileNames.h"
 #include "voice/Voicebank.h"
 
 namespace carve::voice::archive
@@ -91,8 +92,9 @@ InstallResult install (const juce::File& zipFile, const juce::File& parent,
             return { existing, Problem::none, {} };
 
     const auto rootName = partsOf (root);
-    const auto baseName = juce::File::createLegalFileName (rootName.isEmpty() ? zipFile.getFileNameWithoutExtension()
-                                                                              : rootName[rootName.size() - 1]);
+    const auto baseName = nameInFolder (rootName.isEmpty() ? zipFile.getFileNameWithoutExtension()
+                                                           : rootName[rootName.size() - 1],
+                                        "Voicebank");
 
     if (! parent.createDirectory())
         return { {}, Problem::cannotCreate, parent.getFullPathName() };
