@@ -61,27 +61,47 @@ Song Song::create (const juce::String& name)
     return song;
 }
 
-namespace
+bool Song::leavePatternMode()
 {
-    const juce::String patternModeName ("pattern"), songModeName ("song");
-}
+    const auto mode = state[ids::transportMode].toString();
 
-std::optional<bool> Song::getSavedPatternMode() const
-{
-    const auto value = state[ids::transportMode].toString();
+    // The name older versions know Song mode by, so they open it in that too.
+    state.setProperty (ids::transportMode, "song", nullptr);
 
-    if (value == patternModeName)
-        return true;
-
-    if (value == songModeName)
+    // One that never said was opened in Pattern mode when nothing at all was
+    // on the playlist.
+    if (mode == "pattern" ? ! getPlaylist().getClips().empty()
+                          : mode.isNotEmpty() || getLengthBeats() > 0.0)
         return false;
 
-    return std::nullopt;   // absent, or a name a later version wrote
+    std::vector<std::pair<Generator, Pattern>> playing;
+    double longest = 0.0;
+
+    for (const auto& generator : getGenerators())
+        if (generator.playsPatterns() && generator.getNumPatterns() > 0)
+            if (const auto pattern = generator.getPattern (0); pattern.getLengthBeats() > 0.0)
+            {
+                playing.emplace_back (generator, pattern);
+                longest = std::max (longest, pattern.getLengthBeats());
+            }
+
+    // A range over an empty playlist was heard in neither mode, and could go
+    // round silence past the patterns.
+    if (! playing.empty() && getLengthBeats() <= 0.0)
+        clearLoopRange (nullptr);
+
+    for (const auto& [generator, pattern] : playing)
+        getPlaylist().addClip (generator, pattern, 0.0, nullptr).setLength (longest, nullptr);
+
+    if (! playing.empty())
+        setLoopOn (true);
+
+    return ! playing.empty();
 }
 
-void Song::setSavedPatternMode (bool patternMode)
+void Song::setLoopOn (bool shouldLoop)
 {
-    state.setProperty (ids::transportMode, patternMode ? patternModeName : songModeName, nullptr);
+    state.setProperty (ids::loopOn, shouldLoop, nullptr);
 }
 
 void Song::setLoopRange (double startBeats, double endBeats, juce::UndoManager* um)
@@ -91,6 +111,10 @@ void Song::setLoopRange (double startBeats, double endBeats, juce::UndoManager* 
     // both sit before the song would leave the range inverted.
     const auto start = std::max (0.0, std::min (startBeats, endBeats));
     const auto end = std::max (0.0, std::max (startBeats, endBeats));
+
+    // A range where there was none is a loop asked for: see isLoopOn.
+    if (end > start && ! hasLoopRange() && ! isLoopOn())
+        state.removeProperty (ids::loopOn, um);
 
     state.setProperty (ids::loopStart, start, um);
     state.setProperty (ids::loopEnd, end, um);

@@ -233,34 +233,133 @@ TEST_CASE ("hasPatternNotes: patterns made but not placed are told apart from no
     um.beginNewTransaction();
     pattern.addNote (0.0, 1.0, 60, 100, &um);
     CHECK (song.hasPatternNotes());
-    CHECK (song.getLengthBeats() == 0.0);   // still nothing for Song mode to play
+    CHECK (song.getLengthBeats() == 0.0);   // still nothing to play
 
     um.undo();
     CHECK_FALSE (song.hasPatternNotes());
 }
 
-TEST_CASE ("A song keeps the play mode it was left in", "[model][playmode]")
+namespace
 {
-    auto song = Song::create ("Mode");
-    CHECK_FALSE (song.getSavedPatternMode().has_value());   // the app decides
+// Two generators whose patterns are nowhere on the playlist, as a song kept in
+// Pattern mode was: a bar of drums under four of chords.
+Song unplacedSong (const char* mode)
+{
+    auto song = Song::create ("Sketch");
+    auto drums = song.addGenerator ("Drums", Generator::synthType, nullptr);
+    drums.addPattern ("Beat", 4.0, nullptr).addNote (0.0, 1.0, 36, 100, nullptr);
+    drums.addPattern ("Fill", 4.0, nullptr);
+    song.addGenerator ("Chords", Generator::synthType, nullptr).addPattern ("Verse", 16.0, nullptr);
+    song.addGenerator ("Vocals", Generator::audioType, nullptr);
 
-    const auto before = song.state.createCopy();
+    if (mode != nullptr)
+        song.state.setProperty (ids::transportMode, mode, nullptr);
+
+    return song;
+}
+}
+
+TEST_CASE ("A song left in Pattern mode opens with what that played on the playlist", "[song][playlist][leave-pattern-mode]")
+{
+    // Never said: with nothing placed it opened in Pattern mode as well.
+    for (const char* mode : { "pattern", (const char*) nullptr })
+    {
+        auto song = unplacedSong (mode);
+        song.setLoopRange (0.0, 96.0, nullptr);
+        REQUIRE (song.leavePatternMode());
+        CHECK_FALSE (song.hasLoopRange());   // the whole song goes round, not silence past it
+
+        const auto clips = song.getPlaylist().getClips();
+        REQUIRE (clips.size() == 2);
+        CHECK (clips[0].getPatternId() == song.getGenerator (0).getPattern (0).getId());
+        CHECK (clips[1].getPatternId() == song.getGenerator (1).getPattern (0).getId());
+
+        // The short one goes on under the long one, as it did.
+        for (const auto& clip : clips)
+        {
+            CHECK (clip.getStart() == 0.0);
+            CHECK (clip.getLength (4.0) == 16.0);
+            CHECK (clip.getId().isNotEmpty());
+        }
+
+        CHECK (song.isLoopOn());
+        CHECK (song.getGenerator (0).getNumPatterns() == 2);   // the others are where they were
+
+        // Once: the clips deleted and the song saved, they stay deleted.
+        for (const auto& clip : clips)
+            song.getPlaylist().removeClip (clip, nullptr);
+
+        auto reloaded = Song::fromXml (song.toXmlString());
+        REQUIRE (reloaded.has_value());
+        CHECK_FALSE (reloaded->leavePatternMode());
+        CHECK (reloaded->getPlaylist().getClips().empty());
+    }
+}
+
+TEST_CASE ("A song that is arranged, or was left in Song mode, opens as it is", "[song][playlist][leave-pattern-mode]")
+{
+    // Silent there because its maker had it so.
+    auto silent = unplacedSong ("song");
+    CHECK_FALSE (silent.leavePatternMode());
+    CHECK (silent.getPlaylist().getClips().empty());
+    CHECK_FALSE (silent.isLoopOn());
+
+    for (const char* mode : { "pattern", "song", (const char*) nullptr })
+    {
+        auto song = unplacedSong (mode);
+        auto chords = song.getGenerator (1);
+        song.getPlaylist().addClip (chords, chords.getPattern (0), 8.0, nullptr);
+        CHECK_FALSE (song.leavePatternMode());
+        CHECK (song.getPlaylist().getClips().size() == 1);
+        CHECK_FALSE (song.isLoopOn());
+    }
+
+    // A recording alone is not an arrangement of the patterns: Pattern mode
+    // still played those, and Song mode the recording.
+    for (const char* mode : { "pattern", (const char*) nullptr })
+    {
+        auto song = unplacedSong (mode);
+        song.getPlaylist().addAudioClip (song.getGenerator (2), juce::File ("/take.wav"), 0.0, 4.0, nullptr);
+        CHECK (song.leavePatternMode() == (mode != nullptr));
+    }
+
+    CHECK_FALSE (Song::create ("Empty").leavePatternMode());
+}
+
+TEST_CASE ("LOOP follows the range until it is switched, and is saved with the song", "[song][loop-on]")
+{
+    auto song = Song::create ("Loop");
     juce::UndoManager um;
+    CHECK_FALSE (song.isLoopOn());
+
     um.beginNewTransaction();
-    song.setSavedPatternMode (false);
+    song.setLoopRange (4.0, 8.0, &um);
+    CHECK (song.isLoopOn());
+    um.undo();
+    CHECK_FALSE (song.isLoopOn());
 
-    // Saved, and so something to save, but nothing to undo.
-    CHECK_FALSE (isSameDocument (before, song.state));
+    // Switched, it stays so, with nothing to undo.
+    song.setLoopOn (true);
     CHECK_FALSE (um.canUndo());
+    song.setLoopRange (4.0, 8.0, nullptr);
+    song.clearLoopRange (nullptr);
+    CHECK (song.isLoopOn());
+    CHECK (Song::fromXml (song.toXmlString())->isLoopOn());
 
-    const auto reloaded = Song::fromXml (song.toXmlString());
-    REQUIRE (reloaded.has_value());
-    CHECK (reloaded->getSavedPatternMode() == std::optional<bool> (false));
+    // Off over a range plays through it, moved or not; a new one is a loop
+    // asked for, and undoing it is as it was.
+    song.setLoopRange (4.0, 8.0, nullptr);
+    song.setLoopOn (false);
+    song.setLoopRange (4.0, 12.0, nullptr);
+    CHECK_FALSE (song.isLoopOn());
+    CHECK_FALSE (Song::fromXml (song.toXmlString())->isLoopOn());
+    song.clearLoopRange (nullptr);
+    CHECK_FALSE (song.isLoopOn());
 
-    song.setSavedPatternMode (true);
-    CHECK (Song::fromXml (song.toXmlString())->getSavedPatternMode() == std::optional<bool> (true));
-
-    // A value this build does not know reads as never set.
-    song.state.setProperty (ids::transportMode, "arrangement", nullptr);
-    CHECK_FALSE (song.getSavedPatternMode().has_value());
+    um.beginNewTransaction();
+    song.setLoopRange (0.0, 4.0, &um);
+    CHECK (song.isLoopOn());
+    um.undo();
+    CHECK_FALSE (song.isLoopOn());
+    CHECK_FALSE (song.hasLoopRange());
 }

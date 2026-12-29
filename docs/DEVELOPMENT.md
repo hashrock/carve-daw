@@ -605,13 +605,6 @@ iPhone ではウィンドウを浮かせず、いつもタブに入れる。iPad
 - ウィンドウの側は `useSystemTitleBar` を呼ぶだけでよい。タブのときは、大きさを自分で変えてもタブの場所に戻される
 - 開いているウィンドウをもう一度前に出すときは `toFront` ではなく `bringForward` を使う (タブの裏に隠れていることがある)
 
-### Pattern / Song のスイッチの場所
-
-Mac ではトランスポートの左端。タッチの画面では Playlist のツールバーの左端
-(`PlaylistComponent::setToolbarLead`)。切り替わるのは Playlist の場所に出るもの (タイムラインとパターンラック) で、
-タッチの画面のトランスポートは、Playlist を隠すウィンドウや Piano Roll の間も出ているため。
-再生の範囲はアプリ全体の設定のままで、スイッチが隠れても変わらない。
-
 ### iPhone の画面 (`PhoneLayout`)
 
 iPhone 用の別のアプリやターゲットは作らず、メインウィンドウの並べ方だけを変える。
@@ -628,7 +621,6 @@ iPad と同じビルドなので、`isTouchUi` (コンパイル時) では区別
 - メニューは画面の下に全幅で出す (`menuOptions`)。新しく `showMenuAsync` を呼ぶときは
   `showMenuForThisPlatform` を使うか、オプションを `menuOptions` に通す
 - 詳細 (`DetailsPane`) は下から出るシートになる。再生の帯は隠さない
-- モードを保存したことのない曲は、いつも Song モードで開く (メインの画面が Playlist なので)。保存してある曲はそのモードで開く
 - `PianoRollContent::setCompact` で音素の帯、Sing バー、Quantise を隠す。Velocity のレーンはボタンで開く。
   ピッチの線を描くツールは歌う Generator ならいつも出す (UTAU から来る人に要る)
 - アプリは iPhone と iPad の両方に入る (`TARGETED_DEVICE_FAMILY "1,2"`)。`scripts/appstore-ios.sh` が、

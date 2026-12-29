@@ -180,7 +180,7 @@ int runVideoExportCheck (const juce::File& destination)
     auto overlays = portrait;
     overlays.paint = nullptr;
     overlays.endsWithLogo = true;
-    overlays.scene = visual::VisualScene::build (overlaySong(), nullptr);
+    overlays.scene = visual::VisualScene::build (overlaySong());
     overlays.destination = job.destination.getSiblingFile (job.destination.getFileNameWithoutExtension() + "-overlays"
                                                            + job.destination.getFileExtension());
     std::atomic<float> overlaysProgress { 0.0f };

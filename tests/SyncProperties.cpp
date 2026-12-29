@@ -428,7 +428,7 @@ juce::var coreSong (const Song& song, bool mastering)
 {
     sync::ModelInstances instances (song);
     juce::StringArray skipped;
-    return sync::coreSongJson (sync::coreSongOf (song, 48000.0, { std::nullopt, mastering, false }, instances, skipped));
+    return sync::coreSongJson (sync::coreSongOf (song, 48000.0, { mastering, false }, instances, skipped));
 }
 
 // Where the song carve-core would play disagrees with the model: a sounding
@@ -665,7 +665,7 @@ std::vector<std::tuple<double, int, int>> controllersOf (const Song& song, const
     std::vector<std::tuple<double, int, int>> events;
     const auto tempo = sync::tempoSequenceOf (song);
 
-    for (const auto& clip : sync::detail::compileClips (song, generator, tempo, nullptr, nullptr, nullptr, 0.0))
+    for (const auto& clip : sync::detail::compileClips (song, generator, tempo, nullptr, nullptr))
         for (const auto& c : clip.controllers)
             events.emplace_back (clip.startBeat + c.beat, c.type, c.value);
 
@@ -693,7 +693,7 @@ TEST_CASE ("A clip that leaves its pattern's head out plays the rest", "[sync]")
     {
         std::vector<std::pair<double, int>> notes;
 
-        for (const auto& compiled : sync::detail::compileClips (song, synth, sync::tempoSequenceOf (song), nullptr, nullptr, nullptr, 0.0))
+        for (const auto& compiled : sync::detail::compileClips (song, synth, sync::tempoSequenceOf (song), nullptr, nullptr))
             for (const auto& note : compiled.notes)
                 notes.emplace_back (compiled.startBeat + note.startBeats, note.pitch);
 
@@ -1383,7 +1383,7 @@ TEST_CASE ("A number handed over as a double is the one JSON gave carve-core", "
 
 TEST_CASE ("The song handed over as structs is the one JSON handed over", "[sync][handoff]")
 {
-    for (const auto& listening : { sync::Listening {}, sync::Listening { std::nullopt, false, true } })
+    for (const auto& listening : { sync::Listening {}, sync::Listening { false, true } })
     {
         auto demo = buildDemoSong();
         sync::storeMadeUpPluginStates (demo);
@@ -1408,7 +1408,7 @@ TEST_CASE ("The song handed over as structs is the one JSON handed over", "[sync
         {
             apply (song, um, mastering, step);
             sync::storeMadeUpPluginStates (song);
-            const auto mismatch = handOffMismatch (song, { std::nullopt, mastering, false });
+            const auto mismatch = handOffMismatch (song, { mastering, false });
             if (mismatch.isNotEmpty())
                 RC_LOG() << mismatch.toStdString();
             RC_ASSERT (mismatch.isEmpty());

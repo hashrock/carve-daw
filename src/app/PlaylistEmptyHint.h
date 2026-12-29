@@ -23,9 +23,9 @@ namespace carve::app
 //                  one apart than start from nothing, and the website's
 //                  Quick Start for the longer walk through. Over those, the
 //                  other way a song begins: from a UST and its backing
-//   noClips        Song mode with generators but nothing placed: one faint
+//   noClips        generators but nothing placed: one faint
 //                  line saying how a pattern gets onto the playlist, since
-//                  Song mode plays nothing until one does
+//                  nothing plays until one does
 //
 // Quiet on purpose: dim text, no box, one button that stands out. It is in
 // the way of nothing, takes no clicks but the buttons', and goes as soon as
@@ -249,8 +249,7 @@ private:
     bool hasRoomForTitle()  { return titleHeight + titleGap + heightOfButtons() <= getHeight() - 16; }
     bool hasRoomForSteps()  { return titleHeight + titleGap + linesHeight + heightOfButtons() <= getHeight() - 16; }
 
-    // What follows the button. Its pattern is at bar 1 in Song mode and by
-    // itself in the row in Pattern mode: placed, in either.
+    // What follows the button. Its pattern is placed at bar 1.
     static std::vector<juce::String> getSteps()
     {
         return {

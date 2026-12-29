@@ -37,7 +37,7 @@ namespace carve::sync
 //
 // So anything not known to leave the clips alone throws them away. A cached
 // entry also keeps the generator's tree node and what the song was listened
-// to as (sample rate, the auditioned pattern and loop), compared on each use.
+// at (sample rate), compared on each use.
 // The singers' clips are not kept here (their instance decides what they
 // hold, compileClipsPreparing keeps those), but the same versions tell
 // compileClipsPreparing whether a singer's pass reads what it read last
@@ -55,17 +55,9 @@ public:
     struct Listening
     {
         double sampleRate = 0.0;
-        bool audition = false;
-        juce::String auditionedPattern;   // the generator's entry, or empty
-        double auditionLoopBeats = 0.0;
 
-        bool operator== (const Listening& other) const
-        {
-            // Exactly: any other rate or loop compiles other clips.
-            return juce::exactlyEqual (sampleRate, other.sampleRate) && audition == other.audition
-                   && auditionedPattern == other.auditionedPattern
-                   && juce::exactlyEqual (auditionLoopBeats, other.auditionLoopBeats);
-        }
+        // Exactly: any other rate compiles other clips.
+        bool operator== (const Listening& other) const  { return juce::exactlyEqual (sampleRate, other.sampleRate); }
     };
 
     // Watches `song`'s tree from now on, forgetting every other song's clips

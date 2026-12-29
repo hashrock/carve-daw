@@ -28,8 +28,7 @@ bool PlaylistComponent::isGeneratorExpanded (const juce::String& generatorId) co
 
 bool PlaylistComponent::isRowExpanded (int row) const
 {
-    // Automation is the song's; the rack has no timeline to draw it against.
-    return ! rackMode && ! compact && row >= 0 && row < song.getNumGenerators()
+    return ! compact && row >= 0 && row < song.getNumGenerators()
                && isGeneratorExpanded (song.getGenerator (row).getId());
 }
 
@@ -270,8 +269,7 @@ void PlaylistComponent::endVolumeDrag (const juce::MouseEvent& e)
     // A tap that took hold of the knob from beside it was aimed at the row.
     if (! usesVolumePopup && ! held.moved && ! volumeKnobBounds (clipRowAt (e.position.y)).contains (e.position))
     {
-        if (! rackMode)
-            clearSelection();
+        clearSelection();
 
         if (onSelectGenerator)
             onSelectGenerator (held.generatorId);

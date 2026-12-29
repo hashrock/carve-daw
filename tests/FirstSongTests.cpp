@@ -41,12 +41,9 @@ struct Setup
 };
 }
 
-TEST_CASE ("A new instrument's empty pattern is at bar 1 while the playlist is on show", "[first-song]")
+TEST_CASE ("A new instrument's empty pattern is at bar 1", "[first-song]")
 {
     Setup s;
-    bool playlistShown = true;
-    s.controller.placesFirstPattern = [&playlistShown] { return playlistShown; };
-
     s.addInstrument();
     REQUIRE (s.song.getNumGenerators() == 1);
 
@@ -59,12 +56,6 @@ TEST_CASE ("A new instrument's empty pattern is at bar 1 while the playlist is o
     // One step with the instrument itself.
     s.undo.undo();
     CHECK (s.song.getNumGenerators() == 0);
-    CHECK (s.song.getPlaylist().getClips().empty());
-
-    // In Pattern mode it would be a clip nobody saw being put there.
-    playlistShown = false;
-    s.addInstrument();
-    CHECK (s.song.getNumGenerators() == 1);
     CHECK (s.song.getPlaylist().getClips().empty());
 }
 

@@ -33,38 +33,6 @@ std::optional<MainComponent::BounceRange> MainComponent::bounceRangeFor (const j
 
     BounceRange range;
 
-    if (patternMode)
-    {
-        // Each auditioned pattern starts at beat zero, so its one time round
-        // is what Pattern mode plays for it.
-        if (const auto& audition = liveSync->getAudition())
-            if (const auto* entry = audition->findEntry (generatorId))
-                if (const auto pattern = generator->findPattern (entry->patternId))
-                {
-                    range.endBeat = pattern->getLengthBeats();
-
-                    const auto beatsPerBar = song.getTimeSigAt (0.0).getBeatsPerBar();
-                    const auto bars = range.endBeat / beatsPerBar;
-                    const auto length = std::abs (bars - std::round (bars)) < 1.0e-6
-                                            ? (std::round (bars) == 1.0 ? TRANS ("<n> bar") : TRANS ("<n> bars"))
-                                                  .replace ("<n>", juce::String ((int) std::round (bars)))
-                                            : TRANS ("<n> beats").replace ("<n>", juce::String (range.endBeat, 2));
-
-                    range.description = TRANS ("Pattern \"<name>\" (<length>)").replace ("<name>", pattern->getName())
-                                                                                .replace ("<length>", length);
-                }
-
-        if (range.endBeat <= 0.0)
-        {
-            whyNot = TRANS ("No pattern to bounce");
-            return std::nullopt;
-        }
-
-        return range;
-    }
-
-    range.fromSong = true;
-
     if (song.hasLoopRange())
     {
         range.startBeat = song.getLoopStart();
@@ -105,11 +73,10 @@ void MainComponent::bounceClip (const model::PlaylistClip& clip, bool toSlicer)
     if (! pattern)
         return;
 
-    // The clip where it sits in the song, whatever mode the transport is in.
+    // The clip where it sits in the song.
     BounceRange range;
     range.startBeat = clip.getStart();
     range.endBeat = range.startBeat + clip.getLength (pattern->getLengthBeats());
-    range.fromSong = true;
     range.description = describeBars (song, range.startBeat, range.endBeat);
 
     startBounce (generator->getId(), range, toSlicer);
@@ -141,10 +108,6 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     const sync::TempoMap tempo (song);
     const juce::Range<double> range { tempo.secondsAt (startBeat), tempo.secondsAt (endBeat) };
 
-    // Rendered from the song: in Pattern mode the audition is the
-    // patterns instead, so it is switched over for the render's length.
-    bounceFromSong = bounceRange.fromSong;
-
     auto folder = appfiles::exports().getChildFile ("Bounces");
     const auto name = generator->getName() + " Bounce";
     const auto file = appfiles::freshChild (folder, name, ".wav");
@@ -160,23 +123,15 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
             safe->bouncing = rendering;
             safe->updateCoreSuspension();
 
-            if (rendering && safe->bounceFromSong && safe->liveSync != nullptr)
-                safe->liveSync->setAudition (std::nullopt);   // synchronous: the render sees the song
-
             // What the render reads beside the song, caught up with it (as
             // an export's start does).
             if (rendering && safe->liveSync != nullptr)
                 safe->liveSync->flush();
-
-            if (! rendering)
-                safe->updateAudition();
         };
     }
 
     const auto lengthBeats = endBeat - startBeat;
 
-    // A pattern in Pattern mode, as it is auditioned; the song otherwise.
-    bouncer->audition = bounceFromSong ? std::nullopt : liveSync->getAudition();
     bouncer->mastering = masteringMode;
 
     // The song now, not when the bouncer was made: the bouncer outlives it.

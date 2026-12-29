@@ -10,19 +10,16 @@
 
 #include "carve_song.h"
 
-#include "Audition.h"
 #include "ModelInstances.h"
 #include "model/SongModel.h"
 
 namespace carve::sync
 {
 
-// How the song is listened to, which the song does not say either: Pattern
-// mode's auditioned patterns in place of the playlist, and whether the
-// mastering chain is heard.
+// How the song is listened to, which the song does not say either: whether
+// the mastering chain is heard.
 struct Listening
 {
-    std::optional<Audition> audition;
     bool mastering = true;
     // The app's own two at the master's end, after everything a file gets:
     // the reference player (A/B) and the analyzer. Only as it plays.

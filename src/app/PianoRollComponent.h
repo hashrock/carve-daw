@@ -453,7 +453,7 @@ public:
     // block's start on the playhead -- on the grid line at or before it --
     // at the pitches they were copied at. The playhead is put where the
     // paste should go by a tap on the ruler. Where it is not in this pattern
-    // (Song mode, playing elsewhere), the notes go back where they were
+    // (playing elsewhere), the notes go back where they were
     // copied from. False when the clipboard held no notes.
     //
     // On iOS the clipboard is the app's own (see AppClipboard.h), so this

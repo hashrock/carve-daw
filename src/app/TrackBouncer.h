@@ -3,7 +3,6 @@
 #include <atomic>
 #include <functional>
 #include <memory>
-#include <optional>
 
 #include "RenderJob.h"
 #include "model/AudioFormats.h"
@@ -20,8 +19,7 @@ namespace carve::app
 // with the return busses so its sends come back with it, and none of the
 // master's plugins -- run the same way (see ExportComponent for why it is a
 // thread of its own, and RenderFile.h for its temporary file). It renders
-// the song it is handed, or `audition` in its place; onRenderingChanged
-// brackets the render, for the owner to hold playback off meanwhile.
+// the song it is handed; onRenderingChanged brackets the render, for the owner to hold playback off meanwhile.
 //
 // A track inside a group cannot be rendered alone: its audio leaves through
 // the bus, and a bus pulls in everything that feeds it. start() refuses one.
@@ -50,8 +48,6 @@ public:
     // 0..1 through the render, for whatever shows it.
     float getProgress() const  { return renderJob != nullptr ? renderJob->getProgress() : 0.0f; }
 
-    // The pattern the next bounce plays in Pattern mode; none: the song.
-    std::optional<sync::Audition> audition;
     // Whether the next bounce hears the mastering chain (as playback does).
     bool mastering = true;
 

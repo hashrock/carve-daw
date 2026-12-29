@@ -24,17 +24,10 @@ namespace carve::app
 // there. Overdub, not replace -- what is already in the pattern stays, which
 // is what makes recording over a loop work the way everybody expects.
 //
-// Where a note goes depends on the mode the app is in, and in both cases it
-// is "wherever it was heard":
-//
-//  - Pattern mode auditions one pattern per generator from beat zero, so a
-//    note recorded at transport beat B belongs at B modulo that pattern's
-//    length;
-//  - Song mode plays the playlist, so the note belongs in the pattern of the
-//    clip under the playhead, at its offset into that clip -- with the clip's
-//    transpose taken back off, so what is written down plays back as what was
-//    played. A note over a gap in that generator's row has nowhere to go and
-//    is dropped.
+// A note goes "wherever it was heard": into the pattern of the clip under the
+// playhead, at its offset into that clip -- with the clip's transpose taken
+// back off, so what is written down plays back as what was played. A note over
+// a gap in that generator's row has nowhere to go and is dropped.
 //
 // Timing. The device callbacks arrive on the MIDI thread and everything they
 // touch -- the model, the Edit, the live MIDI injection -- is message thread
@@ -61,18 +54,16 @@ public:
 
     void setSong (model::Song);
 
-    // The generator that sounds what comes in, and the pattern a recording
-    // lands in while the app is in pattern mode. Both come from the app's one
-    // selection, so this is called wherever that moves.
-    void setTarget (const juce::String& generatorId, const juce::String& patternId);
+    // The generator that sounds what comes in, and that a recording is
+    // written to. It comes from the app's one selection, so this is called
+    // wherever that moves.
+    void setTarget (const juce::String& generatorId);
 
     // Handles every key already queued, now rather than at the message
     // thread's next turn. setTarget and setSong do this first: a key that
     // went down before the selection moved sounds, and ends, where it was
     // played. Tests use it so as not to depend on how long a pump takes.
     void handlePendingEvents()  { handleUpdateNowIfNeeded(); }
-
-    void setPatternMode (bool);
 
     // Every key on every keyboard let go, whether or not its release ever
     // comes: a note being recorded ends here. Keys struck after play as ever.
@@ -147,8 +138,7 @@ private:
     // the note-off, or the recorded note -- somewhere else.
     struct Target
     {
-        juce::String generatorId, patternId;
-        bool patternMode = true;
+        juce::String generatorId;
     };
 
     // A key that is down: where it started, so the release can write the note.
@@ -193,7 +183,7 @@ private:
     void release (std::vector<Held>::iterator, double endBeat, double captureEndBeat);
     void releaseHeldFrom (const std::vector<const juce::MidiKeyboardState*>&);
 
-    Target currentTarget() const  { return { targetGeneratorId, targetPatternId, patternMode }; }
+    Target currentTarget() const  { return { targetGeneratorId }; }
     void sound (const Target&, int pitch, int velocity, bool noteOn);
 
     std::optional<Destination> destinationFor (const Target&, double editBeat) const;
@@ -209,8 +199,7 @@ private:
     model::Song song;
     juce::UndoManager& undoManager;
 
-    juce::String targetGeneratorId, targetPatternId;
-    bool patternMode = true;
+    juce::String targetGeneratorId;
     bool recording = false;
 
     // The inputs being listened to, held so they outlive the listener

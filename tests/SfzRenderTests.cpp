@@ -126,7 +126,7 @@ TEST_CASE ("An SFZ generator plays its samples at the note's pitch, and its keys
 
     // What playback and the editor read: the Shared the sync keeps for the
     // generator, with the instrument's articulations and nothing to report.
-    sync::fillLiveShared (song, nullptr, sampleRate);
+    sync::fillLiveShared (song, sampleRate);
     const auto key = plugins::LiveShared::instrumentKey (generator.getId());
     const auto shared = plugins::LiveShared::find<kernels::sfz::SfzKernel> (key);
     REQUIRE (shared != nullptr);
@@ -154,7 +154,7 @@ TEST_CASE ("An SFZ generator whose file is missing plays silence and says why", 
     REQUIRE (rendered.has_value());
     CHECK (rendered->audio.getMagnitude (0, rendered->audio.getNumSamples()) < 1.0e-6f);
 
-    sync::fillLiveShared (song, nullptr, sampleRate);
+    sync::fillLiveShared (song, sampleRate);
     const auto report = plugins::LoadReport::obtain (plugins::LiveShared::instrumentKey (generator.getId()))->error;
     INFO (report.toStdString());
     CHECK (report.startsWith ("File not found"));
@@ -208,7 +208,7 @@ TEST_CASE ("An SFZ instrument's own controls are set, automated and offered by n
     CHECK (std::abs (peakOver (moved, 1.1, 1.4) - full * 0.1f) < 0.01f);
 
     // The automation menu: the instrument's names, and no other controller.
-    sync::fillLiveShared (song, nullptr, sampleRate);
+    sync::fillLiveShared (song, sampleRate);
     juce::StringArray names;
     for (const auto& p : sync::automatableParametersOf (song, generator, {}))
         names.add (p.name);
@@ -225,7 +225,7 @@ TEST_CASE ("An SFZ instrument's own controls are set, automated and offered by n
     generator.setSfzFile (instrument.sfz.getSiblingFile ("Other.sfz"), &um);
     CHECK_FALSE (knobs.hasProperty ("cc72"));
     CHECK (knobs.hasProperty ("release"));
-    sync::fillLiveShared (song, nullptr, sampleRate);
+    sync::fillLiveShared (song, sampleRate);
     names.clear();
     for (const auto& p : sync::automatableParametersOf (song, generator, {}))
         names.add (p.name);

@@ -4,7 +4,7 @@
 
 // ValueTree schema:
 //
-// SONG {name, tempo, loopStart, loopEnd, panLaw, videoShape,
+// SONG {name, tempo, loopStart, loopEnd, loopOn, panLaw, videoShape,
 //       transportMode}
 // ├─ RETURNS                                shared effect busses. A generator
 // │  └─ RETURN {id, name, busNumber,        sends into a bus by number; the
@@ -292,6 +292,7 @@ CARVE_DECLARE_ID (busNumber)
 CARVE_DECLARE_ID (gainDb)
 CARVE_DECLARE_ID (loopStart)
 CARVE_DECLARE_ID (loopEnd)
+CARVE_DECLARE_ID (loopOn)
 CARVE_DECLARE_ID (transportMode)
 CARVE_DECLARE_ID (volumeDb)
 CARVE_DECLARE_ID (pan)

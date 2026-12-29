@@ -2,7 +2,6 @@
 
 #include <vector>
 
-#include "Audition.h"
 #include "InstrumentTypes.h"
 #include "TempoSequence.h"
 #include "model/SongModel.h"
@@ -85,9 +84,8 @@ void wantedBassContentFor (const model::Pattern&, double patternLength, double c
                            int transpose, double clipStartBeat, const TempoSequence& tempo,
                            std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers);
 
-// One MIDI clip a generator plays: a placement on the playlist, or in
-// Pattern mode the auditioned pattern from beat zero; where it sits, in
-// beats, and what it holds.
+// One MIDI clip a generator plays, a placement on the playlist: where it
+// sits, in beats, and what it holds.
 struct CompiledClip
 {
     juce::String id, name;   // the placement's id, the pattern's name
@@ -100,19 +98,16 @@ struct CompiledClip
 // Every clip of `generator`, in playlist order. A singer's triggers name
 // notes its instance prepares as they are compiled: the caller brackets
 // this with its beginPreparing and endPreparing, and passes the singer its
-// type plays (null for the others). `audition` (with the loop it repeats
-// to fill, auditionLengthBeats) in place of the playlist: Pattern mode.
+// type plays (null for the others).
 std::vector<CompiledClip> compileClips (const model::Song&, const model::Generator&,
                                         const TempoSequence& tempo,
-                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
-                                        const Audition* audition, double auditionLoopBeats);
+                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel);
 
 // compileClips for a generator whose instrument prepares its notes (a
 // singer: `singer` or `vocalModel`), bracketed by the singer's
 // beginPreparing and endPreparing -- unless nothing the pass reads has
 // changed since that singer's last one here (the generator's notes and
-// settings but not its mixer, its placements, the tempo, the audition, the
-// singer's own knobs and bank). Then it hands back what that pass made
+// settings but not its mixer, its placements, the tempo, the singer's own knobs and bank). Then it hands back what that pass made
 // without asking the singer again: the same pass finds every note prepared
 // and gives the same, but a Modelled Voice plans each note again on the
 // way. So a song built again after a fader move re-plans nothing. Plain compileClips for the
@@ -123,7 +118,6 @@ std::vector<CompiledClip> compileClips (const model::Song&, const model::Generat
 std::vector<CompiledClip> compileClipsPreparing (const model::Song&, const model::Generator&,
                                                  const TempoSequence& tempo,
                                                  plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
-                                                 const Audition* audition, double auditionLoopBeats,
                                                  const juce::String* treeKey = nullptr);
 
 } // namespace carve::sync::detail

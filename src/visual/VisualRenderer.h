@@ -16,13 +16,6 @@
 #include "Portrait.h"
 #include "Spectrum.h"
 
-namespace carve::sync
-{
-// Only the name, for a pointer: sync/ is a layer above, and what is here is drawn without the engine -- in the tests, the playground
-// and an export's own thread.
-struct Audition;
-}
-
 namespace carve::visual
 {
 
@@ -102,10 +95,10 @@ struct VisualScene
     // Nothing to draw.
     bool isEmpty() const;
 
-    // A null audition is Song mode. Every visual row is a layer, in the
+    // Every visual row is a layer, in the
     // order above; the muted ones, and every one but the soloed ones when any
     // is soloed, are not drawn.
-    static VisualScene build (const model::Song&, const sync::Audition*);
+    static VisualScene build (const model::Song&);
 };
 
 // Where a character stands: on the bottom of the frame, until it is so tall

@@ -648,7 +648,7 @@ void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
 // empty ground, or a point in an automation lane.
 bool PlaylistComponent::startsDrawing (const juce::MouseEvent& e) const
 {
-    if (rackMode || selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
+    if (selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
         || inLabelBand (e.position) || rowButtonAt (e.position) >= 0)
         return false;
 
@@ -664,7 +664,7 @@ bool PlaylistComponent::startsDrawing (const juce::MouseEvent& e) const
 
 std::optional<FingerEditor::Place> PlaylistComponent::fingerIsOn (const juce::MouseEvent& e) const
 {
-    if (rackMode || selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
+    if (selection::isEraseGesture (e.mods) || headerBounds().contains (e.position)
         || inLabelBand (e.position) || rowButtonAt (e.position) >= 0 || laneRowAt (e.position.y) >= 0)
         return std::nullopt;
 
@@ -943,12 +943,6 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
             onSelectGenerator (song.getGenerator (pressedButtonRow).getId());
 
         repaint();
-        return;
-    }
-
-    if (rackMode)
-    {
-        rackMouseDown (e);
         return;
     }
 
@@ -1356,7 +1350,6 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
     if (pressedButtonRow >= 0)
         return;
 
-    // Before the rack's early return: its rows are dragged the same way.
     if (auto* row = dragAs<RowDrag>())
     {
         dragRowTo (*row, e);
@@ -1368,9 +1361,6 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
         dragVolumeTo (*volume, e);
         return;
     }
-
-    if (rackMode)
-        return;
 
     std::visit ([this, &e] (auto& state) { continueDrag (state, e); }, drag);
 }
@@ -1551,9 +1541,6 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
         endVolumeDrag (e);
         return;
     }
-
-    if (rackMode)
-        return;
 
     // A ruler click that never grew into a drag moves the transport to the bar
     // it landed on. Clearing the loop moved to the ruler's right click.

@@ -71,13 +71,6 @@ namespace carve::app
 //
 // Selection is pure UI state: it lives here and never reaches the model, so
 // selecting never dirties the document or triggers a resync.
-//
-// In Pattern mode the timeline is not what plays, so it is not what is shown:
-// the same rows become a rack (see setRack). Each row's band holds the
-// pattern that generator is playing, repeated across the loop the mode plays,
-// with the playhead going round it. The row labels, the add button and the
-// zoom stay exactly where they were, so switching modes swaps what is to the
-// right of the labels and nothing else.
 class PlaylistComponent : public juce::Component,
                           public juce::FileDragAndDropTarget,
                           public KeepsPressesBack,
@@ -276,14 +269,6 @@ public:
     // screen while `active` (playing, with following on).
     void followPlayhead (bool active);
 
-    // Pattern mode's view: each generator's current pattern (by generator
-    // id; a generator with none is absent), looping over loopBeats -- the
-    // longest of them, which is how long the mode's loop is. Off, the
-    // timeline comes back. The playhead is then a beat into the loop, which
-    // is what the transport reports in Pattern mode anyway.
-    void setRack (bool shouldShowRack, std::map<juce::String, juce::String> currentPatterns, double loopBeats);
-    bool isShowingRack() const  { return rackMode; }
-
     // Room left at the toolbar's start for what the host lays over it (the
     // transport strip): the toolbar's own buttons begin after it.
     void setToolbarInset (int inset)
@@ -296,23 +281,14 @@ public:
         }
     }
 
-    // A control of the host's at the head of the toolbar, before the tools, at
-    // the size it has: Pattern / Song, on a touch screen. Not owned.
-    void setToolbarLead (juce::Component& lead)
-    {
-        toolbarLead = &lead;
-        addAndMakeVisible (lead);
-        layOutToolStrip();
-    }
-
     // The ruler, tall enough to press for a seek: a finger's height on a
     // touch screen.
     static constexpr int tallRulerHeight = forTouch (26, touchTarget::minimum);
 
     // The band over the rows: the tools, the tempo lane, the ruler. The rows
-    // start under it, in Song mode where the window is not short this far down.
+    // start under it, where the window is not short this far down.
     static constexpr int fullHeaderHeight = toolStrip::height + 20 + tallRulerHeight;
-    int headerHeight() const  { return toolbarHeight + laneHeight() + rulerHeight(); }
+    int headerHeight() const  { return toolbarHeight + markerLaneHeight + rulerHeight(); }
 
     // Called by the host when the viewport we sit in changes size. Our width
     // is clamped to at least the viewport's, so the header band spans the
@@ -326,9 +302,6 @@ public:
                 shortRuler = isShort;
                 repaint();
             }
-
-        if (rackMode)
-            fitRackToView();
 
         updateSize();
     }
@@ -407,8 +380,6 @@ private:
     // would mean every ruler press had to decide which of the two it meant.
     static constexpr int toolbarHeight = toolStrip::height;
     static constexpr int markerLaneHeight = 20;
-    // Pattern mode has no markers to show, so no lane for them.
-    int laneHeight() const    { return rackMode ? 0 : markerLaneHeight; }
 
     // Where the window leaves the rows less than three of them -- the iPad's
     // on-screen keyboard up, a small window -- they get the ruler's extra back.
@@ -612,11 +583,11 @@ private:
     void continueDrag (TrimDrag&, const juce::MouseEvent&);
     void continueDrag (PatternLengthDrag&, const juce::MouseEvent&);
     void continueDrag (LoopDrag&, const juce::MouseEvent&);
-    void continueDrag (VolumeDrag&, const juce::MouseEvent&)  {}   // both modes: see dragVolumeTo
+    void continueDrag (VolumeDrag&, const juce::MouseEvent&)  {}   // see dragVolumeTo
     void continueDrag (MarkerDrag&, const juce::MouseEvent&);
     void continueDrag (AutoPointDrag&, const juce::MouseEvent&);
     void continueDrag (RubberBandDrag&, const juce::MouseEvent&);
-    void continueDrag (RowDrag&, const juce::MouseEvent&)  {}   // before the rack's early return; see mouseDrag
+    void continueDrag (RowDrag&, const juce::MouseEvent&)  {}   // see mouseDrag
 
     // The row under a paint or erase drag, or -1 when the pointer is off the
     // grid: over the labels, the header, or no row.
@@ -664,7 +635,7 @@ private:
 
     // The pinned label column's ground, and a row's cell on it: painted there
     // and by the meters over it.
-    juce::Colour labelGroundColour() const  { return juce::Colour (rackMode ? 0xff1f1f23 : 0xff232327); }
+    juce::Colour labelGroundColour() const  { return juce::Colour (0xff232327); }
     juce::Colour labelCellColour (const model::Generator& generator) const
     {
         return juce::Colour (generator.getId() == selectedGeneratorId ? 0xff35353d : 0xff2b2b30);
@@ -792,13 +763,6 @@ private:
     // what its buttons do. Null on the desktop.
     std::unique_ptr<ClipActionBar> clipBar;
 
-    // And in Pattern mode, the bar under the row last tapped (rackBarGeneratorId,
-    // empty while it is put away), that opens the pattern the row plays.
-    std::unique_ptr<PatternActionBar> rackBar;
-    juce::String rackBarGeneratorId;
-    void updateRackBar();
-    void openRackBarPattern();
-
     // Puts a touch bar under `target`, or over it when there is no room
     // below, inside what is on screen below the header.
     void placeActionBar (juce::Component& bar, juce::Rectangle<float> target, int width, int height);
@@ -860,13 +824,13 @@ private:
     // corner, which nothing scrolls under and no gesture of theirs reaches.
     juce::Rectangle<float> markerLaneBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) toolbarHeight).withHeight ((float) laneHeight())
+        return headerBounds().withTrimmedTop ((float) toolbarHeight).withHeight ((float) markerLaneHeight)
                              .withLeft (labelBandRight());
     }
 
     juce::Rectangle<float> rulerBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) (toolbarHeight + laneHeight())).withLeft (labelBandRight());
+        return headerBounds().withTrimmedTop ((float) (toolbarHeight + markerLaneHeight)).withLeft (labelBandRight());
     }
 
     juce::Rectangle<float> headerCornerBounds() const
@@ -1116,18 +1080,13 @@ private:
 
     void paintMarkerLane (juce::Graphics&);
 
-    // The rack (see setRack): its paint, its press, and the pill at the head
-    // of a row's band that names its pattern and picks another.
-    void paintRack (juce::Graphics&);
-    void rackMouseDown (const juce::MouseEvent&);
-    std::optional<model::Pattern> rackPatternFor (const model::Generator&) const;
     // What a row lacks to be heard, which its button gets: a backing's file, a
     // singer's voicebank.
     enum class RowNeed { nothing, backing, voice };
     RowNeed rowNeed (const model::Generator&) const;
     static juce::String rowButtonText (RowNeed);
 
-    // That button's place on a row, in Song mode and in the rack; empty for a
+    // That button's place on a row, empty for a
     // row that has none. Beside the pinned labels, so it stays in sight
     // however far the song is scrolled.
     juce::Rectangle<float> rowButtonBounds (int row) const;
@@ -1135,21 +1094,8 @@ private:
     void paintRowButton (juce::Graphics&, int row);
     int pressedButtonRow = -1;
 
-    juce::Rectangle<float> rackBandBounds (int row) const;
-    juce::Rectangle<float> rackPillBounds (int row, const juce::String& patternName) const;
-    void showRackPatternMenu (const model::Generator&, juce::Rectangle<float> pill);
-
-    bool rackMode = false;
     int toolbarInset = 0;
-    juce::Component::SafePointer<juce::Component> toolbarLead;
-    std::map<juce::String, juce::String> rackPatterns;
-    double rackLoopBeats = 4.0;
 
-    // The rack opens fitted to the view -- a two-bar loop drawn at the song's
-    // zoom is a postage stamp -- and the song's own zoom is kept to go back to.
-    double songPixelsPerBeat = defaultPixelsPerBeat;
-    static constexpr double maxRackPixelsPerBeat = 256.0;
-    void fitRackToView();
     void paintRuler (juce::Graphics&);
     void paintHeaderCorner (juce::Graphics&);
     void paintRowLabels (juce::Graphics&);
@@ -1157,7 +1103,7 @@ private:
     // A row's label dragged up or down moves its generator, one undo step on
     // release (Song::moveGenerator). The order is the mixer's and the
     // engine's too, and for video tracks it is how they stack: the top row
-    // is drawn in front. Both modes: the rack's rows are the same rows.
+    // is drawn in front.
     //
     // The gap the pointer is nearest, 0 (above the first row) to numRows
     // (below the last), and the index that gap is for the row being moved.

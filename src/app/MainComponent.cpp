@@ -177,13 +177,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         // Its Use button names the singers still there to be given a voice.
         if (soundLibraryWindow != nullptr)
             soundLibraryWindow->refreshUse();
-
-        // Pattern mode plays a pattern of every generator, not only the
-        // selected one, so a pattern deleted or restored on another generator
-        // changes what it should play without moving the selection. Cheap
-        // when nothing did: setAudition compares by value.
-        if (patternMode)
-            updateAudition();
     };
 
     transportBar->onOpenMixer = [this] { openMixer(); };
@@ -200,19 +193,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onBack = [this] { setPhoneView (PhoneView::playlist); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
-    transportBar->onPlayModeChanged = [this] (bool on)
-    {
-        // Kept in the song, so it opens this way again -- unless this is
-        // loadSong putting back what the song already says, or choosing for
-        // one that says nothing, which is no reason to write to it.
-        if (! restoringPlayMode)
-            song.setSavedPatternMode (on);
-
-        patternMode = on;
-        midiInput->setPatternMode (on);
-        updateAudition();
-    };
-    transportBar->getAuditionLengthBeats = [this] { return auditionLengthBeats(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
     transportBar->onToggleProperties = [this] { toggleProperties(); };
     transportBar->onToggleKeyboard = [this]
@@ -266,7 +246,6 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         generatorController->showAddGeneratorMenu (screenArea);
     };
 
-    generatorController->placesFirstPattern = [this] { return ! patternMode; };
     generatorController->getPlayheadBeat = [this] { return transportBar->getTransport().getPositionBeat(); };
 
     playlist.onGeneratorMenu = [this] (const juce::String& generatorId, juce::Rectangle<int> screenArea)
@@ -389,17 +368,8 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         generatorController->loadSampleIntoSelected (file);
     };
 
-    generatorController->onPicturePlaced = [this]
-    {
-        if (patternMode)
-            transportBar->setPatternMode (false);
-    };
-
     addAndMakeVisible (playlistViewport);
     addAndMakeVisible (transportBar->getTransportStrip());
-
-    if (isTouchUi)
-        playlist.setToolbarLead (transportBar->getPlayModeSwitch());
 
     addChildComponent (detailsPane);
     detailsPane.onPutAway = [this] { setPropertiesShown (false); };
@@ -458,7 +428,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
 
     // An empty song, not the demo: the app opens on the user's next piece,
     // and the demo is a menu item away for anyone who wants to see one.
-    loadSong (model::Song::create ("Untitled"));
+    loadSong (makeEmptySong());
 
     setWantsKeyboardFocus (true);
     startTimerHz (30);
@@ -537,6 +507,9 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     song.state.removeListener (this);
     song = std::move (newSong);
 
+    // Before anything listens to it: not an edit, and not unsaved.
+    song.leavePatternMode();
+
     // With the history empty, the one moment instrument states left over from
     // a replace-and-undo can be dropped (see Generator::getInternalState).
     sync::dropStaleInstrumentStates (song);
@@ -579,15 +552,6 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
             coreSongChanged();
     };
 
-    // The switch's callback re-runs the audition, so the call below only
-    // matters when the mode was already right.
-    if (const auto wanted = opensInPatternMode(); wanted != patternMode)
-    {
-        const juce::ScopedValueSetter<bool> restoring (restoringPlayMode, true);
-        transportBar->setPatternMode (wanted);
-    }
-
-    updateAudition();
     videoChanged();
 
     transportBar->setSong (song);
@@ -752,10 +716,10 @@ void MainComponent::reloadCorePlayback()
     liveSync->setSampleRate (AudioDevices::currentSampleRate());
     liveSync->flush();
 
-    // How the user listens -- Pattern mode, mastering: carve-core reads the
+    // How the user listens -- the mastering: carve-core reads the
     // song and what LiveSync keeps beside it. (An export, the one time the
     // mastering differs, suspends the playback.)
-    corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, coreMonitors });
+    corePlayback->load (song, error, { masteringMode, coreMonitors });
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
     if (perf::enabled())
@@ -851,14 +815,12 @@ void MainComponent::songTreeChanged (const juce::ValueTree& tree, const juce::Id
     videoChanged();
 
     // carve-core is handed the song again, but not for what it does not
-    // play: the loop (the transport reads it off the model), the play mode
-    // (the app acts on it through the audition), or the external plugins'
-    // state copied in, which they already hold.
+    // play: the loop (the transport reads it off the model), or the external
+    // plugins' state copied in, which they already hold.
     if (capturingPluginState)
         return;
 
-    if (property != nullptr && tree.hasType (model::ids::SONG)
-         && (model::Song::isLoopProperty (*property) || model::Song::isTransportModeProperty (*property)))
+    if (property != nullptr && tree.hasType (model::ids::SONG) && model::Song::isLoopProperty (*property))
         return;
 
     coreSongChanged();
@@ -1008,74 +970,9 @@ void MainComponent::selectionChanged (const juce::String& generatorId, const juc
     playlist.setSelection (generatorId, patternId);
     trackPanel.setGenerator (generatorId);
     updateSidePanel();
-    midiInput->setTarget (generatorId, patternId);
+    midiInput->setTarget (generatorId);
 
     retargetPatternEditors();   // the open ones, to the new selection
-
-    // In pattern mode the selection is what plays.
-    if (patternMode)
-        updateAudition();
-}
-
-void MainComponent::updateAudition()
-{
-    if (liveSync == nullptr)
-        return;
-
-    // Every generator's current pattern, so the mode plays the song's parts
-    // together the way they are being worked on. An empty list is still
-    // Pattern mode -- a song with nothing to audition plays silence, not the
-    // playlist.
-    sync::Audition audition;
-    std::map<juce::String, juce::String> current;
-
-    for (const auto& entry : generatorController->getCurrentPatterns())
-    {
-        audition.entries.push_back ({ entry.generatorId, entry.patternId });
-        current[entry.generatorId] = entry.patternId;
-    }
-
-    // The playlist shows what the mode plays: the rack in Pattern mode, the
-    // song otherwise -- through an export too, which plays the song but is
-    // over in a moment, and the view should not flicker for it.
-    playlist.setRack (patternMode, current, sync::auditionLengthBeats (song, audition));
-
-    // What plays is what the video shows; it is rebuilt before its next
-    // frame, by when the audition below is in place.
-    videoChanged();
-
-    // A bounce renders whatever was auditioned when it started.
-    if (bouncing)
-        return;
-
-    // An export in progress renders the song, and a pattern picked
-    // meanwhile must not swap the patterns back in under the render.
-    std::optional<sync::Audition> next;
-    if (patternMode && ! exportingSong)
-        next = std::move (audition);
-
-    if (next != liveSync->getAudition())
-    {
-        liveSync->setAudition (std::move (next));
-        coreSongChanged();
-    }
-
-    if (! patternMode || exportingSong)
-        return;
-
-    // Picking a longer pattern on any generator lengthens the loop; a running
-    // transport keeps its own copy of the range, so it is told.
-    if (transportBar != nullptr)
-        transportBar->refreshPatternLoop();
-}
-
-double MainComponent::auditionLengthBeats() const
-{
-    if (liveSync != nullptr)
-        if (const auto& audition = liveSync->getAudition())
-            return sync::auditionLengthBeats (song, *audition);
-
-    return 0.0;
 }
 
 void MainComponent::openPatternEditor()
@@ -1248,11 +1145,11 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
     // Return / Home: back to the start, as in every other DAW -- the start of
     // the LOOP range when the song has one, since that is where playing
     // from the top of the part being worked on starts; otherwise beat zero.
-    // Pattern mode always plays from zero. Playing or not, the transport keeps
-    // doing what it was doing; only the position moves.
+    // Playing or not, the transport keeps doing what it was doing; only the
+    // position moves.
     if (key == juce::KeyPress (juce::KeyPress::returnKey) || key == juce::KeyPress (juce::KeyPress::homeKey))
     {
-        seekToSongBeat (! patternMode && song.hasLoopRange() ? song.getLoopStart() : 0.0);
+        seekToSongBeat (song.hasLoopRange() ? song.getLoopStart() : 0.0);
         return true;
     }
     if (shortcuts::matches (key, shortcuts::Command::exportSong))
@@ -1358,13 +1255,6 @@ void MainComponent::seekToSongBeat (double beat)
 
 void MainComponent::seekToPatternBeat (double patternBeat)
 {
-    // In pattern mode the pattern starts at beat zero, by construction.
-    if (patternMode)
-    {
-        seekToSongBeat (patternBeat);
-        return;
-    }
-
     // The earliest placement of the pattern: seeking "into the pattern" has to
     // pick one of its placements, and the first is the one the user can
     // predict without looking at the playlist.
@@ -1390,9 +1280,6 @@ std::optional<double> MainComponent::patternBeatOfPlayhead (double songBeat) con
         return std::nullopt;
 
     const auto patternLength = pattern->getLengthBeats();
-
-    if (patternMode)
-        return std::fmod (std::max (0.0, songBeat), patternLength);
 
     // Inside any placement counts; a clip longer than the pattern loops it, so
     // the position folds back into pattern beats the same way playback does.
@@ -1531,16 +1418,6 @@ void MainComponent::resized()
     activity.toFront (false);
 }
 
-bool MainComponent::opensInPatternMode() const
-{
-    // A song opens in the mode it was left in. One that never said: if it
-    // has been arranged, Song mode, so the first Space plays it as arranged
-    // rather than looping one pattern; with nothing on the playlist, Pattern
-    // mode, the only mode that plays anything in it. A phone's main view is
-    // the Playlist, so there it is Song mode either way.
-    return song.getSavedPatternMode().value_or (! phone && song.getLengthBeats() <= 0.0);
-}
-
 void MainComponent::setPhoneLayout (bool shouldBePhone)
 {
     if (std::exchange (phone, shouldBePhone) == shouldBePhone)
@@ -1557,14 +1434,6 @@ void MainComponent::setPhoneLayout (bool shouldBePhone)
         phoneRoll->onSeekPatternBeat = [this] (double beat) { seekToPatternBeat (beat); };
         addChildComponent (*phoneRoll);
         retargetPatternEditors();
-    }
-
-    if (phone)
-    {
-        // The first layout comes after the first song, which was opened as
-        // on a larger screen. Not the user's choice, so not written to it.
-        const juce::ScopedValueSetter<bool> notTheUsers (restoringPlayMode, true);
-        transportBar->setPatternMode (opensInPatternMode());
     }
 
     // What a phone has no place for, put back as it was on the way out.
@@ -1679,9 +1548,9 @@ void MainComponent::showPhoneView()
 void MainComponent::updateEmptyHint()
 {
     using State = PlaylistEmptyHint::State;
-    const auto state = song.getNumGenerators() == 0                    ? State::noGenerators
-                     : ! patternMode && song.getLengthBeats() <= 0.0   ? State::noClips
-                                                                       : State::hidden;
+    const auto state = song.getNumGenerators() == 0   ? State::noGenerators
+                     : song.getLengthBeats() <= 0.0   ? State::noClips
+                                                      : State::hidden;
 
     // The viewport's space under the rows, which the playlist leaves empty.
     auto area = playlistViewport.getBounds();
@@ -1743,9 +1612,6 @@ void MainComponent::showPictureMenu (juce::Rectangle<int> screenArea)
 
 void MainComponent::editRowOffset (const juce::String& generatorId)
 {
-    // Pattern mode shows no clips to select.
-    transportBar->setPatternMode (false);
-
     if (! playlist.selectFirstClipOf (generatorId))
         return;
 

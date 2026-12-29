@@ -167,8 +167,8 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
   メーターには carve-core と同じ形のピーク (`PeakSource`) を渡す (`stories/EngineViews.cpp` の `peaksOf`)。
 - ノブやスライダー行が編集するパラメータ（`plugins::Parameter`）は本物で、
   自分の木だけを持つものを `playground/StandInParameter.h` の `standInParameter` で作る。
-- クリックでしか行けない状態（Song モード、クリップの選択）は、ハーネスの `resized()` で
-  一度だけ `clickAt` する（`stories/EngineViews.cpp` の TransportHarness）。
+- クリックでしか行けない状態（クリップの選択）は、ハーネスの `resized()` で
+  一度だけ `clickAt` する（`stories/Playlist.cpp` の PlaylistHarness）。
 
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
@@ -207,10 +207,10 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
 | Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Split, instrument closed / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
-| Song/Phone | Playlist / Piano Roll / Details / Empty song / Pattern mode / Lyrics panel / Small phone, Lyrics panel / Pattern length / Small phone, Playlist / Small phone, Piano Roll（iPhone のメインウィンドウ: `PhoneLayout`。タッチ版の `build-touch` で見る） |
+| Song/Phone | Playlist / Piano Roll / Details / Empty song / Lyrics panel / Small phone, Lyrics panel / Pattern length / Small phone, Playlist / Small phone, Piano Roll（iPhone のメインウィンドウ: `PhoneLayout`。タッチ版の `build-touch` で見る） |
 | Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window / Notes selected (copy) / Pasted at the playhead（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
-| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Row dragged by its name（行ラベルを持って 3 行目の下まで運んでいる途中: 落ちる位置の線と持ち上げたラベル） / Row dropped（離した後: 1 行目が 3 行目の下へ） / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Pattern mode, row tapped / Many generators / Long names / Japanese names / Narrow / Wide |
-| Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
+| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Row dragged by its name（行ラベルを持って 3 行目の下まで運んでいる途中: 落ちる位置の線と持ち上げたラベル） / Row dropped（離した後: 1 行目が 3 行目の下へ） / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Many generators / Long names / Japanese names / Narrow / Wide |
+| Song/TransportBar | Stopped / Mid-song / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
 | Video/VideoView | Flipbook on clear paper over a backdrop（上の行が手前、透明部分から下の行が見える） / Backdrop row moved to the top（背景の行を上へ動かすと全面を覆う） / Flipbook on white paper over a backdrop（白い紙の Flipbook は下を全部隠す） |
 | Windows/About | Default / With sound credits / Long version |
 | Windows/BounceProgress | Starting / Halfway / Long name |
@@ -275,7 +275,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `LevelMeterView`, `FaderLookAndFeel` | なし（ピークはストーリーが渡す。テーパーは `FaderTaper.h`） |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | なし（`plugins::Parameter` はエンジンなし） |
 | `DrumPadGrid` | なし（パッドの光は `NoteMonitorKernel::Shared` の打鍵数。ストーリーが増やす） |
-| `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし（`visual/VisualRenderer.h` は `sync::Audition` を自分で前方宣言するので、エンジンなしで読める） |
+| `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし |
 | `InstrumentFxPanels.h` の `CompressorPanel<Plugin>` | プラグイン型がテンプレート引数なので、ストーリーのダミー型（パラメータ 6 個と数メソッド）を渡す |
 
 ### 残り（未掲載）と、載せるには

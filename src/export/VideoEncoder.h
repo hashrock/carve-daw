@@ -45,7 +45,7 @@ struct VideoEncodeJob
 {
     juce::File audioFile;          // the mixdown, from the start of the range
     juce::File destination;        // the video file, replaced
-    visual::VisualScene scene;     // Song mode
+    visual::VisualScene scene;
     double startSeconds = 0.0;     // where in the song the range starts
     double lengthSeconds = 0.0;
 

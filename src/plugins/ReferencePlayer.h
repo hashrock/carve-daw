@@ -42,9 +42,7 @@ public:
 
     // What to play. Files are read on a thread of their own and kept while
     // any clip uses them; until the new set is ready the old one plays.
-    // timeShift moves the song's clock, for Pattern mode: that loops from
-    // zero, and plays the reference from its first clip.
-    void setClips (std::vector<Clip>, float trimDb, bool levelMatched, double timeShiftSeconds);
+    void setClips (std::vector<Clip>, float trimDb, bool levelMatched);
 
     // The rate the files are brought to: the device's, which carve-core
     // plays at. Nothing is read until it is known.

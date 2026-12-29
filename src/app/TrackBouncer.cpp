@@ -62,7 +62,7 @@ juce::String TrackBouncer::start (const model::Generator& generator, juce::Range
 
     renderFile = sync::startRenderFile (request.destFile);
     juce::String why;
-    renderJob = RenderJob::create (request, song, why, audition);
+    renderJob = RenderJob::create (request, song, why);
 
     if (renderJob == nullptr)
     {

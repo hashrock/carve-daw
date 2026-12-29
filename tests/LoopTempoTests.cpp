@@ -39,7 +39,6 @@ struct App
     {
         REQUIRE (playback != nullptr);
         bar.getTransport().use (&engine);
-        bar.setPatternMode (false);
         load();
         tick();
     }

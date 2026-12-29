@@ -16,7 +16,7 @@ inline constexpr const char* songWildcard = "*.carve;*.orion";
 
 // A file dropped on the main window that is a whole song rather than a clip
 // landing at a place: it goes nowhere in particular, so the window takes it
-// wherever it is let go, in Pattern mode as in Song mode. What lands at a
+// wherever it is let go. What lands at a
 // place (audio, pictures) or in a panel (folders) is those components' own.
 namespace songdrop
 {

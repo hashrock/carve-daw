@@ -88,8 +88,7 @@ void MainComponent::openMixCheck()
 }
 
 // What the reference player plays follows the song: the soloed reference
-// track's clips, at their places (from the first of them in Pattern mode, as
-// the pattern loops from zero), its fader as a trim. One reference is heard
+// track's clips, at their places, its fader as a trim. One reference is heard
 // at a time -- a reference soloed unsolos any other, the way radio buttons
 // do -- and the meter takes the reference's colour while it is playing.
 void MainComponent::updateReferencePlayer()
@@ -137,7 +136,6 @@ void MainComponent::updateReferencePlayer()
             source = generator;
 
     std::vector<plugins::ReferencePlayer::Clip> clips;
-    double firstStart = 0.0;
     const sync::TempoMap tempo (song);
 
     if (source)
@@ -149,14 +147,12 @@ void MainComponent::updateReferencePlayer()
                 clip.start = tempo.secondsAt (placement.getStart());
                 clip.length = placement.getLengthSeconds();
                 clip.fileOffset = placement.getOffsetSeconds();
-                firstStart = clips.empty() ? clip.start : juce::jmin (firstStart, clip.start);
                 clips.push_back (clip);
             }
 
     referencePlayer->setClips (std::move (clips),
                                source ? source->getVolumeDb() : 0.0f,
-                               ! source || source->isReferenceLevelMatched(),
-                               patternMode ? firstStart : 0.0);
+                               ! source || source->isReferenceLevelMatched());
 
     const bool listening = active != nullptr;
     referencePlayer->setListening (listening);

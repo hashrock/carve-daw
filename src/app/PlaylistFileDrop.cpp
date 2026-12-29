@@ -29,10 +29,6 @@ namespace
 
 bool PlaylistComponent::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    // A file lands at a point in the song, and the rack is not the song.
-    if (rackMode)
-        return false;
-
     // Audio dropped along with a UST is that song's backing, the window's to
     // take: let go here it would be a clip wherever the pointer is.
     if (songdrop::isUstDrop (files))

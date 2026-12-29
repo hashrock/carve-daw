@@ -362,8 +362,7 @@ void MainComponent::startCoreSongBench (const juce::File& file, double seconds, 
             return;
         }
 
-        // As the play button does, in song mode: the whole arrangement.
-        transportBar->setPatternMode (false);
+        // As the play button does: the whole arrangement.
         coreSongBench = std::make_unique<Bench> (devices, transportBar->getTransport(), corePlayback->getDeviceCallback(), seconds,
                                                  [this] { transportBar->togglePlay(); });
     });

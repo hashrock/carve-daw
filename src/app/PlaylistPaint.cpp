@@ -198,11 +198,6 @@ juce::Rectangle<float> PlaylistComponent::rowButtonBounds (int row) const
     const auto sign = need == RowNeed::voice ? height * 0.6f : 0.0f;
     const auto width = juce::GlyphArrangement::getStringWidth (uiFont (fonts::normal), rowButtonText (need)) + 28.0f + sign;
 
-    // In the rack, past the pattern's name, which is pressed for another.
-    if (need == RowNeed::voice && rackMode)
-        if (const auto pattern = rackPatternFor (song.getGenerator (row)))
-            return { rackPillBounds (row, pattern->getName()).getRight() + 8.0f, rowY (row) + ((float) rowHeight() - height) * 0.5f, width, height };
-
     // A singer has clips there: along the bottom, so that their names show and
     // there is some of them left to press.
     const auto y = need == RowNeed::voice ? rowY (row) + (float) rowHeight() - height - 3.0f
@@ -451,8 +446,8 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         }
 
         // Disclosure for the row's automation lane: a chevron pointing right
-        // when closed and down at the lane when open. The rack has no lanes.
-        if (! rackMode && ! compact)
+        // when closed and down at the lane when open.
+        if (! compact)
         {
             const auto d = disclosureBounds (row).getCentre();
             juce::Path tri;
@@ -667,7 +662,7 @@ void PlaylistComponent::paintHeaderCorner (juce::Graphics& g)
     // Over the labels, under the tool strip: the header's own cell, in the
     // colours of the lane and the ruler beside it but with no time in it.
     const auto corner = headerCornerBounds();
-    const auto lane = corner.withHeight ((float) laneHeight());
+    const auto lane = corner.withHeight ((float) markerLaneHeight);
 
     g.setColour (juce::Colour (0xff17171b));
     g.fillRect (corner);
@@ -700,9 +695,8 @@ void PlaylistComponent::paintRuler (juce::Graphics& g)
     g.reduceClipRegion (ruler.toNearestInt());
 
     // The loop range, as a bar with a grab handle at each end. An empty range
-    // means "loop the whole song", so there is nothing to draw for it -- and
-    // the rack loops its patterns whatever the song's range says.
-    if (song.hasLoopRange() && ! rackMode)
+    // means "loop the whole song", so there is nothing to draw for it.
+    if (song.hasLoopRange())
     {
         const auto x1 = beatToX (song.getLoopStart());
         const auto x2 = beatToX (song.getLoopEnd());
@@ -820,12 +814,6 @@ void PlaylistComponent::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xff26262c));
         g.fillRect (0, bottom, getWidth(), getHeight() - bottom);
         g.reduceClipRegion (0, 0, getWidth(), bottom);
-    }
-
-    if (rackMode)
-    {
-        paintRack (g);
-        return;
     }
 
     g.fillAll (juce::Colour (0xff232327));
