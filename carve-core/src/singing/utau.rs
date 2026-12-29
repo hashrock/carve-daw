@@ -296,6 +296,7 @@ pub fn sing(recording: &Recording, r: &Request) -> Result<Vec<f32>, String> {
     let gain = r.gain;
     let (mut head_gain, mut own_gain) = (gain, gain);
     let (mut ramp_from, mut ramp_to) = (0, 0);
+    let mut most = Vec::new();
 
     if r.normalize > 0.0 {
         let window = to_samples(50.0, fs).min(length).max(1);
@@ -311,6 +312,21 @@ pub fn sing(recording: &Recording, r: &Request) -> Result<Vec<f32>, String> {
         own_gain = if length - own_from >= window { gain * gain_for(loudest(&y[own_from..length], window)) } else { head_gain };
         ramp_to = own_from;
         ramp_from = own_from.saturating_sub(to_samples(40.0, fs));
+
+        // Brought up to what comes after the point, what is still sounding
+        // before it is not brought past the level: in a step into a stop
+        // ("eu pcl") that is the vowel, and near silence after it, whose gain
+        // made the vowel's last 30 ms a burst. Each sample by the 50 ms
+        // around it, so from 25 ms past the point the gain is the own one.
+        if own_gain > head_gain {
+            let half = window / 2;
+            let mut sum: f64 = y[ramp_from.saturating_sub(half)..(ramp_from + half).min(length)].iter().map(|v| v * v).sum();
+            for i in ramp_from..(own_from + half).min(length) {
+                most.push(head_gain.max(gain * gain_for((sum.max(0.0) / window as f64).sqrt())));
+                sum += if i + half < length { y[i + half] * y[i + half] } else { 0.0 };
+                sum -= if i >= half { y[i - half] * y[i - half] } else { 0.0 };
+            }
+        }
     }
 
     let mut out = vec![0.0f32; wanted];
@@ -322,7 +338,11 @@ pub fn sing(recording: &Recording, r: &Request) -> Result<Vec<f32>, String> {
         } else {
             (i - ramp_from) as f64 / (ramp_to - ramp_from).max(1) as f64
         };
-        out[i] = (y[i] * (head_gain + (own_gain - head_gain) * a)) as f32;
+        let mut level = head_gain + (own_gain - head_gain) * a;
+        if let Some(&most) = i.checked_sub(ramp_from).and_then(|i| most.get(i)) {
+            level = level.min(most);
+        }
+        out[i] = (y[i] * level) as f32;
     }
 
     // The crossfades with the notes either side. Equal-gain: the two sides are
@@ -388,6 +408,24 @@ mod tests {
         let wide: Vec<f64> = y.iter().map(|v| f64::from(*v)).collect();
         let db = 20.0 * loudest(&wide, 2205).log10();
         assert!((db - NORMALIZE_TARGET_DB).abs() < 0.5, "{db}");
+    }
+
+    /// A vowel into a stop's closure: the near silence after the point is
+    /// brought up, and the vowel before it is not.
+    #[test]
+    fn a_vowel_is_not_brought_up_with_the_silence_after_it() {
+        let sample = |n: usize| {
+            let t = n as f64 / FS;
+            let vowel = (1..=8).map(|h| (TAU * 220.0 * f64::from(h) * t).sin() / f64::from(h)).sum::<f64>();
+            vowel * if t < 0.3 { 0.2 } else { 0.004 }
+        };
+        let step = Recording::new(&(0..(0.6 * FS) as usize).map(sample).collect::<Vec<_>>(), FS).unwrap();
+        let y = sing(&step, &Request { consonant_ms: 600.0, length_ms: 600.0, preutter_ms: 300.0, ..request(&[]) }).unwrap();
+        let wide: Vec<f64> = y.iter().map(|v| f64::from(*v)).collect();
+        let db = |from: f64, to: f64| 20.0 * loudest(&wide[to_samples(from, FS)..to_samples(to, FS)], to_samples(10.0, FS)).log10();
+        assert!((db(100.0, 250.0) - NORMALIZE_TARGET_DB).abs() < 1.0, "{}", db(100.0, 250.0));
+        assert!(db(250.0, 330.0) < NORMALIZE_TARGET_DB + 3.5, "{}", db(250.0, 330.0));
+        assert!(db(400.0, 550.0) > -40.0, "{}", db(400.0, 550.0));
     }
 
     /// A pitch drawn a tone up is sung a tone up; past its end, nothing.
