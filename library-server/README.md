@@ -22,6 +22,7 @@ version is a new path, and `library.json` (cached 5 minutes) points at it.
 | `koharune-ami-vcv` | 小春音アミ 連続音 1.10 (UTAU) | あみたろ | Same |
 | `zetto` | Zetto 2.0 (UTAU) | ZipZap Productions | Redistributed with ZipZap's permission (X, 2026-12-04); credit and the [Terms of Use](https://www.zipzapproductions.com/utau/tou) link required |
 | `passo` | Passo 3.0 (UTAU) | ZipZap Productions | Same |
+| `nerim-kr-cvvc` | ネリム (네림 / Nerim) 韓国語 CVVC, Act1 (UTAU) | ponguin | Redistributed unmodified with ponguin's permission (email, 2026-12-24); credit, the official site and the [guidelines](https://pongguin.wixsite.com/utaunerim/blank-2) shown |
 | `generaluser-gs` | GeneralUser GS 2.0.3 (SF2) | S. Christian Collins | Free to use and to include in software; host your own copy |
 | `emilyguitar-lite` | Emilyguitar, lightened (SFZ) | Karoryfer Lecolds | CC0 |
 | `fashionbass-lite` | Fashionbass, lightened (SFZ) | Karoryfer Lecolds | CC0 |
@@ -51,6 +52,8 @@ are described below and in [docs/sfz.md](../docs/sfz.md).
 
 Each pack's entry in `packs.json` names where its terms are, and they are
 copied into its README in full.
+Where the terms forbid redistribution and the author allowed Carve to, `permission`
+says so in the README's own sentence.
 Terms an author keeps only on the web go in `termsUrl`, which the README
 prints beside the homepage; files taken out of the author's distribution
 beyond system files (an editor's project, a cache) are listed in `omitted`.
@@ -62,7 +65,8 @@ beyond system files (an editor's project, a cache) are listed in `omitted`.
     scripts/package-library.py --upload         # build and put everything into R2
 
 To add or update a pack: unpack the author's distribution, add or edit its
-entry in `packs.json` (bump `version` for an update), then upload. The script
+entry in `packs.json` (bump `version` for an update), then upload. On a machine without every pack's source, `--keep-published` lists the packs
+it cannot build as they are published now. The script
 uploads the two `library.json` last, so a list never names a file that is not there.
 After the change to v2, deploy the Worker once (it serves `/v2/` too) and
 upload, or the app finds no list until then and shows the copy it cached.

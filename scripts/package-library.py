@@ -21,6 +21,8 @@ same sources always make the same bytes and the same hash.
   scripts/package-library.py                      # build into build-library/
   scripts/package-library.py --upload             # build, then put into R2
   scripts/package-library.py --upload --only adachi-rei
+  scripts/package-library.py --keep-published     # packs with no source here
+                                                  # stay as they are published
 """
 
 import argparse
@@ -32,6 +34,7 @@ import subprocess
 import sys
 import unicodedata
 import urllib.parse
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -92,7 +95,10 @@ def readme_for(pack, source: Path) -> str:
         pack["description"],
         "",
         "This copy is redistributed by Carve DAW's sound library",
-        "(https://github.com/hashrock/carve-daw) as the author's terms allow.",
+        # Where the public terms forbid it and the author said yes to Carve
+        # alone, the README must not tell others that the terms allow it.
+        "(https://github.com/hashrock/carve-daw) "
+        + (pack.get("permission") or "as the author's terms allow") + ".",
     ]
     # A lightened copy (make-lite-sfz.py) must not pass for the author's own.
     if pack.get("modified"):
@@ -163,12 +169,23 @@ def put(key: str, file: Path, content_type: str, cache: str):
                    check=True, cwd=ROOT / "library-server")
 
 
+def published_packs():
+    """The packs in the list the apps read now, by id."""
+    # Cloudflare refuses urllib's own User-Agent.
+    request = urllib.request.Request(f"{DEFAULT_BASE_URL}/v2/library.json",
+                                     headers={"User-Agent": "package-library"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return {p["id"]: p for p in json.load(response)["packs"]}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(ROOT / "build-library"))
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--upload", action="store_true")
     parser.add_argument("--only", action="append", help="pack ids to upload (all are still listed)")
+    parser.add_argument("--keep-published", action="store_true",
+                        help="list a pack whose source is not on this machine as it is published now")
     args = parser.parse_args()
 
     # The app drops any pack whose url or readmeUrl is not https, except
@@ -185,6 +202,7 @@ def main():
     spec = json.loads(PACKS.read_text(encoding="utf-8"))
     listed = []
     uploads = []
+    published = published_packs() if args.keep_published else {}
 
     for pack in spec["packs"]:
         # The kinds the app knows (src/app/SoundLibraryPack.cpp); it drops an
@@ -197,6 +215,19 @@ def main():
             sys.exit(f"{pack['id']}: category must be one of {', '.join(CATEGORIES)}, not {pack.get('category')!r}")
         # A relative one is in the repository: what make-lite-sfz.py built.
         source = ROOT / os.path.expanduser(pack["source"])
+        # Its files are in the bucket already, under a path that never changes,
+        # so its entry stays true. Only for the version packs.json names: a
+        # newer one has to be built.
+        if args.keep_published and not source.exists():
+            kept = published.get(pack["id"])
+            if kept is None or kept["version"] != pack["version"]:
+                sys.exit(f"{pack['id']} {pack['version']}: no source at {source}, and that version is not published")
+            if args.only and pack["id"] in args.only:
+                sys.exit(f"{pack['id']}: asked to upload it, but there is no source at {source}")
+            print(f"{pack['id']} {pack['version']}: as published")
+            listed.append(kept)
+            continue
+
         files = collect(source, pack.get("include"))
         readme = readme_for(pack, source)
         base = f"v1/packs/{pack['id']}/{pack['version']}"
