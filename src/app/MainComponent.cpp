@@ -719,7 +719,7 @@ void MainComponent::reloadCorePlayback()
     // How the user listens -- the mastering: carve-core reads the
     // song and what LiveSync keeps beside it. (An export, the one time the
     // mastering differs, suspends the playback.)
-    corePlayback->load (song, error, { masteringMode, coreMonitors });
+    corePlayback->load (song, error, { .mastering = masteringMode, .monitors = coreMonitors });
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
     if (perf::enabled())
