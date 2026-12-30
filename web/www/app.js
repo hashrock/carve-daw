@@ -1100,10 +1100,17 @@ const TRACKS = [
   ["audio", "Audio"],
 ];
 const isSeen = (kind) => kind.startsWith("visual-");
-const newTrack = (id, name, kind) => [
-  { op: "addGenerator", id, name, kind },
-  ...(kind === "audio" ? [] : [{ op: "addPattern", generator: id, id: newId(), set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } }]),
-];
+// Its first pattern is on the playlist too, at bar 1, so what is drawn there is
+// heard at once (GeneratorController::addGenerator).
+function newTrack(id, name, kind) {
+  const ops = [{ op: "addGenerator", id, name, kind }], pattern = newId();
+  if (kind === "audio") return ops;
+  return [
+    ...ops,
+    { op: "addPattern", generator: id, id: pattern, set: { name: `${name.slice(0, 2)}1`, lengthBeats: barLength() } },
+    { op: "clips", add: [{ id: newId(), generatorId: id, patternId: pattern, start: 0 }] },
+  ];
+}
 function addTrack(kind) {
   const [, name] = TRACKS.find(([type]) => type === kind);
   const taken = new Set(song.rows.map((r) => r.name));
