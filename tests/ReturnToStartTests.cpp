@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "app/PianoRollWindow.h"
 #include "app/PlaylistComponent.h"
 #include "app/ReturnToStartKeys.h"
 #include "app/TransportBar.h"
@@ -77,6 +78,21 @@ struct Window : test::WindowlessComponent
     std::vector<juce::KeyPress> heard;
     juce::int64 time = juce::Time::currentTimeMillis();
 };
+
+template <typename Type>
+Type* findIn (juce::Component& parent)
+{
+    for (auto* child : parent.getChildren())
+    {
+        if (auto* found = dynamic_cast<Type*> (child))
+            return found;
+
+        if (auto* found = findIn<Type> (*child))
+            return found;
+    }
+
+    return nullptr;
+}
 
 void addButtonsIn (juce::Component& parent, std::vector<juce::Button*>& found)
 {
@@ -180,4 +196,32 @@ TEST_CASE ("Home after a click on the playlist is the window's, and does not scr
     // The other keys still scroll.
     CHECK_FALSE (window.hears (juce::KeyPress::pageDownKey));
     CHECK (scrolledTo() > 100.0);
+}
+
+TEST_CASE ("Home after a click on the piano roll is the window's, and does not scroll it", "[return-to-start]")
+{
+    juce::UndoManager undo;
+    auto song = model::Song::create ("Test");
+    auto pattern = song.addGenerator ("Synth", model::Generator::synthType, nullptr).addPattern ("A", 4.0, nullptr);
+
+    PianoRollContent editor { undo };
+    Window window;
+    window.addAndMakeVisible (editor);
+    editor.setBounds (window.getLocalBounds());
+    editor.setPattern (pattern);
+    window.open();
+
+    auto* roll = findIn<PianoRollComponent> (editor);
+    REQUIRE (roll != nullptr);
+    auto* viewport = roll->findParentComponentOfClass<juce::Viewport>();
+    REQUIRE (viewport != nullptr);
+    REQUIRE (viewport->isVerticalScrollBarShown());
+
+    viewport->setViewPosition (0, 100);
+    roll->grabKeyboardFocus();
+    REQUIRE (roll->hasKeyboardFocus (false));
+
+    CHECK (window.hears (juce::KeyPress::homeKey));
+    CHECK (window.hears (juce::KeyPress::returnKey));
+    CHECK (juce::exactlyEqual (viewport->getVerticalScrollBar().getCurrentRangeStart(), 100.0));
 }

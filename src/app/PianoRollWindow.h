@@ -20,6 +20,7 @@
 #include "PianoRollVelocityLane.h"
 #include "PhonemeBand.h"
 #include "PlayModeGlyphs.h"
+#include "ReturnToStartKeys.h"
 #include "ShortcutHelpBar.h"
 #include "SingBar.h"
 #include "TransposeMenu.h"
@@ -489,7 +490,7 @@ private:
 
     // juce::Viewport only reports scrolling through this virtual, so the ruler
     // needs a subclass to hear about it.
-    struct RollViewport : juce::Viewport
+    struct RollViewport : LeavesHomeViewport
     {
         std::function<void()> onVisibleAreaChanged;
 
