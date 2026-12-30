@@ -24,6 +24,7 @@
 #include "SoundLibrary.h"
 #include "SoundLibraryWindow.h"
 #include "PlaylistComponent.h"
+#include "ReturnToStartKeys.h"
 #include "ShortcutHelpBar.h"
 #include "ActivityIndicator.h"
 #include "TransientMessage.h"
@@ -433,7 +434,7 @@ private:
     std::unique_ptr<TransportBar> transportBar;
     std::unique_ptr<GeneratorController> generatorController;
     PlaylistComponent playlist { undoManager };
-    juce::Viewport playlistViewport;
+    LeavesHomeViewport playlistViewport;
     juce::SharedResourcePointer<Portraits> portraits;
     ClipPropertiesPanel clipProperties { undoManager };
     // In its place while no clip is selected: the selected track's strip.

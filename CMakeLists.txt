@@ -1259,6 +1259,7 @@ target_sources(carve PRIVATE
     src/app/MainComponentReference.cpp
     src/app/MainComponentUpdates.cpp
     src/app/CoreSongBench.cpp
+    src/app/ReturnToStartKeys.h
     src/app/TransportBar.h
     src/app/AudioLoadView.h
     src/app/TransportBar.cpp
@@ -1953,6 +1954,8 @@ if(CARVE_BUILD_TESTS AND CARVE_DESKTOP)
         tests/SampleBrowserTests.cpp
         tests/SongPanesTests.cpp
         tests/PhoneLayoutTests.cpp
+        # Return and Home after a click on the transport bar or the playlist.
+        tests/ReturnToStartTests.cpp
         # The CPU load at the top of the window.
         tests/AudioLoadTests.cpp
         tests/TouchMenuTests.cpp

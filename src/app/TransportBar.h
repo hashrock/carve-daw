@@ -12,6 +12,7 @@
 #include "IconButton.h"
 #include "KnobPanel.h"
 #include "LevelMeterView.h"
+#include "ReturnToStartKeys.h"
 #include "TouchUi.h"
 #include "Transport.h"
 #include "model/SongModel.h"
@@ -389,32 +390,34 @@ private:
     // What the recorder says it is doing, not what this bar asked for.
     bool recording = false;
 
-    LogoButton logoButton;
+    // Every button here is a LeavesReturn: Return after a click on one is still
+    // "back to the start".
+    LeavesReturn<LogoButton> logoButton;
     NumberDisplay bpmDisplay { 5 };
-    IconButton rewindButton { "", Icon::rewind },
-               playButton   { "", Icon::play },
-               stopButton   { "", Icon::stop },
-               recordButton { "", Icon::record },
-               captureButton { "", Icon::capture },
-               forwardButton { "", Icon::fastForward },
-               followButton { "", Icon::followPlayhead };
+    LeavesReturn<IconButton> rewindButton { "", Icon::rewind },
+                             playButton   { "", Icon::play },
+                             stopButton   { "", Icon::stop },
+                             recordButton { "", Icon::record },
+                             captureButton { "", Icon::capture },
+                             forwardButton { "", Icon::fastForward },
+                             followButton { "", Icon::followPlayhead };
     NumberDisplay barDisplay { 3 };
     Records records = Records::nothing;
     bool straightOn = false;
-    juce::ToggleButton loopCheck { TRANS ("LOOP") };
+    LeavesReturn<juce::ToggleButton> loopCheck { TRANS ("LOOP") };
     NumberDisplay loopStartDisplay { 3 }, loopLengthDisplay { 3 };
 
-    IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
-    IconButton mixerButton { TRANS ("Mixer"), Icon::mixer };
-    IconButton videoButton { TRANS ("Video"), Icon::video };
+    LeavesReturn<IconButton> undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
+    LeavesReturn<IconButton> mixerButton { TRANS ("Mixer"), Icon::mixer };
+    LeavesReturn<IconButton> videoButton { TRANS ("Video"), Icon::video };
 
-    IconButton backButton { "Playlist", Icon::back };
-    IconButton exportButton { "", Icon::exportFile };
-    IconButton saveButton { TRANS ("Save"), Icon::save };
-    IconButton browserButton { TRANS ("Browser"), Icon::folder };
-    IconButton propertiesButton { TRANS ("Details"), Icon::sidePanel };
-    IconButton keyboardButton { "", Icon::keyboard };
-    shortcuts::WithKeyInTooltip<juce::TextButton> masteringButton { TRANS ("MASTERING") };
+    LeavesReturn<IconButton> backButton { "Playlist", Icon::back };
+    LeavesReturn<IconButton> exportButton { "", Icon::exportFile };
+    LeavesReturn<IconButton> saveButton { TRANS ("Save"), Icon::save };
+    LeavesReturn<IconButton> browserButton { TRANS ("Browser"), Icon::folder };
+    LeavesReturn<IconButton> propertiesButton { TRANS ("Details"), Icon::sidePanel };
+    LeavesReturn<IconButton> keyboardButton { "", Icon::keyboard };
+    LeavesReturn<shortcuts::WithKeyInTooltip<juce::TextButton>> masteringButton { TRANS ("MASTERING") };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so
     // it outlives it.
