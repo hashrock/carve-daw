@@ -15,7 +15,7 @@ namespace
 {
     struct ShownMenu
     {
-        explicit ShownMenu (int numItems, bool submenuFirst = false, bool openedUnderFinger = false)
+        explicit ShownMenu (int numItems, bool submenuFirst = false, bool openedUnderFinger = false, int menuAtX = 0)
         {
             juce::PopupMenu::setOptimisedForTouch (true);
             window.setBounds (0, 0, 360, 600);
@@ -37,7 +37,7 @@ namespace
                 menu.addItem (i, "Item " + juce::String (i));
 
             menu.showMenuAsync (juce::PopupMenu::Options().withParentComponent (&window).withStandardItemHeight (40)
-                                    .withTargetScreenArea ({ 0, 599, 1, 1 }),
+                                    .withTargetScreenArea ({ menuAtX, 599, 1, 1 }),
                                 [this] (int chosen) { result = chosen; });
 
             // A menu does not take a release in its first quarter of a second.
@@ -144,7 +144,12 @@ TEST_CASE ("A drag over a menu that fits picks nothing either", "[touch-menu]")
 
 TEST_CASE ("A long menu leaves room to tap beside it, which closes it", "[touch-menu]")
 {
-    ShownMenu shown (60);
+    // Of a press outside it, a menu asks whether the pointer is over it, and
+    // JUCE answers for a mouse with where the machine's own is: over the menu,
+    // it stayed open. So it goes to the side of the window that one is not on.
+    // (Not a window off the screen: a menu is only as big as what shows of it.)
+    const auto menuAtX = juce::Desktop::getMousePosition().x < 180 ? 359 : 0;
+    ShownMenu shown (60, false, false, menuAtX);
     REQUIRE (shown.isOpen());
     CHECK (shown.menuWindow()->getHeight() <= 400);
 
