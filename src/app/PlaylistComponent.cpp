@@ -1188,6 +1188,8 @@ void PlaylistComponent::updateShortcutHelp()
     entries.push_back ({ "right-drag", "erase" });
 
     entries.push_back ({ "Cmd+scroll", "zoom" });
+    entries.push_back ({ "<zoomOut> / <zoomIn>", "zoom" });
+    entries.push_back ({ "<scrollLeft> / <scrollRight>", "scroll" });
 
     // Without a host there is nothing to remember: caching now would swallow
     // the first real call, which comes once the host has wired itself up.
@@ -1663,6 +1665,13 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // MainComponent owns Space and ⌘Z / ⇧⌘Z globally: let everything else
+    // bubble up to it.
+    return handleViewKey (key);
+}
+
+bool PlaylistComponent::handleViewKey (const juce::KeyPress& key)
+{
     if (const bool in = shortcuts::matches (key, shortcuts::Command::zoomIn);
         in || shortcuts::matches (key, shortcuts::Command::zoomOut))
     {
@@ -1670,9 +1679,7 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    // MainComponent owns Space and ⌘Z / ⇧⌘Z globally: let everything else
-    // bubble up to it.
-    return false;
+    return scrollByKey (getViewport(), key);
 }
 
 } // namespace carve::app

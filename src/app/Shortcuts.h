@@ -12,9 +12,10 @@
 // clip's edge resizes. Settings > Editing writes them, the app's settings file
 // keeps them, and everything that reads a key or names one asks here.
 //
-// Not everything is a command. Space, Return, Esc, Delete and the arrows, and
-// the keys every program shares (undo, copy, paste, save ...), are the same
-// for everyone and are never handed to anything else: see isReserved.
+// Not everything is a command. Space, Return, Esc, Delete and the arrows
+// without Alt, and the keys every program shares (undo, copy, paste, save ...),
+// are the same for everyone and are never handed to anything else: see
+// isReserved.
 //
 // Message thread only.
 namespace carve::app::shortcuts
@@ -25,8 +26,9 @@ enum class Command
     record, capture, exportSong, browser, typingKeyboard, resetSound, analyzer,
     reference, mastering, clonePattern,
     duplicate, selectTool, zoomIn, zoomOut,
+    scrollLeft, scrollRight, scrollUp, scrollDown,
     paintTool,
-    drawTool, pitchTool, quantise, lyrics
+    drawTool, pitchTool, quantise, lyrics, rowsTaller, rowsShorter
 };
 
 // Where a command works. The grids hear a key first and pass on what they do

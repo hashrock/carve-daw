@@ -14,6 +14,7 @@
 #include "app/KnobFlow.h"
 #include "app/LongPress.h"
 #include "app/PlaylistComponent.h"
+#include "app/Shortcuts.h"
 #include "app/PlaylistEmptyHint.h"
 #include "app/TrackLabel.h"
 #include "app/TrackPanel.h"
@@ -124,6 +125,33 @@ struct Panel
     app::TrackPanel panel { undo };
 };
 } // namespace
+
+TEST_CASE ("The scroll keys move the playlist's view and leave the selected clips where they are", "[shortcuts]")
+{
+    app::shortcuts::attachTo (nullptr);
+    app::shortcuts::restoreDefaults();
+    Playlist p (12);
+    constexpr int alt = juce::ModifierKeys::altModifier;
+    const auto press = [&p] (int code) { return p.playlist.keyPressed ({ code, alt, 0 }); };
+    p.playlist.keyPressed ({ 'a', juce::ModifierKeys::commandModifier, 0 });
+    REQUIRE (p.selected > 0);
+    const auto before = p.song.state.createCopy();
+    p.playlist.zoomBy (4.0);
+    p.viewport.setViewPosition (0, 0);
+
+    CHECK (press (juce::KeyPress::rightKey));
+    CHECK (press (juce::KeyPress::downKey));
+    CHECK (p.viewport.getViewPosition() == juce::Point<int> (p.viewport.getViewWidth() / 4, p.viewport.getViewHeight() / 4));
+    CHECK (press (juce::KeyPress::leftKey));
+    CHECK (press (juce::KeyPress::upKey));
+    CHECK (p.viewport.getViewPosition().isOrigin());
+    CHECK (p.song.state.isEquivalentTo (before));
+
+    // The arrows alone are still the selection's, and the viewport's without one.
+    CHECK_FALSE (p.playlist.handleViewKey ({ juce::KeyPress::rightKey, 0, 0 }));
+    CHECK (p.playlist.keyPressed ({ juce::KeyPress::rightKey, 0, 0 }));
+    CHECK_FALSE (p.song.state.isEquivalentTo (before));
+}
 
 TEST_CASE ("The track panel edits the selected track, and follows it", "[track-panel]")
 {

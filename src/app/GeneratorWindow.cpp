@@ -808,6 +808,12 @@ bool GeneratorWindow::keyPressed (const juce::KeyPress& key)
 {
     if (onKey != nullptr && onKey (key))
         return true;
+
+    // The roll hears these itself when it has the keyboard; this is for when
+    // the instrument above it, or a box in the toolbar, does.
+    if (rollContent.isShowing() && rollContent.handleViewKey (key))
+        return true;
+
     return juce::DocumentWindow::keyPressed (key);
 }
 

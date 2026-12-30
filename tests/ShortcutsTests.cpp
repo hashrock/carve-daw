@@ -92,11 +92,36 @@ TEST_CASE ("The keys every program shares cannot be given away", "[shortcuts]")
     const Defaults defaults;
 
     for (const auto& key : { KeyPress (KeyPress::spaceKey), KeyPress (KeyPress::deleteKey), KeyPress (KeyPress::leftKey),
-                             KeyPress ('z', cmd, 0), KeyPress ('v', cmd, 0), KeyPress() })
+                             KeyPress (KeyPress::upKey, shift, 0), KeyPress ('z', cmd, 0), KeyPress ('v', cmd, 0), KeyPress() })
     {
         CHECK_FALSE (shortcuts::assign (Command::record, key).accepted);
         CHECK (shortcuts::keyFor (Command::record) == KeyPress ('r', cmd, 0));
     }
+}
+
+TEST_CASE ("The zoom keys answer to their signs wherever the layout has them", "[shortcuts]")
+{
+    const Defaults defaults;
+
+    // "=" on a Japanese keyboard: the Mac names the key by what it types,
+    // Windows by what it types without Shift.
+    for (const auto& key : { KeyPress ('=', 0, '='), KeyPress ('=', shift, '='), KeyPress ('-', shift, '='),
+                             KeyPress ('=', shift, '+'), KeyPress (KeyPress::numberPadAdd, 0, '+') })
+    {
+        INFO (key.getTextDescriptionWithIcons());
+        CHECK (shortcuts::matches (key, Command::zoomIn));
+        CHECK_FALSE (shortcuts::matches (key, Command::zoomOut));
+    }
+
+    CHECK (shortcuts::matches (KeyPress ('-', 0, '-'), Command::zoomOut));
+    CHECK (shortcuts::matches (KeyPress (KeyPress::numberPadSubtract, 0, '-'), Command::zoomOut));
+    CHECK_FALSE (shortcuts::matches (KeyPress ('=', cmd, '='), Command::zoomIn));
+
+    // Not once that key, or the zoom, is something else's.
+    shortcuts::assign (Command::paintTool, KeyPress ('-', shift, '='));
+    CHECK_FALSE (shortcuts::matches (KeyPress ('-', shift, '='), Command::zoomIn));
+    shortcuts::assign (Command::zoomIn, KeyPress (']'));
+    CHECK_FALSE (shortcuts::matches (KeyPress ('=', shift, '='), Command::zoomIn));
 }
 
 TEST_CASE ("What was changed comes back from the settings file, and only that is kept", "[shortcuts]")
@@ -195,6 +220,56 @@ TEST_CASE ("Texts name the keys as they are now", "[shortcuts]")
 
     // Not ours: left for whoever put it there.
     CHECK (shortcuts::fill ("Remove cut <n>") == "Remove cut <n>");
+}
+
+TEST_CASE ("The piano roll scrolls and zooms from the keyboard, with notes selected too", "[shortcuts]")
+{
+    const Defaults defaults;
+    juce::UndoManager um;
+    auto song = model::Song::create ("Keys");
+    auto generator = song.addGenerator ("S", model::Generator::bassModelType, &um);
+    auto pattern = generator.createPattern (&um, 64.0);
+    const auto note = pattern.addNote (60, 0.0, 1.0, 100, &um);
+    PianoRollComponent roll (um);
+    juce::Viewport viewport;
+    viewport.setViewedComponent (&roll, false);
+    viewport.setSize (400, 200);
+    roll.setPattern (pattern);
+    roll.selectOnly (note);
+    viewport.setViewPosition (0, 0);
+    const auto before = song.state.createCopy();
+
+    REQUIRE (roll.keyPressed (KeyPress (KeyPress::rightKey, alt, 0)));
+    CHECK (viewport.getViewPosition() == juce::Point<int> (viewport.getViewWidth() / 4, 0));
+    REQUIRE (roll.keyPressed (KeyPress (KeyPress::downKey, alt, 0)));
+    CHECK (viewport.getViewPositionY() == viewport.getViewHeight() / 4);
+
+    // At the edge the key is still the roll's.
+    for (int i = 0; i < 3; ++i)
+    {
+        CHECK (roll.keyPressed (KeyPress (KeyPress::leftKey, alt, 0)));
+        CHECK (roll.keyPressed (KeyPress (KeyPress::upKey, alt, 0)));
+    }
+
+    CHECK (viewport.getViewPosition().isOrigin());
+
+    int remembered = 0;
+    roll.onRowZoomChanged = [&remembered] { ++remembered; };
+    const auto rows = roll.getRowZoom();
+    CHECK (roll.keyPressed (KeyPress (KeyPress::upKey, alt | shift, 0)));
+    CHECK (roll.getRowZoom() > rows);
+    CHECK (roll.keyPressed (KeyPress (KeyPress::downKey, alt | shift, 0)));
+    CHECK (std::abs (roll.getRowZoom() - rows) < 1.0e-6);
+    CHECK (remembered == 2);
+
+    // A single key, as a pad's button sends one.
+    REQUIRE (shortcuts::assign (Command::scrollRight, KeyPress (KeyPress::pageDownKey)).accepted);
+    CHECK (roll.handleViewKey (KeyPress (KeyPress::pageDownKey)));
+    CHECK (viewport.getViewPositionX() > 0);
+
+    CHECK (song.state.isEquivalentTo (before));
+    CHECK_FALSE (roll.handleViewKey (KeyPress (KeyPress::upKey)));
+    viewport.setViewedComponent (nullptr, false);
 }
 
 TEST_CASE ("The piano roll answers to the changed keys", "[shortcuts]")

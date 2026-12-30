@@ -915,6 +915,13 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // MainComponent owns Space and Cmd+Z / Shift+Cmd+Z globally: let everything
+    // else bubble up through the window to it.
+    return handleViewKey (key);
+}
+
+bool PianoRollComponent::handleViewKey (const juce::KeyPress& key)
+{
     if (const bool in = shortcuts::matches (key, shortcuts::Command::zoomIn);
         in || shortcuts::matches (key, shortcuts::Command::zoomOut))
     {
@@ -922,9 +929,18 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    // MainComponent owns Space and Cmd+Z / Shift+Cmd+Z globally: let everything
-    // else bubble up through the window to it.
-    return false;
+    if (const bool taller = shortcuts::matches (key, shortcuts::Command::rowsTaller);
+        taller || shortcuts::matches (key, shortcuts::Command::rowsShorter))
+    {
+        rowZoomBy (taller ? 1.25 : 1.0 / 1.25);
+
+        if (onRowZoomChanged)
+            onRowZoomChanged();
+
+        return true;
+    }
+
+    return scrollByKey (getViewport(), key);
 }
 
 } // namespace carve::app

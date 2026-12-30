@@ -878,8 +878,8 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
                                        "right-drag puts it back to the singer's own"));
     zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (<zoomOut> key, or cmd-scroll)")));
     zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (<zoomIn> key, or cmd-scroll)")));
-    rowsShorterButton.setTooltip (TRANS ("Shorter rows"));
-    rowsTallerButton.setTooltip (TRANS ("Taller rows"));
+    rowsShorterButton.setTooltip (TRANS ("Shorter rows (<rowsShorter>)"));
+    rowsTallerButton.setTooltip (TRANS ("Taller rows (<rowsTaller>)"));
     quantiseButton.setTooltip (TRANS ("Quantise (<quantise>): pull the selected notes' starts onto the grid, or the whole pattern's when nothing is selected, with swing"));
 
     quantiseButton.setWantsKeyboardFocus (false);
@@ -1942,6 +1942,8 @@ void PianoRollContent::updateShortcutBar()
         entries.push_back ({ "<selectKey>", "select tool" });
         entries.push_back ({ "<drawTool> / <selectTool>", "draw / select tool" });
         entries.push_back ({ "Cmd+scroll", "zoom" });
+        entries.push_back ({ "<zoomOut> / <zoomIn>", "zoom" });
+        entries.push_back ({ "<scrollLeft> / <scrollRight>", "scroll" });
         shortcutBar.setEntries (std::move (entries));
         return;
     }
@@ -2016,6 +2018,8 @@ void PianoRollContent::updateShortcutBar()
     entries.push_back ({ "right-drag", "erase" });
 
     entries.push_back ({ "Cmd+scroll", "zoom" });
+    entries.push_back ({ "<zoomOut> / <zoomIn>", "zoom" });
+    entries.push_back ({ "<scrollLeft> / <scrollRight>", "scroll" });
 
     shortcutBar.setEntries (std::move (entries));
 }

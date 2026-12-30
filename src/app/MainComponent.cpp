@@ -1089,7 +1089,16 @@ void MainComponent::previewNote (int pitch, int velocity)
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
-    return handleGlobalKey (key);
+    if (handleGlobalKey (key))
+        return true;
+
+    // Zooming and scrolling work wherever in this window the keyboard is, so
+    // a pad of buttons does not go dead after a click on the browser or a
+    // panel. Not from the other windows, which share handleGlobalKey.
+    if (phoneRoll != nullptr && phoneRoll->isVisible())
+        return phoneRoll->handleViewKey (key);
+
+    return playlist.handleViewKey (key);
 }
 
 void MainComponent::perform (Action action)

@@ -355,6 +355,10 @@ public:
     void modifierKeysChanged (const juce::ModifierKeys&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
+    // The keys that zoom and scroll, and nothing else: what the window asks
+    // for when the keyboard is with something other than the grid.
+    bool handleViewKey (const juce::KeyPress&);
+
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override;
     void fileDragMove (const juce::StringArray& files, int x, int y) override;

@@ -491,7 +491,7 @@ public:
     // selection (see SelectionModifiers.h). None on the desktop.
     void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
 
-    // The rows were made taller or shorter by a pinch, which the window
+    // The rows were made taller or shorter by a pinch or a key, which the window
     // remembers the way it remembers its own buttons' zoom.
     std::function<void()> onRowZoomChanged;
     void rowZoomBy (double factor)  { setRowZoom (rowZoom * factor); }
@@ -513,6 +513,10 @@ public:
     void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
     void modifierKeysChanged (const juce::ModifierKeys&) override;
     bool keyPressed (const juce::KeyPress&) override;
+
+    // The keys that zoom and scroll, and nothing else: what the window asks
+    // for when the keyboard is with something other than the grid.
+    bool handleViewKey (const juce::KeyPress&);
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:

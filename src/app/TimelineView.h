@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "PlayheadFollower.h"
+#include "Shortcuts.h"
 
 // Machinery the playlist and the piano roll both need. They are different
 // enough to be separate components -- one shows generators against time, the
@@ -40,6 +41,25 @@ void zoomAroundAnchor (const juce::Component& view, float anchorX,
     if (viewport != nullptr)
         viewport->setViewPosition (juce::jmax (0, juce::roundToInt (xAtBeat (anchorBeat)) - anchorScreenX),
                                    viewport->getViewPositionY());
+}
+
+// The scroll keys. A quarter of the view a press: far enough to get somewhere
+// on a pad of buttons with no key repeat, near enough to keep one's place, and
+// the same at any zoom. False when the key is not one of them.
+inline bool scrollByKey (juce::Viewport* viewport, const juce::KeyPress& key)
+{
+    using shortcuts::Command;
+    const auto held = [&key] (Command command)  { return shortcuts::matches (key, command) ? 1 : 0; };
+    const juce::Point<int> way { held (Command::scrollRight) - held (Command::scrollLeft),
+                                 held (Command::scrollDown) - held (Command::scrollUp) };
+
+    if (viewport == nullptr || way.isOrigin())
+        return false;
+
+    viewport->setViewPosition (viewport->getViewPosition()
+                                   + juce::Point<int> (way.x * viewport->getViewWidth() / 4,
+                                                       way.y * viewport->getViewHeight() / 4));
+    return true;
 }
 
 // One tick of following the playhead (see PlayheadFollower) for a view inside

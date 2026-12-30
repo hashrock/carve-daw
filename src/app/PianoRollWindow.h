@@ -423,6 +423,10 @@ public:
     // Only works once the window is on screen.
     void focusRoll();
 
+    // The keys that zoom and scroll the roll, for its window to pass on when
+    // the keyboard is with something else in it.
+    bool handleViewKey (const juce::KeyPress& key)  { return pianoRoll.handleViewKey (key); }
+
     void paint (juce::Graphics& g) override;
 
     void resized() override;

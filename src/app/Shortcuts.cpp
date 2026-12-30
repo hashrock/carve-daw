@@ -18,6 +18,7 @@ namespace
     using Mods = juce::ModifierKeys;
     constexpr int cmd = Mods::commandModifier;
     constexpr int shift = Mods::shiftModifier;
+    constexpr int alt = Mods::altModifier;
 
     struct State
     {
@@ -70,6 +71,26 @@ namespace
     juce::KeyPress plain (const juce::KeyPress& key)
     {
         return { key.getKeyCode(), Mods (key.getModifiers().getRawFlags() & Mods::allKeyboardModifiers), 0 };
+    }
+
+    // The zoom keys as they ship are signs, and where a sign sits is the
+    // layout's business: "=" is Shift+- on a Japanese keyboard, which is not
+    // the key "=" with nothing held. So these two also answer to the sign that
+    // was typed, wherever it is, unless that key was given to something else.
+    bool typesZoomSign (const juce::KeyPress& key, Command command)
+    {
+        if ((command != Command::zoomIn && command != Command::zoomOut)
+             || slot (command) != definitionOf (command).defaultKey
+             || key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown() || key.getModifiers().isAltDown())
+            return false;
+
+        const auto typed = key.getTextCharacter();
+
+        if (command == Command::zoomIn ? typed != '=' && typed != '+' : typed != '-')
+            return false;
+
+        const auto& keys = state().keys;
+        return std::find (keys.begin(), keys.end(), plain (key)) == keys.end();
     }
 
     bool heardTogether (Scope a, Scope b)
@@ -136,11 +157,17 @@ const std::vector<Definition>& definitions()
         { Command::selectTool,     "selectTool",     NEEDS_TRANS ("Select tool"),                         Scope::grids,     { 'e', Mods(), 0 } },
         { Command::zoomIn,         "zoomIn",         NEEDS_TRANS ("Zoom in"),                             Scope::grids,     { '=', Mods(), 0 } },
         { Command::zoomOut,        "zoomOut",        NEEDS_TRANS ("Zoom out"),                            Scope::grids,     { '-', Mods(), 0 } },
+        { Command::scrollLeft,     "scrollLeft",     NEEDS_TRANS ("Scroll left"),                         Scope::grids,     { juce::KeyPress::leftKey, alt, 0 } },
+        { Command::scrollRight,    "scrollRight",    NEEDS_TRANS ("Scroll right"),                        Scope::grids,     { juce::KeyPress::rightKey, alt, 0 } },
+        { Command::scrollUp,       "scrollUp",       NEEDS_TRANS ("Scroll up"),                           Scope::grids,     { juce::KeyPress::upKey, alt, 0 } },
+        { Command::scrollDown,     "scrollDown",     NEEDS_TRANS ("Scroll down"),                         Scope::grids,     { juce::KeyPress::downKey, alt, 0 } },
         { Command::paintTool,      "paintTool",      NEEDS_TRANS ("Paint tool"),                          Scope::playlist,  { 'b', Mods(), 0 } },
         { Command::drawTool,       "drawTool",       NEEDS_TRANS ("Draw tool"),                           Scope::pianoRoll, { 'd', Mods(), 0 } },
         { Command::pitchTool,      "pitchTool",      NEEDS_TRANS ("Pitch tool (singers)"),                Scope::pianoRoll, { 'p', Mods(), 0 } },
         { Command::quantise,       "quantise",       NEEDS_TRANS ("Quantise"),                            Scope::pianoRoll, { 'q', Mods(), 0 } },
-        { Command::lyrics,         "lyrics",         NEEDS_TRANS ("Type lyrics (singers)"),               Scope::pianoRoll, { 'l', cmd, 0 } }
+        { Command::lyrics,         "lyrics",         NEEDS_TRANS ("Type lyrics (singers)"),               Scope::pianoRoll, { 'l', cmd, 0 } },
+        { Command::rowsTaller,     "rowsTaller",     NEEDS_TRANS ("Taller rows"),                         Scope::pianoRoll, { juce::KeyPress::upKey, alt | shift, 0 } },
+        { Command::rowsShorter,    "rowsShorter",    NEEDS_TRANS ("Shorter rows"),                        Scope::pianoRoll, { juce::KeyPress::downKey, alt | shift, 0 } }
     };
 
     return all;
@@ -153,7 +180,7 @@ juce::KeyPress keyFor (Command command)  { return slot (command); }
 bool matches (const juce::KeyPress& key, Command command)
 {
     const auto assigned = slot (command);
-    return assigned.isValid() && plain (key) == assigned;
+    return assigned.isValid() && (plain (key) == assigned || typesZoomSign (key, command));
 }
 
 bool isReserved (const juce::KeyPress& pressed)
@@ -164,10 +191,15 @@ bool isReserved (const juce::KeyPress& pressed)
     // too, to us or to the system.
     for (const auto code : { juce::KeyPress::spaceKey, juce::KeyPress::escapeKey, juce::KeyPress::returnKey,
                              juce::KeyPress::homeKey, juce::KeyPress::tabKey,
-                             juce::KeyPress::deleteKey, juce::KeyPress::backspaceKey,
-                             juce::KeyPress::leftKey, juce::KeyPress::rightKey,
-                             juce::KeyPress::upKey, juce::KeyPress::downKey })
+                             juce::KeyPress::deleteKey, juce::KeyPress::backspaceKey })
         if (key.getKeyCode() == code)
+            return true;
+
+    // The arrows move the selection, a longer way with Shift. With Alt they
+    // are free, and scroll unless they are given to something else.
+    for (const auto code : { juce::KeyPress::leftKey, juce::KeyPress::rightKey,
+                             juce::KeyPress::upKey, juce::KeyPress::downKey })
+        if (key.getKeyCode() == code && ! key.getModifiers().isAltDown())
             return true;
 
     for (const auto letter : { 'z', 's', 'c', 'x', 'v', 'a', 'y', ',', 'q', 'w', 'h' })
