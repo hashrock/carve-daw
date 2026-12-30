@@ -5,6 +5,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "KeyScroll.h"
 #include "SelectionModifiers.h"
 
 // The keys the user can change, and the little that goes with them: which
@@ -80,6 +81,10 @@ inline bool edgeDragResizesPattern (const juce::ModifierKeys& mods)
 {
     return edgeResizesPattern() != selection::isDuplicateModifier (mods);
 }
+
+// How far the scroll keys go, and whether they speed up.
+KeyScrolling keyScrolling();
+void setKeyScrolling (const KeyScrolling&);
 
 //==============================================================================
 // All of the above, back to how the app ships.

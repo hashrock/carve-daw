@@ -143,6 +143,8 @@ TEST_CASE ("What was changed comes back from the settings file, and only that is
     drag.give (selection::Job::copy, selection::Key::shift);
     shortcuts::setKeyAssignment (drag);
     shortcuts::setEdgeResizesPattern (false);
+    const KeyScrolling scrolling { KeyScrolling::Step::sixteenth, KeyScrolling::Acceleration::strong };
+    shortcuts::setKeyScrolling (scrolling);
 
     // Another launch.
     Defaults::reset();
@@ -156,8 +158,10 @@ TEST_CASE ("What was changed comes back from the settings file, and only that is
     CHECK (shortcuts::matches (KeyPress ('b', cmd, 0), Command::browser));
     CHECK (selection::assignment() == drag);
     CHECK_FALSE (shortcuts::edgeResizesPattern());
+    CHECK (shortcuts::keyScrolling() == scrolling);
 
     shortcuts::restoreDefaults();
+    CHECK (shortcuts::keyScrolling() == KeyScrolling());
     CHECK (settings.file.getAllProperties().size() == 0);
 }
 
@@ -167,10 +171,63 @@ TEST_CASE ("A settings file edited into nonsense falls back to the defaults", "[
     SettingsFile settings;
     settings.file.setValue ("shortcut.record", "spacebar");
     settings.file.setValue ("dragKeys", "Cmd Cmd Shift");
+    settings.file.setValue ("scrollKeyStep", 0);
+    settings.file.setValue ("scrollKeyAcceleration", 99);
     shortcuts::attachTo (&settings.file);
 
     CHECK (shortcuts::matches (KeyPress ('r', cmd, 0), Command::record));
     CHECK (selection::assignment() == selection::KeyAssignment());
+    CHECK (shortcuts::keyScrolling() == KeyScrolling());
+}
+
+TEST_CASE ("Scroll presses go further the faster they come, up to what was set", "[shortcuts]")
+{
+    using Acceleration = KeyScrolling::Acceleration;
+    constexpr int view = 1600;
+
+    for (const auto acceleration : { Acceleration::none, Acceleration::gentle, Acceleration::strong })
+    {
+        const KeyScrolling settings { KeyScrolling::Step::sixteenth, acceleration };
+        const int most = 100 * (int) acceleration;
+        KeyScroll run;
+        std::uint32_t now = 0xffffff00u;   // the counter wraps on the way
+        const auto after = [&] (std::uint32_t gap, int way = 1)
+        {
+            now += gap;
+            return run.press (settings, way, 0, view, now);
+        };
+
+        INFO ("up to " << (int) acceleration);
+        CHECK (after (0) == 100);
+
+        // Turned slowly, each is a single step.
+        for (int i = 0; i < 5; ++i)
+            CHECK (after (200) == 100);
+
+        // Spun, it never shrinks, and gets to the most and no further.
+        int last = 100;
+
+        for (int i = 0; i < 12; ++i)
+        {
+            const int distance = after (20);
+            CHECK (distance >= last);
+            CHECK (distance <= most);
+            last = distance;
+        }
+
+        CHECK (last == most);
+
+        // Slower is shorter; back the other way, or after a rest, starts over.
+        if (acceleration != Acceleration::none)
+            CHECK (after (100) < most);
+
+        CHECK (after (20, -1) == 100);
+        after (20, -1);
+        CHECK (after (500, -1) == 100);
+    }
+
+    // A view too small for its part still moves.
+    CHECK (KeyScroll().press ({ KeyScrolling::Step::sixteenth, Acceleration::none }, 0, 1, 3, 0) == 1);
 }
 
 TEST_CASE ("Dealing a drag key out swaps the two jobs", "[shortcuts]")
@@ -210,6 +267,7 @@ TEST_CASE ("Texts name the keys as they are now", "[shortcuts]")
     const Defaults defaults;
     CHECK (shortcuts::fill ("Draw (<drawTool>)") == "Draw (D)");
     CHECK (shortcuts::fill ("<selectKey>") == "Shift");
+    CHECK (shortcuts::spell (shortcuts::keyFor (Command::scrollLeft)) == "Alt+Left");
 
     shortcuts::assign (Command::drawTool, KeyPress ('p'));
     CHECK (shortcuts::fill ("Draw (<drawTool>)") == "Draw (P)");
@@ -261,6 +319,12 @@ TEST_CASE ("The piano roll scrolls and zooms from the keyboard, with notes selec
     CHECK (roll.keyPressed (KeyPress (KeyPress::downKey, alt | shift, 0)));
     CHECK (std::abs (roll.getRowZoom() - rows) < 1.0e-6);
     CHECK (remembered == 2);
+
+    // As far as was set.
+    shortcuts::setKeyScrolling ({ KeyScrolling::Step::half, KeyScrolling::Acceleration::none });
+    CHECK (roll.keyPressed (KeyPress (KeyPress::rightKey, alt, 0)));
+    CHECK (viewport.getViewPositionX() == viewport.getViewWidth() / 2);
+    viewport.setViewPosition (0, 0);
 
     // A single key, as a pad's button sends one.
     REQUIRE (shortcuts::assign (Command::scrollRight, KeyPress (KeyPress::pageDownKey)).accepted);

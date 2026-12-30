@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "KeyScroll.h"
 #include "LongPress.h"
 #include "TouchUi.h"
 #include "SelectionModifiers.h"
@@ -634,6 +635,7 @@ private:
     double minLengthBeats (const juce::ModifierKeys& mods) const;
 
     juce::Viewport* getViewport() const;
+    KeyScroll keyScroll;
 
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.

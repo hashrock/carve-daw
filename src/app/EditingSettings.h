@@ -53,12 +53,13 @@ private:
     template <typename Button> class InList;
     class KeyButton;
     struct Row;
-    struct TouchRow;
+    struct ChoiceRow;
 
     void shortcutsChanged() override;
     void stopListening();
     void refresh();
     void addTouchRows();
+    void addScrollRows();
     int layOutTouchRows (juce::Rectangle<int>);   // the height they took
 
     const bool onTouch;
@@ -70,7 +71,8 @@ private:
 
     juce::Component list;
     juce::Viewport viewport;
-    std::vector<std::unique_ptr<TouchRow>> touchRows;
+    std::vector<std::unique_ptr<ChoiceRow>> touchRows;
+    std::vector<std::unique_ptr<ChoiceRow>> scrollRows;   // under the scroll keys, on every platform
     std::vector<std::unique_ptr<Row>> rows;
     std::optional<shortcuts::Command> listening;
 

@@ -97,6 +97,19 @@ CARVE_STORY ("Windows", "SettingsEditing")
         return page;
     });
 
+    story.add ("Scroll keys", []
+    {
+        shortcuts::restoreDefaults();
+        shortcuts::setKeyScrolling ({ KeyScrolling::Step::sixteenth, KeyScrolling::Acceleration::strong });
+        auto page = std::make_unique<EditingSettings>();
+
+        for (auto* child : page->getChildren())
+            if (auto* list = dynamic_cast<juce::Viewport*> (child))
+                list->setViewPosition (0, 360);
+
+        return page;
+    });
+
     story.add ("Waiting for a key", []
     {
         shortcuts::restoreDefaults();

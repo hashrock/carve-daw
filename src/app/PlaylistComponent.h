@@ -11,6 +11,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "KeyScroll.h"
 #include "PlayheadFollower.h"
 #include "LongPress.h"
 #include "PencilTaps.h"
@@ -800,6 +801,7 @@ private:
     void endDuplicateDrag();
     void setPixelsPerBeat (double newPixelsPerBeat, float anchorX);
     void zoomBy (double factor);
+    KeyScroll keyScroll;
 
     // Top-left of the part of us the viewport is showing, in our own
     // coordinates. A scrolled Viewport moves its content to a negative

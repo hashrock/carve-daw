@@ -1,5 +1,8 @@
 #include "EditingSettings.h"
 
+#include <algorithm>
+#include <array>
+
 #include "AccentColour.h"
 #include "Fonts.h"
 #include "KeyNames.h"
@@ -162,23 +165,29 @@ struct EditingSettings::Row
     std::unique_ptr<juce::Label> heading;   // on the first row of its scope
 };
 
-// One thing a finger or the pencil does, and a button that says what, with a
-// menu of the others.
-struct EditingSettings::TouchRow
+// One thing with a few ways to go -- what a finger or the pencil does, how the
+// scroll keys move -- and a button that says which, with a menu of the others.
+struct EditingSettings::ChoiceRow
 {
     using Settings = touchsettings::Settings;
 
     // `choices` in the order of the enum that `value` is.
     template <typename Choice>
-    TouchRow (EditingSettings& owner, const char* text, bool isPencil, std::vector<const char*> choicesToUse, Choice Settings::* value)
-        : pencil (isPencil), choices (std::move (choicesToUse)),
-          get ([value] { return (int) (touchsettings::current().*value); }),
-          set ([value] (int index)
-          {
-              auto wanted = touchsettings::current();
-              wanted.*value = (Choice) index;
-              touchsettings::set (wanted);
-          }),
+    ChoiceRow (EditingSettings& owner, const char* text, bool isPencil, std::vector<const char*> choicesToUse, Choice Settings::* value)
+        : ChoiceRow (owner, text, isPencil, std::move (choicesToUse),
+                     [value] { return (int) (touchsettings::current().*value); },
+                     [value] (int index)
+                     {
+                         auto wanted = touchsettings::current();
+                         wanted.*value = (Choice) index;
+                         touchsettings::set (wanted);
+                     })
+    {
+    }
+
+    ChoiceRow (EditingSettings& owner, const char* text, bool isPencil, std::vector<const char*> choicesToUse,
+               std::function<int()> getIndex, std::function<void (int)> setIndex)
+        : pencil (isPencil), choices (std::move (choicesToUse)), get (std::move (getIndex)), set (std::move (setIndex)),
           button (owner.viewport)
     {
         name.setText (TRANS (text), juce::dontSendNotification);
@@ -220,7 +229,7 @@ void EditingSettings::addTouchRows()
 
     const auto add = [this] (const char* text, bool pencil, std::vector<const char*> choices, auto value)
     {
-        auto row = std::make_unique<TouchRow> (*this, text, pencil, std::move (choices), value);
+        auto row = std::make_unique<ChoiceRow> (*this, text, pencil, std::move (choices), value);
         list.addAndMakeVisible (row->name);
         list.addAndMakeVisible (row->button);
         touchRows.push_back (std::move (row));
@@ -240,6 +249,39 @@ void EditingSettings::addTouchRows()
     touchHint.setFont (uiFont (fonts::small));
     touchHint.setColour (juce::Label::textColourId, dimTextColour);
     list.addChildComponent (touchHint);
+}
+
+void EditingSettings::addScrollRows()
+{
+    using Step = KeyScrolling::Step;
+    using Acceleration = KeyScrolling::Acceleration;
+
+    const auto add = [this] (const char* text, std::vector<const char*> choices, const auto& values, auto KeyScrolling::* value)
+    {
+        auto row = std::make_unique<ChoiceRow> (*this, text, false, std::move (choices),
+            [values, value]
+            {
+                const auto now = shortcuts::keyScrolling().*value;
+                return (int) (std::find (values.begin(), values.end(), now) - values.begin());
+            },
+            [values, value] (int index)
+            {
+                auto wanted = shortcuts::keyScrolling();
+                wanted.*value = values[(size_t) index];
+                shortcuts::setKeyScrolling (wanted);
+            });
+        list.addAndMakeVisible (row->name);
+        list.addAndMakeVisible (row->button);
+        scrollRows.push_back (std::move (row));
+    };
+
+    add (NEEDS_TRANS ("How far a scroll key goes"),
+         { NEEDS_TRANS ("1/16 of the view"), NEEDS_TRANS ("1/8 of the view"), NEEDS_TRANS ("1/4 of the view"),
+           NEEDS_TRANS ("1/2 of the view"), NEEDS_TRANS ("The whole view") },
+         std::array { Step::sixteenth, Step::eighth, Step::quarter, Step::half, Step::whole }, &KeyScrolling::step);
+    add (NEEDS_TRANS ("Further when pressed quickly"),
+         { NEEDS_TRANS ("Always the same"), NEEDS_TRANS ("Up to 2 times"), NEEDS_TRANS ("Up to 4 times") },
+         std::array { Acceleration::none, Acceleration::gentle, Acceleration::strong }, &KeyScrolling::acceleration);
 }
 
 EditingSettings::EditingSettings (bool forTouchScreen)
@@ -312,6 +354,7 @@ EditingSettings::EditingSettings (bool forTouchScreen)
         rows.push_back (std::move (row));
     }
 
+    addScrollRows();
     viewport.setViewedComponent (&list, false);
     viewport.setScrollBarsShown (true, false);
     addAndMakeVisible (viewport);
@@ -409,8 +452,9 @@ void EditingSettings::refresh()
 
     edgeToggle->setToggleState (! shortcuts::edgeResizesPattern(), juce::dontSendNotification);
 
-    for (auto& row : touchRows)
-        row->button.setButtonText (TRANS (row->choices[(size_t) row->get()]));
+    for (auto* some : { &touchRows, &scrollRows })
+        for (auto& row : *some)
+            row->button.setButtonText (TRANS (row->choices[(size_t) row->get()]));
 
     // The pen moves the view no more, which leaves two fingers to.
     if (const bool hints = touchsettings::current().penDrag != touchsettings::PenDrag::view; onTouch && hints != touchHint.isVisible())
@@ -524,7 +568,7 @@ void EditingSettings::resized()
 
     const int width = viewport.getWidth() - viewport.getScrollBarThickness();
     const int above = onTouch ? layOutTouchRows ({ width, 10000 }) : 0;
-    int height = above;
+    int height = above + (int) scrollRows.size() * rowHeight;
 
     for (const auto& row : rows)
         height += rowHeight + (row->heading != nullptr ? headingHeight : 0);
@@ -543,6 +587,19 @@ void EditingSettings::resized()
         row->key.setBounds (line.removeFromRight (keyWidth));
         line.removeFromRight (8);
         row->name.setBounds (line.withTrimmedLeft (8));
+
+        // With the keys they are about, the last of which this is.
+        if (row->command != shortcuts::Command::scrollDown)
+            continue;
+
+        for (auto& choice : scrollRows)
+        {
+            auto choiceLine = listArea.removeFromTop (rowHeight).reduced (0, 1);
+            choiceLine.removeFromRight (rowHeight + 4);   // the cross of the rows above
+            choice->button.setBounds (choiceLine.removeFromRight (keyWidth));
+            choiceLine.removeFromRight (8);
+            choice->name.setBounds (choiceLine.withTrimmedLeft (8));
+        }
     }
 }
 

@@ -1679,7 +1679,7 @@ bool PlaylistComponent::handleViewKey (const juce::KeyPress& key)
         return true;
     }
 
-    return scrollByKey (getViewport(), key);
+    return scrollByKey (getViewport(), keyScroll, key);
 }
 
 } // namespace carve::app

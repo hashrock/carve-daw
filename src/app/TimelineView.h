@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "KeyScroll.h"
 #include "PlayheadFollower.h"
 #include "Shortcuts.h"
 
@@ -43,10 +44,10 @@ void zoomAroundAnchor (const juce::Component& view, float anchorX,
                                    viewport->getViewPositionY());
 }
 
-// The scroll keys. A quarter of the view a press: far enough to get somewhere
-// on a pad of buttons with no key repeat, near enough to keep one's place, and
-// the same at any zoom. False when the key is not one of them.
-inline bool scrollByKey (juce::Viewport* viewport, const juce::KeyPress& key)
+// The scroll keys, as far as Settings > Editing has them go: a part of the
+// view, so it is the same at any zoom. `run` is the view's own. False when the
+// key is not one of them.
+inline bool scrollByKey (juce::Viewport* viewport, KeyScroll& run, const juce::KeyPress& key)
 {
     using shortcuts::Command;
     const auto held = [&key] (Command command)  { return shortcuts::matches (key, command) ? 1 : 0; };
@@ -56,9 +57,9 @@ inline bool scrollByKey (juce::Viewport* viewport, const juce::KeyPress& key)
     if (viewport == nullptr || way.isOrigin())
         return false;
 
-    viewport->setViewPosition (viewport->getViewPosition()
-                                   + juce::Point<int> (way.x * viewport->getViewWidth() / 4,
-                                                       way.y * viewport->getViewHeight() / 4));
+    const auto extent = way.x != 0 ? viewport->getViewWidth() : viewport->getViewHeight();
+    const auto distance = run.press (shortcuts::keyScrolling(), way.x, way.y, extent, juce::Time::getMillisecondCounter());
+    viewport->setViewPosition (viewport->getViewPosition() + way * distance);
     return true;
 }
 

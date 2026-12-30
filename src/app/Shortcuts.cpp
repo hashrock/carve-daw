@@ -14,6 +14,8 @@ namespace
     constexpr const char* noKey = "none";
     constexpr const char* dragKeysSetting = "dragKeys";
     constexpr const char* edgeSetting = "clipEdgeResizesPattern";
+    constexpr const char* scrollStepSetting = "scrollKeyStep";
+    constexpr const char* scrollAccelerationSetting = "scrollKeyAcceleration";
 
     using Mods = juce::ModifierKeys;
     constexpr int cmd = Mods::commandModifier;
@@ -24,6 +26,7 @@ namespace
     {
         std::vector<juce::KeyPress> keys;   // by definitions()' order
         bool edgeResizesPattern = true;
+        KeyScrolling scrolling;
         juce::PropertiesFile* file = nullptr;
         juce::ListenerList<Listener> listeners;
 
@@ -101,6 +104,36 @@ namespace
         // The playlist and the roll never have the keyboard at once, and the
         // app hears only what they passed on.
         return a != Scope::app && b != Scope::app && (a == Scope::grids || b == Scope::grids);
+    }
+
+    // Only what differs from the default, as with the keys.
+    void storeNumber (const char* name, int value, int defaultValue)
+    {
+        if (auto* file = state().file)
+        {
+            if (value == defaultValue)
+                file->removeValue (name);
+            else
+                file->setValue (name, value);
+        }
+    }
+
+    // A number we never wrote is the default.
+    KeyScrolling scrollingFrom (const juce::PropertiesFile& file)
+    {
+        using Step = KeyScrolling::Step;
+        using Acceleration = KeyScrolling::Acceleration;
+        KeyScrolling read;
+
+        for (const auto step : { Step::sixteenth, Step::eighth, Step::quarter, Step::half, Step::whole })
+            if (file.getIntValue (scrollStepSetting) == (int) step)
+                read.step = step;
+
+        for (const auto acceleration : { Acceleration::none, Acceleration::gentle, Acceleration::strong })
+            if (file.getIntValue (scrollAccelerationSetting) == (int) acceleration)
+                read.acceleration = acceleration;
+
+        return read;
     }
 
     const char* nameOf (selection::Key key)
@@ -286,6 +319,16 @@ void setEdgeResizesPattern (bool shouldResizePattern)
     changed();
 }
 
+KeyScrolling keyScrolling()  { return state().scrolling; }
+
+void setKeyScrolling (const KeyScrolling& wanted)
+{
+    state().scrolling = wanted;
+    storeNumber (scrollStepSetting, (int) wanted.step, (int) KeyScrolling().step);
+    storeNumber (scrollAccelerationSetting, (int) wanted.acceleration, (int) KeyScrolling().acceleration);
+    changed();
+}
+
 //==============================================================================
 void restoreDefaults()
 {
@@ -297,6 +340,7 @@ void restoreDefaults()
 
     setKeyAssignment ({});
     setEdgeResizesPattern (true);
+    setKeyScrolling ({});
 }
 
 void attachTo (juce::PropertiesFile* file)
@@ -332,6 +376,7 @@ void attachTo (juce::PropertiesFile* file)
         selection::assignment() = assignmentFromSetting (file->getValue (dragKeysSetting));
 
     state().edgeResizesPattern = file->getBoolValue (edgeSetting, true);
+    state().scrolling = scrollingFrom (*file);
     changed();
 }
 
@@ -355,7 +400,8 @@ juce::String spell (const juce::KeyPress& key)
     if (mods.isShiftDown())    text << "Shift+";
     if (mods.isCommandDown())  text << "Cmd+";
 
-    const auto name = juce::KeyPress (key.getKeyCode()).getTextDescription();
+    // JUCE calls the arrows "cursor left", which is a long word on a key cap.
+    const auto name = juce::KeyPress (key.getKeyCode()).getTextDescription().replace ("cursor ", "");
     return text + (name.length() > 1 ? name.substring (0, 1).toUpperCase() + name.substring (1) : name);
 }
 
