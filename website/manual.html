@@ -100,7 +100,7 @@ footer a:hover{text-decoration:underline}
     <li>左の列に新しい行が追加されます。これがその Generator のトラックです。</li>
   </ol>
 
-  <p>新しく追加した Generator には、最初から空のパターンが 1 つ入っているので、すぐに打ち込みを始められます。</p>
+  <p>新しく追加した Generator には、空のパターンが 1 つ、プレイリストの 1 小節目に置かれているので、すぐに打ち込みを始められます。</p>
 
   <h3>Generator ウィンドウ</h3>
   <p>行の名前を<strong>ダブルクリック</strong>すると、Generator ウィンドウが開きます。上部の 2 つのタブで表示を切り替えます。</p>
@@ -134,15 +134,14 @@ footer a:hover{text-decoration:underline}
   </ol>
 
   <h3>タイムラインから開く</h3>
-  <p>Generator ウィンドウは、メイン画面のタイムラインからも開けます。Pattern モードでは、各 Generator の行にいま鳴っているパターンが並んでいます。そのパターンを<strong>ダブルクリック</strong>すると、Generator ウィンドウがそのパターンの Piano Roll タブで開きます。Song モードでも、プレイリストのクリップをダブルクリックすれば同じように開きます (STEP 3)。</p>
+  <p>Generator ウィンドウは、メイン画面のプレイリストからも開けます。各 Generator の行には、置かれたパターンがブロック (クリップ) で並んでいます。クリップを<strong>ダブルクリック</strong>すると、Generator ウィンドウがそのパターンの Piano Roll タブで開きます。</p>
   <figure>
-    <img src="img/manual-open-pattern.webp" width="1260" height="886" loading="lazy" alt="Pattern モードのメイン画面。Lead の行の Melody パターンをダブルクリックすると、その下に Lead / Melody の Generator ウィンドウが Piano Roll タブで開いている。">
-    <figcaption>Pattern モードでパターンをダブルクリックすると、そのパターンのピアノロールが開く</figcaption>
+    <img src="img/manual-open-pattern.webp" width="1260" height="886" loading="lazy" alt="メイン画面のプレイリスト。Lead の行の Melody のクリップをダブルクリックすると、その下に Lead / Melody の Generator ウィンドウが Piano Roll タブで開いている。">
+    <figcaption>プレイリストのクリップをダブルクリックすると、そのパターンのピアノロールが開く</figcaption>
   </figure>
-  <p>行の頭にあるパターン名をクリックすると、その行で鳴らすパターンを切り替えられます。</p>
 
   <h3>鳴らしてみる</h3>
-  <p>メイン画面上部のツールバーで <span class="ui">Pattern</span> が選ばれていることを確かめて、<kbd>Space</kbd> を押します。各 Generator で現在選ばれているパターンが同時にループ再生されるため、音を聴きながら打ち込めます。</p>
+  <p><kbd>Space</kbd> を押すと、プレイリストに置かれたパターンが再生されます。新しい曲では、ツールバーの <span class="ui">LOOP</span> が最初から入っていて、曲の終わりまで進むと頭に戻って繰り返すため、音を聴きながら打ち込めます。</p>
 
   <h3>パターンを増やす</h3>
   <p>Piano Roll タブの右上にある <span class="ui">+ New</span> で空のパターンを、<span class="ui">Clone</span> で現在のパターンの複製を作れます。左上の欄からパターンの切り替えや名前の変更ができます。</p>
@@ -160,17 +159,16 @@ footer a:hover{text-decoration:underline}
   <p>パターンができたら、<strong>プレイリスト</strong>に並べて 1 曲に組み立てます。</p>
 
   <figure>
-    <video src="video/step3.mp4" poster="video/step3.webp" muted loop playsinline preload="metadata" aria-label="Song に切り替え、Paint ツールで Generator の行を 8 小節なぞってクリップを並べ、再生する操作" style="aspect-ratio:1050/400"></video>
+    <video src="video/step3.mp4" poster="video/step3.webp" muted loop playsinline preload="metadata" aria-label="Paint ツールで Generator の行を 8 小節なぞってクリップを並べ、再生する操作" style="aspect-ratio:1050/400"></video>
     <figcaption>行が Generator、色付きのブロック (クリップ) がパターン</figcaption>
   </figure>
 
   <ol class="do">
-    <li>ツールバーで <span class="ui">Song</span> に切り替えます。画面がプレイリスト表示になります。</li>
     <li><span class="ui">Paint</span> ツール (<kbd>B</kbd>) で、Generator の行をドラッグします。その Generator で現在選んでいるパターンが、なぞった小節にクリップとして置かれます。</li>
     <li>クリップはドラッグで移動、右端のドラッグで長さを変えられます (元のパターンより長く伸ばすと繰り返し再生されます)。<kbd>⌘D</kbd> で複製、<kbd>Delete</kbd> キーまたは右クリックで削除できます。</li>
     <li>クリップを<strong>ダブルクリック</strong>すると、そのパターンが Generator ウィンドウの Piano Roll タブで開き、すぐに編集できます。</li>
     <li>クリップの右上にある <span class="ui">▾</span> をクリックすると、そのクリップのパターンを別のものに差し替えられます。</li>
-    <li><kbd>Space</kbd> で曲を再生・停止します。</li>
+    <li><kbd>Space</kbd> で曲を再生・停止します。頭に戻らず最後まで聴きたいときは、<span class="ui">LOOP</span> を外します。</li>
   </ol>
 
   <div class="tip">
@@ -243,7 +241,7 @@ footer a:hover{text-decoration:underline}
     </li>
     <li><span class="ui">Export...</span> をクリックし、保存先とファイル名を指定して書き出します。</li>
   </ol>
-  <p>書き出されるのは常にプレイリスト上の曲です。Pattern モードを表示したまま実行しても、Song の内容が出力されます。</p>
+  <p>書き出されるのは、プレイリストに並べた曲です。並べていないパターンは入りません。</p>
 
   <div class="tip">
     <p>曲のデータ自体は <kbd>⌘S</kbd> で <code>.carve</code> ファイルとして保存します。書き出した WAV などからは編集画面を開き直せないため、こちらも忘れずに保存してください。</p>

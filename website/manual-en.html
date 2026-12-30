@@ -100,7 +100,7 @@ footer a:hover{text-decoration:underline}
     <li>A new row appears in the left-hand column. That row is the generator.</li>
   </ol>
 
-  <p>A new generator comes with an empty pattern, so you can start writing right away.</p>
+  <p>A new generator comes with an empty pattern, placed at bar 1 of the playlist, so you can start writing right away.</p>
 
   <h3>The generator window</h3>
   <p><strong>Double-click</strong> the row's name to open the generator window. The two tabs at the top switch between its views.</p>
@@ -134,15 +134,14 @@ footer a:hover{text-decoration:underline}
   </ol>
 
   <h3>Open a pattern from the timeline</h3>
-  <p>You can also open the generator window from the main window's timeline. In Pattern mode, each generator's row shows the pattern it is playing. <strong>Double-click</strong> that pattern and the generator window opens on its Piano Roll tab. In Song mode, double-clicking a clip in the playlist does the same (Step 3).</p>
+  <p>You can also open the generator window from the playlist in the main window. Each generator's row shows its placed patterns as blocks (clips). <strong>Double-click</strong> a clip and the generator window opens on that pattern's Piano Roll tab.</p>
   <figure>
-    <img src="img/manual-open-pattern-en.webp" width="1260" height="886" loading="lazy" alt="The main window in Pattern mode. The Melody pattern in the Lead row has been double-clicked, and the Lead / Melody generator window is open below it on the Piano Roll tab.">
-    <figcaption>Double-click a pattern in Pattern mode to open its piano roll</figcaption>
+    <img src="img/manual-open-pattern-en.webp" width="1260" height="886" loading="lazy" alt="The playlist in the main window. The Melody clip in the Lead row has been double-clicked, and the Lead / Melody generator window is open below it on the Piano Roll tab.">
+    <figcaption>Double-click a clip in the playlist to open its piano roll</figcaption>
   </figure>
-  <p>Click the pattern name at the start of a row to switch which pattern that row plays.</p>
 
   <h3>Listen to it</h3>
-  <p>Check that <span class="ui">Pattern</span> is selected in the toolbar at the top of the main window, then press <kbd>Space</kbd>. Every generator's current pattern loops at the same time, so you can listen while you write.</p>
+  <p>Press <kbd>Space</kbd> to play the patterns placed in the playlist. In a new song, <span class="ui">LOOP</span> in the toolbar is already on: at the end of the song, playback returns to the start and repeats, so you can listen while you write.</p>
 
   <h3>Make more patterns</h3>
   <p>At the top right of the Piano Roll tab, <span class="ui">+ New</span> makes an empty pattern and <span class="ui">Clone</span> makes a copy of the current one. Switch between patterns and rename them with the box at the top left.</p>
@@ -160,17 +159,16 @@ footer a:hover{text-decoration:underline}
   <p>Once you have patterns, lay them out in the <strong>playlist</strong> to build a song.</p>
 
   <figure>
-    <video src="video/step3-en.mp4" poster="video/step3-en.webp" muted loop playsinline preload="metadata" aria-label="Switching to Song, dragging the Paint tool along a generator's row for eight bars to place clips, then playing" style="aspect-ratio:1050/400"></video>
+    <video src="video/step3-en.mp4" poster="video/step3-en.webp" muted loop playsinline preload="metadata" aria-label="Dragging the Paint tool along a generator's row for eight bars to place clips, then playing" style="aspect-ratio:1050/400"></video>
     <figcaption>Rows are generators; the coloured blocks (clips) are patterns</figcaption>
   </figure>
 
   <ol class="do">
-    <li>Switch to <span class="ui">Song</span> in the toolbar. The main window shows the playlist.</li>
     <li>With the <span class="ui">Paint</span> tool (<kbd>B</kbd>), drag along a generator's row. That generator's selected pattern is placed as clips across the bars you drag over.</li>
     <li>Drag a clip to move it, or drag its right edge to change its length (longer than its pattern, it repeats). <kbd>⌘D</kbd> duplicates; <kbd>Delete</kbd> or a right-click removes.</li>
     <li><strong>Double-click</strong> a clip to open its pattern on the generator window's Piano Roll tab and edit it.</li>
     <li>Click the <span class="ui">▾</span> at the top right of a clip to swap in a different pattern.</li>
-    <li>Press <kbd>Space</kbd> to play and stop the song.</li>
+    <li>Press <kbd>Space</kbd> to play and stop the song. To hear it through without going back to the start, turn <span class="ui">LOOP</span> off.</li>
   </ol>
 
   <div class="tip">
@@ -243,7 +241,7 @@ footer a:hover{text-decoration:underline}
     </li>
     <li>Click <span class="ui">Export...</span> and choose where to save the file.</li>
   </ol>
-  <p>The export is always the song in the playlist. Even if Pattern mode is showing, what you get is the Song.</p>
+  <p>The export is the song in the playlist. Patterns you have not placed there are left out.</p>
 
   <div class="tip">
     <p>Save the song itself with <kbd>⌘S</kbd> as a <code>.carve</code> file. An exported WAV can't be opened again for editing, so don't forget to save.</p>
