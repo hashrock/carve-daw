@@ -30,7 +30,11 @@ struct Window : test::WindowlessComponent
     Window()
     {
         setWantsKeyboardFocus (true);
-        setBounds (0, 0, 1200, 400);
+        // Where the machine's own pointer never is: a button let go of asks
+        // where that is, not where the test's is (WindowlessPeer.h). With it
+        // over the logo, the press was a click, and the File menu that opened
+        // took the keys of the buttons after it.
+        setBounds (-30000, -30000, 1200, 400);
     }
 
     ~Window() override  { removeFromDesktop(); }
