@@ -136,7 +136,10 @@ TEST_CASE ("The scroll keys move the playlist's view and leave the selected clip
     p.playlist.keyPressed ({ 'a', juce::ModifierKeys::commandModifier, 0 });
     REQUIRE (p.selected > 0);
     const auto before = p.song.state.createCopy();
-    p.playlist.zoomBy (4.0);
+
+    for (int i = 0; i < 3; ++i)
+        CHECK (p.playlist.keyPressed ({ '=', 0, '=' }));
+
     p.viewport.setViewPosition (0, 0);
 
     CHECK (press (juce::KeyPress::rightKey));

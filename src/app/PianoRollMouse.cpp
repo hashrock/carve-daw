@@ -5,6 +5,7 @@
 #include "PianoRollComponent.h"
 #include "AppClipboard.h"
 #include "Shortcuts.h"
+#include "TimelineView.h"
 #include "base/PerfProbe.h"
 
 #include <cmath>
