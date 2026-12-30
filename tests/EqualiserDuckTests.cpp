@@ -257,7 +257,7 @@ TEST_CASE ("An EQ's preview ducks as the song does, and its track goes with the 
     const auto render = [&song] (const juce::String& effect)
     {
         juce::String error;
-        auto preview = sync::CorePreview::prepare (song, effect, {}, std::nullopt, error);
+        auto preview = sync::CorePreview::prepare (song, effect, {}, error);
         INFO (error.toStdString());
         REQUIRE (preview != nullptr);
         auto signals = preview->run (error);

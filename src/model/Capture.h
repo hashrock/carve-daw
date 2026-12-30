@@ -19,7 +19,7 @@ namespace carve::model::capture
 {
 
 // One note as it was played. The clock is beats, but a clock that only ever
-// runs forward: a pattern-mode loop going round, or a transport that is not
+// runs forward: a loop going round, or a transport that is not
 // moving at all, would both fold "when" back on itself, so it counts beats of
 // wall time at the tempo of the moment rather than reading the playhead.
 struct PlayedNote

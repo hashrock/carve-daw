@@ -1390,7 +1390,6 @@ target_sources(carve PRIVATE
     src/app/PlaylistPaint.cpp
     src/app/PlaylistEditing.cpp
     src/app/PlaylistClipboard.cpp
-    src/app/PlaylistRack.cpp
     src/app/PlaylistTempoLane.cpp
     src/app/PlaylistAutomation.cpp
     src/app/PlaylistFileDrop.cpp
@@ -2017,7 +2016,6 @@ if(CARVE_BUILD_TESTS AND CARVE_DESKTOP)
         src/app/PlaylistPaint.cpp
         src/app/PlaylistEditing.cpp
         src/app/PlaylistClipboard.cpp
-        src/app/PlaylistRack.cpp
         src/app/PlaylistTempoLane.cpp
         src/app/PlaylistAutomation.cpp
         src/app/PlaylistFileDrop.cpp
@@ -2155,7 +2153,6 @@ if(CARVE_BUILD_PLAYGROUND AND CARVE_DESKTOP)
         src/app/PlaylistPaint.cpp
         src/app/PlaylistEditing.cpp
         src/app/PlaylistClipboard.cpp
-        src/app/PlaylistRack.cpp
         src/app/PlaylistTempoLane.cpp
         src/app/PlaylistAutomation.cpp
         src/app/PlaylistFileDrop.cpp

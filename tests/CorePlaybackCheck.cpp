@@ -225,7 +225,7 @@ namespace
         {
             juce::String e;
             if (b == 0)
-                p.load (s, e, { std::nullopt, true, true });
+                p.load (s, e, { .mastering = true, .monitors = true });
         };
         const int length = blocks * blockSize;
 

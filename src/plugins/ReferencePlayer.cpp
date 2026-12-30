@@ -66,12 +66,11 @@ ReferencePlayer::~ReferencePlayer()
 }
 
 //==============================================================================
-void ReferencePlayer::setClips (std::vector<Clip> clips, float trim, bool levelMatched, double shift)
+void ReferencePlayer::setClips (std::vector<Clip> clips, float trim, bool levelMatched)
 {
     auto& s = getShared();
     s.trimDb.store (trim, std::memory_order_relaxed);
     s.matched.store (levelMatched, std::memory_order_relaxed);
-    s.timeShift.store (shift, std::memory_order_relaxed);
 
     std::sort (clips.begin(), clips.end(), [] (const Clip& a, const Clip& b) { return a.start < b.start; });
 

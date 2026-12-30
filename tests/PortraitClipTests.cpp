@@ -35,7 +35,7 @@ struct Sung
 
     juce::Image frame (double beat) const
     {
-        const auto scene = visual::VisualScene::build (song, nullptr);
+        const auto scene = visual::VisualScene::build (song);
         juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
         juce::Graphics g (image);
         visual::MediaCache cache;

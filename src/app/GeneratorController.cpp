@@ -399,7 +399,9 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
                             ? generator.createPattern (&undoManager, newPatternLengthBeats()).getId()
                             : juce::String();
 
-    if (const auto pattern = generator.findPattern (selectedPatternId); pattern && placesFirstPattern && placesFirstPattern())
+    // On the playlist too, at bar 1: a row with nothing in it gives nothing to
+    // open, and what is drawn there should be heard at once.
+    if (const auto pattern = generator.findPattern (selectedPatternId))
         song.getPlaylist().addClip (generator, *pattern, 0.0, &undoManager);
 
     if (generator.isVisual() && ! generator.showsPictures())
@@ -431,9 +433,6 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
             const auto bar = song.getTimeSigAt (0.0).getBeatsPerBar();
             addOverlayClip (generator, 0.0, juce::jmax (4.0 * bar, song.getLengthBeats()));
         }
-
-        if (onPicturePlaced)
-            onPicturePlaced();
     }
 
     refresh();
@@ -1636,9 +1635,6 @@ model::Generator GeneratorController::loadPicture (std::optional<model::Generato
     if (rate)
         model::VisualLook (clip.state).setRate (*rate, &undoManager);
 
-    if (onPicturePlaced)
-        onPicturePlaced();
-
     return *generator;
 }
 
@@ -2364,34 +2360,6 @@ void GeneratorController::selectGenerator (const juce::String& generatorId)
     selectedGeneratorId = generatorId;
     refresh();
     fireSelectionChanged();
-}
-
-std::vector<GeneratorController::CurrentPattern> GeneratorController::getCurrentPatterns() const
-{
-    std::vector<CurrentPattern> current;
-
-    for (const auto& generator : song.getGenerators())
-    {
-        if (generator.getNumPatterns() == 0)
-            continue;
-
-        // The selected generator's pattern is read from the selection itself:
-        // the map is only written by ensureValidSelection, and a caller
-        // reached from a selection change wants what was just picked.
-        auto patternId = generator.getId() == selectedGeneratorId ? selectedPatternId : juce::String();
-
-        if (patternId.isEmpty())
-            if (const auto remembered = lastPatternByGenerator.find (generator.getId());
-                remembered != lastPatternByGenerator.end() && generator.findPattern (remembered->second))
-                patternId = remembered->second;
-
-        if (patternId.isEmpty())
-            patternId = generator.getPattern (0).getId();
-
-        current.push_back ({ generator.getId(), patternId });
-    }
-
-    return current;
 }
 
 void GeneratorController::selectPattern (const juce::String& patternId)

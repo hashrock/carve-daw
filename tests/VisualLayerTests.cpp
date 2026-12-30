@@ -72,7 +72,7 @@ struct Fixture
     {
         juce::Image image (juce::Image::RGB, visual::videoWidth, visual::videoHeight, true);
         juce::Graphics g (image);
-        visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (song, nullptr), 0.5, cache);
+        visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (song), 0.5, cache);
         return image;
     }
 };
@@ -95,7 +95,7 @@ TEST_CASE ("The top video track is drawn in front, the ones below show through",
 TEST_CASE ("Layers run back to front, bottom row first", "[visual]")
 {
     Fixture f;
-    const auto scene = visual::VisualScene::build (f.song, nullptr);
+    const auto scene = visual::VisualScene::build (f.song);
 
     REQUIRE (scene.layers.size() == 2);
     CHECK (scene.layers[0].generatorId == f.lower.getId());
@@ -125,7 +125,7 @@ TEST_CASE ("Rows that are not video tracks leave the stacking alone", "[visual]"
     f.song.addGenerator ("Audio", Generator::audioType, &f.um);
     f.song.moveGenerator (synth, 1, &f.um);
 
-    const auto scene = visual::VisualScene::build (f.song, nullptr);
+    const auto scene = visual::VisualScene::build (f.song);
     REQUIRE (scene.layers.size() == 2);
     CHECK (scene.layers[0].generatorId == f.lower.getId());
     CHECK (scene.layers[1].generatorId == f.upper.getId());
@@ -137,12 +137,12 @@ TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "
     Fixture f;
 
     CHECK (f.song.getVideoShape() == Song::VideoShape::landscape);
-    CHECK (visual::VisualScene::build (f.song, nullptr).size == visual::VideoSize { 1280, 720 });
+    CHECK (visual::VisualScene::build (f.song).size == visual::VideoSize { 1280, 720 });
 
     f.um.beginNewTransaction();
     f.song.setVideoShape (Song::VideoShape::portrait, &f.um);
 
-    const auto scene = visual::VisualScene::build (f.song, nullptr);
+    const auto scene = visual::VisualScene::build (f.song);
     REQUIRE (scene.size == visual::VideoSize { 720, 1280 });
 
     juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
@@ -210,7 +210,7 @@ TEST_CASE ("A song's first video track makes its video upright, and an older son
     song.state.removeProperty (ids::videoShape, nullptr);
     auto old = reload (song);
     CHECK (old.getVideoShape() == Shape::landscape);
-    CHECK (visual::VisualScene::build (old, nullptr).size == visual::VideoSize { 1280, 720 });
+    CHECK (visual::VisualScene::build (old).size == visual::VideoSize { 1280, 720 });
     CHECK (! old.state.hasProperty (ids::videoShape));   // opening it changes nothing
     old.addGenerator ("More", type, nullptr);
     CHECK (old.getVideoShape() == Shape::landscape);
@@ -357,7 +357,7 @@ TEST_CASE ("An effect is on the beat wherever its clip starts, and as the tempo 
         juce::Image image (juce::Image::RGB, visual::videoWidth, visual::videoHeight, true);
         {
             juce::Graphics g (image);
-            visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (f.song, nullptr),
+            visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (f.song),
                                  f.song.secondsFromBeats (beat), f.cache);
         }
         int width = 0;
@@ -401,7 +401,7 @@ TEST_CASE ("A picture made for a short video fills its upright frame", "[visual]
     juce::Image image (juce::Image::RGB, size.width, size.height, true);
     {
         juce::Graphics g (image);
-        visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (f.song, nullptr), 0.5, f.cache);
+        visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (f.song), 0.5, f.cache);
     }
 
     for (const auto corner : { image.getBounds().getTopLeft(), image.getBounds().getBottomRight() - juce::Point<int> (1, 1) })
@@ -426,7 +426,7 @@ TEST_CASE ("An upright flipbook fills a short video, and is fitted in one that i
 
     const auto draw = [&]
     {
-        const auto scene = visual::VisualScene::build (song, nullptr);
+        const auto scene = visual::VisualScene::build (song);
         juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
         juce::Graphics g (image);
         visual::renderFrame (g, image.getBounds().toFloat(), scene, 0.5, f.cache);
@@ -473,7 +473,7 @@ TEST_CASE ("A picture fills the frame when asked to, cut and not squashed", "[vi
 
     const auto draw = [&]
     {
-        const auto scene = visual::VisualScene::build (song, nullptr);
+        const auto scene = visual::VisualScene::build (song);
         juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
         juce::Graphics g (image);
         visual::renderFrame (g, image.getBounds().toFloat(), scene, 0.5, f.cache);

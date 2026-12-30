@@ -79,7 +79,6 @@ public:
     {
         // From the message thread.
         std::atomic<float> trimDb { 0.0f };
-        std::atomic<double> timeShift { 0.0 };
         std::atomic<bool> matched { true }, listening { false };
 
         // From the loader thread.

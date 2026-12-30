@@ -47,11 +47,6 @@ public:
         // it does not: the playhead jumps back at its end, so a render holds
         // the whole loop (plugins::previewSpanLooping). Empty function: no loop.
         std::function<juce::Range<double>()> loopSeconds;
-        // What playback plays in place of the playlist (Pattern mode's
-        // patterns, LiveSync::getAudition), so the preview renders what is
-        // heard. Empty function: the playlist. Asked on every tick, as
-        // picking another pattern changes it without touching the song.
-        std::function<std::optional<sync::Audition>()> audition;
         // Picks what its sidechain hears (EffectPreviewFeed::setSidechainSource),
         // for an effect whose picture does; empty where there can be none.
         std::function<bool (const juce::String& generatorId, bool ownUndoStep)> pickSidechain {};
@@ -96,7 +91,6 @@ private:
     Span neededHere (double playhead) const;
     Span renderedHere (double playhead) const;
     Span loop() const;
-    std::optional<sync::Audition> audition() const;
 
     void changed();
     void start();
@@ -112,7 +106,6 @@ private:
     std::optional<std::int64_t> renderedKey;
     double renderedFrom = 0.0, renderedTo = 0.0;   // seconds of the song the signals cover
     juce::String error;
-    std::optional<sync::Audition> listenedTo;   // the audition as of the last tick
     int generation = 0;
     bool dirty = true;
     std::uint32_t changedAtMs = 0;

@@ -694,7 +694,7 @@ carve-core に渡す曲 (JSON) を、Edit を歩かずに `model::Song` から�
   - クリップの中身は、EditSync と同じコンパイラーで作る。`ClipSync.cpp` の `rebuildClips` から、placement ごとの中身を作る部分を `detail::compileClips` (`ClipContent.h`) に切り出した。EditSync も carve-core も、これを呼ぶ。
   - tracktion の MIDI クリップが再生で出す MIDI (MidiList の `createDefaultPlaybackMidiSequence`) は、`CoreSong.cpp` の `playbackSequenceOf` で同じ手順をなぞって作る。同じ拍の音符の並びは tracktion の `std::sort` (安定でないソート) が決めるので、同じ順に入れて同じソートを通す。
   - テンポは `tempoSequenceOf (song)` (`src/sync/SongTempo.h`) で作る。EditSync が Edit に作るのと同じ `tracktion::tempo::Sequence` で、Edit なしで作れる (tracktion_core の値の型)。クリップの中身を作るとき、EditSync もこちらを使うようにした。拍から秒への変換が Edit のものとビット単位で同じことを、`tests/SyncProperties.cpp` のプロパティテストで確かめる (拍子の変化も入れて 2000 通り)。
-- 聞き方 (Pattern モードで鳴らすパターン、マスタリングを聞くか) は曲に書いていないので、`Listening` で渡す。アプリは `EditSync` の今の設定を渡す。書き出しと解析は、Edit のマスタリングの設定を読む。
+- 聞き方 (マスタリングを聞くか) は曲に書いていないので、`Listening` で渡す。アプリは `EditSync` の今の設定を渡す。書き出しと解析は、Edit のマスタリングの設定を読む。
 - プラグインは `CoreInstances` (generator の楽器、持ち主と id によるエフェクト) で探す。今は Edit の中のプラグイン (`CoreRender.cpp` の `EditInstances`)。インスタンスが無いもの (このマシンで読めない外部プラグインなど) は、tracktion のグラフと同じく、エフェクトなら素通し、楽器なら無音として作る。曲の JSON には model のとおりに残る。
 - 外部プラグインとの境目は、`CoreRender.cpp` の `Instance` が持つ `te::Plugin` 1 つだけ。段階 2 の 10 で外部プラグインのホストが替わっても、差し替えるのはここ。
 - `keepOnly` (ステム) は、tracktion のトラックではなく id (generator の id、`group:<id>`、`return:<id>`) で絞る。
@@ -1030,7 +1030,7 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - **検査の土台を替えた**: 2 つの検査は carve-core だけで鳴らし、残した参照と比べる (どの窓の音量も 0.1 dB 以内、長さが同じ)。加えて carve-core の中での約束を確かめる: 再生は書き出しと同じ音 (レイテンシ分ずらしてサンプル単位。プラグインが書き出しの先回しで先に走り、LFO の位相がずれる曲は 0.1 秒ごとの音量で 0.5 dB 以内)、再生中に渡し直しても解析を走らせても 1 サンプルも変わらない、一時停止中の書き出しは誰も鳴らしていない曲からの書き出しと同じ、など (もとからあったもの)。`scripts/compare-core-render.py` (2 つのエンジンを比べる) は役目がなくなったので消し、CI の carve-core bridge では `--check-core-export` を回す。
 - **失ったもの**: tracktion とのサンプル単位の一致 (-130 dB) は、もう確かめられない。参照は音量の包絡なので、0.1 dB に満たない差、窓の中での位相やずれ、音楽より 60 dB 以上小さい変化は見えない。参照は作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直し、以後は「変わっていないこと」の検査になる。ユーザーの曲を渡したときは比べる参照がない。
 - **スイッチ**: `corePlayback` の設定と設定画面の「試験中の機能」はなくなった。保存されている値は読まない (消しもしない)。`CARVE_CORE_PLAYBACK` 環境変数も読まない。デバイスが開けず carve-core が始まらないときは、何も鳴らない (トランスポートは位置とループを覚えておくだけ)。
-- **書き出し・バウンス**: `app::RenderJob` は carve-core だけで書く。tracktion に戻す道がなくなったので、carve-core がまだ鳴らせないトラック (読めない音声ファイル、伸縮・ループ・フェード・逆再生した音声クリップ、それをサイドチェーンで聞くもの) は、書き出しから外して、結果の表示に「書き出さなかったもの」として出す (前は tracktion で書き出していた)。Pattern モードのパターンのバウンスも carve-core で書く (`CoreExport::prepare` に audition を渡す)。`te::Renderer::Parameters` は依頼を運ぶ入れ物として残っている。
+- **書き出し・バウンス**: `app::RenderJob` は carve-core だけで書く。tracktion に戻す道がなくなったので、carve-core がまだ鳴らせないトラック (読めない音声ファイル、伸縮・ループ・フェード・逆再生した音声クリップ、それをサイドチェーンで聞くもの) は、書き出しから外して、結果の表示に「書き出さなかったもの」として出す (前は tracktion で書き出していた)。Pattern モードのパターンのバウンスも carve-core で書く (`CoreExport::prepare` に audition を渡す。Pattern モードと一緒に 2026-12 になくした)。`te::Renderer::Parameters` は依頼を運ぶ入れ物として残っている。
 - **鍵盤とプレビュー**: `MidiInputController` と `previewNote` は carve-core にだけ送る。tracktion のライブ MIDI の道 (`injectLiveMidiMessage`、`playGuideNote`) は使わない。`tests/LiveInputNoteOffs.cpp` は、トラックを聞くかわりに `OtherEngine` として鍵盤を受け取って確かめる。
 - **`carve-render`**: 既定が carve-core になった (`--core` は受け付けて何もしない)。WAV は 32 bit float で、`--core` のときと同じファイル。`.ogg` / `.m4a` / `.mp3` と `--game-loop` は、書き出しウインドウと同じ `CoreExport` と先回し (RenderPreroll) で書く。`.tracktionedit` の入力と `CARVE_LOG_MIDI` (tracktion 側の MIDI の記録) はなくなった。
 - **`--check-note-offs`**: tracktion の再生に MIDI を覗くプラグインを挿していたもの (`tests/NoteOffPlayback.cpp`) を消し、carve-core の再生で同じ 6 つのシナリオを耳で確かめるものにした (`tests/CorePlaybackCheck.cpp`)。次の配置の手前の窓で無音なら止まっている。ノートを伸ばしたシナリオで、その窓が鳴りっぱなしを聞き取れることも確かめる。
@@ -1110,7 +1110,7 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - **`sync::LiveSync`** (`src/sync/LiveSync.{h,cpp}`)。carve-core が曲の木の外から読むものを、曲だけから `LiveShared` に埋める。キーは model id。殻はもう要らない。
   - 外部プラグインの `HostedInstance`。そのキーに同じプラグインのものがなければ作り、曲が持つ状態を戻す。あればそのまま使う (曲より新しい状態も残る)。型が変わったら消す。
   - Break の音と切り目 (`plugins::setBreakSource`。`BreakPlugin::setSource` も同じものを呼ぶ)。
-  - Ducker のトリガー (`syncDuckerTriggers`)。Pattern モードの audition に合わせる。窓に出すキックの名前だけが Edit 側に残った (`syncDuckerNames`)。
+  - Ducker のトリガー (`syncDuckerTriggers`)。前は Pattern モードの audition に合わせていた (2026-12 になくした)。窓に出すキックの名前だけが Edit 側に残った (`syncDuckerNames`)。
   - サンプラーの音。
   - レートが分かっているとき (0 より大きいとき) だけ: SF2 のフォントと、GabberKick の描いたキック。パッチかレートが変わったときだけ作り直す。SF2 の serial は、殻と sync のどちらが出したものからでも続ける (カーネルは新しい serial しか受け取らない)。
   - 関数 `fillLiveShared (song, audition, rate)` と、曲を聞いて変わるたびに (メッセージループの 1 回にまとめて) 埋め直すクラス `LiveSync` がある。`LiveSync` は `setAudition`、`setSampleRate`、`flush` を持つ。
@@ -1147,7 +1147,7 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 
 - 2 (エディター)、4 (メーター)、5 (Transport、Export ウィンドウ、TrackBouncer、ミキサー、プレイリスト) は B2 と B3 の作業。
 - アプリはまだ `EditSync` を持つ。`EditSync` の resync が終わると `onEditChanged` が来て、それが carve-core の再読み込みのきっかけになっている。曲を聞くきっかけに替えるのは、`EditSync` を消すときにやる。
-- Mix Check の `fillLiveShared` は audition なしで Ducker のトリガーを書く。そのため、Pattern モードで再生中だと、次に曲が変わるまで再生側のトリガーが曲全体のものになる (前に Edit を写していたときも同じだった)。
+- Mix Check の `fillLiveShared` は audition なしで Ducker のトリガーを書く。そのため、Pattern モードで再生中だと、次に曲が変わるまで再生側のトリガーが曲全体のものになる (前に Edit を写していたときも同じだった)。Pattern モードは 2026-12 になくしたので、いまは起きない。
 - 7 (検査) のうち、`[quint]` の EditSync の再生と、`CoreExportCheck`、`--check-reinitialise` は、まだ Edit を作る。
 
 ### 段階 3 の 13d (B3): トランスポート、メーター、書き出しを Edit から離す (2026-12-13)
@@ -1516,7 +1516,7 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
   - 再生で曲を読み直して引き継いだチェーンは、前はずれを準備のときのまま持っていた。いまは引き継ぐたびに (`take_over`) 新しい値になる。
 - **引き継ぎ**: チェーンを引き継ぐかは、`"settings"` を除いた spec で比べる (`native::identity`)。設定だけ違えば、エフェクトを作り直さず、新しい `Settings` を作っておいて引き継ぐときに渡す (`Effect::adopt`、オーディオスレッドでは入れ替えるだけ)。オートメーションの点を動かしても尾が切れない。前は、hosted のチェーンを引き継ぐと新しいオートメーションが届かなかった。
 - **メーター**: Rust はブロック (オートメーションの区切りごと) のあとのメーターを輪に書く。`CorePlayback` が 1 秒に 30 回それを読み、型の表の `publish` (`K::publishMeters`) で窓の Shared (`LiveShared`) に順に入れる。BusCompressor の履歴も 1 ブロックずつ入る。
-- **Ducker** (2026-12-14 に native にした): 前は、キックのノートの頭を `LiveSync::syncDuckerTriggers` が Ducker の Shared (`LiveShared`) に入れ、hosted の Ducker がそれを読んでいた。いまは `CoreSong.cpp` が同じ関数 (`sync::duckerTriggersOf`、LiveSync.cpp。キックのクリップを再生と同じく組み立てる。Pattern mode では `Listening::audition` の繰り返し) で求め、`"settings"` の `"events"` に書く。設定なので、再生中にキックのノートを足したり動かしたりしても、Ducker は作り直されず (尾もなめらかさも切れない)、次の曲の読み直しで新しいノートを `adopt` で受け取る。トリガーのない Ducker は `"events"` を書かず、音を素通しする (hosted で Shared が空のときと同じ)。
+- **Ducker** (2026-12-14 に native にした): 前は、キックのノートの頭を `LiveSync::syncDuckerTriggers` が Ducker の Shared (`LiveShared`) に入れ、hosted の Ducker がそれを読んでいた。いまは `CoreSong.cpp` が同じ関数 (`sync::duckerTriggersOf`、LiveSync.cpp。キックのクリップを再生と同じく組み立てる) で求め、`"settings"` の `"events"` に書く。設定なので、再生中にキックのノートを足したり動かしたりしても、Ducker は作り直されず (尾もなめらかさも切れない)、次の曲の読み直しで新しいノートを `adopt` で受け取る。トリガーのない Ducker は `"events"` を書かず、音を素通しする (hosted で Shared が空のときと同じ)。
   - 窓が見るもの (いまのゲインの点と、カーブの上の「最後のキックからの秒」) は、Rust の Ducker がメーターの 1 つ目と 2 つ目に書き (`effects/ducker.rs` の `METER_SINCE_TRIGGER`)、`Ducker::publishMeters` が Shared の `currentGain` と `sinceTrigger` に入れる。hosted の通り道 (`RustPort`) では、そのあとで `PortBridge::after` が前と同じ double の値を入れ直すので、`--check-rust-ports` は変わらない。
   - `syncDuckerTriggers` は残した: `CARVE_HOSTED_EFFECTS=1` で hosted に戻したときに使い、Shared (窓のメーターの行き先) もそこで作る。
   - これで、上の「Mix Check の `fillLiveShared` は audition なしで Ducker のトリガーを書く」問題は再生では起きなくなった。再生のトリガーは再生の曲 (その audition) から作るので、Shared に誰が何を書いても音は変わらない。
@@ -1768,7 +1768,7 @@ Modelled Voice (Vocal Model) を native にした。これで内蔵の楽器は�
   - グループ、リターン、マスター、マスタリング: 何もしない (クリップは読まない)。
   - それ以外 (曲のプロパティ = テンポ、テンポと拍子の変化、ジェネレーターの並び、これから増えるかもしれない子): 全部 (`epoch`)。
   - つまり「クリップを変えないと分かっている所」以外は捨てる側に倒す。
-- とっておいたものは、ジェネレーターのノード (同じ id の別のノードなら使わない) と、聞き方 (サンプルレート、Pattern mode の自分のパターンとループの長さ) も比べてから使う。
+- とっておいたものは、ジェネレーターのノード (同じ id の別のノードなら使わない) と、聞き方 (サンプルレート) も比べてから使う。
 - 歌い手 (UTAU、Modelled Voice) のクリップはとっておかない。中身が歌い手のインスタンス (ツリーより後から来ることがある) で決まるため。ただし、`compileClipsPreparing` が前回のパスを使い回すかどうかの比べ方を、XML の文字列から `ClipCache::passKey` (キャッシュの通し番号、`epoch`、ジェネレーターの版数、ノードの番号) にした。読むものの範囲は `passInputsOf` と同じ。キャッシュを渡さない道 (書き出し、解析) は、これまでどおり XML で比べる。両方の鍵は形が違うので、どちらかのパスがあれば、もう一方は作り直す (前と同じく安全な側)。
 - `startOver` (別の書類) で全部捨てる。
 
@@ -1790,7 +1790,7 @@ Modelled Voice (Vocal Model) を native にした。これで内蔵の楽器は�
 
 #### 確かめたこと
 
-- `carve-sync-tests "[reload]"` (`tests/ReloadProperties.cpp`): 空の曲とデモ曲から、ランダムな編集の列 (ジェネレーターを足す・消す・複製・並べ替え、パターン、ノートの位置・長さ・音高・強さ・歌詞、コントローラーの曲線、置き場所の追加・移動・長さ・移調・パターン・別のジェネレーターへ、テンポ、テンポと拍子の変化、ループ、ミキサー、エフェクト、オートメーション、グループ、Undo / Redo、書類の子を写しで置き換える、Pattern mode、サンプルレート) のたびに、キャッシュを持ち越して作った曲と、持たずに作った曲を JSON にして比べる。歌い手は新しく作る側では別のインスタンスで歌わせ、`compileClipsPreparing` の記憶が混ざらないようにした。手元では `RC_PARAMS="max_success=2000"`。わざと壊すと落ちる: ジェネレーターの版数を上げない (47 ケース目)、`epoch` を上げない (デモ曲の側、60 ケース目)、`passKey` を定数にする (2000 回で 40 ケース目)。
+- `carve-sync-tests "[reload]"` (`tests/ReloadProperties.cpp`): 空の曲とデモ曲から、ランダムな編集の列 (ジェネレーターを足す・消す・複製・並べ替え、パターン、ノートの位置・長さ・音高・強さ・歌詞、コントローラーの曲線、置き場所の追加・移動・長さ・移調・パターン・別のジェネレーターへ、テンポ、テンポと拍子の変化、ループ、ミキサー、エフェクト、オートメーション、グループ、Undo / Redo、書類の子を写しで置き換える、サンプルレート) のたびに、キャッシュを持ち越して作った曲と、持たずに作った曲を JSON にして比べる。歌い手は新しく作る側では別のインスタンスで歌わせ、`compileClipsPreparing` の記憶が混ざらないようにした。手元では `RC_PARAMS="max_success=2000"`。わざと壊すと落ちる: ジェネレーターの版数を上げない (47 ケース目)、`epoch` を上げない (デモ曲の側、60 ケース目)、`passKey` を定数にする (2000 回で 40 ケース目)。
 - `cargo test` の `player::reuse_tests`: ランダムな曲 (testTone のトラック、ノートと MIDI のバイト列のクリップ、ループ、音量とパンのオートメーション) にランダムな編集 (ノートの拍を 1 ulp 動かす、強さ、クリップの追加・削除、MIDI の 1 バイト、点の値を 1 ulp、テンポ、テンポ変化、サンプルレート、トラックの追加・削除・ミュート) を 24 回ずつ 400 曲。毎回、新しい `Layout` の各トラックの予定と曲線が、作り直したものと同じこと、使い回しが実際に起きたこと (1000 回より多い) を見る。`same_clips`、`same_tempo`、`made_from` をそれぞれわざと緩めると落ちる。
 - origin/main (6943927) のビルドと `cmp`: デモ、サンプル 4 曲、内蔵エフェクトの曲と内蔵楽器の曲、上の大きな曲、`--audition-presets` の 120 個、計 128 個の WAV がすべてバイト単位で同じ。書き出しはキャッシュを通らない (`renderWithCore`) ので、これが見ているのは Rust の 2・3 と、キャッシュなしで作る曲が変わっていないこと。キャッシュを通る再生は、上の性質テストと `--check-core-playback` (再生中に同じ曲を渡し直しても 1 サンプルも変わらない) で見る。
 - `CARVE_RUST_PROFILE=dev` (音声スレッドで確保すると止まる) で、デモとサンプル 4 曲の書き出し、`--check-core-playback`、`--check-note-offs` が通る。

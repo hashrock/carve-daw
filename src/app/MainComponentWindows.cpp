@@ -62,7 +62,6 @@ void MainComponent::openExport()
             if (rendering && safe->liveSync != nullptr)
                 safe->liveSync->flush();
             safe->updateCoreSuspension();
-            safe->updateAudition();
             juce::ignoreUnused (withMastering);   // the export's own request says it (CoreExportRequest)
         }
     });
@@ -76,18 +75,14 @@ void MainComponent::openQuickVideo()
         return;
     }
 
-    quickVideoWindow = std::make_unique<QuickVideoWindow> (song, undoManager, [safe = juce::Component::SafePointer (this)] (bool wasPut, bool exports)
+    quickVideoWindow = std::make_unique<QuickVideoWindow> (song, undoManager, [safe = juce::Component::SafePointer (this)] (bool, bool exports)
     {
-        juce::MessageManager::callAsync ([safe, wasPut, exports]
+        juce::MessageManager::callAsync ([safe, exports]
         {
             if (safe == nullptr)
                 return;
 
             safe->quickVideoWindow.reset();
-
-            // Pictures are seen in Song mode only.
-            if (wasPut && safe->patternMode)
-                safe->transportBar->setPatternMode (false);
 
             if (exports)
             {
@@ -107,8 +102,16 @@ void MainComponent::capturePlayed()
         return;
     }
 
-    if (generatorController->capturePattern (midiInput->getPlayed()))
-        midiInput->clearPlayed();
+    if (! generatorController->capturePattern (midiInput->getPlayed()))
+        return;
+
+    midiInput->clearPlayed();
+
+    // Nothing plays it yet: said, or the press would look like it did nothing.
+    if (const auto generator = generatorController->getSelectedGenerator())
+        if (const auto pattern = generator->findPattern (generatorController->getSelectedPatternId()))
+            showTransientMessage (TRANS ("Captured as <pattern>. Place it on the Playlist to hear it")
+                                      .replace ("<pattern>", pattern->getName()));
 }
 
 void MainComponent::showTransientMessage (const juce::String& text, const juce::String& buttonText,
@@ -305,10 +308,8 @@ const visual::VisualScene& MainComponent::getVisualScene()
 {
     if (visualSceneIsStale && liveSync != nullptr)
     {
-        // Pattern mode shows what it plays: the auditioned patterns, looped.
-        const auto& audition = liveSync->getAudition();
         portraits->wantAllOf (song);
-        visualScene = visual::VisualScene::build (song, audition ? &*audition : nullptr);
+        visualScene = visual::VisualScene::build (song);
         // Every picture on the playlist stays decoded, shown or not: the
         // clip panel's preview and the clips' thumbnails read them too.
         std::vector<juce::File> files;
@@ -365,12 +366,6 @@ void MainComponent::wireEffectWindows()
         const auto beats = safe->transportBar->getTransport().getLoopRange();
         const sync::TempoMap tempo (safe->song);
         return juce::Range<double> (tempo.secondsAt (beats.getStart()), tempo.secondsAt (beats.getEnd()));
-    });
-    // The one playback is playing (coreSongChanged loads it), so the preview
-    // and what is heard never disagree about Pattern mode.
-    effectWindows.setAuditionSource ([safe = juce::Component::SafePointer (this)]
-    {
-        return safe != nullptr && safe->liveSync != nullptr ? safe->liveSync->getAudition() : std::nullopt;
     });
 }
 

@@ -74,7 +74,7 @@ struct Tune
         return image;
     }
 
-    juce::Image frame (double seconds)  { return frame (visual::VisualScene::build (song, nullptr), seconds); }
+    juce::Image frame (double seconds)  { return frame (visual::VisualScene::build (song), seconds); }
 };
 
 const VisualLook::Portrait somebody { "abc", {}, "somebody.zip", "Somebody", 1 }, another { "def", {}, "another.zip", "Another", 1 };
@@ -317,7 +317,7 @@ TEST_CASE ("The choice of notes is of the parts there are, whoever sings first",
     QuickVideo video;
     video.sourceId = t.lead.getId();
     t.put (video);
-    CHECK (visual::getPreviewTime (visual::VisualScene::build (t.song, nullptr)) == t.song.secondsFromBeats (0.5));
+    CHECK (visual::getPreviewTime (visual::VisualScene::build (t.song)) == t.song.secondsFromBeats (0.5));
 }
 
 #if JUCE_MAC

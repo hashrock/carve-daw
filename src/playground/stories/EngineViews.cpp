@@ -476,7 +476,6 @@ namespace
         bool reference = false;
         bool recordAvailable = true, recording = false, capture = false;
         bool browserShown = false;
-        bool songMode = false;        // the app starts in Pattern mode
         bool fileWord = false;        // the logo's "File", shown off the Mac
         bool mastering = false;       // the MASTERING lamp
         bool keyboardOn = false;      // the computer keyboard playing notes
@@ -541,7 +540,6 @@ namespace
             bar->setFileWordShown (o.fileWord);
             bar->setMasteringMode (o.mastering);
             bar->setKeyboardShown (o.keyboardOn);
-            bar->getAuditionLengthBeats = [] { return 8.0; };
 
             addAndMakeVisible (*bar);
             addAndMakeVisible (bar->getTransportStrip());
@@ -566,27 +564,10 @@ namespace
             bar->setBounds (area.removeFromTop (TransportBar::preferredHeight));
             area.removeFromTop (8);
             bar->getTransportStrip().setBounds (area.withWidth (juce::jmin (area.getWidth(), bar->getTransportStripWidth())));
-
-            if (isTouchUi)
-            {
-                bar->setPatternMode (! options.songMode);   // the switch is in the playlist's toolbar
-                return;
-            }
-
-            // Song mode is a click on the switch's right half: there is no
-            // call for it, MainComponent follows the switch.
-            if (options.songMode && ! switched)
-                for (auto* child : bar->getTransportStrip().getChildren())
-                    if (auto* modeSwitch = dynamic_cast<PlayModeSwitch*> (child); modeSwitch != nullptr && ! modeSwitch->getBounds().isEmpty())
-                    {
-                        switched = true;
-                        carve::playground::clickAt (*modeSwitch, { modeSwitch->getWidth() * 3 / 4, modeSwitch->getHeight() / 2 });
-                    }
         }
 
     private:
         TransportOptions options;
-        bool switched = false;
         juce::UndoManager undo;
         model::Song song = model::Song::create ("Playground");
         StillEngine engine;   // before the bar, which points at it
@@ -701,10 +682,10 @@ CARVE_STORY ("Song", "FileMenu")
 
 CARVE_STORY ("Song", "TransportBar")
 {
-    story.add ("Stopped (Pattern mode)", transport ({}));
-    story.add ("Song mode", transport ({ .positionBeats = 37.0, .songMode = true }));
+    story.add ("Stopped", transport ({}));
+    story.add ("Mid-song", transport ({ .positionBeats = 37.0 }));
     story.add ("Playing, loop, meter", transport ({ .positionBeats = 21.0, .playing = true, .loop = true,
-                                                     .document = "Summer demo", .meter = true, .songMode = true }));
+                                                     .document = "Summer demo", .meter = true }));
     story.add ("Clipping", transport ({ .meter = true, .levelDb = 2.0f }));
     story.add ("Reference soloed", transport ({ .meter = true, .reference = true }));
     story.add ("Recording", transport ({ .playing = true, .recording = true, .capture = true }));

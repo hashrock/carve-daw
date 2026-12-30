@@ -94,7 +94,7 @@ namespace
 
             song.setVideoShape (options.portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape, nullptr);
 
-            scene = visual::VisualScene::build (song, nullptr);
+            scene = visual::VisualScene::build (song);
             view.getScene = [this]() -> const visual::VisualScene& { return scene; };
             view.getPositionSeconds = [] { return 0.5; };
             addAndMakeVisible (view);
@@ -119,7 +119,7 @@ namespace
             const auto shape = portrait ? model::Song::VideoShape::portrait : model::Song::VideoShape::landscape;
             song.getPlaylist().addVisualClip (back, backdrop (visual::getVideoSize (shape)), 0.0, 4.0, nullptr);
             song.setVideoShape (shape, nullptr);
-            scene = visual::VisualScene::build (song, nullptr);
+            scene = visual::VisualScene::build (song);
 
             panel = std::make_unique<app::VideoPanel> (scene.size);
             panel->getView().getScene = [this]() -> const visual::VisualScene& { return scene; };
@@ -171,7 +171,7 @@ namespace
                 g.setColour (juce::Colours::white);
                 g.drawText (model::VisualLook::getEffectNames()[row + 1], 4, cellAt (row, 0).getY(), labelWidth, cellHeight, juce::Justification::centredLeft);
                 model::VisualLook (clip).setEffect ((model::VisualLook::Effect) (row + 1), nullptr);
-                const auto scene = visual::VisualScene::build (song, nullptr);
+                const auto scene = visual::VisualScene::build (song);
 
                 for (int column = 0; column < columns; ++column)
                     visual::renderFrame (g, cellAt (row, column).toFloat(), scene, song.secondsFromBeats (1.0 + column * 0.25), visual::getSharedMediaCache());
@@ -240,7 +240,7 @@ namespace
                 }
             }
 
-            scene = visual::VisualScene::build (demo.song, nullptr);
+            scene = visual::VisualScene::build (demo.song);
             view.getScene = [this]() -> const visual::VisualScene& { return scene; };
             view.getPositionSeconds = [at = o.seconds] { return at; };
             view.getSpectrum = [] { return spectrumOfAChord(); };

@@ -110,17 +110,6 @@ public:
     juce::String getSelectedPatternId() const;
     std::optional<model::Generator> getSelectedGenerator() const;
 
-    // Every generator's current pattern, in generator order: the one its
-    // window last showed, or its first until one has been picked. Generators
-    // without a pattern (audio, or emptied by an undo) are left out. Pattern
-    // mode plays all of these together -- the pattern under each instrument,
-    // not just the one under the cursor.
-    struct CurrentPattern
-    {
-        juce::String generatorId, patternId;
-    };
-    std::vector<CurrentPattern> getCurrentPatterns() const;
-
     // The picker's New button: a fresh, empty, automatically named pattern on
     // the selected generator, selected on the spot. Nothing to type, so a new
     // pattern costs one click.
@@ -199,11 +188,6 @@ public:
     // chooser. A picture goes onto the selected video track, or a new one,
     // as a bar-long clip at the playhead (see loadPicture).
     void loadSampleIntoSelected (const juce::File& sample);
-
-    // A picture was put on the playlist by loadSampleIntoSelected. Pictures
-    // show only in Song mode, so the owner switches to it: in Pattern mode the
-    // clip would land out of sight and the load would look like it did nothing.
-    std::function<void()> onPicturePlaced;
 
     // The SF2 player's Inst tab: its Load button, an .sf2 dropped on it, and
     // a preset picked from its list. All three are ignored unless the
@@ -339,12 +323,6 @@ public:
     // (voice/SingerMatch.h): the ones used lately, the library's, the ones
     // unpacked from zips, OpenUtau's, and the folder one was last chosen in.
     juce::Array<juce::File> getVoicebankPlaces() const;
-
-    // Whether a new instrument's first pattern goes onto the playlist too, at
-    // bar 1: while the playlist is on show, where a row with nothing in it
-    // gives nothing to open. In Pattern mode it is on show as it is, and a
-    // clip put where nobody is looking would be heard later.
-    std::function<bool()> placesFirstPattern;
 
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;
@@ -545,8 +523,7 @@ private:
     juce::String selectedPatternId;
 
     // Each generator's last selected pattern, by generator id, so coming back
-    // to a generator lands on the pattern it was left on and Pattern mode can
-    // play that one for every generator at once. Session state rather than
+    // to a generator lands on the pattern it was left on. Session state rather than
     // part of the song: writing it to the tree would dirty the document and
     // resync the Edit on every click of the picker. Entries can name patterns
     // that have since been deleted; readers validate against the song.

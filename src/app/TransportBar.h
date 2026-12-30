@@ -158,48 +158,14 @@ private:
 };
 
 //==============================================================================
-// Pattern / Song: a pair of segments, the chosen one lit. Pattern plays
-// every generator's current pattern, looped; Song plays the playlist.
-class PlayModeSwitch : public juce::Component,
-                       public juce::SettableTooltipClient
-{
-public:
-    PlayModeSwitch();
-
-    std::function<void (bool patternMode)> onChanged;
-
-    bool isPatternMode() const  { return patternMode; }
-
-    // Two halves of one width, each its word with room either side: measured,
-    // since "パターン" is wider than "Pattern" is.
-    int getIdealWidth() const;
-    void setPatternMode (bool shouldBePattern, juce::NotificationType);
-
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-
-    // A switch drawn by hand is nothing at all to VoiceOver unless it says
-    // what it is: a toggle, on when the playlist is what plays.
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
-
-private:
-    // Lit on the same side MainComponent starts on; see its patternMode.
-    bool patternMode = true;
-};
-
-//==============================================================================
 // The bar along the top of the window and the transport strip, which are one
 // object because they share the transport's state, but two components:
 //
 //   the bar      the logo menu, the document's name with Save, undo / redo,
 //                the Browser and Mixer buttons, and the master level
-//   the strip    Pattern / Song, the transport buttons, the bar counter, the
-//                tempo and the loop -- what plays, and where. The owner puts
-//                it at the head of the playlist's toolbar, over the view that
-//                Pattern / Song switches and the transport plays. On a touch
-//                screen Pattern / Song is not in it but in that toolbar: the
-//                strip stays up over an open window, where the view the
-//                switch turns over is not (getPlayModeSwitch).
+//   the strip    the transport buttons, the bar counter, the tempo and the
+//                loop. The owner puts it at the head of the playlist's
+//                toolbar, over what the transport plays.
 //
 // Groups are drawn as recessed panels with a gap between them, which is
 // what makes a row of this many controls readable at a glance.
@@ -247,7 +213,7 @@ public:
     // once the microphone is open.
     std::function<void()> onRecordAudio;
 
-    // While something is recorded the song runs straight on: Song mode, past
+    // While something is recorded the song runs straight on, past
     // the loop's end. The loop is as it was afterwards.
     void setStraightOn (bool);
 
@@ -272,22 +238,6 @@ public:
     // both land the same way.
     void setBrowserShown (bool shown);
 
-    // Pattern mode was switched on or off. The owner rebuilds the Edit around
-    // every generator's current pattern (or the playlist again) -- see
-    // sync::Audition.
-    std::function<void (bool patternMode)> onPlayModeChanged;
-
-    // The length in beats of the loop Pattern mode runs -- the longest of the
-    // patterns it plays -- or 0 when there is none; asked for whenever
-    // playback starts in that mode, and again from refreshPatternLoop.
-    std::function<double()> getAuditionLengthBeats;
-
-    // The auditioned patterns changed under a running transport: re-asks
-    // getAuditionLengthBeats and hands the transport the new loop, since it
-    // keeps its own copy of the range. Nothing happens outside Pattern mode
-    // or while stopped -- togglePlay sets the range afresh on the next play.
-    void refreshPatternLoop();
-
     // The mastering analyzer: a click on the master meter.
     std::function<void()> onOpenAnalyzer;
 
@@ -303,17 +253,11 @@ public:
     // never forgotten.
     void setListeningToReference (bool);
 
-    bool isPatternMode() const  { return playMode.isPatternMode(); }
-
     // Whether the playlist and the piano roll scroll along with the playhead
     // while the song plays: the Follow button, on unless it was switched off,
     // and kept in the app's settings rather than the song -- it is how one
     // likes to watch, not part of the music.
     bool isFollowingPlayhead() const  { return followButton.getToggleState(); }
-
-    // The switch thrown from elsewhere, telling onPlayModeChanged as a click
-    // on it would.
-    void setPatternMode (bool on)  { playMode.setPatternMode (on, juce::sendNotification); }
 
     static constexpr int preferredHeight = forTouch (44, touchTarget::minimum + 8);
 
@@ -336,14 +280,9 @@ public:
     int getTransportStripWidth() const;
 
     // Narrower than getTransportStripWidth, the strip folds onto two lines:
-    // the buttons (after the play mode, on the desktop), then the bar, tempo
-    // and loop readouts.
+    // the buttons, then the bar, tempo and loop readouts.
     // An iPad held upright is that narrow.
     int getTransportStripHeight (int width) const;
-
-    // Pattern / Song, for the owner to put in the playlist's toolbar on a
-    // touch screen, sized for it; on the desktop it is in the strip already.
-    PlayModeSwitch& getPlayModeSwitch()  { return playMode; }
 
     void setSong (model::Song newSong);
 
@@ -389,13 +328,8 @@ private:
     void showFileMenu();
     double getSongLengthBeats() const;
 
-    // Beat zero to the end of the longest auditioned pattern: what Pattern
-    // mode loops over.
-    juce::Range<double> patternLoopRange() const;   // in beats
-
-    // What the transport should be looping over in the current mode: the
-    // patterns' length in Pattern mode; in Song mode the song's LOOP range,
-    // or the whole song without one. The loop fields show this same range.
+    // What the transport should be looping over: the song's LOOP range, or the
+    // whole song without one. The loop fields show this same range.
     juce::Range<double> wantedLoopRange() const;    // in beats
 
     // Hands the transport wantedLoopRange whenever its own copy differs. The
@@ -413,8 +347,7 @@ private:
 
     // The loop fields edit the song's loop range in whole bars. Without an
     // explicit range the song loops as a whole, which is what the fields show
-    // until one is typed or stepped in. In Pattern mode they show the
-    // patterns' loop instead, and cannot be edited (it is not the song's).
+    // until one is typed or stepped in.
     int getLoopStartBar() const;
     int getLoopLengthBars() const;
     void setLoopBars (int startBar, int lengthBars);
@@ -458,7 +391,6 @@ private:
 
     LogoButton logoButton;
     NumberDisplay bpmDisplay { 5 };
-    PlayModeSwitch playMode;
     IconButton rewindButton { "", Icon::rewind },
                playButton   { "", Icon::play },
                stopButton   { "", Icon::stop },
@@ -472,16 +404,6 @@ private:
     juce::ToggleButton loopCheck { TRANS ("LOOP") };
     NumberDisplay loopStartDisplay { 3 }, loopLengthDisplay { 3 };
 
-    // The LOOP box's own setting, kept apart from what it shows: Pattern mode
-    // shows it ticked (it always loops) without forgetting Song mode's choice.
-    // Off to begin with: Song mode plays the song through, as everywhere
-    // else, and a song that loops back to bar 1 at its end with no range
-    // drawn looked like a bug. Drawing a LOOP range (or loading a song with
-    // one) turns it on, and clearing the range turns it off: see
-    // followLoopRange. Not saved; a session starts from the song.
-    bool songLoopChecked = false;
-    bool hadLoopRange = false;
-    void followLoopRange();
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
     IconButton mixerButton { TRANS ("Mixer"), Icon::mixer };
     IconButton videoButton { TRANS ("Video"), Icon::video };

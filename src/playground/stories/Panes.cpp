@@ -23,7 +23,6 @@ namespace
         bool browser = true, details = true;
         double openedMsAgo = PaneSlide::fullMs;   // both, or on their way there
         bool clip = false;
-        bool pattern = false;   // Pattern mode, so the rack
     };
 
     class PanesHarness : public juce::Component
@@ -54,22 +53,6 @@ namespace
             playlist.setSelection (vocals.getId(), {});
             viewport.setViewedComponent (&playlist, false);
 
-            if (isTouchUi)
-            {
-                bar.setPatternMode (o.pattern);
-                playlist.setToolbarLead (bar.getPlayModeSwitch());
-            }
-
-            if (o.pattern)
-            {
-                std::map<juce::String, juce::String> current;
-
-                for (const auto& track : song.getGenerators())
-                    if (const auto patterns = track.getPatterns(); ! patterns.empty())
-                        current[track.getId()] = patterns.front().getId();
-
-                playlist.setRack (true, current, 8.0);
-            }
             trackPanel.setSong (song);
             trackPanel.setGenerator (vocals.getId());
             clipPanel.setSong (song);
@@ -148,6 +131,5 @@ CARVE_STORY ("Song", "Panes")
     {
         story.add ("iPad 13, both away", panes ({ .width = 1348, .height = 960, .browser = false, .details = false }));
         story.add ("iPad mini upright", panes ({ .width = 716, .height = 1080, .browser = false, .details = false }));
-        story.add ("iPad, Pattern mode", panes ({ .width = 1180, .height = 780, .pattern = true }));
     }
 }

@@ -26,7 +26,6 @@ namespace
         bool sheet = false;
         bool lane = false;    // the pitch tool, and the velocity lane under it
         bool empty = false;
-        bool pattern = false;    // Pattern mode, so the rack
         bool lyrics = false;     // the lyrics panel open on the roll
         bool length = false;     // scrolled to the pattern's end, the length panel open on its handle
         bool recording = false;  // onto the audio track, and it selected
@@ -85,7 +84,6 @@ namespace
             bar.setPhoneLayout (true);
             if (o.load)
                 bar.setAudioLoadSource ([] { return AudioLoad { 0.42, 0 }; });
-            bar.setPatternMode (o.pattern);
             bar.setDocumentState (juce::String::fromUTF8 ("さくら"), true);
             bar.setPropertiesShown (o.sheet);
             bar.setPhoneRollTitle (o.view == PhoneView::pianoRoll ? singer->getName() : juce::String());
@@ -94,12 +92,6 @@ namespace
             playlist.setSong (song);
             playlist.setSelection (selected, verse && ! o.video ? verse->getId() : juce::String());
             viewport.setViewedComponent (&playlist, false);
-
-            if (isTouchUi)
-                playlist.setToolbarLead (bar.getPlayModeSwitch());
-
-            if (o.pattern && singer)
-                playlist.setRack (true, { { singer->getId(), verse->getId() } }, 16.0);
 
             picker.setFromGenerator (singer, verse ? verse->getId() : juce::String());
             roll.setToolbarLead (&picker, PatternPicker::preferredWidth);
@@ -238,7 +230,6 @@ CARVE_STORY ("Song", "Phone")
     story.add ("Clip selected", phone ({ .selectAtZoom = 1.0 }));
     story.add ("Clip selected, one bar wide", phone ({ .selectAtZoom = 0.25 }));
     story.add ("Clip selected, narrowest", phone ({ .selectAtZoom = 0.15 }));
-    story.add ("Pattern mode", phone ({ .pattern = true }));
     story.add ("Modelled instruments", phone ({ .empty = true, .modelled = true }));
     story.add ("Small phone, Playlist", phone ({ .width = 320, .height = 600 }));
     story.add ("Small phone, Piano Roll", phone ({ .view = PhoneView::pianoRoll, .width = 320, .height = 600 }));

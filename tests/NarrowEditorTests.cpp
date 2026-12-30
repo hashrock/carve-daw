@@ -175,7 +175,7 @@ TEST_CASE ("Every effect fits across a phone", "[narrow-editors]")
         if (row.preview != plugins::EffectPreviewKind::none)
             source.context.preview = std::make_shared<app::EffectPreviewSource> (app::EffectPreviewSource::Setup {
                 song.state, [] { return 0.0; }, effect.getId(), juce::String(), row.preview,
-                [] { return juce::Range<double>(); }, [] { return std::nullopt; }, {} });
+                [] { return juce::Range<double>(); }, {} });
 
         if (row.sidechain == plugins::EffectSidechain::audio && ! row.picksSidechainOnPicture())
             source.sidechainPicker = app::SidechainPicker { .sources = { { "a", "Kick" } } };

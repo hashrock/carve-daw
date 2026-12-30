@@ -689,7 +689,6 @@ juce::Range<double> ExportComponent::getTimeRange() const
     if (rangeBox.getSelectedId() == (int) Range::loopRange && song.hasLoopRange())
         return { tempo.secondsAt (song.getLoopStart()), tempo.secondsAt (song.getLoopEnd()) + tail };
 
-    // From the playlist, whatever is auditioned: an export is of the song.
     return { 0.0, tempo.secondsAt (song.getLengthBeats()) + tail };
 }
 
@@ -700,11 +699,10 @@ void ExportComponent::updateRangeSummary()
 
     if (seconds <= 0.0)
     {
-        // In Pattern mode the patterns play, so "the song is empty" reads as
-        // wrong to someone who has just heard them: an export is of the
-        // Playlist, and that is what is missing.
+        // "The song is empty" reads as wrong to someone who has written
+        // patterns: an export is of the Playlist, and that is what is missing.
         summaryLabel.setText (song.hasPatternNotes()
-                                  ? TRANS ("The Playlist is empty. Place your patterns on it (Song mode) to export them.")
+                                  ? TRANS ("The Playlist is empty. Place your patterns on it to export them.")
                                   : TRANS ("Nothing to render - the song is empty"),
                               juce::dontSendNotification);
         return;
@@ -1195,7 +1193,7 @@ void ExportComponent::startVideo()
     VideoEncodeJob job;
     job.audioFile = videoAudio;
     job.destination = videoDestination;
-    job.scene = visual::VisualScene::build (song, nullptr);
+    job.scene = visual::VisualScene::build (song);
     job.size = job.scene.size;
     job.startSeconds = range.getStart();
     job.lengthSeconds = range.getLength();

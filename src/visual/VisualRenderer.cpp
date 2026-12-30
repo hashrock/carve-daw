@@ -324,7 +324,7 @@ VideoSize getVideoSize (model::Song::VideoShape shape)
     return { videoWidth, videoHeight };
 }
 
-VisualScene VisualScene::build (const model::Song& liveSong, const sync::Audition* audition)
+VisualScene VisualScene::build (const model::Song& liveSong)
 {
     VisualScene scene;
     scene.songCopy = liveSong.state.createCopy();
@@ -349,11 +349,7 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
         layer.generatorId = generator.getId();
         layer.content = generator.getVisualContent();
         layer.drawn = ! generator.isMuted() && ! (anySolo && ! generator.isSoloed());
-
-        // Pictures are placed on the playlist, so they show in Song mode;
-        // auditioning patterns shows none.
-        if (audition == nullptr)
-            layer.hits = model::getVisualHits (song, generator);
+        layer.hits = model::getVisualHits (song, generator);
 
         if (model::outlastsSong (generator))
             for (auto& hit : layer.hits)

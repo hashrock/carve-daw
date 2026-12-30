@@ -1964,27 +1964,37 @@ public:
     void setLoopRange (double startBeats, double endBeats, juce::UndoManager*);
     void clearLoopRange (juce::UndoManager*);
 
-    // The loop range is read straight off the model by the transport, so
-    // nothing has to be rebuilt when it changes. Dragging one on the ruler
-    // writes it once per bar crossed, so the difference matters.
+    // The LOOP box: whether playing goes round (the range, or without one the
+    // whole song). A song that never said goes by whether it has a range, so
+    // one arranged to its end plays to its end; a new song says so (see
+    // MainComponent::newSong), to go round what is being written.
+    //
+    // Saved with the song, so it opens the way it was being worked on, but no
+    // undo step: it is how the song is listened to, and undoing an edit should
+    // not also change that. A range drawn while the box is off takes the "off"
+    // back, as an edit (setLoopRange): it is a loop asked for.
+    bool isLoopOn() const  { return state.getProperty (ids::loopOn, hasLoopRange()); }
+    void setLoopOn (bool);
+
+    // The loop is read straight off the model by the transport, so nothing
+    // has to be rebuilt when it changes. Dragging a range on the ruler writes
+    // it once per bar crossed, so the difference matters.
     static bool isLoopProperty (const juce::Identifier& property)
     {
-        return property == ids::loopStart || property == ids::loopEnd;
+        return property == ids::loopStart || property == ids::loopEnd || property == ids::loopOn;
     }
 
-    // Pattern or Song -- the transport's switch -- as the song was left, so
-    // it opens the way it was being worked on: true for Pattern. Nothing for
-    // a song never switched (or saved before this was kept); the app then
-    // goes by whether anything is on the playlist.
+    // Until December 2026 the app had a Pattern mode, which looped one pattern
+    // of every generator without any of them on the playlist, and a song kept
+    // the mode it was left in. A song left in it with none of its patterns
+    // placed would open silent now, so what the mode played is put on the
+    // playlist: each generator's first pattern at bar 1, repeated to the
+    // longest one's end, with LOOP on. Every song is marked as past this, so
+    // one whose clips are deleted later does not get them back.
     //
-    // Saved with the song, so switching leaves it unsaved, but no undo step:
-    // it is how the song is listened to, and undoing an edit should not also
-    // flip what plays.
-    std::optional<bool> getSavedPatternMode() const;
-    void setSavedPatternMode (bool patternMode);
-
-    // Nothing in the engine follows it: the app switches what plays itself.
-    static bool isTransportModeProperty (const juce::Identifier& property)  { return property == ids::transportMode; }
+    // For a song just opened, before anything listens to it; no undo step.
+    // Returns whether anything was placed.
+    bool leavePatternMode();
 
     int getNumGenerators() const;
     Generator getGenerator (int index) const;

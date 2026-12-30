@@ -147,11 +147,10 @@ std::vector<WantedController> wantedControllersFor (const model::Generator& gene
 }
 
 // What every clip of a generator holds, compiled from the model: the
-// playlist's placements in order, or Pattern mode's audition.
+// playlist's placements in order.
 std::vector<CompiledClip> compileClips (const model::Song& song, const model::Generator& generator,
                                         const TempoSequence& tempo,
-                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
-                                        const Audition* audition, double auditionLoopBeats)
+                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel)
 {
     std::vector<CompiledClip> compiled;
 
@@ -193,26 +192,7 @@ std::vector<CompiledClip> compileClips (const model::Song& song, const model::Ge
         want.controllers = wantedControllersFor (generator, pattern, patternLength, clipLength);
     };
 
-    // Pattern mode: this generator's auditioned pattern from beat zero,
-    // repeated out to the shared loop length so it keeps time with the
-    // longest one -- and nothing on the track of a generator without an
-    // entry. The clip id carries the generator as well as the pattern:
-    // ids are matched per track, but a pattern copied to another
-    // generator keeps its id, and two tracks sharing a key would be one
-    // rename away from confusing each other.
-    if (audition != nullptr)
-    {
-        if (const auto* entry = audition->findEntry (generator.getId()))
-            if (auto pattern = generator.findPattern (entry->patternId))
-                if (const auto length = pattern->getLengthBeats(); length > 0.0 && auditionLoopBeats > 0.0)
-                {
-                    CompiledClip want { "audition:" + generator.getId() + ":" + pattern->getId(),
-                                        pattern->getName(), 0.0, auditionLoopBeats, {}, {}, {} };
-                    contentFor (want, *pattern, length, auditionLoopBeats, 0, 0.0);
-                    compiled.push_back (std::move (want));
-                }
-    }
-    else for (const auto& placement : song.getPlaylist().getClips())
+    for (const auto& placement : song.getPlaylist().getClips())
     {
         if (placement.getGeneratorId() != generator.getId())
             continue;
@@ -278,8 +258,7 @@ namespace
     // the generator's part of it (ClipCache::passKey), which is then not
     // written out.
     juce::String passInputsOf (const model::Song& song, const model::Generator& generator,
-                               std::uint32_t epoch, const Audition* audition, double auditionLoopBeats,
-                               const juce::String* treeKey)
+                               std::uint32_t epoch, const juce::String* treeKey)
     {
         juce::MemoryOutputStream out;
         out << (int) epoch << '\n';
@@ -287,13 +266,6 @@ namespace
             out << *treeKey << '\n';
         else
             writeTreeInputs (out, song, generator);
-
-        if (audition != nullptr)
-        {
-            out << "audition " << auditionLoopBeats << '\n';
-            for (const auto& entry : audition->entries)
-                out << entry.generatorId << ' ' << entry.patternId << '\n';
-        }
         return out.toString();
     }
 }
@@ -301,12 +273,11 @@ namespace
 std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const model::Generator& generator,
                                                  const TempoSequence& tempo,
                                                  plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
-                                                 const Audition* audition, double auditionLoopBeats,
                                                  const juce::String* treeKey)
 {
     const void* preparer = singer != nullptr ? static_cast<const void*> (singer) : vocalModel;
     if (preparer == nullptr)
-        return compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
+        return compileClips (song, generator, tempo, singer, vocalModel);
 
     // Each singer's last pass, by the singer. The weak reference tells a
     // singer since deleted from a new one made at the same address, which
@@ -322,8 +293,7 @@ std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const 
 
     const std::shared_ptr<const void> alive = singer != nullptr ? std::shared_ptr<const void> (singer->weak_from_this().lock())
                                                                 : std::shared_ptr<const void> (vocalModel->weak_from_this().lock());
-    auto inputs = passInputsOf (song, generator, singer != nullptr ? singer->getPreparedEpoch() : 0u,
-                                audition, auditionLoopBeats, treeKey);
+    auto inputs = passInputsOf (song, generator, singer != nullptr ? singer->getPreparedEpoch() : 0u, treeKey);
     if (const auto found = lastPasses.find (preparer);
         found != lastPasses.end() && alive != nullptr && found->second.singer.lock() == alive && found->second.inputs == inputs)
         return found->second.clips;
@@ -333,7 +303,7 @@ std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const 
     if (vocalModel != nullptr)
         vocalModel->beginPreparing();
 
-    auto compiled = compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
+    auto compiled = compileClips (song, generator, tempo, singer, vocalModel);
 
     if (singer != nullptr)
         singer->endPreparing();

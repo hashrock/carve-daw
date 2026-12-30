@@ -62,7 +62,7 @@ struct Fixture
         juce::Image image (juce::Image::RGB, visual::videoWidth, visual::videoHeight, true);
         {
             juce::Graphics g (image);
-            visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (song, nullptr), seconds, cache, spectrum);
+            visual::renderFrame (g, image.getBounds().toFloat(), visual::VisualScene::build (song), seconds, cache, spectrum);
         }
         song.removeGenerator (backed, nullptr);
         file.deleteFile();
@@ -289,7 +289,7 @@ TEST_CASE ("A text is moved across from where its alignment has it, and is where
     auto look = f.overlay (Generator::visualTextType);
     look.setText ("Carve\nsong", nullptr);
     look.setAlign (GENERATE (VisualLook::Align::left, VisualLook::Align::centre, VisualLook::Align::right), nullptr);
-    const auto bounds = [&] { return visual::getPlacedBounds (visual::VisualScene::build (f.song, nullptr), VisualContent::text, look); };
+    const auto bounds = [&] { return visual::getPlacedBounds (visual::VisualScene::build (f.song), VisualContent::text, look); };
     const auto unmoved = bounds();
     const auto by = GENERATE (-0.2f, 0.0f, 0.2f);
     look.setAcross (0.5f + by, nullptr);
@@ -316,7 +316,7 @@ TEST_CASE ("A text is drawn in the font it names, and in the usual one where tha
     Fixture f;
     auto look = f.overlay (Generator::visualTextType);
     look.setText ("Carve", nullptr);
-    const auto bounds = [&] { return visual::getPlacedBounds (visual::VisualScene::build (f.song, nullptr), VisualContent::text, look); };
+    const auto bounds = [&] { return visual::getPlacedBounds (visual::VisualScene::build (f.song), VisualContent::text, look); };
     const auto usual = bounds();
     REQUIRE (! usual.isEmpty());
 
@@ -486,7 +486,7 @@ TEST_CASE ("A roll of one part can go without its words", "[visual][overlay]")
 
     const auto with = marked (f.frame (2.1, juce::Colours::darkblue), juce::Colours::darkblue);
     look.setShowsLyrics (false, nullptr);
-    CHECK (visual::VisualScene::build (f.song, nullptr).words.empty());
+    CHECK (visual::VisualScene::build (f.song).words.empty());
     CHECK (marked (f.frame (2.1, juce::Colours::darkblue), juce::Colours::darkblue) < with);
     look.setShowsLyrics (true, nullptr);
     CHECK_FALSE (look.state.hasProperty (ids::visualLyrics));

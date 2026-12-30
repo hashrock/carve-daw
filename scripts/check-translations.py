@@ -195,8 +195,8 @@ def concept_problems(entries):
             continue
 
         for concept in concepts:
-            # "Song mode (Song)": the English to look for, and what the
-            # Japanese has to keep of it ("Song モード").
+            # "Name (Kept)": the English to look for, and what the Japanese
+            # has to keep of it.
             m = re.fullmatch(r"(.*?)\s*\((.*)\)", concept)
             name, kept = (m.group(1), m.group(2)) if m else (concept, concept)
 

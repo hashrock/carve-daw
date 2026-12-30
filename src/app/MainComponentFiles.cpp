@@ -507,8 +507,6 @@ void MainComponent::addUst (const UstOpenThread::Outcome& outcome)
     undoManager.beginNewTransaction();
     const auto result = model::ustsong::commit (*outcome.prepared, song, outcome.backing.file, TRANS ("Backing"), &undoManager);
 
-    // It is on the playlist, and Pattern mode would play none of it.
-    transportBar->setPatternMode (false);
     generatorController->ustOpened (result, outcome.reading.parts, outcome.voices);
 
     juce::StringArray left;
@@ -581,9 +579,6 @@ void MainComponent::chooseBacking (const juce::String& generatorId)
                                TRANS ("Could not read <file>").replace ("<file>", file.getFileName()));
             return;
         }
-
-        // Pattern mode does not play it.
-        safe->transportBar->setPatternMode (false);
     });
 }
 
@@ -809,12 +804,21 @@ void MainComponent::confirmDiscardChanges (std::function<void (bool)> onResolved
     });
 }
 
+model::Song MainComponent::makeEmptySong()
+{
+    // LOOP on: a part is written going round it, and with no range the loop
+    // is the whole song, so it grows with what is placed.
+    auto empty = model::Song::create ("Untitled");
+    empty.setLoopOn (true);
+    return empty;
+}
+
 void MainComponent::newSong()
 {
     confirmDiscardChanges ([safe = juce::Component::SafePointer (this)] (bool goAhead)
     {
         if (safe != nullptr && goAhead)
-            safe->loadSong (model::Song::create ("Untitled"));
+            safe->loadSong (makeEmptySong());
     });
 }
 
@@ -830,7 +834,7 @@ void MainComponent::closeSong()
         // that look at one.
         safe->analyzerWindow.reset();
         safe->mixCheckWindow.reset();
-        safe->loadSong (model::Song::create ("Untitled"));
+        safe->loadSong (makeEmptySong());
         safe->playlistViewport.setViewPosition (0, 0);
     });
 }

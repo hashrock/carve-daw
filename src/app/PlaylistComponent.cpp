@@ -8,7 +8,6 @@
 //   PlaylistDrags.cpp       what a press starts, a drag moves and a release ends
 //   PlaylistEditing.cpp     painting, erasing, duplicating, splitting clips
 //   PlaylistClipboard.cpp   copy, cut and paste
-//   PlaylistRack.cpp        the rack (Pattern mode)
 //   PlaylistTempoLane.cpp   tempo and time signature markers
 //   PlaylistAutomation.cpp  the automation lanes under expanded rows
 //   PlaylistFileDrop.cpp    audio files and pictures dropped onto the grid
@@ -62,7 +61,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     song.state.addListener (this);
 
     // Two fingers spread or closed sideways zoom the timeline about the point
-    // between them. The rack fits its loop to the width and has no zoom.
+    // between them.
     twoFingerScroll.setEditor (*this);
     twoFingerScroll.startsDrawing = [this] (const juce::MouseEvent& e) { return startsDrawing (e); };
     twoFingerScroll.onTap = [this] (int fingers)
@@ -74,7 +73,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     };
     twoFingerScroll.onPinch = [this] (const TwoFingerScroll::Pinch& pinch)
     {
-        if (! rackMode && pinch.scaleX != 1.0)
+        if (pinch.scaleX != 1.0)
             setPixelsPerBeat (pixelsPerBeat * pinch.scaleX, getLocalPoint (nullptr, pinch.centre).toFloat().x);
     };
 
@@ -97,15 +96,6 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         clipBar->onDelete = [this] { deleteSelection(); };
         clipBar->onDone = [this] { clearSelection(); };
         addChildComponent (*clipBar);
-
-        rackBar = std::make_unique<PatternActionBar>();
-        rackBar->onOpen = [this] { openRackBarPattern(); };
-        rackBar->onDone = [this]
-        {
-            rackBarGeneratorId = {};
-            updateRackBar();
-        };
-        addChildComponent (*rackBar);
     }
 
     paintToolButton.setTooltip (isTouchUi ? TRANS ("Pen: tap to place the Pattern")
@@ -221,8 +211,6 @@ void PlaylistComponent::pencilTapped (PencilTapTarget::Does does)
         if (onUndo)
             onUndo();
     }
-    else if (rackMode)
-        return;   // whose toolbar has no tools
     else if (does == TapDoes::swapEraser)
         latchedKeys.toggleEraser();
     else if (does == TapDoes::swapTools)
@@ -261,70 +249,6 @@ void PlaylistComponent::followPlayhead (bool active)
         followPlayheadIn (*viewport, playheadFollower, active, (int) beatToX (playheadBeats), labelColumnWidth());
 }
 
-void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juce::String> currentPatterns,
-                                 double loopBeats)
-{
-    const bool switching = shouldShowRack != rackMode;
-    const auto loop = juce::jmax (1.0, loopBeats);
-
-    if (! switching && rackPatterns == currentPatterns && std::abs (loop - rackLoopBeats) < 1.0e-9)
-        return;
-
-    const bool loopChanged = std::abs (loop - rackLoopBeats) > 1.0e-9;
-
-    if (switching)
-    {
-        closeVolumePopup();   // the rows move
-
-        if (shouldShowRack)
-            songPixelsPerBeat = pixelsPerBeat;
-        else
-            pixelsPerBeat = songPixelsPerBeat;
-    }
-
-    rackMode = shouldShowRack;
-    rackPatterns = std::move (currentPatterns);
-    rackLoopBeats = loop;
-
-    if (rackMode && (switching || loopChanged))
-        fitRackToView();
-
-    if (switching)
-    {
-        // Whatever was half done on the other view is abandoned with it.
-        drag = {};
-        fileDropTarget.reset();
-        clearSelection();
-        rackBarGeneratorId = {};
-
-        paintToolButton.setVisible (! rackMode);
-        selectToolButton.setVisible (! rackMode);
-        latchedKeys.setVisible (! rackMode);
-    }
-
-    updateSize();
-
-    // The loop starts at beat zero; a view left scrolled into bar 40 of the
-    // song would open on nothing.
-    if (switching)
-        if (auto* viewport = getViewport())
-            viewport->setViewPosition (0, viewport->getViewPositionY());
-
-    updateShortcutHelp();
-    repaint();
-}
-
-void PlaylistComponent::fitRackToView()
-{
-    auto available = 800.0;
-
-    if (auto* viewport = getViewport())
-        available = (double) viewport->getMaximumVisibleWidth();
-
-    available -= labelColumnWidth() + 16;
-    pixelsPerBeat = juce::jlimit (minPixelsPerBeat, maxRackPixelsPerBeat, available / juce::jmax (1.0, rackLoopBeats));
-}
-
 void PlaylistComponent::refresh()
 {
     carve::perf::Scope perfProbe ("playlist.refresh");
@@ -345,11 +269,6 @@ void PlaylistComponent::refresh()
 
 double PlaylistComponent::getContentLengthBeats() const
 {
-    // The rack is as long as the loop it shows, and no longer: past it there
-    // is nothing that plays.
-    if (rackMode)
-        return rackLoopBeats;
-
     // Always a few bars past the last placement, so there is empty grid to
     // paint or drop into without scrolling to the very end first.
     const auto length = std::max (32.0, song.getLengthBeats() + 16.0);
@@ -473,8 +392,7 @@ juce::Viewport* PlaylistComponent::getViewport() const
 
 void PlaylistComponent::setPixelsPerBeat (double newPixelsPerBeat, float anchorX)
 {
-    newPixelsPerBeat = juce::jlimit (minPixelsPerBeat, rackMode ? maxRackPixelsPerBeat : maxPixelsPerBeat,
-                                     newPixelsPerBeat);
+    newPixelsPerBeat = juce::jlimit (minPixelsPerBeat, maxPixelsPerBeat, newPixelsPerBeat);
     if (std::abs (newPixelsPerBeat - pixelsPerBeat) < 1.0e-6)
         return;
 
@@ -539,18 +457,11 @@ void PlaylistComponent::layOutToolStrip()
     const auto y = origin.y + toolStrip::verticalPadding;
     const auto h = toolStrip::buttonHeight;
     const auto margin = compact ? PhoneLayout::margin : 6;
-    auto toolsLeft = origin.x + toolbarInset + margin;
-
-    if (toolbarLead != nullptr)
-    {
-        toolbarLead->setTopLeftPosition (toolsLeft, y);
-        toolsLeft = toolbarLead->getRight() + PhoneLayout::gap;
-    }
+    const auto toolsLeft = origin.x + toolbarInset + margin;
 
     paintToolButton.setBounds (toolsLeft, y, iconToolWidth, h);
     selectToolButton.setBounds (paintToolButton.getRight(), y, iconToolWidth, h);
 
-    // The rack has no tools to pick, so zoom takes their place.
     auto toolsRight = selectToolButton.getRight();
 
     if (latchedKeys.isVisible())
@@ -559,7 +470,7 @@ void PlaylistComponent::layOutToolStrip()
         toolsRight = latchedKeys.erase.getRight();
     }
 
-    zoomOutButton.setBounds (rackMode ? toolsLeft : toolsRight + 12, y, toolStrip::zoomWidth, h);
+    zoomOutButton.setBounds (toolsRight + 12, y, toolStrip::zoomWidth, h);
     zoomInButton.setBounds (zoomOutButton.getRight(), y, toolStrip::zoomWidth, h);
 
     // "+ Generator" sits under the last row rather than in the toolbar: the row
@@ -629,12 +540,10 @@ juce::Rectangle<float> PlaylistComponent::selectionBounds() const
 
 void PlaylistComponent::updateClipBar()
 {
-    updateRackBar();
-
     if (clipBar == nullptr)
         return;
 
-    const auto selection = rackMode ? juce::Rectangle<float>() : selectionBounds();
+    const auto selection = selectionBounds();
 
     if (selection.isEmpty())
     {
@@ -682,45 +591,6 @@ void PlaylistComponent::placeActionBar (juce::Component& bar, juce::Rectangle<fl
     bar.setBounds (x, y, width, height);
     bar.setVisible (true);
     bar.toFront (false);
-}
-
-void PlaylistComponent::updateRackBar()
-{
-    if (rackBar == nullptr)
-        return;
-
-    // Only while the row is still there and still has a pattern to open: an
-    // undo or a delete can take either away from under it.
-    int row = -1;
-
-    if (rackMode && rackBarGeneratorId.isNotEmpty())
-        for (int r = 0; r < song.getNumGenerators(); ++r)
-            if (auto generator = song.getGenerator (r); generator.getId() == rackBarGeneratorId)
-            {
-                if (generator.playsPatterns() && rackPatternFor (generator))
-                    row = r;
-
-                break;
-            }
-
-    if (row < 0)
-    {
-        rackBar->setVisible (false);
-        return;
-    }
-
-    // From the visible head of the band, as its pill is, so the bar stays in
-    // reach when the start of the loop is scrolled under the labels.
-    const auto band = rackBandBounds (row);
-    placeActionBar (*rackBar, band.withLeft (juce::jmax (band.getX(), labelBandRight())),
-                    PatternActionBar::preferredWidth, PatternActionBar::preferredHeight);
-}
-
-void PlaylistComponent::openRackBarPattern()
-{
-    if (auto generator = song.findGenerator (rackBarGeneratorId))
-        if (auto pattern = rackPatternFor (*generator); pattern && onEditPattern)
-            onEditPattern (generator->getId(), pattern->getId());
 }
 
 void PlaylistComponent::openSelectedClip()
@@ -1196,17 +1066,6 @@ void PlaylistComponent::updateShortcutHelp()
     std::vector<ShortcutHelpBar::Entry> entries;
     const auto mods = juce::ModifierKeys::getCurrentModifiers();
 
-    if (rackMode)
-    {
-        entries.push_back ({ "double click", "edit pattern" });
-        entries.push_back ({ "drag label", "reorder tracks" });
-
-        if (onShortcutHelpChanged)
-            onShortcutHelpChanged (std::move (entries));
-
-        return;
-    }
-
     // A row's name is not the grid: none of the tools reach it, and what it
     // does is listed nowhere else, so it gets the bar to itself.
     if (hoverVolume)
@@ -1496,14 +1355,6 @@ void PlaylistComponent::mouseMove (const juce::MouseEvent& event)
     mouseIsOver = true;
     lastMousePosition = e.position;
 
-    if (rackMode)
-    {
-        setMouseCursor (rowButtonAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor
-                        : volumeKnobAt (e.position) >= 0  ? juce::MouseCursor::UpDownResizeCursor
-                                                          : juce::MouseCursor::NormalCursor);
-        return;
-    }
-
     updateHover (e.position);
 }
 
@@ -1577,32 +1428,6 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
 
         // Where the mixer's fader goes back to.
         song.getGenerator (row).setVolumeDb (model::Generator::defaultVolumeDb, &undoManager);
-        return;
-    }
-
-    // In the rack a double click opens what was double clicked: a label its
-    // generator, a band the pattern it is playing.
-    if (rackMode)
-    {
-        if (headerBounds().contains (e.position))
-            return;
-
-        const int row = clipRowAt (e.position.y);
-
-        if (row < 0 || row >= song.getNumGenerators())
-            return;
-
-        auto generator = song.getGenerator (row);
-
-        if (inLabelBand (e.position))
-        {
-            openTrack (generator);
-        }
-        else if (auto pattern = rackPatternFor (generator); pattern && onEditPattern)
-        {
-            onEditPattern (generator.getId(), pattern->getId());
-        }
-
         return;
     }
 
@@ -1764,11 +1589,6 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
         closeVolumePopup();
         return true;
     }
-
-    // The rack has no clips to copy, delete or paint, and its ⌘D is the
-    // host's: clone the pattern being worked on.
-    if (rackMode)
-        return key == juce::KeyPress::escapeKey && dragAs<VolumeDrag>() != nullptr && cancelDrag();
 
     // Esc takes back the drag under way; with none, it lets go of the
     // selection. With neither it is not ours.

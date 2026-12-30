@@ -8,7 +8,6 @@
 #include "EffectParameterWindow.h"
 #include "EffectSlotList.h"
 #include "model/SongModel.h"
-#include "sync/Audition.h"
 
 namespace carve::plugins
 {
@@ -50,9 +49,6 @@ public:
     // The transport's loop in seconds while it loops, empty while it does
     // not: an effect's look-ahead preview holds the whole loop. Empty: no loop.
     void setLoopSource (std::function<juce::Range<double>()> source)  { loopSeconds = std::move (source); }
-    // What playback plays in place of the playlist (Pattern mode), so an
-    // effect's look-ahead preview renders what is heard. Empty: the playlist.
-    void setAuditionSource (std::function<std::optional<sync::Audition>()> source)  { auditionSource = std::move (source); }
 
 private:
     // An open editor window, keyed by effect id, with what it was opened on:
@@ -88,7 +84,6 @@ private:
 
     std::function<double()> playheadSeconds;
     std::function<juce::Range<double>()> loopSeconds;
-    std::function<std::optional<sync::Audition>()> auditionSource;
 
     std::map<juce::String, OpenWindow> windows;
 
