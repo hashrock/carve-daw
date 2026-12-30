@@ -926,14 +926,14 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
     // mastering chain's, heard only in mastering mode.
     auto masterEffects = effectsOf (song, tempo, instances, song.getMasterBus().getEffectChain().getEffects(), true, nullptr, {}, noSidechain);
     for (auto& effect : effectsOf (song, tempo, instances, song.getMasteringChain().getEffectChain().getEffects(),
-                                   listening.mastering, nullptr, {}, noSidechain))
+                                   listening.mastering.on, nullptr, {}, noSidechain))
         masterEffects.push_back (std::move (effect));
     if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
     {
         skipped.add (TRANS ("Master effects") + ": " + TRANS ("a sidechain from a track left out"));
         masterEffects.clear();
     }
-    if (listening.monitors)
+    if (listening.monitors.on)
         for (const auto* id : { referencePlayerEffectId, masterAnalyzerEffectId })
         {
             CorePluginSpec monitor;

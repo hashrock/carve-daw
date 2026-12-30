@@ -428,7 +428,7 @@ juce::var coreSong (const Song& song, bool mastering)
 {
     sync::ModelInstances instances (song);
     juce::StringArray skipped;
-    return sync::coreSongJson (sync::coreSongOf (song, 48000.0, { .mastering = mastering }, instances, skipped));
+    return sync::coreSongJson (sync::coreSongOf (song, 48000.0, { sync::Listening::Mastering (mastering) }, instances, skipped));
 }
 
 // Where the song carve-core would play disagrees with the model: a sounding
@@ -1383,7 +1383,7 @@ TEST_CASE ("A number handed over as a double is the one JSON gave carve-core", "
 
 TEST_CASE ("The song handed over as structs is the one JSON handed over", "[sync][handoff]")
 {
-    for (const auto& listening : { sync::Listening {}, sync::Listening { false, true } })
+    for (const auto& listening : { sync::Listening {}, sync::Listening { sync::Listening::Mastering (false), sync::Listening::Monitors (true) } })
     {
         auto demo = buildDemoSong();
         sync::storeMadeUpPluginStates (demo);
@@ -1408,7 +1408,7 @@ TEST_CASE ("The song handed over as structs is the one JSON handed over", "[sync
         {
             apply (song, um, mastering, step);
             sync::storeMadeUpPluginStates (song);
-            const auto mismatch = handOffMismatch (song, { .mastering = mastering });
+            const auto mismatch = handOffMismatch (song, { sync::Listening::Mastering (mastering) });
             if (mismatch.isNotEmpty())
                 RC_LOG() << mismatch.toStdString();
             RC_ASSERT (mismatch.isEmpty());
