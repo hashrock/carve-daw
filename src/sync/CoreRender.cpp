@@ -1117,7 +1117,7 @@ std::optional<CoreRender> renderWithCore (const model::Song& song, double sample
                                           juce::String& error, bool mastering)
 {
     CoreRender result;
-    const auto coreSong = toCoreSong (song, sampleRate, { .mastering = mastering }, result.skipped);
+    const auto coreSong = toCoreSong (song, sampleRate, { Listening::Mastering (mastering) }, result.skipped);
     // The song's singers have just prepared their notes (toCoreSong), and a
     // render started before they are synthesised has holes where they go.
     waitForVoiceRenders (song, 300000);
@@ -1245,7 +1245,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
 {
     const auto rate = params.sampleRate;
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (song, rate, { .mastering = params.mastering }, skipped);
+    auto coreSong = toCoreSong (song, rate, { Listening::Mastering (params.mastering) }, skipped);
     // The song's singers have just prepared their notes (toCoreSong), and a
     // render started before they are synthesised has holes where they go.
     waitForVoiceRenders (song, 300000);
@@ -1388,7 +1388,7 @@ CoreAnalysis::Request CoreAnalysis::request (const model::Song& song, double sam
     Request r;
     r.song = song;
     r.sampleRate = sampleRate;
-    r.coreSong = std::make_shared<const CoreSong> (toCoreSong (song, sampleRate, { .mastering = mastering }, r.skipped));
+    r.coreSong = std::make_shared<const CoreSong> (toCoreSong (song, sampleRate, { Listening::Mastering (mastering) }, r.skipped));
     return r;
 }
 
@@ -1469,7 +1469,7 @@ CorePreview::Request CorePreview::request (const model::Song& song, const juce::
     });
 
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (copy, sampleRate, { .mastering = true }, skipped);
+    auto coreSong = toCoreSong (copy, sampleRate, { Listening::Mastering (true) }, skipped);
 
     // External plugins stay out: the instance playback plays is the only
     // one there is (LiveShared), and a render beside it would run it on

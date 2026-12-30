@@ -18,12 +18,28 @@ namespace carve::sync
 
 // How the song is listened to, which the song does not say either: whether
 // the mastering chain is heard.
+//
+// Each is a type of its own rather than a bool, so one cannot be taken for
+// the other: with bools, removing a member here left { {}, mastering }
+// compiling, and it turned the monitors on and the mastering off.
 struct Listening
 {
-    bool mastering = true;
+    struct Mastering
+    {
+        explicit constexpr Mastering (bool isOn) : on (isOn) {}
+        bool on;
+    };
+
+    struct Monitors
+    {
+        explicit constexpr Monitors (bool isOn) : on (isOn) {}
+        bool on;
+    };
+
+    Mastering mastering { true };
     // The app's own two at the master's end, after everything a file gets:
     // the reference player (A/B) and the analyzer. Only as it plays.
-    bool monitors = false;
+    Monitors monitors { false };
 };
 
 // Their effect ids in carve-core's song; their Shared is LiveShared's under
