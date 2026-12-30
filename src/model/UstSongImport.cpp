@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "MidiSongImport.h"
+#include "base/FileNames.h"
 #include "voice/SingerMatch.h"
 #include "voice/Voicebank.h"
 
@@ -223,12 +224,12 @@ std::optional<juce::File> unpack (const Backing& backing, const juce::File& fold
     if (in == nullptr)
         return std::nullopt;
 
-    const auto home = folder.getChildFile (juce::File::createLegalFileName (backing.file.getFileNameWithoutExtension()));
+    const auto home = folder.getChildFile (nameInFolder (backing.file.getFileNameWithoutExtension(), "Song"));
 
     if (! home.createDirectory())
         return std::nullopt;
 
-    const auto wanted = home.getChildFile (juce::File::createLegalFileName (backing.name));
+    const auto wanted = home.getChildFile (nameInFolder (backing.name, "Backing"));
     const juce::TemporaryFile partial (wanted);
 
     {

@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include "SandboxAccess.h"
+#include "base/FileNames.h"
 
 namespace carve::app::appfiles
 {
@@ -84,7 +85,7 @@ inline juce::File recordings()
 // numbered rather than writing over something already there.
 inline juce::File freshChild (const juce::File& folder, const juce::String& name, const juce::String& extension)
 {
-    return folder.getNonexistentChildFile (juce::File::createLegalFileName (name), extension, true);
+    return folder.getNonexistentChildFile (nameInFolder (name, "Untitled"), extension, true);
 }
 
 // The voicebanks the app unpacked from their zips (#166): beside the sound
