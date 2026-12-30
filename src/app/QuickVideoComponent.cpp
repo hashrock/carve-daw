@@ -276,7 +276,7 @@ void QuickVideoComponent::drawPreview()
 {
     model::Song copy (song.state.createCopy());
     model::putQuickVideo (copy, video, nullptr);
-    const auto scene = visual::VisualScene::build (copy, nullptr);
+    const auto scene = visual::VisualScene::build (copy);
 
     previewView.image = juce::Image (juce::Image::RGB, scene.size.width / 2, scene.size.height / 2, true);
     juce::Graphics g (previewView.image);

@@ -282,105 +282,6 @@ void NumberDisplay::timerCallback()
 }
 
 //==============================================================================
-PlayModeSwitch::PlayModeSwitch()
-{
-    // The two words do not explain themselves, and the difference is the
-    // first thing that trips someone up: a song placed on the playlist that
-    // will not play because the switch is on Pattern.
-    setTooltip (TRANS ("Pattern: loop the patterns you are working on. Song: play the Playlist as arranged."));
-}
-
-void PlayModeSwitch::setPatternMode (bool shouldBePattern, juce::NotificationType notify)
-{
-    if (patternMode == shouldBePattern)
-        return;
-
-    patternMode = shouldBePattern;
-    repaint();
-
-    if (auto* handler = getAccessibilityHandler())
-        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
-
-    if (notify != juce::dontSendNotification && onChanged)
-        onChanged (patternMode);
-}
-
-namespace
-{
-    juce::Font playModeFont()  { return juce::Font (uiFont (fonts::small, juce::Font::bold)); }
-}
-
-int PlayModeSwitch::getIdealWidth() const
-{
-    constexpr float padding = 10.0f;   // a side of each word
-    const auto font = playModeFont();
-    const auto widest = juce::jmax (juce::GlyphArrangement::getStringWidth (font, TRANS ("Pattern")),
-                                    juce::GlyphArrangement::getStringWidth (font, TRANS ("Song")));
-    constexpr int leastHalf = forTouch (0, 72);   // for a finger, however short the word
-    return 2 * juce::jmax (leastHalf, (int) std::ceil (widest + 2.0f * padding));
-}
-
-void PlayModeSwitch::paint (juce::Graphics& g)
-{
-    const auto area = getLocalBounds().toFloat().reduced (0.5f);
-    const auto half = area.getWidth() * 0.5f;
-
-    g.setColour (panelFill);
-    g.fillRoundedRectangle (area, 5.0f);
-
-    // The lit half is a filled segment, as a tool that is chosen is.
-    const auto lit = patternMode ? area.withWidth (half) : area.withTrimmedLeft (half);
-    g.setColour (palette::strongAccent());
-    g.fillRoundedRectangle (lit, 5.0f);
-
-    g.setColour (panelEdge.brighter (0.2f));
-    g.drawRoundedRectangle (area, 5.0f, 1.0f);
-
-    auto drawHalf = [&] (juce::Rectangle<float> r, const juce::String& text, bool on)
-    {
-        g.setColour (on ? palette::onStrongAccent() : juce::Colour (0xffb8b8c0));
-        g.setFont (playModeFont());
-        g.drawText (text, r, juce::Justification::centred, false);
-    };
-
-    drawHalf (area.withWidth (half), TRANS ("Pattern"), patternMode);
-    drawHalf (area.withTrimmedLeft (half), TRANS ("Song"), ! patternMode);
-}
-
-void PlayModeSwitch::mouseDown (const juce::MouseEvent& e)
-{
-    setPatternMode (e.getPosition().x < getWidth() / 2, juce::sendNotification);
-}
-
-std::unique_ptr<juce::AccessibilityHandler> PlayModeSwitch::createAccessibilityHandler()
-{
-    struct Handler : juce::AccessibilityHandler
-    {
-        explicit Handler (PlayModeSwitch& s)
-            : juce::AccessibilityHandler (s, juce::AccessibilityRole::toggleButton,
-                                          juce::AccessibilityActions()
-                                              .addAction (juce::AccessibilityActionType::press,  [&s] { s.setPatternMode (! s.isPatternMode(), juce::sendNotification); })
-                                              .addAction (juce::AccessibilityActionType::toggle, [&s] { s.setPatternMode (! s.isPatternMode(), juce::sendNotification); })),
-              owner (s)
-        {
-        }
-
-        juce::String getTitle() const override  { return TRANS ("Song mode"); }
-        juce::String getHelp() const override   { return TRANS ("On: play the playlist. Off: loop the current patterns"); }
-
-        juce::AccessibleState getCurrentState() const override
-        {
-            auto state = juce::AccessibilityHandler::getCurrentState().withCheckable();
-            return owner.isPatternMode() ? state : state.withChecked();
-        }
-
-        PlayModeSwitch& owner;
-    };
-
-    return std::make_unique<Handler> (*this);
-}
-
-//==============================================================================
 TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     : song (std::move (songModel)), undoManager (um)
 {
@@ -403,17 +304,6 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
             undoManager.beginNewTransaction();
             song.setTempo (bpm, &undoManager);
         }
-    };
-
-    // --- pattern / song
-    playMode.onChanged = [this] (bool patternMode)
-    {
-        if (onPlayModeChanged)
-            onPlayModeChanged (patternMode);
-
-        // A switch mid-playback takes effect on the loop the transport is in.
-        if (transport.isPlaying())
-            togglePlay(), togglePlay();
     };
 
     // --- transport
@@ -500,13 +390,10 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     };
 
     // --- loop
-    loopCheck.setToggleState (songLoopChecked, juce::dontSendNotification);
     loopCheck.setTooltip (TRANS ("Loop the range below, or the whole song"));
     loopCheck.onClick = [this]
     {
-        if (! isPatternMode())
-            songLoopChecked = loopCheck.getToggleState();
-
+        song.setLoopOn (loopCheck.getToggleState());
         syncLoopRange (false);
     };
 
@@ -568,11 +455,6 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
              &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton,
              &barDisplay, &bpmDisplay, &loopCheck, &loopStartDisplay, &loopLengthDisplay })
         strip.addAndMakeVisible (c);
-
-    if (isTouchUi)
-        playMode.setSize (playMode.getIdealWidth(), toolStrip::buttonHeight);
-    else
-        strip.addAndMakeVisible (playMode);
 
     startTimerHz (30);
 }
@@ -686,9 +568,6 @@ int TransportBar::getLoopLengthBars() const
 
 juce::Range<double> TransportBar::wantedLoopRange() const
 {
-    if (isPatternMode())
-        return patternLoopRange();
-
     if (song.hasLoopRange())
         return { song.getLoopStart(), song.getLoopEnd() };
 
@@ -697,8 +576,7 @@ juce::Range<double> TransportBar::wantedLoopRange() const
 
 void TransportBar::syncLoopRange (bool wrapPlayhead)
 {
-    // Pattern mode always loops; Song mode as the LOOP box says.
-    const bool shouldLoop = ! straightOn && (songLoopChecked || isPatternMode());
+    const bool shouldLoop = ! straightOn && song.isLoopOn();
 
     if (transport.isLooping() != shouldLoop)
         transport.setLooping (shouldLoop);
@@ -721,25 +599,8 @@ void TransportBar::syncLoopRange (bool wrapPlayhead)
         transport.setPositionBeat (wanted.getStart());
 }
 
-void TransportBar::followLoopRange()
-{
-    // A range drawn on the ruler, typed into the fields or brought in with a
-    // song is a loop asked for; one taken away is a loop no longer wanted.
-    // Only on the change, so the box can still be ticked by hand to loop the
-    // whole song, or unticked to play through a range.
-    const bool hasRange = song.hasLoopRange();
-
-    if (hasRange != hadLoopRange)
-        songLoopChecked = hasRange;
-
-    hadLoopRange = hasRange;
-}
-
 void TransportBar::setLoopBars (int startBar, int lengthBars)
 {
-    if (isPatternMode())
-        return;   // the fields show the patterns' loop, which is not the song's to set
-
     startBar = std::max (1, startBar);
     lengthBars = std::max (1, lengthBars);
 
@@ -771,13 +632,6 @@ void TransportBar::togglePlay()
     if (onAboutToPlay && ! onAboutToPlay())
         return;
 
-    // Pattern mode loops the patterns alone, from beat zero, and always
-    // loops -- a one-shot of a bar is not what the mode is for.
-    if (isPatternMode())
-        transport.setPositionBeat (0.0);
-
-    // The song may be one the timer has not seen yet: whether it loops too.
-    followLoopRange();
     syncLoopRange (false);
     transport.play();
 }
@@ -831,8 +685,6 @@ void TransportBar::setStraightOn (bool on)
 {
     if (std::exchange (straightOn, on) == on)
         return;
-    if (on && isPatternMode())
-        setPatternMode (false);
     syncLoopRange (false);
 }
 
@@ -850,21 +702,6 @@ void TransportBar::setCaptureAvailable (bool available)
     captureButton.setEnabled (available);
 }
 
-juce::Range<double> TransportBar::patternLoopRange() const
-{
-    // Never shorter than a beat: a song with nothing to audition still needs
-    // a range for the transport to loop over.
-    const auto length = getAuditionLengthBeats ? getAuditionLengthBeats() : 0.0;
-    return { 0.0, std::max (1.0, length) };
-}
-
-void TransportBar::refreshPatternLoop()
-{
-    // Reached on every model change while the mode is on -- each note drawn
-    // -- and cheap: an unchanged range is left alone.
-    syncLoopRange (true);
-}
-
 void TransportBar::update()
 {
     carve::perf::Scope perfProbe ("transport.timer");
@@ -876,17 +713,11 @@ void TransportBar::update()
     bpmDisplay.setText (juce::String (song.getTempo(), 1));
     barDisplay.setText (padded (getCurrentBar(), 3));
     // The transport first, so what the fields say is what it is looping.
-    followLoopRange();
     syncLoopRange (true);
     loopStartDisplay.setText (padded (getLoopStartBar(), 3));
     loopLengthDisplay.setText (padded (getLoopLengthBars(), 3));
 
-    // Pattern mode's loop is the patterns' length, always on: shown, not set.
-    const bool songLoop = ! isPatternMode();
-    loopStartDisplay.setEnabled (songLoop);
-    loopLengthDisplay.setEnabled (songLoop);
-    loopCheck.setEnabled (songLoop);
-    loopCheck.setToggleState (songLoop ? songLoopChecked : true, juce::dontSendNotification);
+    loopCheck.setToggleState (song.isLoopOn(), juce::dontSendNotification);
 
     undoButton.setEnabled (undoManager.canUndo());
     redoButton.setEnabled (undoManager.canRedo());
@@ -1219,8 +1050,7 @@ int TransportBar::getTransportStripHeight (int width) const
 
 int TransportBar::getTransportStripWidth() const
 {
-    return 6 + (isTouchUi ? 0 : playMode.getIdealWidth() + stripGap)
-           + numTransportButtons * transportButtonWidth + stripGap
+    return 6 + numTransportButtons * transportButtonWidth + stripGap
            + (6 + captionWidth + barDisplay.getWidth() + 6) + 6
            + (6 + captionWidth + bpmDisplay.getWidth() + 6) + 6
            + (6 + loopCheckWidthFor (loopCheck, stripHeight) + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6)
@@ -1244,13 +1074,6 @@ void TransportBar::layOutStrip()
     auto area = strip.getLocalBounds().withHeight (stripHeight).withTrimmedLeft (6);
     const auto row = [&area] (int width) { return area.removeFromLeft (width); };
     const auto centred = [] (juce::Rectangle<int> r, int w, int h) { return r.withSizeKeepingCentre (w, h); };
-
-    if (! isTouchUi)   // there it is in the playlist's toolbar
-    {
-        const auto playModeWidth = playMode.getIdealWidth();
-        playMode.setBounds (centred (row (playModeWidth), playModeWidth, stripButtonHeight));
-        area.removeFromLeft (stripGap);
-    }
 
     for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton })
         b->setBounds (centred (row (transportButtonWidth), transportButtonWidth, stripButtonHeight + 2));

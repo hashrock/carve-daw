@@ -429,15 +429,12 @@ namespace
     // (CombiningNode::addInput puts a clip ahead of those that start where
     // it does). Added in playlist order.
     std::vector<CoreClip> midiClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
-                                       double sampleRate, const Listening& listening, CoreInstances& instances,
-                                       ClipCache* clipCache, double auditionLoopBeats)
+                                       double sampleRate, CoreInstances& instances, ClipCache* clipCache)
     {
         // A singer's triggers name the notes its singer prepares: the pass
         // made last, unless something it reads has changed since
         // (compileClipsPreparing), so a song built again re-plans nothing.
         const auto singer = instances.singer (generator.getId());
-
-        const auto* audition = listening.audition ? &*listening.audition : nullptr;
 
         // Every other generator's clips are its patterns and placements and
         // the song's tempo alone, which the cache watches. A singer's depend
@@ -450,20 +447,13 @@ namespace
         if (keepable)
         {
             heard.sampleRate = sampleRate;
-            heard.audition = audition != nullptr;
-            if (audition != nullptr)
-            {
-                if (const auto* entry = audition->findEntry (generator.getId()))
-                    heard.auditionedPattern = entry->patternId;
-                heard.auditionLoopBeats = auditionLoopBeats;
-            }
             if (const auto* kept = clipCache->find (song, generator, heard))
                 return *kept;
         }
 
         const auto treeKey = clipCache != nullptr ? clipCache->passKey (song, generator) : std::nullopt;
-        const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer.utau, singer.vocalModel, audition,
-                                                             auditionLoopBeats, treeKey ? &*treeKey : nullptr);
+        const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer.utau, singer.vocalModel,
+                                                             treeKey ? &*treeKey : nullptr);
 
         std::vector<CoreClip> clips;
         for (const auto& clip : compiled)
@@ -498,7 +488,7 @@ namespace
     // on (native.rs, adopt), so a kick note moved while the song plays moves
     // the ducking with it.
     void describeNative (CorePluginSpec& spec, const plugins::NativePlugin& native, const juce::ValueTree& state,
-                         const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+                         const model::Song& song, const TempoSequence& tempo,
                          const juce::String& generatorId, const juce::String& target, const model::Effect* effect,
                          const juce::String& sidechain)
     {
@@ -549,7 +539,7 @@ namespace
         }
         // As the hosted path's port hands them over (Ducker::PortBridge): a
         // time and the seconds a beat lasts, in turn.
-        if (const auto triggers = effect != nullptr ? duckerTriggersOf (song, *effect, tempo, audition) : std::nullopt)
+        if (const auto triggers = effect != nullptr ? duckerTriggersOf (song, *effect, tempo) : std::nullopt)
             for (const auto& trigger : *triggers)
             {
                 spec.events.push_back (trigger.time);
@@ -589,7 +579,7 @@ namespace
     // (describeNative); the rest -- external plugins, and types not moved
     // to carve-core yet -- "hosted", played through this app's host.
     template <typename SidechainOf>
-    std::vector<CorePluginSpec> effectsOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+    std::vector<CorePluginSpec> effectsOf (const model::Song& song, const TempoSequence& tempo,
                                            CoreInstances& instances,
                                            const std::vector<model::Effect>& chain, bool heard, const char* ownerKind,
                                            const juce::String& ownerId, SidechainOf&& sidechainOf)
@@ -611,7 +601,7 @@ namespace
             spec.sidechain = sidechainOf (effect);
             if (const auto ref = instances.effect (ownerId, effect.getId()); ref.hosted == nullptr && ref.state.isValid())
                 if (const auto* native = plugins::nativeEffect (ref.state[model::ids::type].toString()))
-                    describeNative (spec, *native, ref.state, song, tempo, audition, ofGenerator ? ownerId : juce::String(),
+                    describeNative (spec, *native, ref.state, song, tempo, ofGenerator ? ownerId : juce::String(),
                                     effect.getId(), &effect, spec.sidechain);
             effects.push_back (std::move (spec));
         }
@@ -622,14 +612,14 @@ namespace
     // carve-core plays itself is "native" (describeNative), the rest --
     // external plugins, and types not moved to carve-core yet -- "hosted",
     // played through this app's host.
-    CorePluginSpec instrumentOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+    CorePluginSpec instrumentOf (const model::Song& song, const TempoSequence& tempo,
                                  CoreInstances& instances, const model::Generator& generator)
     {
         CorePluginSpec spec;
         spec.generator = generator.getId();
         if (const auto ref = instances.instrument (generator.getId()); ref.hosted == nullptr && ref.state.isValid())
             if (const auto* native = plugins::nativeInstrument (ref.state[model::ids::type].toString()))
-                describeNative (spec, *native, ref.state, song, tempo, audition, generator.getId(),
+                describeNative (spec, *native, ref.state, song, tempo, generator.getId(),
                                 model::AutomationLane::instrumentTarget, nullptr, {});
         return spec;
     }
@@ -806,8 +796,6 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
 {
     const auto generators = song.getGenerators();
     const auto tempo = tempoSequenceOf (song);
-    const auto* audition = listening.audition ? &*listening.audition : nullptr;
-    const auto auditionLoopBeats = audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0;
     if (clipCache != nullptr)
         clipCache->watch (song);
 
@@ -847,7 +835,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
         if (sounding.count (generator.getId()) > 0)
         {
             auto why = notCarried (generator);
-            effectsOfGenerator[generator.getId()] = effectsOf (song, tempo, audition, instances, generator.getEffectChain().getEffects(), true, "generator",
+            effectsOfGenerator[generator.getId()] = effectsOf (song, tempo, instances, generator.getEffectChain().getEffects(), true, "generator",
                                                                generator.getId(), sidechainOf);
             audioClipsOfGenerator[generator.getId()] = generator.isAudio() ? audioClipsOf (song, generator, tempo, why)
                                                                            : std::vector<CoreAudioClip>();
@@ -870,7 +858,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
     std::map<juce::String, juce::String> busWhy;
     for (const auto& group : song.getGroups())
     {
-        const auto effects = effectsOf (song, tempo, audition, instances, group.getEffectChain().getEffects(), true, "bus", "group:" + group.getId(), noSidechain);
+        const auto effects = effectsOf (song, tempo, instances, group.getEffectChain().getEffects(), true, "bus", "group:" + group.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
             busWhy[group.getId()] = TRANS ("a group with a sidechain from a track left out");
         out.groups.push_back ({ false, group.getId(), group.getName(), (double) group.getVolumeDb(), (double) group.getPan(),
@@ -878,7 +866,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
     }
     for (const auto& ret : song.getReturns())
     {
-        const auto effects = effectsOf (song, tempo, audition, instances, ret.getEffectChain().getEffects(), true, "bus", "return:" + ret.getId(), noSidechain);
+        const auto effects = effectsOf (song, tempo, instances, ret.getEffectChain().getEffects(), true, "bus", "return:" + ret.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
             busWhy[ret.getId()] = TRANS ("a return with a sidechain from a track left out");
         // A return's fader has no pan law (linear), as under tracktion.
@@ -915,14 +903,14 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
         if (generator.isAudio())
             track.instrument.kind = CARVE_PLUGIN_SILENCE;
         else
-            track.instrument = instrumentOf (song, tempo, audition, instances, generator);
+            track.instrument = instrumentOf (song, tempo, instances, generator);
         track.volumeDb = (double) generator.getVolumeDb();
         track.pan = (double) generator.getPan();
         track.volumeAutomation = automationOf (generator, model::AutomationLane::volumeTarget);
         track.panAutomation = automationOf (generator, model::AutomationLane::panTarget);
         track.mute = mute;
         if (! generator.isAudio())
-            track.clips = midiClipsOf (song, generator, tempo, sampleRate, listening, instances, clipCache, auditionLoopBeats);
+            track.clips = midiClipsOf (song, generator, tempo, sampleRate, instances, clipCache);
         track.effects = effects;
         track.audioClips = std::move (audioClipsOfGenerator[generator.getId()]);
         for (const auto& send : generator.getSends())
@@ -936,16 +924,16 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
 
     // One chain in tracktion, two here: the master's effects, then the
     // mastering chain's, heard only in mastering mode.
-    auto masterEffects = effectsOf (song, tempo, audition, instances, song.getMasterBus().getEffectChain().getEffects(), true, nullptr, {}, noSidechain);
-    for (auto& effect : effectsOf (song, tempo, audition, instances, song.getMasteringChain().getEffectChain().getEffects(),
-                                   listening.mastering, nullptr, {}, noSidechain))
+    auto masterEffects = effectsOf (song, tempo, instances, song.getMasterBus().getEffectChain().getEffects(), true, nullptr, {}, noSidechain);
+    for (auto& effect : effectsOf (song, tempo, instances, song.getMasteringChain().getEffectChain().getEffects(),
+                                   listening.mastering.on, nullptr, {}, noSidechain))
         masterEffects.push_back (std::move (effect));
     if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
     {
         skipped.add (TRANS ("Master effects") + ": " + TRANS ("a sidechain from a track left out"));
         masterEffects.clear();
     }
-    if (listening.monitors)
+    if (listening.monitors.on)
         for (const auto* id : { referencePlayerEffectId, masterAnalyzerEffectId })
         {
             CorePluginSpec monitor;

@@ -2,7 +2,7 @@
 
 // The playlist's text: the sizes it is set in and how its tempo and time
 // signature markers read. Shared by the .cpp files PlaylistComponent is split
-// across, so the ruler, the rack and the markers stay one size and one style.
+// across, so the ruler and the markers stay one size and one style.
 
 #include <cmath>
 

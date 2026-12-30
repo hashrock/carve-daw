@@ -55,13 +55,12 @@ struct Rig
             song.addGenerator (name, model::Generator::synthType, &um).addPattern ("P", 4.0, &um);
 
         controller.setOtherEngine (&heard);
-        controller.setTarget (idOf (0), patternOf (0));
+        controller.setTarget (idOf (0));
     }
 
     ~Rig()  { controller.setOtherEngine (nullptr); }
 
     juce::String idOf (int i) const       { return song.getGenerators()[(size_t) i].getId(); }
-    juce::String patternOf (int i) const  { return song.getGenerators()[(size_t) i].getPatterns()[0].getId(); }
 
     // What generator `i` sounds now.
     const std::set<int>& sounding (int i)  { return heard.byGenerator[idOf (i)]; }
@@ -99,7 +98,7 @@ TEST_CASE ("A note pressed twice on one keyboard ends on the generator it sounds
 
     CHECK (rig.sounding (0).empty());
 
-    rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
+    rig.controller.setTarget (rig.idOf (1));
     rig.press (60);
     rig.release (60);
 
@@ -115,7 +114,7 @@ TEST_CASE ("A key pressed again after the selection moved ends both notes", "[li
     Rig rig;
 
     rig.press (64);
-    rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
+    rig.controller.setTarget (rig.idOf (1));
     rig.press (64);
     rig.release (64);
 
@@ -132,7 +131,7 @@ TEST_CASE ("A key queued before the selection moved sounds and ends where it was
     Rig rig;
 
     rig.keyboard().noteOn (1, 67, 0.8f);   // queued, not handled
-    rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
+    rig.controller.setTarget (rig.idOf (1));
 
     CHECK (rig.sounding (0).count (67) == 1);
     CHECK (rig.sounding (1).empty());
@@ -148,7 +147,7 @@ TEST_CASE ("every key let go at once (Reset Sound) leaves none down, and the nex
     Rig rig;
     rig.press (60);
     rig.press (64);
-    rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
+    rig.controller.setTarget (rig.idOf (1));
     rig.press (67);
     REQUIRE (rig.sounding (0) == std::set<int> { 60, 64 });
     REQUIRE (rig.sounding (1) == std::set<int> { 67 });

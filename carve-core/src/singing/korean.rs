@@ -361,12 +361,15 @@ fn consonant_names(s: Syllable) -> Vec<&'static str> {
 }
 
 /// The coda's own name: capital for the one sung out (a N), small for the way
-/// into the same consonant (a n), which some banks have alone.
+/// into the same consonant (a n), which some banks have alone. A bank may
+/// record a stop's closure apart (eu pcl) beside the small one and miss a
+/// vowel of the small one (Nerim has no "eu p"): last, so that what a bank
+/// already sings stays as it is.
 fn coda_names(c: u8) -> &'static [&'static str] {
     match c {
-        coda::G => &["K", "k"],
-        coda::D => &["T", "t"],
-        coda::B => &["P", "p"],
+        coda::G => &["K", "k", "kcl"],
+        coda::D => &["T", "t", "tcl"],
+        coda::B => &["P", "p", "pcl"],
         coda::N => &["N", "n"],
         coda::L => &["L", "l"],
         coda::M => &["M", "m"],
@@ -657,7 +660,7 @@ mod tests {
 
     #[test]
     fn a_phrase_is_sung_from_the_steps_between_its_sounds() {
-        let aliases = "- eu|eu i|ga|geu|geo|kka|na|la|nga|chi|a g|eu g|eo g|a gw|gwa|a k|a t|a N|N g|a ng|a L|L l|a K|a R|i R|N R|br|- n";
+        let aliases = "- eu|eu i|ga|geu|geo|kka|na|la|nga|chi|a g|eu g|eo g|a gw|gwa|a k|a t|a N|N g|a ng|a L|L l|a K|eu pcl|a kcl|a R|i R|N R|br|- n";
         let oto: String = aliases.split('|').map(|alias| format!("x.wav={alias},100,100,-300,60,20\n")).collect();
         let bank = Voicebank::new(&[("", &oto)], "", "");
         let sung = |lyrics: &str| {
@@ -675,6 +678,7 @@ mod tests {
         assert_eq!(sung("날 라"), ["- n|na|a L|L l", "la|a R"]);
         assert_eq!(sung("같 이"), ["ga|a t", "chi|i R"]);
         assert_eq!((sung("각"), sung("의"), sung("-")), (vec!["ga|a K".into()], vec!["- eu|eu i|i R".into()], vec![String::new()]));
+        assert_eq!((sung("급"), sung("급 가")), (vec!["geu|eu pcl".into()], vec!["geu|eu pcl".into(), "kka|a R".into()]));
         assert_eq!(sung("가 br 뷁 가"), ["ga|a R", "br", "", "kka|a R"]); // 뷁 still tenses what follows
         assert!(sings(&bank, "갑", 60) && sings(&bank, "br", 60) && sings(&bank, "ー", 60));
         assert!(!sings(&bank, "뷁", 60) && !sings(&bank, "か", 60));

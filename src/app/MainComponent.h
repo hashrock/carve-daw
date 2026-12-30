@@ -147,6 +147,7 @@ private:
     void chooseSongFolder (std::function<void()> onChosen);
     juce::File songSaveFolder() const;
     bool writeSongTo (const juce::File& file);
+    static model::Song makeEmptySong();   // as the app opens, and File > New
     void newSong();
     void closeSong();
     void openSong();
@@ -180,8 +181,8 @@ private:
     void openPatternEditor();
 
     // Capture (Shift+Cmd+R): the last phrase played becomes a new pattern of
-    // the selected generator, selected on the spot -- so in Pattern mode it is
-    // looping before the hands are back on the keys.
+    // the selected generator, selected on the spot. It is not put on the
+    // Playlist, which a message says, since it is silent until it is.
     void capturePlayed();
     void toggleTypingKeyboard();
     void resetSound();
@@ -205,7 +206,6 @@ private:
 
     // The mode a song opens in: the one it was left in, or, never told, by
     // what is in it.
-    bool opensInPatternMode() const;
     void layOutForPhone();
     void setPhoneView (PhoneView);
     void showPhoneView();
@@ -275,12 +275,10 @@ private:
     // Bounce: one generator's track rendered on its own into
     // Exports/Bounces, then made a new slicer of (toSlicer) or shown in the
     // browser. From the generator menu it covers what bounceRangeFor says --
-    // in Pattern mode the current pattern once, in Song mode the loop range
-    // or else the whole song; from a clip's menu, that clip in the song.
+    // the loop range or else the whole song; from a clip's menu, that clip in the song.
     struct BounceRange
     {
         double startBeat = 0.0, endBeat = 0.0;
-        bool fromSong = false;       // the song, even in Pattern mode
         juce::String description;    // for the menu: "Bars 5-8 (Loop)"
     };
 
@@ -339,21 +337,8 @@ private:
     // outside every placement of it. Drives the roll's playhead.
     std::optional<double> patternBeatOfPlayhead (double songBeat) const;
 
-    // Pattern mode (the transport bar's Pattern / Song switch): the Edit is
-    // built around every generator's current pattern rather than the
-    // playlist, and follows the pattern pickers while the mode is on.
-    // Pattern mode is where the work happens: a part is written by looping it
-    // against the others, and the playlist is what it is arranged into
-    // afterwards. Starting in Song mode meant a new song's first Play was
-    // silence, because nothing has been placed yet. Each song keeps the one
-    // it was left in (Song::getSavedPatternMode), and loadSong puts it back.
-    bool patternMode = true;
-
-    // While loadSong sets the switch from the song: see onPlayModeChanged.
-    bool restoringPlayMode = false;
-
-    // While an export renders: the Edit plays the song even in Pattern mode
-    // (see ExportComponent::onRenderingChanged).
+    // While an export renders: playback stands aside (updateCoreSuspension;
+    // see ExportComponent::onRenderingChanged).
     bool exportingSong = false;
 
     // Mastering mode (shift-cmd-M, the mixer's MASTERING header): whether the song's mastering chain is heard.
@@ -361,8 +346,6 @@ private:
     // export goes through the chain either way.
     bool masteringMode = false;
     void setMasteringMode (bool on);
-    void updateAudition();
-    double auditionLengthBeats() const;
 
     // Reference tracks (Generator::referenceType): what the reference player
     // at the end of the master plays, and when -- while one is soloed. The
@@ -524,10 +507,8 @@ private:
     std::unique_ptr<TrackBouncer> bouncer;
     std::unique_ptr<BounceProgressWindow> bounceWindow;   // while one runs
 
-    // While a bounce renders: the Edit is left as it was when it started,
-    // whatever pattern is picked meanwhile.
+    // While a bounce renders: as exportingSong.
     bool bouncing = false;
-    bool bounceFromSong = false;   // and the Edit was switched to the song for it
     std::unique_ptr<SettingsWindow> settingsWindow;
 
     // The downloadable voicebanks and SoundFonts. Made at start-up, which

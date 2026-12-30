@@ -3,7 +3,7 @@
 // must be the very song a fresh build makes. So a generated sequence of edits
 // -- the ones that reach what the clips are compiled from (notes, patterns,
 // placements, the tempo and the metre, the generators themselves, undo and
-// redo, Pattern mode and the sample rate) and the ones that must not throw
+// redo and the sample rate) and the ones that must not throw
 // the clips away (the mixer, effects, automation, groups) -- and after every
 // one the song made with the cache kept from step to step is compared with
 // one made without it, as the JSON carve-core's songs are written in.
@@ -61,7 +61,7 @@ enum class Op
     // the same ids on new nodes.
     replaceChildren,
     // How it is listened to, which the tree does not hold.
-    toggleAudition, toggleRate,
+    toggleRate,
     numOps
 };
 
@@ -293,19 +293,6 @@ void apply (World& world, const Step& step)
             break;
         case Op::replaceChildren:
             song.state.copyPropertiesAndChildrenFrom (song.state.createCopy(), um);
-            break;
-        case Op::toggleAudition:
-            if (world.listening.audition || generators.empty())
-                world.listening.audition.reset();
-            else
-            {
-                sync::Audition audition;
-                for (const auto& g : generators)
-                    if (auto p = pick (g.getPatterns(), a + (int) audition.entries.size()))
-                        if ((b + (int) audition.entries.size()) % 3 != 0)
-                            audition.entries.push_back ({ g.getId(), p->getId() });
-                world.listening.audition = audition;
-            }
             break;
         case Op::toggleRate:
             world.sampleRate = world.sampleRate > 46000.0 ? 44100.0 : 48000.0;

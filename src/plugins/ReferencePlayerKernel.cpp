@@ -70,7 +70,7 @@ void ReferencePlayerKernel::process (const kernels::ProcessBlock& block) noexcep
     if (mixAmount >= 1.0f && target >= 1.0f)
         return;   // A, and not on the way back from B
 
-    const auto first = (juce::int64) std::llround ((block.time + shared.timeShift.load (std::memory_order_relaxed)) * sampleRate);
+    const auto first = (juce::int64) std::llround (block.time * sampleRate);
 
     const auto fadeStep = (float) (1.0 / (crossfadeSeconds * sampleRate));
     const auto gainTarget = juce::Decibels::decibelsToGain (gainDb);

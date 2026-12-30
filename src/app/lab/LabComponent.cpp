@@ -290,7 +290,7 @@ void LabComponent::startFull()
         return;
     }
     // What carve-core plays from beside the song's trees (LiveSync.h).
-    sync::fillLiveShared (*song, nullptr, sampleRate);
+    sync::fillLiveShared (*song, sampleRate);
 
     juce::String error;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -563,7 +563,7 @@ void LabComponent::select (int line)
             const auto tempo = sync::tempoSequenceOf (*song);
             const sync::TempoMap tempoMap (*song);
             auto timeOf = [&tempoMap] (double beat) { return tempoMap.secondsAt (beat); };
-            for (const auto& clip : sync::detail::compileClips (*song, *generator, tempo, nullptr, nullptr, nullptr, 0.0))
+            for (const auto& clip : sync::detail::compileClips (*song, *generator, tempo, nullptr, nullptr))
                 for (const auto& n : clip.notes)
                     notes.push_back ({ timeOf (clip.startBeat + n.startBeats),
                                        timeOf (clip.startBeat + n.startBeats + n.lengthBeats), n.pitch });
@@ -781,7 +781,7 @@ void LabComponent::addEffect (const juce::String& type)
         generator->getEffectChain().addEffect (type, nullptr, nullptr);
     else
         return;
-    sync::fillLiveShared (*song, nullptr, sampleRate);
+    sync::fillLiveShared (*song, sampleRate);
     markChanged (selected);
     rebuildSidebar();
     pin();

@@ -89,7 +89,7 @@ TEST_CASE ("Foresight's render of the song waits while it is not wanted", "[sync
 
     auto playhead = 0.0;
     app::EffectPreviewSource source ({ song.state, [&playhead] { return playhead; }, watched.getId(), {},
-                                       plugins::EffectPreviewKind::dynamics, nullptr, nullptr });
+                                       plugins::EffectPreviewKind::dynamics, nullptr });
     REQUIRE (pumpUntil ([&] { return source.getGeneration() == 1; }));
     const auto first = source.getSignals();
     REQUIRE (first != nullptr);

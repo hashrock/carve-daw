@@ -61,7 +61,6 @@ BASELINE = {
     "src/app/PlaylistAutomation.cpp": 1,
     "src/app/PlaylistComponent.cpp": 2,
     "src/app/PlaylistPaint.cpp": 1,
-    "src/app/PlaylistRack.cpp": 1,
     "src/model/GeneratorModel.cpp": 1,
     "src/model/ModelProblems.cpp": 2,
     "src/model/SongModel.cpp": 4,

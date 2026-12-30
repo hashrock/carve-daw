@@ -5,7 +5,6 @@
 #include <set>
 #include <vector>
 
-#include "Audition.h"
 #include "TempoSequence.h"
 #include "model/SongModel.h"
 #include "plugins/DuckerDsp.h"
@@ -23,25 +22,25 @@ namespace carve::sync
 //     already plays on as it is, a state newer than the song's included;
 //   - a break slicer's loop and cuts;
 //   - a ducker's trigger times, from the Kick Designer it follows, as the
-//     clips play (the playlist, or Pattern mode's `audition`);
+//     clips play;
 //   - a sampler's sounds;
 //   - at `sampleRate`, when it is known (above 0): an SF2 player's font and a
 //     Kick Designer's rendered kick, which depend on the rate.
 // Returns the keys it filled, so a caller that runs it again can let go of
 // the ones the song no longer has (forgetLiveShared). Message thread.
-std::set<juce::String> fillLiveShared (const model::Song&, const Audition* audition, double sampleRate);
+std::set<juce::String> fillLiveShared (const model::Song&, double sampleRate);
 
 // Only the ducker's trigger times, for a change that moves the clips but no
-// plugin: a tempo change, an audition.
-void syncDuckerTriggers (const model::Song&, const Audition* audition);
+// plugin: a tempo change.
+void syncDuckerTriggers (const model::Song&);
 
 // When the notes of the Kick Designer `effect` follows start, as it plays
-// them (the playlist, or Pattern mode's `audition`), sorted: what the sync
+// them, sorted: what the sync
 // hands a ducker's Shared, and what the core song hands carve-core when it
 // plays the ducker itself (CoreSong.cpp). Empty when it follows none;
 // nullopt when `effect` is not one that follows a kick.
 std::optional<std::vector<plugins::ducker::Trigger>> duckerTriggersOf (const model::Song&, const model::Effect& effect,
-                                                                       const TempoSequence&, const Audition* audition);
+                                                                       const TempoSequence&);
 
 // Keeps the song's playing objects in step with it: fills them now, and
 // again on every change to the song, coalesced to one per message-loop tick.
@@ -52,10 +51,6 @@ class LiveSync : private juce::ValueTree::Listener,
 public:
     explicit LiveSync (model::Song);
     ~LiveSync() override;
-
-    // Pattern mode, as the playback plays it: the ducker's kick follows it.
-    void setAudition (std::optional<Audition>);
-    const std::optional<Audition>& getAudition() const  { return audition; }
 
     // The rate the playback runs at: what an SF2 font and a rendered kick
     // are made for.
@@ -77,7 +72,6 @@ public:
 
 private:
     model::Song song;
-    std::optional<Audition> audition;
     double sampleRate = 0.0;
     std::set<juce::String> filled;
 

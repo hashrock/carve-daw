@@ -7,6 +7,7 @@
 #include "Haptics.h"
 #include "PhotosAndSharing.h"
 #include "base/AndroidBridge.h"
+#include "base/FileNames.h"
 
 extern "C" JNIEXPORT void JNICALL Java_com_hashrock_carve_CarveSupport_attach (JNIEnv* env, jclass support)
 {
@@ -82,10 +83,7 @@ namespace
 
             const auto document = juce::AndroidDocument::fromDocument (url);
             const auto info = document.getInfo();
-            auto name = juce::File::createLegalFileName (info.getName());
-
-            if (name.isEmpty())
-                name = "file";
+            const auto name = nameInFolder (info.getName(), "file");
 
             // Named after the address: the same file picked again is the same
             // file to the song, and two of one name are not.

@@ -89,7 +89,7 @@ CARVE_STORY ("Song", "PlaylistEmptyHint")
     story.add ("No generators", [] { return std::make_unique<HintHarness> (S::noGenerators, 1000, 400); });
     story.add ("No generators, short", [] { return std::make_unique<HintHarness> (S::noGenerators, 1000, 160); });
     story.add ("No generators, narrow", [] { return std::make_unique<HintHarness> (S::noGenerators, 420, 300); });
-    story.add ("No clips (Song mode)", [] { return std::make_unique<HintHarness> (S::noClips, 1000, 200); });
+    story.add ("No clips", [] { return std::make_unique<HintHarness> (S::noClips, 1000, 200); });
     story.add ("No clips, narrow", [] { return std::make_unique<HintHarness> (S::noClips, 420, 200); });
 }
 

@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.24)
 # CMake's project VERSION, CFBundleShortVersionString, the Windows version
 # resource -- the numbers before the dash stand for it.
 # scripts/package-linux.sh reads this line.
-set(CARVE_VERSION "1.4.0")
+set(CARVE_VERSION "1.5.0")
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" CARVE_VERSION_NUMBER "${CARVE_VERSION}")
 if(NOT CARVE_VERSION_NUMBER)
     message(FATAL_ERROR "CARVE_VERSION \"${CARVE_VERSION}\" does not start with major.minor.patch")
@@ -1390,7 +1390,6 @@ target_sources(carve PRIVATE
     src/app/PlaylistPaint.cpp
     src/app/PlaylistEditing.cpp
     src/app/PlaylistClipboard.cpp
-    src/app/PlaylistRack.cpp
     src/app/PlaylistTempoLane.cpp
     src/app/PlaylistAutomation.cpp
     src/app/PlaylistFileDrop.cpp
@@ -2017,7 +2016,6 @@ if(CARVE_BUILD_TESTS AND CARVE_DESKTOP)
         src/app/PlaylistPaint.cpp
         src/app/PlaylistEditing.cpp
         src/app/PlaylistClipboard.cpp
-        src/app/PlaylistRack.cpp
         src/app/PlaylistTempoLane.cpp
         src/app/PlaylistAutomation.cpp
         src/app/PlaylistFileDrop.cpp
@@ -2155,7 +2153,6 @@ if(CARVE_BUILD_PLAYGROUND AND CARVE_DESKTOP)
         src/app/PlaylistPaint.cpp
         src/app/PlaylistEditing.cpp
         src/app/PlaylistClipboard.cpp
-        src/app/PlaylistRack.cpp
         src/app/PlaylistTempoLane.cpp
         src/app/PlaylistAutomation.cpp
         src/app/PlaylistFileDrop.cpp

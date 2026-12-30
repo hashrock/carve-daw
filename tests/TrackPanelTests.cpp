@@ -354,13 +354,6 @@ TEST_CASE ("A singer with no voicebank has a button for one over its clips", "[t
     CHECK (p.chosen == singer.getId());
     CHECK (p.selected == 0);
 
-    // The rack has it too, clear of the pattern's name.
-    p.playlist.setRack (true, { { singer.getId(), singer.getPattern (0).getId() } }, 4.0);
-    asked.clear();
-    clickOn (p.playlist, { onButton.x + 50.0f, (float) p.playlist.headerHeight() + 1.5f * (float) PlaylistComponent::wideRowHeight });
-    CHECK (asked.size() == 1);
-    p.playlist.setRack (false, {}, 0.0);
-
     // A right click, which a held finger is too, leaves the clip under it.
     const auto clips = p.song.getPlaylist().getClips().size();
     clickOn (p.playlist, onButton, juce::ModifierKeys::rightButtonModifier);
@@ -723,24 +716,6 @@ TEST_CASE ("A held volume knob is no long press, and a video track has none", "[
     CHECK (p.chosen == video.getId());   // it is the row's name there
 }
 
-TEST_CASE ("The volume knob works in Pattern mode too", "[row-volume]")
-{
-    Playlist p (2);
-    p.playlist.setRack (true, {}, 4.0);
-    auto track = p.song.getGenerator (0);
-    const auto before = track.getVolumeDb();
-
-    // No tempo lane over the rows there.
-    const auto knob = knobOf (0).translated (0.0f, -20.0f);
-    KnobDrag drag (p.playlist, knob);
-    drag.to (knob.y - 12.0f);
-    CHECK (track.getVolumeDb() > before);
-    CHECK (p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
-    CHECK (track.getVolumeDb() == before);
-    drag.letGo (knob.y - 12.0f);
-    CHECK (! p.playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
-}
-
 namespace
 {
 // The fader brought up by a tap on a row's knob.
@@ -1031,18 +1006,6 @@ TEST_CASE ("The volume's fader stays inside the window, clear of the knob", "[ro
 
     // A name at the right edge: turned back inside.
     CHECK (window.contains (VolumeFaderPopup::placeBox (window, { 1100, 300, 80, 44 })));
-
-    // Pattern mode has it too, over rows that sit higher.
-    Playlist p (2);
-    p.playlist.setRack (true, {}, 4.0);
-    p.playlist.setUsesVolumePopup (true);
-    const auto knob = knobOf (1).translated (0.0f, -20.0f);
-    KnobDrag tap (p.playlist, knob);
-    tap.letGo (knob.y);
-    REQUIRE (p.playlist.getVolumePopup() != nullptr);
-    CHECK (p.playlist.getVolumePopup()->getGeneratorId() == p.song.getGenerator (1).getId());
-    p.playlist.setRack (false, {}, 4.0);
-    CHECK (p.playlist.getVolumePopup() == nullptr);
 }
 
 TEST_CASE ("A mouse on the volume knob brings up no fader", "[row-volume][volume-popup]")

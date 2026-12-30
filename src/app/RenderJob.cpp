@@ -4,10 +4,10 @@ namespace carve::app
 {
 
 std::unique_ptr<RenderJob> RenderJob::create (const sync::CoreExportRequest& request, const model::Song& song,
-                                              juce::String& error, const std::optional<sync::Audition>& audition)
+                                              juce::String& error)
 {
     std::unique_ptr<RenderJob> job (new RenderJob());
-    job->core = sync::CoreExport::prepare (request, song, error, audition);
+    job->core = sync::CoreExport::prepare (request, song, error);
     if (job->core == nullptr)
         return nullptr;
     return job;

@@ -79,8 +79,6 @@ namespace
         bool selectClip = false;
         bool hoverClip = false;      // the pointer over a clip on the second row
         bool tapCorner = false;      // touch: a tap on an unselected clip's chevron corner
-        bool rack = false;           // Pattern mode
-        bool tapRow = false;         // Pattern mode: a tap on the second row's band (touch: its bar)
         bool selectTool = false;
         bool meters = false;         // the rows' tracks heard, each at its own level
         bool recording = false;
@@ -115,9 +113,6 @@ namespace
                                               "Rhodes through the tape echo", "Lead vocal (take 3, comped)",
                                               "Ambient pad layer", "Fingered bass, neck pickup", "Gabber kick" };
 
-            std::map<juce::String, juce::String> current;
-            double longest = 0.0;
-
             for (int i = 0; i < options.generators; ++i)
             {
                 const auto n = (size_t) i % std::size (types);
@@ -150,9 +145,6 @@ namespace
                 for (int step = 0; step < 8; ++step)
                     chorus.addNote (step, 0.75, 52 + (step * 7 + i) % 19, 90, nullptr);
 
-                current[generator.getId()] = verse.getId();
-                longest = std::max (longest, length);
-
                 // A verse, then the chorus, with a gap here and there.
                 for (double beat = (double) (i % 2) * 4.0; beat < 64.0; beat += 16.0)
                 {
@@ -182,7 +174,6 @@ namespace
 
                 song.getPlaylist().addClip (singer, part, 0.0, nullptr);
                 song.addGenerator (options.japanese ? juce::String::fromUTF8 ("伴奏") : juce::String ("Backing"), model::Generator::audioType, nullptr);
-                current[singer.getId()] = part.getId();
                 playlist.onLoadBacking = [] (const juce::String&) {};
                 playlist.onGetVoice = [] (const juce::String&) {};
             }
@@ -205,9 +196,6 @@ namespace
 
             if (options.selectTool)
                 playlist.setTool (PlaylistComponent::Tool::select);
-
-            if (options.rack)
-                playlist.setRack (true, current, longest);
 
             if (options.recording)
                 playlist.setRecording (true);
@@ -279,14 +267,6 @@ namespace
                 const auto y = PlaylistComponent::fullHeaderHeight + (app::isTouchUi ? 8 : rowHeight / 2);
                 const auto x = PlaylistComponent::labelWidth + (app::isTouchUi ? 4 * 14 - 3 - 7 : 2 * 14);
                 carve::playground::clickAt (playlist, { x, y });
-            }
-
-            // A tap on the second row's pattern, well away from its pill: on
-            // a touch screen the bar that opens it comes up under the row.
-            if (options.tapRow && ! clicked && options.generators > 1)
-            {
-                clicked = true;
-                carve::playground::clickAt (playlist, { PlaylistComponent::labelWidth + 300, PlaylistComponent::fullHeaderHeight - 20 + rowHeight + rowHeight / 2 });
             }
 
             // The first row's name pressed and carried down: held over the gap
@@ -426,14 +406,12 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Generators, no clips", playlist ({ .clips = false }));
     story.add ("Backing not loaded", playlist ({ .generators = 0, .japanese = true, .emptyBacking = true }));
     story.add ("Backing not loaded, iPad size", playlist ({ .generators = 0, .japanese = true, .emptyBacking = true, .width = 1180, .height = 640 }));
-    story.add ("Backing not loaded, Pattern mode", playlist ({ .generators = 0, .japanese = true, .rack = true, .emptyBacking = true }));
     story.add ("Arrangement", playlist ({ .playhead = 10.0 }));
     story.add ("Clip selected", playlist ({ .selectClip = true, .selectTool = true }));
     story.add ("Mute and solo", playlist ({ .muteSolo = true }));
     story.add ("Meters", playlist ({ .muteSolo = true, .meters = true, .expandFirstRow = true, .visualRow = true }));
     story.add ("Meters, recording, iPad size", playlist ({ .generators = 12, .japanese = true, .meters = true, .recording = true, .width = 1180, .height = 640 }));
     story.add ("Meters, scrolled right", playlist ({ .meters = true, .scrollX = 250 }));
-    story.add ("Meters, Pattern mode", playlist ({ .rack = true, .meters = true, .recording = true }));
 
     // The volume knob under a name: at rest at several levels, and held.
     story.add ("Reference track", playlist ({ .generators = 2, .reference = true }));
@@ -447,8 +425,6 @@ CARVE_STORY ("Song", "Playlist")
     const auto turnUp = dragGesture (volumeKnob, { volumeKnob.translated (0.0f, -8.0f), volumeKnob.translated (0.0f, -20.0f) }, leftButton, false);
     story.add ("Volume held", playlist ({ .gesture = turnUp }));
     story.add ("Volume held, iPad size", playlist ({ .generators = 12, .japanese = true, .levels = true, .meters = true, .recording = true, .gesture = turnUp, .width = 1180, .height = 640 }));
-    const auto rackKnob = volumeKnob.translated (0.0f, -20.0f);   // no tempo lane there
-    story.add ("Volume held, Pattern mode", playlist ({ .rack = true, .gesture = dragGesture (rackKnob, { rackKnob.translated (0.0f, -20.0f) }, leftButton, false) }));
     // The fader a finger brings up: left up after a tap, held, and on the
     // rows at the top and the bottom of the window.
     const auto tapKnob = [&] (int row) { return Gesture { { Step::down, knobIn (row), leftButton }, { Step::up, knobIn (row), {} } }; };
@@ -537,8 +513,6 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Zoomed out, narrow clips", playlist ({ .selectClip = true, .selectTool = true, .zoomedOut = true }));
     story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));
-    story.add ("Pattern mode (rack)", playlist ({ .rack = true, .playhead = 2.0 }));
-    story.add ("Pattern mode, row tapped", playlist ({ .rack = true, .tapRow = true }));
     story.add ("Many generators", playlist ({ .generators = 16, .height = 600 }));
     story.add ("Long names", playlist ({ .longNames = true }));
     story.add ("Japanese names", playlist ({ .japanese = true }));

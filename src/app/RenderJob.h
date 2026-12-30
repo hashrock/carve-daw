@@ -21,10 +21,9 @@ class RenderJob
 {
 public:
     // `request` after startRenderFile. Nothing, and why, when it cannot be
-    // rendered. `audition`: the pattern a bounce in Pattern mode plays.
+    // rendered.
     static std::unique_ptr<RenderJob> create (const sync::CoreExportRequest& request, const model::Song& song,
-                                              juce::String& error,
-                                              const std::optional<sync::Audition>& audition = std::nullopt);
+                                              juce::String& error);
     ~RenderJob();
 
     // The thread that runs it, not yet started; afterRender as RenderThread's.

@@ -62,7 +62,7 @@ void MidiInputController::setSong (model::Song newSong)
     song = std::move (newSong);
 }
 
-void MidiInputController::setTarget (const juce::String& generatorId, const juce::String& patternId)
+void MidiInputController::setTarget (const juce::String& generatorId)
 {
     handlePendingEvents();
 
@@ -75,12 +75,6 @@ void MidiInputController::setTarget (const juce::String& generatorId, const juce
     }
 
     targetGeneratorId = generatorId;
-    targetPatternId = patternId;
-}
-
-void MidiInputController::setPatternMode (bool shouldUsePatternMode)
-{
-    patternMode = shouldUsePatternMode;
 }
 
 void MidiInputController::setRecording (bool shouldRecord)
@@ -352,24 +346,6 @@ std::optional<MidiInputController::Destination> MidiInputController::destination
     if (! generator)
         return {};
 
-    if (target.patternMode)
-    {
-        const auto pattern = generator->findPattern (target.patternId);
-
-        if (! pattern)
-            return {};
-
-        const auto length = pattern->getLengthBeats();
-
-        if (length <= 0.0)
-            return {};
-
-        // Pattern mode starts every pattern at beat zero and repeats it to
-        // fill the audition loop, so the pattern's own time is the transport's
-        // wrapped into it.
-        return Destination { *pattern, std::fmod (juce::jmax (0.0, editBeat), length), length, 0 };
-    }
-
     for (const auto& clip : song.getPlaylist().getClips())
     {
         if (clip.getGeneratorId() != target.generatorId)
@@ -387,8 +363,8 @@ std::optional<MidiInputController::Destination> MidiInputController::destination
         if (editBeat < start || editBeat >= end || patternLength <= 0.0)
             continue;
 
-        // A placement longer than its pattern repeats it, so the offset wraps
-        // the same way pattern mode's does. The transpose comes back off: the
+        // A placement longer than its pattern repeats it, so the offset wraps.
+        // The transpose comes back off: the
         // note is written as the pattern's, and the placement puts it back up
         // where it was played.
         return Destination { *pattern, clip.patternBeatAt (editBeat - start, patternLength),

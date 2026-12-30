@@ -83,7 +83,6 @@ EffectGraphContext EffectWindows::makeGraphContext (const juce::String& ownerId,
                 song.state, [this] { return playheadSeconds != nullptr ? playheadSeconds() : 0.0; },
                 effectId, juce::String(), row->preview,
                 [this] { return loopSeconds != nullptr ? loopSeconds() : juce::Range<double>(); },
-                [this] { return auditionSource != nullptr ? auditionSource() : std::nullopt; },
                 row->picksSidechainOnPicture() && song.findGenerator (ownerId)
                     ? [this, ownerId, effectId] (const juce::String& sourceId, bool ownUndoStep)
                       {

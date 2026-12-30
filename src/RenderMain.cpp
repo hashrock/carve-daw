@@ -448,7 +448,7 @@ int renderSongToWav (const carve::model::Song& song, const juce::File& outputFil
     // plugin's instance, a break's audio, a ducker's triggers -- filled from
     // the song (sync/LiveSync.h). The rest it makes for itself at the rate
     // it renders at.
-    carve::sync::fillLiveShared (song, nullptr, 0.0);
+    carve::sync::fillLiveShared (song, 0.0);
 
     if (outputFile.hasFileExtension ("json"))
     {

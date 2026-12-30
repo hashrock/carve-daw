@@ -64,12 +64,11 @@
 // 概念名の機械用の写し。check-translations.py がここを読み、英語に concepts
 // の名前（大文字始まりの語として）がある行は日本語にも同じ綴りで出ているか、
 // 日本語に katakana の書き方が出ていないかを確かめる。上の方針を変えたら
-// ここも変える。Song は「Song モード」と「Song」1 語のボタンだけが概念名で、
-// ファイルとしての Song は「曲」なので Song mode と書いている（括弧の中は
-// 日本語に出ていればよい綴り:「Song モード」）。Video も書き出す
+// ここも変える。ファイルとしての Song は「曲」。括弧を付けると、その中が
+// 日本語に出ていればよい綴りになる。Video も書き出す
 // 形式としては「動画」なので一覧には Video track だけを置く。tempo は一般の
 // 言葉（テンポ）で、概念名はラベルの TEMPO だけ。
-//   concepts: Mixer, Sample Browser, Browser, Generator, Pattern Editor, Pattern, Song mode (Song), Playlist,
+//   concepts: Mixer, Sample Browser, Browser, Generator, Pattern Editor, Pattern, Playlist,
 //   concepts: Piano Roll, Clip, TEMPO, SIG, Sound Library, Flipbook, Video track, Audio track,
 //   concepts: Reference track, Master, Group, Mastering
 //   katakana: ジェネレーター, ジェネレータ, パターン, プレイリスト, ピアノロール, ピアノ・ロール, クリップ,
@@ -136,8 +135,6 @@ countries: jp
 "<n> bar" = "<n> 小節"
 "<n> bars" = "<n> 小節"
 "<n> beats" = "<n> 拍"
-"Pattern \"<name>\" (<length>)" = "Pattern「<name>」（<length>）"
-"No pattern to bounce" = "バウンスする Pattern がありません"
 "<bars> (Loop)" = "<bars>（ループ）"
 "Whole Song (<bars>)" = "曲全体（<bars>）"
 "The song is empty" = "曲が空です"
@@ -200,6 +197,7 @@ countries: jp
 "Open failed" = "開けませんでした"
 "Could not read <file>" = "<file> を読み込めませんでした。"
 "Nothing to capture: play something on a MIDI keyboard or the computer keyboard (<typingKeyboard>) first" = "Capture するものがありません。先に MIDI キーボードか PC キーボード (<typingKeyboard>) で弾いてください"
+"Captured as <pattern>. Place it on the Playlist to hear it" = "<pattern> として Capture しました。Playlist に置くと鳴ります"
 "The computer keyboard plays notes (<typingKeyboard> to stop)" = "PC キーボードでノートを弾けます (<typingKeyboard> でやめる)"
 "The computer keyboard is back to shortcuts" = "PC キーボードをショートカットに戻しました"
 "No reference track: add one with + Generator > Reference track" = "Reference track がありません。+ Generator > Reference track で追加できます"
@@ -241,7 +239,6 @@ countries: jp
 "No gestures to show here" = "ここで使える操作はありません"
 
 // TransportBar.cpp
-"Pattern: loop the patterns you are working on. Song: play the Playlist as arranged." = "Pattern：編集中の Pattern をくり返し再生します。Song：Playlist に並べたとおりに曲を再生します"
 "Play notes from the computer keyboard (<typingKeyboard>)" = "PC キーボードでノートを弾く (<typingKeyboard>)"
 "Computer keyboard" = "PC キーボード"
 "MASTERING" = "MASTERING"
@@ -296,7 +293,7 @@ countries: jp
 "Game loop (intro + loop)" = "ゲーム用ループ（イントロ + ループ）"
 "Render the mixdown through the master's mastering chain, whether or not mastering mode is on" = "Mastering モードがオフでも、Master のマスタリングチェーンを通して書き出します"
 "Mastering mode is off, so this will sound different from what you are hearing: the export goes through the mastering chain." = "Mastering モードがオフなので、今聴いている音とは違って聞こえます（書き出しはマスタリングチェーンを通ります）。"
-"The Playlist is empty. Place your patterns on it (Song mode) to export them." = "Playlist が空です。Pattern を Playlist に並べると (Song モード) 書き出せます。"
+"The Playlist is empty. Place your patterns on it to export them." = "Playlist が空です。Pattern を Playlist に並べると書き出せます。"
 "Cancelled" = "キャンセルしました"
 "Close" = "閉じる"
 "Nothing to render - the song is empty" = "書き出すものがありません。曲が空です"
@@ -579,8 +576,6 @@ R"ja(
 // TransportBar.cpp, TransportBar.h
 "Open, save, export" = "開く、保存、書き出し"
 "Song" = "Song"
-"Song mode" = "Song モード"
-"On: play the playlist. Off: loop the current patterns" = "オン：Playlist を再生します。オフ：今の Pattern をくり返します"
 "Type a value" = "値を入力"
 "BAR" = "小節"
 "LOOP" = "ループ"
@@ -1176,7 +1171,6 @@ R"ja(
 "open FX editor" = "エフェクトのエディターを開く"
 "reorder FX" = "エフェクトの順番を変える"
 "reorder tracks" = "トラックの順番を変える"
-"drag label" = "名前をドラッグ"
 "drag up / down" = "上下にドラッグ"
 "track volume" = "トラックの音量"
 "Shift+drag" = "Shift+ドラッグ"
@@ -1499,10 +1493,6 @@ R"ja(
 "<name> (missing)" = "<name>（見つかりません）"
 "New audio track" = "新規 Audio track"
 "New visual track" = "新規 Video track"
-"Reference: solo it to hear it from its start" = "Reference：ソロにすると頭から聴けます"
-"Audio track: plays in Song mode" = "Audio track：Song モードで再生されます"
-"Pictures: show in Song mode" = "画像：Song モードで表示されます"
-"No pattern" = "Pattern なし"
 
 // RecentMediaList.h, SampleBrowser.cpp
 "Nothing used yet" = "まだ使ったものはありません"

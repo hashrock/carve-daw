@@ -33,7 +33,7 @@ public:
         // A click on the beats, from now on or no more.
         std::function<void (bool)> setMetronome;
         std::function<void()> stop;
-        // While true the song runs straight on past its loop, in Song mode.
+        // While true the song runs straight on past its loop.
         std::function<void (bool)> setStraightOn;
         std::function<void (const juce::String& title, const juce::String& message)> tell;
         // A new file for a take of this track.

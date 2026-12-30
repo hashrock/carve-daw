@@ -32,17 +32,15 @@ namespace
 
     // When a Kick Designer's notes start, as the ducker wants them: from the
     // kick's clips compiled as the sync compiles them for carve-core
-    // (ClipContent.h), so that whatever plays -- the playlist, a placement
-    // longer than its pattern, Pattern mode's looped audition -- is what
-    // pumps, with no second copy of the rules that expand a placement into
-    // notes.
+    // (ClipContent.h), so that whatever plays -- a placement longer than its
+    // pattern included -- is what pumps, with no second copy of the rules
+    // that expand a placement into notes.
     std::vector<plugins::ducker::Trigger> kickTriggers (const model::Song& song, const model::Generator& kick,
-                                                         const TempoSequence& tempo,
-                                                         const Audition* audition, double auditionLoopBeats)
+                                                         const TempoSequence& tempo)
     {
         std::vector<plugins::ducker::Trigger> triggers;
 
-        for (const auto& clip : detail::compileClips (song, kick, tempo, nullptr, nullptr, audition, auditionLoopBeats))
+        for (const auto& clip : detail::compileClips (song, kick, tempo, nullptr, nullptr))
         {
             for (const auto& note : clip.notes)
             {
@@ -174,20 +172,19 @@ namespace
 } // namespace
 
 std::optional<std::vector<plugins::ducker::Trigger>> duckerTriggersOf (const model::Song& song, const model::Effect& effect,
-                                                                       const TempoSequence& tempo, const Audition* audition)
+                                                                       const TempoSequence& tempo)
 {
     if (! followsKick (effect))
         return std::nullopt;
     const auto kick = song.findDuckerTrigger (effect);
     if (! kick)
         return std::vector<plugins::ducker::Trigger>();
-    return kickTriggers (song, *kick, tempo, audition, audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
+    return kickTriggers (song, *kick, tempo);
 }
 
-void syncDuckerTriggers (const model::Song& song, const Audition* audition)
+void syncDuckerTriggers (const model::Song& song)
 {
     const auto tempo = tempoSequenceOf (song);
-    const auto loopBeats = audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0;
     std::map<juce::String, std::vector<plugins::ducker::Trigger>> byKick;
 
     forEachEffect (song, [&] (model::Effect effect)
@@ -207,13 +204,13 @@ void syncDuckerTriggers (const model::Song& song, const Audition* audition)
         auto found = byKick.find (kick->getId());
 
         if (found == byKick.end())
-            found = byKick.emplace (kick->getId(), kickTriggers (song, *kick, tempo, audition, loopBeats)).first;
+            found = byKick.emplace (kick->getId(), kickTriggers (song, *kick, tempo)).first;
 
         shared->setTriggers (found->second);
     });
 }
 
-std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* audition, double sampleRate)
+std::set<juce::String> fillLiveShared (const model::Song& song, double sampleRate)
 {
     std::set<juce::String> keys;
 
@@ -294,7 +291,7 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
             }
     });
 
-    syncDuckerTriggers (song, audition);
+    syncDuckerTriggers (song);
     return keys;
 }
 
@@ -339,14 +336,6 @@ void LiveSync::listenToHosted()
         }
 }
 
-void LiveSync::setAudition (std::optional<Audition> next)
-{
-    if (next == audition)
-        return;
-    audition = std::move (next);
-    syncDuckerTriggers (song, audition ? &*audition : nullptr);
-}
-
 void LiveSync::setSampleRate (double rate)
 {
     if (juce::exactlyEqual (rate, sampleRate))
@@ -374,7 +363,7 @@ void LiveSync::fill()
     storeMadeUpPluginStates (song);
     cancelPendingUpdate();
 
-    auto keys = fillLiveShared (song, audition ? &*audition : nullptr, sampleRate);
+    auto keys = fillLiveShared (song, sampleRate);
 
     // What the song no longer has: its kept fills go with it.
     std::set<juce::String> gone;

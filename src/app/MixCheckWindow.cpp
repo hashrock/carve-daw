@@ -122,7 +122,7 @@ void MixCheckComponent::start()
 
     // What carve-core plays from beside the song's trees, for the song as
     // it is now (LiveSync.h); the analysis makes the rest itself.
-    sync::fillLiveShared (song, nullptr, rate);
+    sync::fillLiveShared (song, rate);
 
     waiting = std::make_unique<sync::CoreAnalysis::Request> (
         sync::CoreAnalysis::request (song, rate, true /* as an export: through the mastering chain */));

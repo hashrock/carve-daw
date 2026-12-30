@@ -1117,7 +1117,7 @@ std::optional<CoreRender> renderWithCore (const model::Song& song, double sample
                                           juce::String& error, bool mastering)
 {
     CoreRender result;
-    const auto coreSong = toCoreSong (song, sampleRate, { {}, mastering }, result.skipped);
+    const auto coreSong = toCoreSong (song, sampleRate, { Listening::Mastering (mastering) }, result.skipped);
     // The song's singers have just prepared their notes (toCoreSong), and a
     // render started before they are synthesised has holes where they go.
     waitForVoiceRenders (song, 300000);
@@ -1241,11 +1241,11 @@ std::set<juce::String> stemTrackIds (const model::Song& song, const juce::String
 }
 
 std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params, const model::Song& song,
-                                                 juce::String& error, const std::optional<Audition>& audition)
+                                                 juce::String& error)
 {
     const auto rate = params.sampleRate;
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (song, rate, { audition, params.mastering }, skipped);
+    auto coreSong = toCoreSong (song, rate, { Listening::Mastering (params.mastering) }, skipped);
     // The song's singers have just prepared their notes (toCoreSong), and a
     // render started before they are synthesised has holes where they go.
     waitForVoiceRenders (song, 300000);
@@ -1388,7 +1388,7 @@ CoreAnalysis::Request CoreAnalysis::request (const model::Song& song, double sam
     Request r;
     r.song = song;
     r.sampleRate = sampleRate;
-    r.coreSong = std::make_shared<const CoreSong> (toCoreSong (song, sampleRate, { {}, mastering }, r.skipped));
+    r.coreSong = std::make_shared<const CoreSong> (toCoreSong (song, sampleRate, { Listening::Mastering (mastering) }, r.skipped));
     return r;
 }
 
@@ -1457,7 +1457,7 @@ std::optional<juce::String> CoreAnalysis::run (juce::String& error, const std::a
 CorePreview::CorePreview() : host (std::make_unique<CoreHost>()) {}
 
 CorePreview::Request CorePreview::request (const model::Song& song, const juce::String& effectId,
-                                           const juce::String& overlayTrackId, const std::optional<Audition>& audition)
+                                           const juce::String& overlayTrackId)
 {
     // A copy, with the effect switched on: a bypassed one is not in the song
     // carve-core reads at all.
@@ -1469,7 +1469,7 @@ CorePreview::Request CorePreview::request (const model::Song& song, const juce::
     });
 
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (copy, sampleRate, { audition, true }, skipped);
+    auto coreSong = toCoreSong (copy, sampleRate, { Listening::Mastering (true) }, skipped);
 
     // External plugins stay out: the instance playback plays is the only
     // one there is (LiveShared), and a render beside it would run it on
@@ -1541,10 +1541,9 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const Request& r, juce::Strin
 }
 
 std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, const juce::String& effectId,
-                                                   const juce::String& overlayTrackId,
-                                                   const std::optional<Audition>& audition, juce::String& error)
+                                                   const juce::String& overlayTrackId, juce::String& error)
 {
-    const auto r = request (song, effectId, overlayTrackId, audition);
+    const auto r = request (song, effectId, overlayTrackId);
     singersReady (r, 300000);
     return prepare (r, error);
 }
@@ -1588,7 +1587,7 @@ std::optional<CorePreview::Signals> CorePreview::run (juce::String& error, doubl
 }
 
 std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::String& effectId,
-                               const juce::String& overlayTrackId, const std::optional<Audition>& audition)
+                               const juce::String& overlayTrackId)
 {
     auto copy = songState.createCopy();
     forEachEffect (model::Song (copy), [&effectId] (model::Effect effect)
@@ -1600,14 +1599,7 @@ std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::Str
         effect.state.removeProperty (model::ids::enabled, nullptr);
         effect.state.removeProperty (model::ids::state, nullptr);
     });
-    juce::String listened = "song";
-    if (audition)
-    {
-        listened = "audition";
-        for (const auto& entry : audition->entries)
-            listened << "\n" << entry.generatorId << " " << entry.patternId;
-    }
-    return (juce::String (copy.toXmlString()) + "\n" + overlayTrackId + "\n" + listened).hashCode64();
+    return (juce::String (copy.toXmlString()) + "\n" + overlayTrackId).hashCode64();
 }
 
 CoreAnalysis::Dry::~Dry()
