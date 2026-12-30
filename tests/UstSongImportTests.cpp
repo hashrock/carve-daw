@@ -370,6 +370,25 @@ TEST_CASE ("A zip's UST and backing make a song", "[ustsong]")
     CHECK (backing->existsAsFile());
 }
 
+TEST_CASE ("A zip's backing is unpacked inside the folder it is given, whatever the zip is called", "[ustsong]")
+{
+    const Folder folder;
+    const auto reading = read ({ folder.zip ("..zip", { folder.write ("tune.ust", ust()), folder.sound ("tune.wav", 1.0) }) });
+    REQUIRE (reading.backings.size() == 1);
+
+    const auto place = folder.file.getChildFile ("unpacked");
+
+    for (const auto* name : { "~carve-test.wav", "\"~carve-test.wav", "tune.wav" })
+    {
+        auto backing = reading.backings[0];
+        backing.name = name;
+        const auto file = unpack (backing, place);
+        INFO (name);
+        REQUIRE (file);
+        CHECK (file->getParentDirectory().getParentDirectory() == place);
+    }
+}
+
 TEST_CASE ("The UST and its backing make the same song in either order", "[ustsong]")
 {
     const Folder folder;

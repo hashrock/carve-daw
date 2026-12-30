@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "base/FileNames.h"
 #include "voice/Voicebank.h"
 #include "voice/VoicebankArchive.h"
 #include "ZipBuilder.h"
@@ -225,6 +226,37 @@ TEST_CASE ("a deflated entry unpacks to what was packed", "[voicebank-archive]")
     juce::MemoryBlock unpacked;
     REQUIRE (result.folder.getChildFile ("a.wav").loadFileAsData (unpacked));
     CHECK (unpacked.toString().toStdString() == recording);
+}
+
+TEST_CASE ("a name from a file is always a child of the folder it is put in", "[voicebank-archive]")
+{
+    CHECK (carve::nameInFolder ("bank", "x") == "bank");
+    CHECK (carve::nameInFolder ("bank 1.5", "x") == "bank 1.5");
+    CHECK (carve::nameInFolder (a + "~" + ka, "x") == a + "~" + ka);
+
+    const auto parent = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("parent");
+
+    for (const auto* name : { "", ".", "..", "...", ".. ", "~", "~~", "~name", "\"~name", "/", "/name", "\".", "a/../b", "C:name" })
+    {
+        const auto child = parent.getChildFile (carve::nameInFolder (name, "x"));
+        INFO (name);
+        CHECK (child.getParentDirectory() == parent);
+    }
+}
+
+TEST_CASE ("a voicebank is installed inside the folder it is given, whatever its own is called", "[voicebank-archive]")
+{
+    TempFolder temp;
+    const auto zipFile = temp.folder.getChildFile ("bank.zip");
+    const auto installed = temp.folder.getChildFile ("Voicebanks");
+    const auto zipBytes = ZipBuilder().add ("\"~carve-test/oto.ini", "a.wav=a,0,0,0,0,0").build();   // fuzz/targets/ZipFuzz.cpp
+    REQUIRE (zipFile.replaceWithData (zipBytes.getData(), zipBytes.getSize()));
+
+    const auto result = archive::install (zipFile, installed);
+
+    REQUIRE (result.problem == archive::InstallResult::Problem::none);
+    CHECK (result.folder == installed.getChildFile ("carve-test"));
+    CHECK (result.folder.getChildFile ("oto.ini").existsAsFile());
 }
 
 TEST_CASE ("a zip entry that would land outside the bank's folder is not unpacked", "[voicebank-archive]")
