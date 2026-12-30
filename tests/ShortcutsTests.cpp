@@ -320,6 +320,29 @@ TEST_CASE ("The piano roll scrolls and zooms from the keyboard, with notes selec
     CHECK (std::abs (roll.getRowZoom() - rows) < 1.0e-6);
     CHECK (remembered == 2);
 
+    // Rows with text on them stop at their own size: every press past it is
+    // nothing, and the first the other way shows.
+    roll.setDrumMap ({ { 36, {} } });
+    roll.setRowZoom (1.0);
+    const auto shortest = roll.getHeight();
+
+    for (int i = 0; i < 4; ++i)
+        CHECK (roll.keyPressed (KeyPress (KeyPress::downKey, alt | shift, 0)));
+
+    CHECK (roll.getHeight() == shortest);
+    CHECK (roll.keyPressed (KeyPress (KeyPress::upKey, alt | shift, 0)));
+    CHECK (roll.getHeight() > shortest);
+
+    // The same from a height kept from pitch rows, which go lower; and just
+    // looking at a drum pattern does not lose that height.
+    roll.setRowZoom (PianoRollComponent::minRowZoom);
+    CHECK (roll.keyPressed (KeyPress (KeyPress::downKey, alt | shift, 0)));
+    CHECK (std::abs (roll.getRowZoom() - PianoRollComponent::minRowZoom) < 1.0e-6);
+    CHECK (roll.keyPressed (KeyPress (KeyPress::upKey, alt | shift, 0)));
+    CHECK (roll.getHeight() > shortest);
+    roll.setDrumMap ({});
+    roll.setRowZoom (rows);
+
     // As far as was set.
     shortcuts::setKeyScrolling ({ KeyScrolling::Step::half, KeyScrolling::Acceleration::none });
     CHECK (roll.keyPressed (KeyPress (KeyPress::rightKey, alt, 0)));

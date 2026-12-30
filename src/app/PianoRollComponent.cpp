@@ -324,6 +324,16 @@ void PianoRollComponent::setRowZoom (double zoom)
     repaint();
 }
 
+void PianoRollComponent::rowZoomBy (double factor)
+{
+    const double least = rowsCarryText() ? 1.0 : minRowZoom;
+
+    if (factor < 1.0 && rowZoom <= least)
+        return;
+
+    setRowZoom (juce::jmax (least, juce::jmax (least, rowZoom) * factor));
+}
+
 double PianoRollComponent::snapDown (double beat, const juce::ModifierKeys& mods) const
 {
     if (! isSnapActive (mods))

@@ -495,7 +495,11 @@ public:
     // The rows were made taller or shorter by a pinch or a key, which the window
     // remembers the way it remembers its own buttons' zoom.
     std::function<void()> onRowZoomChanged;
-    void rowZoomBy (double factor)  { setRowZoom (rowZoom * factor); }
+
+    // A step from the size on screen, not from a smaller one kept for pitch
+    // rows: drum and lyric rows stop at their own size, and presses past that
+    // must not have to be undone before the rows grow again.
+    void rowZoomBy (double factor);
     double getRowZoom() const  { return rowZoom; }
     static constexpr double defaultRowZoom = isTouchUi ? 2.0 : 1.0;
     static constexpr double minRowZoom = 0.75, maxRowZoom = 3.0;
@@ -528,9 +532,11 @@ private:
     static constexpr int drumRowHeight = 16;
     static constexpr int lyricRowHeight = 16;   // a lyric is text too, and the same rule holds
 
+    bool rowsCarryText() const  { return ! drumMap.empty() || showsLyrics; }
+
     int getRowHeight() const
     {
-        if (! drumMap.empty() || showsLyrics)
+        if (rowsCarryText())
             return juce::roundToInt ((! drumMap.empty() ? drumRowHeight : lyricRowHeight) * juce::jmax (1.0, rowZoom));
 
         return juce::roundToInt (noteRowHeight * rowZoom);
