@@ -184,6 +184,7 @@ void PianoRollComponent::setTool (Tool newTool)
 
     tool = newTool;
     notifyShortcutContext();
+    repaint();   // the sung pitch is drawn stronger under the pitch tool
 
     if (isMouseOver (false))
         setMouseCursor (cursorFor (getMouseXYRelative().toFloat(),

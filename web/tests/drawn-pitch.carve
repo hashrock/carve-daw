@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made by hand for scripts/check-web-song.sh: the pitch drawn over the
+     Modelled Voice, Japanese and English, across a tempo change, a clip's
+     offset and its repeats. The song handed to the engine does not hold what
+     the voice was asked to sing, so only the sound compares it: Fold is left
+     where it is, as further up it grows a last bit's difference into another
+     waveform (which is why this is not in everything.carve). -->
+<SONG name="Drawn pitch" tempo="120">
+  <TEMPOS><TEMPO start="3" bpm="93.5"/></TEMPOS>
+  <GENERATORS>
+    <GENERATOR id="a" name="Japanese" type="vocal-model" volumeDb="-12">
+      <PATTERNS>
+        <PATTERN id="p" name="A" lengthBeats="4">
+          <NOTE start="0" length="1" pitch="60" velocity="100" lyric="か"/>
+          <NOTE start="1" length="0.5" pitch="62" velocity="110" lyric="き"/>
+          <NOTE start="1.5" length="0.5" pitch="64" velocity="80" lyric=""/>
+          <NOTE start="2.25" length="1.5" pitch="65" velocity="100" lyric="さあ"/>
+          <CTRL kind="pitch" beat="0.5" value="0"/><CTRL kind="pitch" beat="0.75" value="1.5"/><CTRL kind="pitch" beat="1.25" value="-0.75"/>
+          <CTRL kind="pitch" beat="2" value="0"/><CTRL kind="pitch" beat="3" value="2.25"/><CTRL kind="pitch" beat="4" value="-1"/>
+        </PATTERN>
+      </PATTERNS>
+    </GENERATOR>
+    <GENERATOR id="b" name="English" type="vocal-model-en" volumeDb="-12">
+      <PATTERNS>
+        <PATTERN id="q" name="B" lengthBeats="4">
+          <NOTE start="0" length="1.5" pitch="55" velocity="100" lyric="sun"/>
+          <NOTE start="1.5" length="1" pitch="59" velocity="90" lyric="light"/>
+          <NOTE start="3" length="1" pitch="57" velocity="100" lyric="go"/>
+          <CTRL kind="pitch" beat="0.25" value="0"/><CTRL kind="pitch" beat="1" value="-1.5"/><CTRL kind="pitch" beat="2" value="1"/>
+          <CTRL kind="pitch" beat="2.5" value="0"/>
+        </PATTERN>
+      </PATTERNS>
+    </GENERATOR>
+  </GENERATORS>
+  <PLAYLIST>
+    <CLIP id="c" generatorId="a" patternId="p" start="0" length="6.5" offset="0.5"/>
+    <CLIP id="d" generatorId="b" patternId="q" start="1" length="8"/>
+  </PLAYLIST>
+</SONG>

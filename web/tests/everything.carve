@@ -195,8 +195,6 @@
           <NOTE start="1.5" length="0.5" pitch="64" velocity="80" lyric=""/>
           <NOTE start="2.25" length="1.5" pitch="65" velocity="100" lyric="さあ"/>
           <NOTE start="3.75" length="0.5" pitch="62" velocity="100" lyric="ん"/>
-          <CTRL kind="pitch" beat="0.5" value="0"/><CTRL kind="pitch" beat="0.75" value="1.5"/><CTRL kind="pitch" beat="1.25" value="-0.75"/>
-          <CTRL kind="pitch" beat="2" value="0"/><CTRL kind="pitch" beat="3" value="2.25"/><CTRL kind="pitch" beat="4" value="-1"/>
         </PATTERN>
       </PATTERNS>
       <EFFECTS>
