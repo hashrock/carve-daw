@@ -30,6 +30,7 @@ enum Param : std::uint8_t
     gLab, gDen, gAlv, gApl, gPal, gVel, gUvu, gIde, gLat, gVeE,
     cLab, cDen, cAlv, cApl, cPal, cVel, cUvu, cIde, cLat, cVeE,
     air, gain,
+    bend,   // the pitch drawn by hand, semitones on top of `pitch`
     numParams
 };
 

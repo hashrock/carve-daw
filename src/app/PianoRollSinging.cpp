@@ -172,7 +172,7 @@ void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
                 {
                     const auto atX = juce::jmin (x, x1);
                     const auto beat = xToBeat (atX);
-                    auto midi = voice::sung::pitchAt (segment.shape, (beat - segment.start) * mpb);
+                    auto midi = segment.pitchAt ((beat - segment.start) * mpb, true);
 
                     if (withDrawn)
                         midi += model::Pattern::valueOn (drawn, beat);

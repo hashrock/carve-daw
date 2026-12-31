@@ -286,6 +286,17 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
 {
     jassert (canReplaceInstrument() && getGeneratorTypeInfo (type).family == GeneratorFamily::instrument);
 
+    // The old singer's line, for a pitch drawn against it. A pattern is at no
+    // place in the song: at its opening tempo, as the piano roll draws it.
+    const auto song = state.getParent().getParent();
+    const auto msPerBeat = 60000.0 / (song.hasType (ids::SONG) ? juce::jmax (1.0, Song (song).getTempoAt (0.0)) : 120.0);
+    const auto lineWas = singing::lineVoiceOf (*this);
+    std::vector<std::vector<singing::LineSegment>> linesWere;
+
+    if (lineWas)
+        for (const auto& pattern : getPatterns())
+            linesWere.push_back (singing::lineSegments (singing::inSingingOrder (pattern.getNotes()), *lineWas, msPerBeat));
+
     if (const auto& from = getTypeInfo(); from.singsLyrics)
         if (const auto& to = getGeneratorTypeInfo (type); to.singsLyrics)
             for (const auto& pattern : getPatterns())
@@ -316,6 +327,12 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
                 modifier.removeAssign (assign, um);
 
     state.setProperty (ids::type, type, um);
+
+    // From one modelled singer to the other the line is made alike, and the
+    // words are still the last one's.
+    if (const auto line = singing::lineVoiceOf (*this); lineWas && line && ! (lineWas->modelled && line->modelled))
+        for (size_t i = 0; i < linesWere.size(); ++i)
+            singing::refitDrawnPitch (getPatterns()[i], linesWere[i], *line, msPerBeat, um);
 
     if (description != nullptr)
         setPlugin (*description, um);

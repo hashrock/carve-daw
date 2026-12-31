@@ -105,6 +105,9 @@ pub mod vowel {
     pub const NAMES: [&str; 13] = ["iy", "ih", "ey", "eh", "ae", "aa", "ao", "ow", "uh", "uw", "ah", "ax", "er"];
 }
 
+/// A gap longer than this [s] between two notes ends a phrase.
+pub const PHRASE_GAP: f64 = 0.12;
+
 /// How a phrase's end goes.
 pub const END_NONE: u8 = 0;
 pub const END_UP: u8 = 1;
@@ -797,8 +800,8 @@ pub fn plan_and_describe(
             None => 9.0,
         }
     };
-    let phrase_start = gap_before > 0.12;
-    let phrase_end = !open && gap_after > 0.12;
+    let phrase_start = gap_before > PHRASE_GAP;
+    let phrase_end = !open && gap_after > PHRASE_GAP;
     let special = mora.v == b'N' || mora.v == b'Q' || mora.v == b'-';
     let vowel = if special { 0 } else { mora.v };
     let mut c = if special { NO_CONS } else { cons_info(mora.c) };

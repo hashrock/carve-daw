@@ -44,7 +44,7 @@
 - オートメーション: 行の名前の下の ▸ で帯を開き、つまみを選んで点を打つ・動かす・消す (右クリックか長押し)。音量・パンと、音源・エフェクトのつまみ
 - ルーラーの上の帯で、途中のテンポと拍子を変える。押すとその場に入力欄が出る。ドラッグで動かし (テンポは拍、拍子は小節ごと)、右クリックか長押しで消す
 - テンポの入力。再生位置で効いているテンポ (曲頭のものか、途中の変化) を変える
-- UTAU の行のピッチを描く (Piano Roll の線のボタンか P)。右ドラッグか消しゴムで歌い手本来の線に戻す。指では 1 本で描き、2 本で動かす
+- 歌う行 (UTAU と Modelled Voice) のピッチを描く (Piano Roll の線のボタンか P)。右ドラッグか消しゴムで歌い手本来の線に戻す。楽器を UTAU と Modelled Voice の間で替えても、描いた線は同じ高さに残る。指では 1 本で描き、2 本で動かす
 - Piano Roll の下の帯に、ベロシティのほか、歌のダイナミクス (UTAU)・Bend・Mod の線を描く。帯の左の一覧で選ぶ (音源が読むものだけ出る)。右ドラッグで消す
 - 英語の歌 (Modelled Voice (EN) と英語の UTAU 音源)
 - トラックの追加と削除、新しい曲
@@ -85,7 +85,7 @@
 | `src/sfz.rs`、`www/sfz.js` | SFZ の文字を読み、録音と一緒に carve-core に貸す形へ並べる | `SfzFile.cpp`、`SfzKernel.cpp` の `Source::index`、`SfzEditor.cpp` |
 | `src/breaks.rs`、`www/cuts.js` | Break Slicer の切り分けと、それについていく音符、音の頭の検出 | `BreakModel.cpp`、`BreakAnalysis.cpp`、`GeneratorController.cpp` の `editBreak`・`assignBreak` |
 | `src/clipboard.rs` | コピーと貼り付け | `NoteClipboard.h`、`PlaylistClipboard.cpp` |
-| `src/line.rs` | UTAU の歌い手が歌うピッチの線と、ペンで描いた線 | `Singing.h`、`PianoRollSinging.cpp` |
+| `src/line.rs` | 歌い手が歌うピッチの線、ペンで描いた線、歌い手を替えたときの引き直し | `Singing.h`、`PianoRollSinging.cpp`、`SingerSwap.cpp` |
 | `src/ust.rs`、`www/ust.js` | UST から曲を始める | `UstImport.cpp`、`UstSongImport.cpp` |
 | `src/ustx.rs` | OpenUtau のプロジェクトを読む (使う分だけの YAML も) | `UstxImport.cpp` |
 | `src/video.rs`、`www/film.js` | Quick Video の行を曲に作る、動画に出す音符と歌う線と口の動きを並べる。書き出しの画面 | `QuickVideo.cpp`、`VisualNotes.cpp`、`QuickVideoComponent.cpp` |

@@ -130,8 +130,8 @@ export class PianoRoll {
   #snap(beat, alt) { return alt ? round6(beat) : round6(Math.round(beat / this.grid) * this.grid); }
   #lane() { return this.scroller.clientHeight - VELOCITY; }
 
-  // Only a UTAU singer's pitch can be drawn, as in the app.
-  hasLine() { return this.row?.type === "utau" && this.pattern !== null; }
+  // Only a singer's pitch can be drawn, as in the app.
+  hasLine() { return !!this.row?.sungPitch && this.pattern !== null; }
 
   setPen(pen) {
     this.pen = this.hasLine() ? pen : null;

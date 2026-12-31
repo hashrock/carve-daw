@@ -266,7 +266,7 @@ namespace
 
 double VisualSungLine::pitchAt (const singing::LineSegment& segment, double beat) const
 {
-    return voice::sung::snapped (voice::sung::pitchAt (segment.shape, (beat - segment.start) * msPerBeat)
+    return voice::sung::snapped (segment.pitchAt ((beat - segment.start) * msPerBeat, true)
                                      + Pattern::valueOn (drawn, beat),
                                  segment.shape.snap);
 }
@@ -302,13 +302,7 @@ std::vector<VisualPart> getVisualParts (const Song& song)
         part.heard = ! isMuted (generator) && ! (anySolo && ! isSoloed (generator));
 
         // The types whose drawn pitch and voice settings make a line.
-        std::optional<singing::LineVoice> voice;
-
-        if (generator.getTypeInfo().readsSingParams)
-        {
-            const auto style = generator.getVoiceStyle();
-            voice = singing::LineVoice { style.vibrato, style.vibratoRate, style.portamento, style.snap, style.overshoot, style.scoop };
-        }
+        const auto voice = singing::lineVoiceOf (generator);
 
         for (const auto& clip : clips)
         {

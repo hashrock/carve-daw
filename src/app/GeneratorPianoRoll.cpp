@@ -102,13 +102,8 @@ void GeneratorPianoRoll::refresh (const std::optional<model::Generator>& generat
         setPhonemeBank (nullptr);
 
     // Read as the roll paints, so the line follows the Inst tab's knobs.
-    if (generator && generator->isUtau())
-        setSingingVoice ([singer = *generator]() -> std::optional<PianoRollComponent::SingingVoice>
-        {
-            const auto style = singer.getVoiceStyle();
-            return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento, style.snap,
-                                                         style.overshoot, style.scoop };
-        });
+    if (generator && generator->getTypeInfo().drawsSungPitch)
+        setSingingVoice ([singer = *generator] { return model::singing::lineVoiceOf (singer); });
     else
         setSingingVoice (nullptr);
 }

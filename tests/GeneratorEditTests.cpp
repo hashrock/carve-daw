@@ -228,6 +228,7 @@ TEST_CASE ("Every generator type is in the type table", "[song][generators]")
         // the slicer's own, and were asked of the type by name before the
         // table had a word for them.
         CHECK (getGeneratorTypeInfo (type).readsSingParams == (type == Generator::utauType));
+        CHECK (getGeneratorTypeInfo (type).drawsSungPitch == getGeneratorTypeInfo (type).singsLyrics);
         CHECK (getGeneratorTypeInfo (type).readsSliceSettings == (type == Generator::breakType));
         CHECK (getGeneratorTypeInfo (type).readsPlayModes == (type == Generator::breakType));
         CHECK (getGeneratorTypeInfo (type).readsTechniques == (type == Generator::electricBassType));

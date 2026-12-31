@@ -230,6 +230,30 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& si
         return tempo.toSeconds (clipStartBeat + clipBeat);
     };
 
+    // The pitch drawn over the notes, on each repeat's own clock. The curve is
+    // straight in beats: read often enough that a tempo change between two of
+    // its points leaves it where it is drawn.
+    const auto drawnPitch = pattern.getControllerPoints (model::Pattern::Controller::singPitch);
+
+    auto drawnFrom = [&] (double offset)
+    {
+        constexpr double step = 1.0 / 16.0;
+        std::vector<voice::vocal::Bend> drawn;
+
+        for (size_t i = 0; i < drawnPitch.size(); ++i)
+        {
+            const auto beat = drawnPitch[i].beat;
+            drawn.push_back ({ secondsAt (offset + beat), (double) drawnPitch[i].value });
+
+            if (i + 1 < drawnPitch.size())
+                for (int k = 1; beat + k * step < drawnPitch[i + 1].beat; ++k)
+                    drawn.push_back ({ secondsAt (offset + beat + k * step),
+                                       (double) model::Pattern::valueOn (drawnPitch, beat + k * step) });
+        }
+
+        return drawn;
+    };
+
     const auto clipStartSec = secondsAt (0.0);
     constexpr int maxRepeats = 512;
 
@@ -258,7 +282,7 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& si
             part.push_back (placed);
         }
 
-        const auto prepared = singer.preparePart (clipKey + "#" + juce::String (repeat), part);
+        const auto prepared = singer.preparePart (clipKey + "#" + juce::String (repeat), part, drawnFrom (offset));
 
         for (size_t i = 0; i < part.size() && i < prepared.size(); ++i)
         {

@@ -13,6 +13,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::ffi_singing::CarveText;
 use crate::ffi_util::{fill, guard, write_str};
+use crate::instruments::vocal_model::bend::PitchLine;
 use crate::instruments::vocal_model::lyric;
 use crate::instruments::vocal_model::part::{self, PartNote, PlannedPart};
 use crate::instruments::vocal_model::score::{self, EventList, Mora, PhoneSpan, PlanState, SungNote};
@@ -280,7 +281,15 @@ pub struct CarveVocalPartNote {
     pub lyric: CarveText,
 }
 
-pub struct CarveVocalPart(PlannedPart);
+/// A point of a pitch drawn by hand: seconds on the part's clock, semitones.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CarveVocalBend {
+    pub t: f64,
+    pub semitones: f64,
+}
+
+pub struct CarveVocalPart(PlannedPart, PitchLine);
 
 /// A part planned (part.rs); null, with why in `err`, if it could not be. Not
 /// on the audio thread.
@@ -293,6 +302,8 @@ pub extern "C" fn carve_vocal_plan_part(
     speed: f64,
     english: bool,
     describe: bool,
+    drawn: *const CarveVocalBend,
+    drawn_count: c_int,
     err: *mut c_char,
     err_len: usize,
 ) -> *mut CarveVocalPart {
@@ -307,7 +318,11 @@ pub extern "C" fn carve_vocal_plan_part(
                 .zip(lyric::read_part(&lyrics, english))
                 .map(|(n, moras)| PartNote { start: n.start, length: n.length, midi: n.midi, velocity: n.velocity, moras })
                 .collect();
-            Ok(Box::into_raw(Box::new(CarveVocalPart(part::plan_part(&notes, center, strength, speed, describe)))))
+            // SAFETY: and `drawn_count` points.
+            let drawn: Vec<_> = unsafe { slice(drawn, drawn_count) }.iter().map(|p| (p.t, p.semitones)).collect();
+            let planned = part::plan_part(&notes, center, strength, speed, describe, &drawn);
+            let line = PitchLine::new(&planned.events);
+            Ok(Box::into_raw(Box::new(CarveVocalPart(planned, line))))
         },
         err,
         err_len,
@@ -329,6 +344,14 @@ pub extern "C" fn carve_vocal_part_events(part: *const CarveVocalPart, note: c_i
 pub extern "C" fn carve_vocal_part_sounds(part: *const CarveVocalPart, note: c_int, out: *mut *const PhoneSpan) -> c_int {
     // SAFETY: from carve_vocal_plan_part.
     lend(unsafe { part.as_ref() }.map(|p| &p.0.sounds), note, out)
+}
+
+/// The pitch the part is sung at by itself (bend.rs's PitchLine) at `t`, a
+/// MIDI note; NaN when it sings nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_part_pitch_at(part: *const CarveVocalPart, t: f64) -> f64 {
+    // SAFETY: from carve_vocal_plan_part.
+    unsafe { part.as_ref() }.and_then(|p| p.1.at(t)).unwrap_or(f64::NAN)
 }
 
 #[unsafe(no_mangle)]

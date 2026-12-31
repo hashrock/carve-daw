@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,6 +82,15 @@ struct PartNote
     std::string lyric;              // UTF-8; empty sings あ
 };
 
+// A point of a pitch drawn by hand over a part: when, on the part's clock, and
+// how far from the pitch the voice sings by itself there (PitchLine).
+struct Bend
+{
+    double seconds = 0.0, semitones = 0.0;
+
+    bool operator== (const Bend&) const = default;
+};
+
 // A part's notes in singing order -> each note's events, at absolute times
 // on the part's clock. Velocity scales the note's dynamics (100 = as planned).
 // A note whose lyric reads as nothing has no events.
@@ -87,13 +98,33 @@ struct PartNote
 // how much is made of the melody's shape (0: as written), `speed` how quickly
 // it moves into every note: 2 takes half the time.
 // `english` reads the lyrics with parseEnglish (and shares a word out over
-// the extenders after it) rather than parseLyrics.
+// the extenders after it) rather than parseLyrics. `drawn` is the pitch drawn
+// over the part, in time order, straight between its points.
 std::vector<std::vector<Event>> planPart (const std::vector<PartNote>& notes, double center, double strength, double speed = 1,
-                                          bool english = false);
+                                          bool english = false, const std::vector<Bend>& drawn = {});
 
 // The same part's sounds, note by note, as planPart sings them (the piano
 // roll's phoneme band). A vowel ends where the next sound starts.
 std::vector<std::vector<PhoneSpan>> describePart (const std::vector<PartNote>& notes, double center, double strength,
                                                   double speed = 1, bool english = false);
+
+// The pitch a part is sung at by itself -- scoops, overshoots and all, the
+// vibrato left out -- worked out from the plan's own moves: what the piano
+// roll draws over the notes, and what a drawn pitch is measured from.
+class PitchLine
+{
+public:
+    PitchLine (const std::vector<PartNote>& notes, double strength, double speed, bool english);
+
+    // A MIDI note, with a fraction; nothing when the part sings nothing.
+    std::optional<double> at (double seconds) const;
+
+    // Whether a note sings: its lyric reads as something.
+    bool sings (size_t note) const;
+
+private:
+    struct Planned;
+    std::shared_ptr<const Planned> planned;
+};
 
 } // namespace carve::voice::vocal

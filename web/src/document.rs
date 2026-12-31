@@ -15,11 +15,11 @@ use crate::clipboard;
 use crate::clips::{CONTROLLERS, Pattern, stroke};
 use crate::convert::instrument_state;
 use crate::files::key_of;
-use crate::line::Sung;
+use crate::line::{Own, Sung};
 use crate::load;
 use crate::rows;
 use crate::tables::{EffectType, GeneratorType};
-use crate::singer::{Bank, Style};
+use crate::singer::Bank;
 use crate::tempo::{MAX_BPM, MIN_BPM, Tempo, song_bpm};
 use crate::tree::Tree;
 use crate::ust::{self, Ust};
@@ -560,10 +560,10 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         Op::Pitch { generator, pattern, path, reset } => {
             let bpm = song_bpm(song);
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
-            let style = Style::of(generator);
+            let own = Own::of(generator).ok_or("no singer")?;
             let tree = find(list(generator, "PATTERNS"), "PATTERN", &pattern)?;
             let pattern = Pattern::of(tree);
-            let curve = Sung::new(&pattern, &style, bpm).stroke(&path, reset);
+            let curve = Sung::new(&pattern, &own, bpm).stroke(&path, reset);
             tree.children.retain(|c| c.name != "CTRL" || c.text("kind") != "pitch");
             ust::draw(tree, "pitch", pattern.length, &curve);
             Ok(())
@@ -678,7 +678,10 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             stop_hearing(song, &id);
             Ok(())
         }
-        Op::ReplaceInstrument { id, kind } => rows::replace_instrument(find(list(song, "GENERATORS"), "GENERATOR", &id)?, &kind),
+        Op::ReplaceInstrument { id, kind } => {
+            let bpm = song_bpm(song);
+            rows::replace_instrument(find(list(song, "GENERATORS"), "GENERATOR", &id)?, &kind, bpm)
+        }
         Op::DuplicateGenerator { id, copy } => rows::duplicate(song, &id, &copy),
         Op::Pattern { generator, id, set } => {
             let generator = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;

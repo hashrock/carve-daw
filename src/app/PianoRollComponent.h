@@ -227,11 +227,12 @@ public:
     std::vector<model::Note> getNotes() const;
     bool isNoteSelected (const model::Note& note) const  { return isSelected (note.state); }
 
-    // For a UTAU singer: what its voice does to the pitch by itself (the
-    // Inst tab's Vibrato, its Rate and Portamento), asked for as the roll
+    // For a singer whose pitch can be drawn (GeneratorTypeInfo::drawsSungPitch):
+    // what its voice does to the pitch by itself (a UTAU singer's Vibrato, its
+    // Rate and Portamento; the modelled one's Expression and Speed), asked for as the roll
     // paints so a knob turned elsewhere is drawn next time round. Set, the
     // roll draws the line the singer sings over the notes -- the notes,
-    // glided into and vibrated (voice::sung), plus the pitch drawn by hand
+    // glided into and vibrated (model::singing::lineSegments), plus the pitch drawn by hand
     // (Pattern::Controller::singPitch) -- and offers the pitch tool, which
     // draws that line where the pointer goes. Unset for every other
     // generator.

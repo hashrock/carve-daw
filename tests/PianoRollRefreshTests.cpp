@@ -6,7 +6,9 @@
 
 #include "MessagePump.h"
 #include "app/PianoRollComponent.h"
+#include "model/Singing.h"
 #include "model/UstImport.h"
+#include "plugins/VocalModelKernel.h"
 
 using namespace carve;
 
@@ -58,4 +60,30 @@ TEST_CASE ("A UST import tells an open piano roll once, not once for each point"
     CHECK (told == 0);
     test::deliverMessages();
     CHECK (told == 1);
+}
+
+// The line the roll draws for the modelled singer reads its knobs from the
+// song (singing::lineVoiceOf), a layer below the ones that declare them.
+TEST_CASE ("The modelled singer's line reads the knobs its instrument has", "[singing]")
+{
+    using K = plugins::VocalModelKernel;
+    auto song = model::Song::create ("Knobs");
+    auto singer = song.addGenerator ("V", model::Generator::vocalModelType, nullptr);
+    const auto& strength = K::parameters[K::strength];
+    const auto& speed = K::parameters[K::speed];
+
+    auto read = [&] { return *model::singing::lineVoiceOf (singer)->modelled; };
+    CHECK ((float) read().strength == strength.defaultValue);
+    CHECK ((float) read().speed == speed.defaultValue);
+
+    for (const auto beyond : { -100.0f, 100.0f })
+    {
+        juce::ValueTree knobs (model::ids::PLUGIN);
+        knobs.setProperty (model::ids::type, K::info.xmlTypeName, nullptr);
+        knobs.setProperty (strength.property, beyond, nullptr);
+        knobs.setProperty (speed.property, beyond, nullptr);
+        singer.setInternalState (knobs, nullptr);
+        CHECK ((float) read().strength == (beyond < 0.0f ? strength.start : strength.end));
+        CHECK ((float) read().speed == (beyond < 0.0f ? speed.start : speed.end));
+    }
 }

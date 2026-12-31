@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "model/SingerSwap.h"
+#include "model/Singing.h"
 #include "voice/VocalScore.h"
 #include "voice/Voicebank.h"
 
@@ -187,6 +188,125 @@ TEST_CASE ("A swapped singer keeps its track, undoes in one step, and is saved a
     REQUIRE (loaded->getPlaylist().getClips().size() == 1);
     CHECK (loaded->getPlaylist().getClips()[0].getPatternId() == part.pattern.getId());
     CHECK (loaded->getPlaylist().getClips()[0].getStart() == 4.0);
+}
+
+namespace
+{
+// The pitch the part is sung at, as the piano roll draws it.
+std::optional<double> sungAt (const Part& f, double beat, double msPerBeat = 500.0)
+{
+    const auto line = singing::lineSegments (singing::inSingingOrder (f.pattern.getNotes()), *singing::lineVoiceOf (f.singer), msPerBeat);
+    const auto own = singing::linePitchAt (line, beat, msPerBeat, false);
+    return own ? std::optional<double> (*own + f.pattern.getControllerValue (Pattern::Controller::singPitch, beat)) : std::nullopt;
+}
+
+// The pitch tool, from one place to another.
+void draw (Part& f, double from, double fromMidi, double to, double toMidi, double msPerBeat = 500.0)
+{
+    const auto notes = singing::inSingingOrder (f.pattern.getNotes());
+    const auto line = singing::lineSegments (notes, *singing::lineVoiceOf (f.singer), msPerBeat);
+    singing::drawPitchStroke (f.pattern, from, to, singing::polyphonicSpans (notes), [&] (double beat)
+    {
+        const auto own = singing::linePitchAt (line, beat, msPerBeat, false);
+        return own ? (float) (fromMidi + (toMidi - fromMidi) * (beat - from) / (to - from) - *own) : 0.0f;
+    }, nullptr);
+}
+}
+
+TEST_CASE ("A pitch drawn by hand stays where it was drawn from singer to singer", "[singer-swap][undo]")
+{
+    constexpr auto pitch = Pattern::Controller::singPitch;
+
+    for (const auto* first : { Generator::vocalModelType, Generator::utauType })
+    {
+        INFO (first);
+        Part f (first);
+        f.song.setTempo (90.0, nullptr);   // the glides and scoops are in seconds
+        constexpr double msPerBeat = 60000.0 / 90.0;
+        f.sing (0, 1, "か");
+        f.sing (1, 1, first == Generator::utauType ? "さ" : "さん", 64);
+        f.sing (2, 2, "ら", 60);
+        f.sing (5, 1, "ら", 67);
+        draw (f, 0.5, 59.0, 2.5, 63.0, msPerBeat);
+        draw (f, 5.0, 66.0, 6.0, 69.0, msPerBeat);
+        const auto before = f.song.state.createCopy();
+        const auto* second = first == Generator::utauType ? Generator::vocalModelType : Generator::utauType;
+
+        for (const auto* type : { second, first, second })
+        {
+            INFO (type);
+            f.swapTo (type);
+
+            // On the pitch tool's own points; between them, a glide is only as
+            // near as the straight lines between those.
+            for (int k = 0; k <= 256; ++k)
+            {
+                const auto a = 0.5 + k / 128.0, b = 5.0 + k / 256.0;
+                INFO (a << " and " << b);
+                CHECK (*sungAt (f, a, msPerBeat) == Catch::Approx (59.0 + 4.0 * k / 256.0).margin (k % 2 == 0 ? 0.003 : 0.1));
+                CHECK (*sungAt (f, b, msPerBeat) == Catch::Approx (66.0 + 3.0 * k / 256.0).margin (k % 4 == 0 ? 0.003 : 0.1));
+            }
+
+            // What was left to the singer is the new one's to sing its own way.
+            for (auto beat : { 0.0, 0.25, 0.49, 2.51, 3.0, 4.5, 4.99, 6.01, 7.0 })
+                CHECK (f.pattern.getControllerValue (pitch, beat) == 0.0f);
+        }
+
+        for (int i = 0; i < 3; ++i)
+            f.um.undo();
+
+        CHECK (f.song.state.isEquivalentTo (before));
+    }
+}
+
+TEST_CASE ("A swap leaves a chord's bend, a resting pitch and another instrument's notes alone", "[singer-swap]")
+{
+    constexpr auto pitch = Pattern::Controller::singPitch;
+    Part f (Generator::vocalModelType);
+    f.sing (0, 2, "か", 60);
+    f.sing (0, 2, "か", 64);
+    f.sing (2, 2, "か", 62);
+    f.pattern.replaceControllerPoints (pitch, 0.0, 8.0, { { 0.0, 1.0f }, { 1.5, -2.0f }, { 1.75, 0.0f } }, nullptr);
+    const auto drawn = f.pattern.getControllerPoints (pitch);
+    f.swapTo (Generator::utauType);
+
+    for (double beat = 0.0; beat <= 4.0; beat += 1.0 / 128.0)
+        CHECK (f.pattern.getControllerValue (pitch, beat) == Catch::Approx (Pattern::valueOn (drawn, beat)).margin (1.0e-5));
+
+    // By way of an instrument that does not sing, or between the modelled
+    // ones, the curve is only carried.
+    const auto points = f.pattern.getControllerPoints (pitch).size();
+    f.swapTo (Generator::synthType);
+    CHECK (f.pattern.getControllerPoints (pitch).size() == points);
+    f.swapTo (Generator::vocalModelType);
+    f.swapTo (Generator::vocalModelEnType);
+    CHECK (f.pattern.getControllerPoints (pitch).size() == points);
+}
+
+TEST_CASE ("The modelled singer's line is the one its knobs plan", "[singer-swap]")
+{
+    Part f (Generator::vocalModelType);
+    f.sing (0, 2, "か", 60);
+    f.sing (2, 2, "か", 67);
+
+    auto voice = singing::lineVoiceOf (f.singer);
+    REQUIRE ((voice && voice->modelled));
+    CHECK (voice->modelled->strength == 1.0);
+    CHECK (voice->modelled->speed == 1.0);
+    CHECK (*sungAt (f, 0.0) < 59.9);   // scooped into
+
+    juce::ValueTree knobs (ids::PLUGIN);
+    knobs.setProperty (ids::type, "carveVocalModel", nullptr);
+    knobs.setProperty ("strength", 0.0, nullptr);
+    knobs.setProperty ("speed", 2.0, nullptr);
+    f.singer.setInternalState (knobs, nullptr);
+    voice = singing::lineVoiceOf (f.singer);
+    CHECK (voice->modelled->strength == 0.0);
+    CHECK (voice->modelled->speed == 2.0);
+    CHECK (*sungAt (f, 0.0) == Catch::Approx (60.0).margin (0.01));   // as written
+
+    f.singer.state.setProperty (ids::type, Generator::pianoType, nullptr);
+    CHECK (! singing::lineVoiceOf (f.singer));
 }
 
 TEST_CASE ("The voicebank a swap starts on sings the part's language", "[singer-swap]")

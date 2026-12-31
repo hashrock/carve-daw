@@ -31,7 +31,9 @@ pub const G_LAB: usize = 6;
 pub const C_LAB: usize = 16;
 pub const AIR: usize = 26;
 pub const GAIN: usize = 27;
-pub const NUM_PARAMS: usize = 28;
+/// The pitch drawn by hand, in semitones on top of PITCH (bend.rs).
+pub const BEND: usize = 28;
+pub const NUM_PARAMS: usize = 29;
 
 // Vowels (VocalModel.h's Vowel).
 const VI: usize = 1;
@@ -68,6 +70,12 @@ const NOISE_OF: [[f64; 3]; NUM_PLACES] = [
 
 const NOSE: [f64; 11] = [0.6, 1.4, 2.6, 3.6, 4.2, 4.0, 3.2, 2.4, 1.7, 1.2, 0.9];
 const NOSE_LENGTH: usize = NOSE.len();
+
+/// How an articulator goes from where it is to where it is sent: `s` of the
+/// way through the time, gently off and gently there.
+pub fn smooth(s: f64) -> f64 {
+    s * s * (3.0 - 2.0 * s)
+}
 
 /// Equality without NaN's surprises: the same as == for anything but NaN.
 #[inline]
@@ -728,7 +736,8 @@ struct Shape {
 
 const EMPTY_SHAPE: Shape = Shape { f1: 0.0, s: [0.0; N] };
 
-pub const QUEUE_CAPACITY: usize = 1024;
+/// Room for a long note bent all along (bend.rs) and what is sung around it.
+pub const QUEUE_CAPACITY: usize = 4096;
 
 /// One voice (VocalModel.h's Synth): mono, events queued at their times.
 #[derive(Clone)]
@@ -1439,7 +1448,11 @@ impl Synth {
                 if s > 1.0 {
                     s = 1.0;
                 }
-                s = s * s * (3.0 - 2.0 * s);
+                // A drawn curve comes as many short moves: straight, or each
+                // would stop at its end.
+                if p != BEND {
+                    s = smooth(s);
+                }
                 self.cur[p] = self.from[p] + (self.to[p] - self.from[p]) * s;
             }
         }
@@ -1610,7 +1623,7 @@ impl Synth {
             let ce = if self.voiced != 0 { 300.0f64.min((1200.0 * (self.f_meas / self.f_target).log2()).abs()) } else { 0.0 };
             self.b_err += (ce - self.b_err) * self.tick / 0.03;
 
-            if self.voiced == 0 || self.rt[PITCH] < self.rd[PITCH] {
+            if self.voiced == 0 || self.rt[PITCH] < self.rd[PITCH] || self.rt[BEND] < self.rd[BEND] {
                 self.b_hold = 0.09;
             } else if self.b_hold > 0.0 {
                 self.b_hold -= self.tick;
@@ -1672,13 +1685,14 @@ impl Synth {
 
         let cents = self.cur[VIB] * self.o.vibrato * self.vib_ph.sin()
             + self.o.drift * (10.0 * self.wander + self.flutter * 40.0 * self.drift);
-        self.f_target = 440.0 * ((self.cur[PITCH] + cents / 100.0 - 69.0) / 12.0).exp2();
+        let pitch = self.cur[PITCH] + self.cur[BEND];
+        self.f_target = 440.0 * ((pitch + cents / 100.0 - 69.0) / 12.0).exp2();
         let ft = self.f_target;
 
         self.jit_s += (self.jit_t - self.jit_s) * 1.0f64.min(self.tick / 0.0006);
         self.shim_s += (self.shim_t - self.shim_s) * 1.0f64.min(self.tick / 0.0006);
 
-        let rk = 1.0f64.min(0.0f64.max((self.cur[PITCH] - 60.0) / 7.0));
+        let rk = 1.0f64.min(0.0f64.max((pitch - 60.0) / 7.0));
         let r = 0.8 * 1.0f64.min(0.0f64.max(self.o.register_mix)) * rk * rk * (3.0 - 2.0 * rk);
         self.m1 = self.m1b * (1.0 - 0.45 * r);
         self.kc = self.kcb * (1.0 + 1.5 * r);

@@ -9,6 +9,7 @@
       "pitchBend": true,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveSlate",
       "content": "notes",
@@ -30,6 +31,7 @@
       "pitchBend": true,
       "modWheel": true,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveWavetable",
       "content": "notes",
@@ -46,6 +48,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveDrumSynth",
       "content": "notes",
@@ -62,6 +65,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveGabberKick",
       "content": "notes",
@@ -78,6 +82,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveAcousticDrums",
       "content": "notes",
@@ -94,6 +99,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveElectricBass",
       "content": "bass",
@@ -110,6 +116,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carvePiano",
       "content": "notes",
@@ -126,6 +133,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveBassModel",
       "content": "notes",
@@ -142,6 +150,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": true,
       "singsLyrics": true,
       "plugin": "carveVocalModel",
       "content": "modelled",
@@ -158,6 +167,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": true,
       "singsLyrics": true,
       "plugin": "carveVocalModel",
       "content": "modelled",
@@ -174,6 +184,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveSampler",
       "content": "notes",
@@ -190,6 +201,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveSampler",
       "content": "notes",
@@ -206,6 +218,7 @@
       "pitchBend": true,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveSoundFont",
       "content": "notes",
@@ -222,6 +235,7 @@
       "pitchBend": true,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveSfz",
       "content": "notes",
@@ -238,6 +252,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": true,
+      "sungPitch": true,
       "singsLyrics": true,
       "plugin": "carveUtau",
       "content": "voicebank",
@@ -254,6 +269,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveBreak",
       "content": "break",
@@ -270,6 +286,7 @@
       "pitchBend": true,
       "modWheel": true,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false,
       "plugin": "carveHosted",
       "content": "notes",
@@ -286,6 +303,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -296,6 +314,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -306,6 +325,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -316,6 +336,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -326,6 +347,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -336,6 +358,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -346,6 +369,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     },
     {
@@ -356,6 +380,7 @@
       "pitchBend": false,
       "modWheel": false,
       "singDynamics": false,
+      "sungPitch": false,
       "singsLyrics": false
     }
   ],

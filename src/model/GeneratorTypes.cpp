@@ -76,6 +76,7 @@ namespace
                     auto& singer = add (row (type));
                     singer.keepsPluginState = true;
                     singer.singsLyrics = true;
+                    singer.drawsSungPitch = true;
                     singer.lyricReading = juce::String (type) == Generator::vocalModelEnType ? voice::lyrics::Reading::english
                                                                                              : voice::lyrics::Reading::modelled;
                 }
@@ -106,6 +107,7 @@ namespace
                 auto& singer = add (row (Generator::utauType));
                 singer.playsOneFile = true;
                 singer.singsLyrics = true;
+                singer.drawsSungPitch = true;
                 singer.readsSingDynamics = true;
                 singer.readsSingParams = true;
             }

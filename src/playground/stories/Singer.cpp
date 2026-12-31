@@ -34,6 +34,7 @@ namespace
         {
             bool notes = true, lyrics = false, sings = false, band = false, cvvc = false, korean = false;
             bool selectAll = false, selectOne = false, drums = false;
+            bool modelled = false;   // the modelled singer's line, one note of it drawn over, the pitch tool out
             bool nudge = false;   // the selection then moved by the keys: Shift+Down, then Right twice
             int width = 900, height = 420;
         };
@@ -82,6 +83,15 @@ namespace
             if (options.sings)
                 roll.setSingingVoice ([] { return std::optional<PianoRollComponent::SingingVoice> (
                                                       model::singing::LineVoice { 0.3, 5.5, 40.0 }); });
+
+            if (options.modelled)
+            {
+                roll.setSingingVoice ([] { return std::optional<PianoRollComponent::SingingVoice> (
+                                                      model::singing::LineVoice { .modelled = model::singing::ModelledVoice {} }); });
+                roll.setTool (PianoRollComponent::Tool::pitch);
+                pattern->replaceControllerSpan (model::Pattern::Controller::singPitch, 2.0, 4.0,
+                                                { { 2.0, -1.0f }, { 2.5, 1.0f }, { 3.0, -1.0f }, { 3.5, 1.0f }, { 4.0, 0.0f } }, nullptr);
+            }
 
             roll.setPattern (pattern);
 
@@ -157,6 +167,7 @@ CARVE_STORY ("Singer", "PianoRoll")
     story.add ("Melody", roll ({}));
     story.add ("Selected", roll ({ .selectAll = true }));
     story.add ("Lyrics and sung pitch", roll ({ .lyrics = true, .sings = true }));
+    story.add ("Modelled voice's pitch, drawn over", roll ({ .lyrics = true, .modelled = true }));
     story.add ("Drum rows", roll ({ .drums = true }));
     story.add ("Selected drums", roll ({ .selectAll = true, .drums = true }));
     story.add ("One note, nudged by keys", roll ({ .selectOne = true, .nudge = true }));

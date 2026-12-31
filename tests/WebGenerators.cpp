@@ -635,6 +635,7 @@ int dumpWebTables (const juce::File& file)
         d->setProperty ("pitchBend", info.readsPitchBend);
         d->setProperty ("modWheel", info.readsModWheel);
         d->setProperty ("singDynamics", info.readsSingDynamics);
+        d->setProperty ("sungPitch", info.drawsSungPitch);
         d->setProperty ("singsLyrics", info.singsLyrics);
         if (row != nullptr)
         {

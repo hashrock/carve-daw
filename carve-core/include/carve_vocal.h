@@ -134,17 +134,29 @@ typedef struct CarveVocalSound
     double start, end;
 } CarveVocalSound;
 
+// A point of a pitch drawn by hand: seconds on the part's clock, and how far
+// from the pitch the part is sung at by itself.
+typedef struct CarveVocalBend
+{
+    double t, semitones;
+} CarveVocalBend;
+
 typedef struct CarveVocalPart CarveVocalPart;
 
 // `center` is carve_vocal_center's, `strength` the expression's (0: as
 // written), `speed` CarveVocalSungNote's for every note; `describe` for the
-// sounds too. NULL, and why in `err`, if it could not be planned.
+// sounds too; `drawn` the pitch drawn over it, in time order, straight between
+// the points (none: 0). NULL, and why in `err`, if it could not be planned.
 CarveVocalPart* carve_vocal_plan_part (const CarveVocalPartNote* notes, int count, double center, double strength,
-                                       double speed, bool english, bool describe, char* err, size_t err_len);
+                                       double speed, bool english, bool describe,
+                                       const CarveVocalBend* drawn, int drawn_count, char* err, size_t err_len);
 // A note's events at absolute times on the part's clock, or its sounds: how
 // many, `out` set to the first. They last until the part is freed.
 int carve_vocal_part_events (const CarveVocalPart*, int note, const CarveVocalEvent** out);
 int carve_vocal_part_sounds (const CarveVocalPart*, int note, const CarveVocalSound** out);
+// The pitch the part is sung at by itself at `t` [s], a MIDI note with a
+// fraction, the vibrato left out; NaN when it sings nothing.
+double carve_vocal_part_pitch_at (const CarveVocalPart*, double t);
 void carve_vocal_part_free (CarveVocalPart*);
 
 // What a sound is, to show ("sh", "ow"): `out` needs 8 bytes.

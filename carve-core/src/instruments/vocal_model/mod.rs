@@ -5,6 +5,7 @@
 //! planned as they are pressed (score.rs). The web
 //! playground plays phrases the app planned ahead (www/generators.json).
 
+pub mod bend;
 pub mod kernel;
 pub mod lyric;
 pub mod part;

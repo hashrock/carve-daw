@@ -79,6 +79,10 @@ struct GeneratorTypeInfo
     bool readsModWheel = false;
     bool readsSingDynamics = false;
 
+    // The pitch it sings a part at can be drawn by hand over the notes
+    // (Pattern::Controller::singPitch), away from its own (singing::lineVoiceOf).
+    bool drawsSungPitch = false;
+
     // Which of a note's own fields its instrument reads, past pitch, timing
     // and velocity. The piano roll offers the bar or the lane for one only
     // where it is read; the engine's table (sync/EngineIds.h) says which

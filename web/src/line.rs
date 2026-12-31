@@ -1,13 +1,20 @@
-//! The pitch a UTAU singer sings a pattern at, for the piano roll to draw and
+//! The pitch a singer sings a pattern at, for the piano roll to draw and
 //! the pitch pen to write: src/model/Singing.h's lineSegments,
 //! polyphonicSpans and drawPitchStroke, and what
 //! src/app/PianoRollSinging.cpp does with them.
 
+use std::rc::Rc;
+
+use carve_core::instruments::vocal_model::bend::PitchLine;
+use carve_core::instruments::vocal_model::{lyric, part};
 use carve_core::singing::pitch::{Shape, snapped};
 use serde_json::{Value, json};
 
 use crate::clips::{Pattern, value_on};
+use crate::convert::instrument_state;
 use crate::singer::{Placed, Style, links_of};
+use crate::tables::{Content, GeneratorType};
+use crate::tree::Tree;
 
 /// Between the points a stroke writes, in beats.
 const SPACING: f64 = 1.0 / 64.0;
@@ -18,12 +25,85 @@ const EPSILON: f64 = 1.0e-9;
 /// Pattern::maxSungPitchOffset.
 const MOST: f32 = 12.0;
 
+/// What a singer does to the pitch by itself (singing::LineVoice).
+pub enum Own {
+    Voicebank(Style),
+    /// The modelled one plans it, out of the whole phrase.
+    Modelled { strength: f64, speed: f64, english: bool },
+}
+
+impl Own {
+    /// A generator's (singing::lineVoiceOf); none for one that draws no pitch.
+    pub fn of(g: &Tree) -> Option<Own> {
+        let kind = GeneratorType::of(g.text("type")).filter(|k| k.sung_pitch())?;
+        if kind.content() == Content::Voicebank {
+            return Some(Own::Voicebank(Style::of(g)));
+        }
+        let state = instrument_state(g, kind.plugin().unwrap_or_default());
+        let knob = |name: &str, low: f64, high: f64| state.map_or(1.0, |s| s.number(name, 1.0)).clamp(low, high);
+        Some(Own::Modelled { strength: knob("strength", 0.0, 2.0), speed: knob("speed", 0.5, 2.0), english: kind.english() })
+    }
+
+    pub fn is_modelled(&self) -> bool {
+        matches!(self, Own::Modelled { .. })
+    }
+
+    fn snap(&self) -> f64 {
+        match self {
+            Own::Voicebank(style) => style.snap(),
+            Own::Modelled { .. } => 0.0,
+        }
+    }
+
+    /// `notes` in singing order.
+    pub fn segments(&self, notes: &[Placed], ms_per_beat: f64) -> Vec<Segment> {
+        let (strength, speed, english) = match self {
+            Own::Voicebank(style) => return segments(notes, style, ms_per_beat),
+            Own::Modelled { strength, speed, english } => (*strength, *speed, *english),
+        };
+        let seconds = ms_per_beat * 0.001;
+        let lyrics: Vec<&str> = notes.iter().map(|n| n.lyric).collect();
+        let part: Vec<_> = notes
+            .iter()
+            .zip(lyric::read_part(&lyrics, english))
+            .map(|(n, moras)| part::PartNote { start: n.start * seconds, length: n.length * seconds, midi: n.pitch, velocity: n.velocity, moras })
+            .collect();
+        // The middle of the voice's range is the breath's business.
+        let planned = part::plan_part(&part, 60.0, strength, speed, false, &[]);
+        let line = Rc::new(PitchLine::new(&planned.events));
+        let mut out: Vec<Segment> = Vec::new();
+        for (i, (n, _)) in notes.iter().zip(links_of(notes)).enumerate().filter(|(_, (_, l))| !l.chord) {
+            let modelled = (!planned.events[i].is_empty()).then(|| (line.clone(), n.start * seconds));
+            if let Some(last) = out.last_mut() {
+                last.to = last.from.max(last.to.min(n.start));
+            }
+            out.push(Segment { from: n.start, to: n.start + n.length, start: n.start, shape: Shape { midi: f64::from(n.pitch), ..Shape::default() }, modelled });
+        }
+        out
+    }
+}
+
 /// The stretch of beats a note's line governs.
 pub struct Segment {
     from: f64,
     to: f64,
     start: f64,
     shape: Shape,
+    /// The modelled singer's line, one for the whole part, and where on its
+    /// clock this note starts.
+    modelled: Option<(Rc<PitchLine>, f64)>,
+}
+
+impl Segment {
+    /// `ms` after the note's start. Where the modelled singer's vibrato is in
+    /// its swing only the playing decides: it is never in it.
+    fn at(&self, ms: f64, vibrato: bool) -> f64 {
+        match &self.modelled {
+            Some((line, start)) => line.at(start + ms * 0.001).unwrap_or(self.shape.midi),
+            None if vibrato => self.shape.at(ms),
+            None => self.shape.glided_at(ms),
+        }
+    }
 }
 
 /// `notes` in singing order: by start, a chord bottom up.
@@ -40,7 +120,7 @@ pub fn segments(notes: &[Placed], style: &Style, ms_per_beat: f64) -> Vec<Segmen
             ..style.shape(n.sing)
         };
         let lead = if shape.from_midi.is_some() { shape.lead() / ms_per_beat } else { 0.0 };
-        out.push(Segment { from: n.start - lead, to: n.start + n.length, start: n.start, shape });
+        out.push(Segment { from: n.start - lead, to: n.start + n.length, start: n.start, shape, modelled: None });
     }
     // A line gives way where the next one's glide begins.
     for i in 1..out.len() {
@@ -62,12 +142,11 @@ pub fn pitch_at(line: &[Segment], beat: f64, ms_per_beat: f64, vibrato: bool) ->
         i -= 1;
     }
     let s = line.get(i).filter(|s| beat >= s.from)?;
-    let ms = (beat - s.start) * ms_per_beat;
-    Some(if vibrato { s.shape.at(ms) } else { s.shape.glided_at(ms) })
+    Some(s.at((beat - s.start) * ms_per_beat, vibrato))
 }
 
 /// Where several notes sound at once: there no one line is the sung pitch.
-fn chords(notes: &[Placed]) -> Vec<(f64, f64)> {
+pub fn chords(notes: &[Placed]) -> Vec<(f64, f64)> {
     let mut edges = Vec::new();
     for (n, link) in notes.iter().zip(links_of(notes)) {
         let end = link.next.map_or(n.start + n.length, |next| notes[next].start);
@@ -95,11 +174,11 @@ fn chords(notes: &[Placed]) -> Vec<(f64, f64)> {
 
 /// The line as it is seen in a video, a point every 64th of a beat: a stretch
 /// each, (beat, MIDI), where one note sings. `drawn` bends it.
-pub fn drawn(notes: &[Placed], style: &Style, ms_per_beat: f64, drawn: &[(f64, f32)]) -> Vec<Vec<(f64, f64)>> {
+pub fn drawn(notes: &[Placed], own: &Own, ms_per_beat: f64, drawn: &[(f64, f32)]) -> Vec<Vec<(f64, f64)>> {
     let gaps = chords(notes);
     let mut out = Vec::new();
-    for s in segments(notes, style, ms_per_beat) {
-        let at = |beat: f64| (beat, snapped(s.shape.at((beat - s.start) * ms_per_beat) + f64::from(value_on(drawn, beat)), style.snap()));
+    for s in own.segments(notes, ms_per_beat) {
+        let at = |beat: f64| (beat, snapped(s.at((beat - s.start) * ms_per_beat, true) + f64::from(value_on(drawn, beat)), own.snap()));
         for (from, to) in outside(s.from, s.to, &gaps).into_iter().filter(|(from, to)| to > from) {
             let steps = ((to - from) / SPACING).ceil() as usize;
             out.push((0..steps).map(|k| from + k as f64 * SPACING).chain([to]).map(at).collect());
@@ -133,6 +212,68 @@ fn outside(from: f64, to: f64, spans: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
+/// A pattern's notes in singing order.
+fn placed(pattern: &Pattern) -> Vec<Placed<'_>> {
+    let mut notes: Vec<Placed> = pattern
+        .notes
+        .iter()
+        .map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: n.velocity, lyric: &n.lyric, sing: n.sing })
+        .collect();
+    notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
+    notes
+}
+
+/// A pattern's own line, for `refit` when another singer has it.
+pub fn line_of(pattern: &Pattern, own: &Own, ms_per_beat: f64) -> Vec<Segment> {
+    own.segments(&placed(pattern), ms_per_beat)
+}
+
+/// The drawn pitch as another singer has to have it to sing what was drawn
+/// (singing::refitDrawnPitch): `before` is the old singer's line, `pattern`
+/// the part as the new one, `own`, has it. None where nothing changes.
+pub fn refit(pattern: &Pattern, before: &[Segment], own: &Own, ms_per_beat: f64) -> Option<Vec<(f64, f32)>> {
+    const RESTING: f32 = 1.0e-4;
+    const APART: f64 = 0.002;
+    let drawn = &pattern.pitch;
+    if drawn.iter().all(|p| p.1.abs() < RESTING) {
+        return None;
+    }
+    let notes = placed(pattern);
+    let (after, chords) = (own.segments(&notes, ms_per_beat), chords(&notes));
+    let shift = |beat: f64| {
+        if chords.iter().any(|s| beat >= s.0 && beat <= s.1) {
+            return 0.0;
+        }
+        let at = |line: &[Segment]| pitch_at(line, beat, ms_per_beat, false);
+        let shift = at(before).zip(at(&after)).map_or(0.0, |(was, is)| was - is);
+        if shift.abs() < APART { 0.0 } else { shift }
+    };
+    let last = drawn.len() - 1;
+    let end = pattern.length.max(drawn[last].0);
+    let rests = |i: usize| drawn[i].1.abs() < RESTING;
+    let clamped = |v: f32| v.clamp(-MOST, MOST);
+    let mut out = Vec::new();
+    for (i, &(from, value)) in drawn.iter().enumerate() {
+        let to = if i < last { drawn[i + 1].0 } else { end };
+        // At rest on one side, or a pin beside a stroke: the edge of what was
+        // drawn. One the curve only passes through rest at is part of it.
+        let edge = rests(i) && (i == 0 || i == last || rests(i - 1) || rests(i + 1) || from - drawn[i - 1].0 <= PIN * 1.5 || to - from <= PIN * 1.5);
+        out.push((from, clamped(if edge { value } else { value + shift(from) as f32 })));
+        if rests(i) && (i == last || rests(i + 1)) {
+            continue;
+        }
+        // Between the points, wherever the two lines part.
+        let mut beat = (from / SPACING + 1.0).floor() * SPACING;
+        while beat < to - 1.0e-6 {
+            if beat > from + 1.0e-6 && [beat - SPACING, beat, beat + SPACING].into_iter().any(|b| shift(b) != 0.0) {
+                out.push((beat, clamped(value_on(drawn, beat) + shift(beat) as f32)));
+            }
+            beat += SPACING;
+        }
+    }
+    (out != *drawn).then_some(out)
+}
+
 /// A pattern's notes as they are sung, and the line they make.
 pub struct Sung<'a> {
     pattern: &'a Pattern,
@@ -144,15 +285,10 @@ pub struct Sung<'a> {
 
 impl<'a> Sung<'a> {
     /// `bpm`: the song's opening tempo; a pattern is at no place in the song.
-    pub fn new(pattern: &'a Pattern, style: &Style, bpm: f64) -> Sung<'a> {
-        let mut notes: Vec<Placed> = pattern
-            .notes
-            .iter()
-            .map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: n.velocity, lyric: &n.lyric, sing: n.sing })
-            .collect();
-        notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
+    pub fn new(pattern: &'a Pattern, own: &Own, bpm: f64) -> Sung<'a> {
+        let notes = placed(pattern);
         let ms_per_beat = 60000.0 / bpm.max(1.0);
-        Sung { pattern, snap: style.snap(), ms_per_beat, line: segments(&notes, style, ms_per_beat), chords: chords(&notes) }
+        Sung { pattern, snap: own.snap(), ms_per_beat, line: own.segments(&notes, ms_per_beat), chords: chords(&notes) }
     }
 
     /// `count` beats of it from `from`, `step` apart: the singer's own line
@@ -236,7 +372,7 @@ mod tests {
         Pattern::of(&parse(&format!(r#"<PATTERN lengthBeats="8">{notes}{points}</PATTERN>"#)).unwrap())
     }
     fn sung(pattern: &Pattern) -> Sung<'_> {
-        Sung::new(pattern, &Style::of(&crate::tree::Tree::new("GENERATOR")), 120.0)
+        Sung::new(pattern, &Own::Voicebank(Style::of(&Tree::new("GENERATOR"))), 120.0)
     }
 
     // tests/SingingLineTests.cpp, "...and a chord keeps its own".
@@ -253,6 +389,18 @@ mod tests {
         assert!((value_on(&after, 0.5) + 1.0).abs() < 1.0e-6 && (value_on(&after, 3.5) + 1.0).abs() < 1.0e-6);
         assert_eq!(s.stroke(&[(2.0, 80.0)], false), p.pitch);
         assert!(s.stroke(&[(0.0, 0.0), (4.0, 0.0)], true).iter().all(|p| p.1 == 0.0));
+    }
+
+    /// The modelled singer's scoops are its own line; drawn over, they go.
+    #[test]
+    fn the_modelled_singers_line_is_drawn_over_too() {
+        let own = Own::Modelled { strength: 1.0, speed: 1.0, english: false };
+        let mut p = pattern(&[(0.0, 2.0, 60), (2.0, 2.0, 67)], &[]);
+        let before = Sung::new(&p, &own, 120.0).view(0.0, 1.0 / 32.0, 128);
+        let far = |v: &Value, to: f64| v["sung"].as_array().unwrap().iter().filter_map(Value::as_f64).map(|m| (m - to).abs()).fold(0.0, f64::max);
+        assert!(before["own"][0].as_f64().unwrap() < 59.9 && far(&before, 60.0) > 6.0);
+        p.pitch = Sung::new(&p, &own, 120.0).stroke(&[(0.0, 62.0), (4.0, 62.0)], false);
+        assert!(far(&Sung::new(&p, &own, 120.0).view(0.0, 1.0 / 64.0, 256), 62.0) < 0.01);
     }
 
     #[test]

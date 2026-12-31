@@ -71,7 +71,8 @@ void VocalModelSinger::beginPreparing()
 }
 
 std::vector<VocalModelSinger::Prepared> VocalModelSinger::preparePart (const juce::String& partKey,
-                                                                        const std::vector<vocal::PartNote>& notes)
+                                                                        const std::vector<vocal::PartNote>& notes,
+                                                                        const std::vector<vocal::Bend>& drawn)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
@@ -79,10 +80,11 @@ std::vector<VocalModelSinger::Prepared> VocalModelSinger::preparePart (const juc
     plannedStrength = knob (K::strength);
     plannedSpeed = knob (K::speed);
 
-    const auto planned = vocal::planPart (notes, plannedCenter, plannedStrength, plannedSpeed, english);
+    const auto planned = vocal::planPart (notes, plannedCenter, plannedStrength, plannedSpeed, english, drawn);
     auto& part = parts[partKey];
     const auto previousIds = part.ids;
     part.notes = notes;
+    part.drawn = drawn;
     part.ids.assign (notes.size(), -1);
     part.generation = generation;
 
@@ -182,7 +184,7 @@ void VocalModelSinger::replanAll()
 
     for (auto& [key, part] : parts)
     {
-        const auto planned = vocal::planPart (part.notes, plannedCenter, plannedStrength, plannedSpeed, english);
+        const auto planned = vocal::planPart (part.notes, plannedCenter, plannedStrength, plannedSpeed, english, part.drawn);
 
         for (size_t i = 0; i < part.ids.size() && i < planned.size(); ++i)
         {

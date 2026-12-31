@@ -360,7 +360,7 @@ pub extern "C" fn wa_doc_do(what: i32) -> i32 {
 pub extern "C" fn wa_doc_status() -> i32 {
     document(|d| Ok(d.status())).unwrap_or(0)
 }
-/// The pitch a UTAU singer's pattern is sung at, `count` beats from `from`,
+/// The pitch a singer's pattern is sung at, `count` beats from `from`,
 /// `step` apart, as JSON: { own, sung, chords } (line.rs). Null for a pattern
 /// there is not.
 #[unsafe(no_mangle)]
@@ -369,7 +369,8 @@ pub extern "C" fn wa_doc_line(generator: *const u8, generator_len: usize, patter
         let song = d.tree();
         let g = song.list("GENERATORS", "GENERATOR").find(|g| g.text("id") == text(generator, generator_len)).ok_or("no such row")?;
         let p = g.list("PATTERNS", "PATTERN").find(|p| p.text("id") == text(pattern, pattern_len)).ok_or("no such pattern")?;
-        Ok(line::Sung::new(&clips::Pattern::of(p), &singer::Style::of(g), tempo::song_bpm(song)).view(from, step, count))
+        let own = line::Own::of(g).ok_or("no singer")?;
+        Ok(line::Sung::new(&clips::Pattern::of(p), &own, tempo::song_bpm(song)).view(from, step, count))
     });
     line.map_or(std::ptr::null(), |l| give(l.to_string()))
 }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -12,6 +13,7 @@
 #include "voice/Arpasing.h"
 #include "voice/SungPitch.h"
 #include "voice/UtauLayout.h"
+#include "voice/VocalScore.h"
 
 // How a singing generator reads a pattern: in what order its notes are sung,
 // and which of them carry straight on from the one before. One definition,
@@ -319,18 +321,32 @@ inline std::vector<BeatSpan> outsideSpans (double from, double to, const std::ve
 }
 
 //==============================================================================
-// The line a UTAU singer sings a part at by itself, note by note: what the
+// The line a singer sings a part at by itself, note by note: what the
 // piano roll draws, what a drawn pitch (Pattern::Controller::singPitch) is
 // measured from, and what a UST's pitch is turned into a drawn one against.
 
-// What the voice does to the pitch (the Inst tab's Vibrato, its Rate,
-// Portamento, Snap, Overshoot and Scoop: Generator::VoiceStyle).
+// The modelled singer plans its pitch itself, out of the whole phrase: its
+// Expression and Speed knobs, and which language it reads.
+struct ModelledVoice
+{
+    double strength = 1.0, speed = 1.0;
+    bool english = false;
+};
+
+// What the voice does to the pitch: a UTAU singer's (the Inst tab's Vibrato,
+// its Rate, Portamento, Snap, Overshoot and Scoop: Generator::VoiceStyle), or
+// all of it the modelled one's.
 struct LineVoice
 {
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
     double snap = 0.0;
     double overshoot = 0.0, scoop = 0.0;
+    std::optional<ModelledVoice> modelled {};
 };
+
+// A generator's, as its settings are now; nothing for one whose pitch cannot
+// be drawn.
+std::optional<LineVoice> lineVoiceOf (const Generator&);
 
 // The stretch of time one note's line governs: from the start of its glide
 // in to the start of the next one's, in beats.
@@ -339,6 +355,21 @@ struct LineSegment
     double from, to;
     double start;    // the note's own start
     voice::sung::Shape shape;
+
+    // The modelled singer's line, one for the whole part, and where on its
+    // clock this note starts; the shape is then only the note's own pitch.
+    std::shared_ptr<const voice::vocal::PitchLine> modelled {};
+    double startSeconds = 0.0;
+
+    // The pitch `ms` after the note's start. The modelled singer's vibrato is
+    // never in it: where in its swing that is, only the playing decides.
+    double pitchAt (double ms, bool withVibrato) const
+    {
+        if (modelled != nullptr)
+            return modelled->at (startSeconds + ms * 0.001).value_or (shape.midi);
+
+        return withVibrato ? voice::sung::pitchAt (shape, ms) : voice::sung::glidedPitchAt (shape, ms);
+    }
 };
 
 // `ordered` is inSingingOrder's. msPerBeat turns the glide's milliseconds
@@ -351,6 +382,20 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
     std::vector<LineSegment> segments;
     segments.reserve (ordered.size());
 
+    std::shared_ptr<const voice::vocal::PitchLine> modelled;
+
+    if (voice.modelled)
+    {
+        std::vector<voice::vocal::PartNote> part;
+
+        for (const auto& note : ordered)
+            part.push_back ({ note.getStart() * msPerBeat * 0.001, note.getLength() * msPerBeat * 0.001, note.getPitch(),
+                              note.getVelocity(), note.getLyric().toStdString() });
+
+        modelled = std::make_shared<const voice::vocal::PitchLine> (part, voice.modelled->strength, voice.modelled->speed,
+                                                                    voice.modelled->english);
+    }
+
     for (size_t i = 0; i < ordered.size(); ++i)
     {
         const auto& link = links[i];
@@ -361,6 +406,15 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         const auto& note = ordered[i];
         voice::sung::Shape shape;
         shape.midi = note.getPitch();
+
+        // Its line needs no hand-over: it is the same one either side.
+        if (modelled != nullptr)
+        {
+            segments.push_back ({ note.getStart(), note.getStart() + note.getLength(), note.getStart(), shape,
+                                  modelled->sings (i) ? modelled : nullptr, note.getStart() * msPerBeat * 0.001 });
+            continue;
+        }
+
         shape.glideMs = juce::jlimit (0.0, 200.0, voice.portamentoMs + note.getSingParam (Note::SingParam::portamento));
         shape.vibrato = juce::jlimit (0.0, 100.0, voice.vibrato + note.getSingParam (Note::SingParam::vibrato));
         shape.vibratoHz = voice.vibratoRate;
@@ -413,8 +467,7 @@ inline std::optional<double> linePitchAt (const std::vector<LineSegment>& segmen
     if (it == segments.end() || beat < it->from)
         return std::nullopt;
 
-    const auto ms = (beat - it->start) * msPerBeat;
-    return withVibrato ? voice::sung::pitchAt (it->shape, ms) : voice::sung::glidedPitchAt (it->shape, ms);
+    return it->pitchAt ((beat - it->start) * msPerBeat, withVibrato);
 }
 
 //==============================================================================

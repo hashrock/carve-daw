@@ -15,8 +15,8 @@ use crate::clips::{Pattern, Placement, repeats};
 use crate::convert::generators;
 use crate::document::{list, write};
 use crate::files::key_of;
-use crate::line;
-use crate::singer::{Placed, Style};
+use crate::line::{self, Own};
+use crate::singer::Placed;
 use crate::tables::{Content, GeneratorType};
 use crate::tempo::Tempo;
 use crate::tree::Tree;
@@ -277,7 +277,7 @@ fn add_mouths(mouths: &mut Vec<Mouth>, notes: &[Placed], kind: GeneratorType, or
         }
     };
     // The pitch and the loudness move no lips: any centre and strength do.
-    for (n, spans) in notes.iter().zip(part::plan_part(&sung, 60.0, 1.0, 1.0, true).sounds) {
+    for (n, spans) in notes.iter().zip(part::plan_part(&sung, 60.0, 1.0, 1.0, true, &[]).sounds) {
         let (start, end) = (origin + n.start, origin + n.start + n.length);
         if spans.is_empty()
             && let Some(shape) = hangul_mouth(n.lyric)
@@ -318,7 +318,7 @@ fn settle_mouths(mouths: &mut [Mouth]) {
 /// Every part that plays patterns, its notes placed over the song in beats:
 /// [{ id, heard, notes: [[start, end, pitch, level, lyric]], lines, mouths }]. `lines`
 /// is the pitch each of `sources` is sung at, [beat, pitch, beat, pitch...]
-/// each; empty for the others, and for one that is no UTAU singer.
+/// each; empty for the others, and for one that is no singer.
 /// `mouths`, [from, to, shape] each, when they are asked for: what a character
 /// does who sings it; empty for a part with no words.
 pub fn parts(song: &Tree, sources: &[&str], with_mouths: bool) -> Value {
@@ -328,7 +328,7 @@ pub fn parts(song: &Tree, sources: &[&str], with_mouths: bool) -> Value {
     let any_solo = generators(song).filter(|g| !is_visual(g)).any(|g| switched(g, "solo"));
     let part = |g: &Tree| {
         let id = g.text("id");
-        let style = (sources.contains(&id) && g.text("type") == "utau").then(|| Style::of(g));
+        let own = Own::of(g).filter(|_| sources.contains(&id));
         let singer = GeneratorType::of(g.text("type")).filter(|t| with_mouths && matches!(t.content(), Content::Modelled | Content::Voicebank));
         let (mut notes, mut lines, mut mouths) = (Vec::new(), Vec::new(), Vec::new());
         for clip in song.list("PLAYLIST", "CLIP").filter(|c| c.text("generatorId") == id) {
@@ -364,8 +364,8 @@ pub fn parts(song: &Tree, sources: &[&str], with_mouths: bool) -> Value {
                 if let Some(kind) = singer {
                     add_mouths(&mut mouths, &placed, kind, origin, ms_per_beat);
                 }
-                if let Some(style) = &style {
-                    for piece in line::drawn(&placed, style, ms_per_beat, &pattern.pitch) {
+                if let Some(own) = &own {
+                    for piece in line::drawn(&placed, own, ms_per_beat, &pattern.pitch) {
                         lines.push(piece.into_iter().flat_map(|(beat, pitch)| [round(origin + beat), round(pitch)]).collect::<Vec<_>>());
                     }
                 }

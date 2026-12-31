@@ -332,6 +332,12 @@ const lineAt = () => reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).sung
 const pen = (reset) => edit([{ op: "pitch", generator: sungRow.id, pattern: inked, path: [[noteAt + 0.2, noteKey + 3], [noteAt + 0.4, noteKey + 3]], reset }]);
 check(pen(false) && lineAt() === noteKey + 3, `a drawn pitch: ${lineAt()}`);
 check(pen(true) && Math.abs(lineAt() - reader.sungLine(sungRow.id, inked, noteAt + 0.3, 1, 1).own[0]) < 0.002, `a pitch put back: ${lineAt()}`);
+// The same pen on Modelled Voice, and the height it drew kept when UTAU takes the row.
+reader.openDocument(bytes);
+const modelled = view().rows.find((r) => r.type === "vocal-model"), voiced = Object.keys(modelled.patterns).find((p) => modelled.patterns[p].notes.length), [voicedAt, , voicedKey] = modelled.patterns[voiced].notes[0];
+const modelledAt = () => reader.sungLine(modelled.id, voiced, voicedAt + 0.1, 1, 1).sung[0];
+check(modelled.sungPitch && edit([{ op: "pitch", generator: modelled.id, pattern: voiced, path: [[voicedAt + 0.05, voicedKey + 3], [voicedAt + 0.15, voicedKey + 3]], reset: false }]) && Math.abs(modelledAt() - voicedKey - 3) < 0.01, `a pitch drawn on Modelled Voice: ${modelledAt()}`);
+check(edit([{ op: "replaceInstrument", id: modelled.id, kind: "utau" }]) && Math.abs(modelledAt() - voicedKey - 3) < 0.05, `a drawn pitch, sung by UTAU: ${modelledAt()}`);
 // Into a song with more in it, in seconds: a beat at 90 is two at 180.
 reader.openDocument(encode('<SONG tempo="180"><GENERATORS><GENERATOR id="a" type="piano"/></GENERATORS><PLAYLIST/></SONG>'));
 check(edit(ustOps(view(), { parts: parts.slice(0, 1), signatures: [] }, () => null, null, "Backing").ops) && view().bpm === 180 && Math.abs(view().rows[1].patterns[view().rows[1].patternOrder[0]].notes[1][0] - 2) < 1e-6, "a UST added to a song is not where it was in seconds");

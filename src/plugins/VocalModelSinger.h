@@ -50,10 +50,11 @@ public:
     };
 
     // One pass of the sync over this generator's parts: begin, prepare each
-    // part (a clip's notes, or one repeat of them), end. Parts not prepared in
+    // part (a clip's notes, or one repeat of them, and the pitch drawn over them), end. Parts not prepared in
     // a pass are let go of a little later.
     void beginPreparing();
-    std::vector<Prepared> preparePart (const juce::String& partKey, const std::vector<voice::vocal::PartNote>& notes);
+    std::vector<Prepared> preparePart (const juce::String& partKey, const std::vector<voice::vocal::PartNote>& notes,
+                                       const std::vector<voice::vocal::Bend>& drawn = {});
     void endPreparing();
 
     K::Shared& getShared() noexcept  { return *shared; }
@@ -86,6 +87,7 @@ private:
     struct Part
     {
         std::vector<voice::vocal::PartNote> notes;
+        std::vector<voice::vocal::Bend> drawn;
         std::vector<int> ids;
         juce::uint32 generation = 0;
     };

@@ -71,6 +71,10 @@ impl GeneratorType {
     pub fn sing_dynamics(self) -> bool {
         self.flag("singDynamics")
     }
+    /// The pitch it sings at can be drawn over the notes (line.rs).
+    pub fn sung_pitch(self) -> bool {
+        self.flag("sungPitch")
+    }
     pub fn new_state(self) -> Tree {
         state_from(&self.0["newState"])
     }

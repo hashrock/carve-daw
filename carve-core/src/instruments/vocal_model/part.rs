@@ -2,8 +2,9 @@
 //! from the shape of the melody (`auto_express`), then each mora's moves
 //! (score.rs), carrying on from the one before it.
 
+use super::bend::{self, Curve};
 use super::score::{
-    END_NONE, END_UP, EventList, Expression, Mora, PhoneSpan, PlanState, SPAN_CONSONANT, SPAN_HELD, SPAN_VOWEL, SungNote,
+    END_NONE, END_UP, EventList, Expression, Mora, PHRASE_GAP, PhoneSpan, PlanState, SPAN_CONSONANT, SPAN_HELD, SPAN_VOWEL, SungNote,
     plan_and_describe,
 };
 use super::synth::Event;
@@ -46,7 +47,7 @@ pub fn auto_express(notes: &[SungNote], strength: f64) -> Vec<Expression> {
     let mut out = vec![Expression::default(); notes.len()];
     let mut from = 0;
     for i in 1..=notes.len() {
-        if i == notes.len() || notes[i].t - (notes[i - 1].t + notes[i - 1].dur) > 0.12 {
+        if i == notes.len() || notes[i].t - (notes[i - 1].t + notes[i - 1].dur) > PHRASE_GAP {
             express_phrase(&notes[from..i], k, &mut out[from..i]);
             from = i;
         }
@@ -161,8 +162,9 @@ fn weight(m: &Mora) -> f64 {
 
 /// A part's notes, in singing order, planned. `center` is the voice's
 /// (Synth::center), `strength` the expression's, `speed` how quickly it moves
-/// into every note (SungNote's). `describe` for the sounds as well.
-pub fn plan_part(notes: &[PartNote], center: f64, strength: f64, speed: f64, describe: bool) -> PlannedPart {
+/// into every note (SungNote's). `describe` for the sounds as well. `drawn` is
+/// the pitch drawn over it (bend.rs), empty for none.
+pub fn plan_part(notes: &[PartNote], center: f64, strength: f64, speed: f64, describe: bool, drawn: &Curve) -> PlannedPart {
     let mut sung = Vec::new();
     let mut source = Vec::new();
     for (k, n) in notes.iter().enumerate() {
@@ -198,6 +200,8 @@ pub fn plan_part(notes: &[PartNote], center: f64, strength: f64, speed: f64, des
         events[source[i]].extend_from_slice(list.as_slice());
         sound_source.resize(sounds.len(), source[i]);
     }
+
+    bend::apply(&mut events, notes, drawn);
 
     let mut per_note = vec![Vec::new(); if describe { notes.len() } else { 0 }];
     settle_sounds(&mut sounds);
@@ -246,7 +250,7 @@ mod tests {
     #[test]
     fn a_note_with_nothing_to_sing_is_silent_and_the_rest_sing() {
         let a = Mora::default();
-        let p = plan_part(&[note(0.0, 0.5, 60, &[a]), note(0.5, 0.5, 62, &[]), note(1.0, 0.5, 64, &[a])], 60.0, 1.0, 1.0, true);
+        let p = plan_part(&[note(0.0, 0.5, 60, &[a]), note(0.5, 0.5, 62, &[]), note(1.0, 0.5, 64, &[a])], 60.0, 1.0, 1.0, true, &[]);
         assert!(!p.events[0].is_empty() && p.events[1].is_empty() && !p.events[2].is_empty());
         assert!(p.sounds[1].is_empty());
         assert_eq!(p.sounds[0].len(), 1);
@@ -258,8 +262,8 @@ mod tests {
         let ka = Mora { c: 1, ..Mora::default() };
         let friends = Mora { c: 28, v: 4, en: 1, n_pre: 1, pre: [11, 0, 0], n_coda: 3, coda: [17, 4, 8, 0], ..Mora::default() };
         let notes = [note(0.1, 0.4, 60, &[ka, ka]), note(0.5, 0.8, 67, &[friends])];
-        let plain = plan_part(&notes, 60.0, 1.0, 2.0, false);
-        let described = plan_part(&notes, 60.0, 1.0, 2.0, true);
+        let plain = plan_part(&notes, 60.0, 1.0, 2.0, false, &[]);
+        let described = plan_part(&notes, 60.0, 1.0, 2.0, true, &[]);
         assert_eq!(plain.events, described.events);
         assert!(plain.sounds.is_empty());
         // か か (a consonant and a vowel each), then f r eh n d z.

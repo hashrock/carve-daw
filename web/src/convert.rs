@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::clips::{self, Part, Prepared, Singer};
 use crate::files::{Files, key_of};
 use crate::live::{Live, LiveTable, Sings};
+use crate::rows;
 use crate::singer::{Style, Voice};
 use crate::tables::{Content, EffectType, GeneratorType, PluginType, engine_effect_type};
 use crate::tempo::{Tempo, song_bpm, tempo_changes};
@@ -266,7 +267,10 @@ impl<'a> Converter<'a> {
         let mut spec = json!({ "type": "native", "plugin": name, "generator": g.text("id") });
         self.settings(&mut spec, plugin, None, &[], patch_of(name, &state)?);
         let live = self.bind(&spec, plugin, name, &state, Sings::Plans { english: false })?;
-        let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::Modelled(&mut |mut part| {
+        // A pitch drawn against the singer's own line, against this one's.
+        let mut g = g.clone();
+        rows::lend_drawn_pitch(&mut g, song_bpm(self.song));
+        let clips = clips::midi_clips(self.song, &g, kind, &self.tempo, self.rate, Singer::Modelled(&mut |mut part| {
             for n in &mut part.notes {
                 n.lyric = sung_lyric(&n.lyric).to_string();
             }
@@ -608,7 +612,7 @@ fn plan(part: Part, state: &Tree, plugin: PluginType, live: &Live, english: bool
         .map(|(n, moras)| part::PartNote { start: n.start, length: n.length, midi: n.pitch, velocity: n.velocity, moras })
         .collect();
     let center = 55.0 + 12.0 * (1.0 / knob("fold")).log2();
-    let planned = part::plan_part(&notes, center, knob("strength"), knob("speed"), false);
+    let planned = part::plan_part(&notes, center, knob("strength"), knob("speed"), false, &part.drawn);
     let mut plans = plans.borrow_mut();
     let mut out = Vec::new();
     for (i, (note, mut events)) in notes.iter().zip(planned.events).enumerate() {

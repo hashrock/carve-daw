@@ -41,6 +41,7 @@ pub fn view(song: &Tree, problems: &[(String, String, Problem)]) -> Value {
                 "voice": if g.text("type") == "utau" { STYLE.map(|(name, low, high, unset)| json!([name, low, high, unset, g.number(name, unset)])).into() } else { Value::Null },
                 "family": GeneratorType::of(g.text("type")).map_or("instrument", GeneratorType::family),
                 "sings": GeneratorType::of(g.text("type")).is_some_and(|t| matches!(t.content(), Content::Modelled | Content::Voicebank)),
+                "sungPitch": GeneratorType::of(g.text("type")).is_some_and(GeneratorType::sung_pitch),
                 "volumeDb": g.float("volumeDb", -6.0),
                 "mute": g.flag("mute", false),
                 "solo": g.flag("solo", false),

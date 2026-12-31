@@ -295,9 +295,9 @@ public:
     // line, and after the last it stays. An instrument that does not read
     // the wheel ignores its curve.
     //
-    // singPitch is not a wheel: it is how far a UTAU singer's pitch is drawn
-    // away from the line it would sing by itself (the notes, glided into and
-    // vibrated), in semitones -- the pitch drawn over the notes in the piano
+    // singPitch is not a wheel: it is how far a singer's pitch is drawn away
+    // from the line it would sing by itself (a UTAU singer's: the notes, glided
+    // into and vibrated; the modelled one's: singing::lineSegments), in semitones -- the pitch drawn over the notes in the piano
     // roll. Only the singer reads it; it is never sent as MIDI.
     //
     // singDynamics is a UTAU singer's dynamics: how much louder or quieter it
@@ -926,7 +926,7 @@ public:
             case Pattern::Controller::singDynamics:  return info.readsSingDynamics;
 
             // Not a controller anything is sent: a singer reads its drawn
-            // pitch from the pattern (see UtauPlugin).
+            // pitch from the pattern (see sync/TriggerContent.cpp).
             case Pattern::Controller::singPitch:     return false;
         }
 
@@ -1090,7 +1090,8 @@ public:
     // parameters, which the new one does not have. The new instrument starts
     // as a new generator of its type would. From one singer to another, words
     // the new one would not sing as written are written again
-    // (singing::refitLyrics), which can make one note two.
+    // (singing::refitLyrics), which can make one note two, and a pitch drawn
+    // by hand is kept where it was drawn (singing::refitDrawnPitch).
     void replaceInstrument (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
 
     // Whether replaceInstrument can be used on this generator: one of the

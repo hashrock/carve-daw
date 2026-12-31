@@ -216,6 +216,8 @@ pub struct Part<'a> {
     pub clip: &'a str,
     pub repeat: usize,
     pub notes: Vec<PartNote>,
+    /// The pitch drawn over them: (seconds, semitones from the singer's own).
+    pub drawn: Vec<(f64, f64)>,
 }
 
 pub struct PartNote {
@@ -600,8 +602,18 @@ fn sung_triggers(pattern: &Pattern, place: &Placement, tempo: &Tempo, plan: &mut
                 }
             })
             .collect();
+        // Straight in beats: read often enough that a tempo change between two
+        // of its points leaves it where it is drawn.
+        const STEP: f64 = 1.0 / 16.0;
+        let mut drawn = Vec::new();
+        for (i, &(beat, value)) in pattern.pitch.iter().enumerate() {
+            drawn.push((seconds(offset + beat), f64::from(value)));
+            let next = pattern.pitch.get(i + 1).map_or(beat, |p| p.0);
+            let between = (1..).map(|k| beat + f64::from(k) * STEP).take_while(|b| *b < next);
+            drawn.extend(between.map(|b| (seconds(offset + b), f64::from(value_on(&pattern.pitch, b)))));
+        }
         let starts: Vec<f64> = part.iter().map(|n| n.start).collect();
-        for (note, prepared) in starts.into_iter().zip(plan(Part { clip: place.id, repeat, notes: part })) {
+        for (note, prepared) in starts.into_iter().zip(plan(Part { clip: place.id, repeat, notes: part, drawn })) {
             let Some(p) = prepared else { continue };
             // A lead-in from before the clip starts with it, that far in.
             let sound = note - p.lead;

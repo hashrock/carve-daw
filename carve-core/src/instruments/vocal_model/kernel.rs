@@ -16,7 +16,7 @@
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use super::score::{self, EventList, Mora, PlanState, SungNote};
-use super::synth::Event;
+use super::synth::{BEND, Event, KIND_RAMP};
 use super::{KnobVoice, param};
 use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
 
@@ -191,6 +191,8 @@ impl VocalModelPort {
         self.scratch.size = 0;
         let center = s.center();
         score::plan_note(&n, joined.then_some(&previous), None, &mut self.live_state, center, &mut self.scratch);
+        // Nothing is drawn over a key; what a part left bent, it is not.
+        s.schedule(&[Event { t: now, kind: KIND_RAMP, target: BEND as u8, value: 0.0, duration: 0.0 }], 0.0);
         s.schedule(self.scratch.as_slice(), 0.0);
 
         self.live = Live { active: true, held: true, midi: note, mora, t: t0, off: 0.0 };
