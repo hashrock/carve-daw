@@ -248,6 +248,7 @@ public:
 
     // One of the singer's voice knobs, let go of: one undo step.
     void setVoiceStyleValueForSelected (const juce::Identifier&, double value) override;
+    void setVoiceColourForSelected (const juce::String& name) override;
 
     // The selected drum kit pad's Volume, Pitch or Length knob (parameter 0,
     // 1, 2) turned: an undo step for each change the knob reports. Ignored

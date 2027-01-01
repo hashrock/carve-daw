@@ -328,6 +328,7 @@ public:
                 auto singer = carve::plugins::UtauSinger::forKey (key);
                 singer->setVoicebank (generator->getVoicebankFolder());
                 singer->setVoiceStyle (generator->getVoiceStyle());
+                singer->setVoiceColour (generator->getVoiceColour());
                 return { singer.get(), nullptr };
             }
             case sync::NoteContent::modelledTriggers:

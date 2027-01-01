@@ -48,6 +48,7 @@ namespace
         void chooseVoicebankZipForSelected() override {}
         void voicebankDroppedOnSelected (const juce::File&) override {}
         void setVoiceStyleValueForSelected (const juce::Identifier&, double) override {}
+        void setVoiceColourForSelected (const juce::String&) override {}
         void openSoundLibrary() override {}
         void getVoiceForSelected() override {}
         void chooseBreakForSelected() override {}

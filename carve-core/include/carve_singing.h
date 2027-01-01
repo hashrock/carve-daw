@@ -124,6 +124,14 @@ int carve_voicebank_size (const CarveVoicebank*);
 // 0 Japanese, a recording a lyric; 1 ARPAsing, 2 Korean, the steps between sounds.
 int carve_voicebank_kind (const CarveVoicebank*);
 
+// The voice colours to choose from (character.yaml's subbanks: whisper, power):
+// how many, the bank's own voice among them and first; one's name, the bank's
+// text; and one by its name, 0 for a name it does not have. A `color` below is
+// one of these numbers, and a recording it lacks is sung in the bank's own.
+int carve_voicebank_colors (const CarveVoicebank*);
+CarveText carve_voicebank_color_name (const CarveVoicebank*, int i);
+int carve_voicebank_color_named (const CarveVoicebank*, CarveText name);
+
 // An entry's times in ms: voice/Voicebank.h's OtoEntry.
 typedef struct CarveOto
 {
@@ -147,11 +155,11 @@ bool carve_voicebank_entry (const CarveVoicebank*, int i, CarveOtoEntry* out);
 
 // An alias just as it is; and in a note's register first.
 int carve_voicebank_find (const CarveVoicebank*, CarveText alias);
-int carve_voicebank_lookup (const CarveVoicebank*, CarveText alias, int midi);
+int carve_voicebank_lookup (const CarveVoicebank*, CarveText alias, int midi, int color);
 // Which sings a lyric, after another (empty for none); which leads from its
 // vowel into the next one's consonant; and which live notes are played from.
-int carve_voicebank_resolve (const CarveVoicebank*, CarveText lyric, CarveText previous, int midi);
-int carve_voicebank_resolve_vc (const CarveVoicebank*, CarveText lyric, CarveText next, int midi);
+int carve_voicebank_resolve (const CarveVoicebank*, CarveText lyric, CarveText previous, int midi, int color);
+int carve_voicebank_resolve_vc (const CarveVoicebank*, CarveText lyric, CarveText next, int midi, int color);
 int carve_voicebank_preview (const CarveVoicebank*);
 
 //==============================================================================
@@ -170,7 +178,7 @@ typedef struct CarvePart
 typedef struct CarveUtauNote
 {
     CarveText lyric;
-    int midi;
+    int midi, color;
     double length_ms;
     CarveTiming timing;
     bool has_previous;
@@ -178,7 +186,7 @@ typedef struct CarveUtauNote
     double previous_length_ms;
     bool has_next;
     CarveText next_lyric;
-    int next_midi;
+    int next_midi, next_color;
     double next_start_ms;
     CarveTiming next_timing;
 } CarveUtauNote;
@@ -202,7 +210,7 @@ typedef struct CarvePhraseNote
     CarveText lyric;
     double start_ms, length_ms;
     bool follows_on;
-    int midi;
+    int midi, color;
 } CarvePhraseNote;
 
 // Every note's recordings, the notes in singing order. bank NULL: as any
@@ -223,10 +231,10 @@ typedef struct CarvePhonesNote
     int count;
     const CarvePhone* before;
     const CarvePhone* after;
-    int midi;
+    int midi, color;
     double length_ms;
     CarveTiming timing;
-    int next_midi;
+    int next_midi, next_color;
     CarveTiming next_timing;
 } CarvePhonesNote;
 
@@ -245,7 +253,7 @@ int carve_voicebank_lay_out_phones (const CarveVoicebank*, const CarvePhonesNote
 // Whether an English bank, or this Korean one, has something to sing for a
 // lyric.
 bool carve_arpasing_sings (CarveText lyric);
-bool carve_korean_sings (const CarveVoicebank*, CarveText lyric, int midi);
+bool carve_korean_sings (const CarveVoicebank*, CarveText lyric, int midi, int color);
 // A note that holds the syllable before it on.
 bool carve_korean_is_extender (CarveText lyric);
 // The syllables a lyric spells, precomposed, at most three bytes for each of

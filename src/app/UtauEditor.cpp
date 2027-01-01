@@ -2,7 +2,9 @@
 #include "AppFiles.h"
 #include "HelpLink.h"
 #include "Palette.h"
+#include "TextFit.h"
 #include "TouchMetrics.h"
+#include "VoiceColourMenu.h"
 
 namespace carve::app
 {
@@ -51,6 +53,14 @@ UtauEditor::UtauEditor (plugins::PluginRef ref)
     singerButton.onClick = [this] { showSingerMenu(); };
     addAndMakeVisible (singerButton);
 
+    colourButton.setTooltip (TRANS ("Voice colour: which of the voicebank's voices sings. Notes can have their own, in the roll"));
+    colourButton.onClick = [this]
+    {
+        voiceColourMenu::show (colourButton, colours, voiceColour, {},
+                               [this] (const juce::String& name) { if (onVoiceColourChosen) onVoiceColourChosen (name); });
+    };
+    addChildComponent (colourButton);
+
     helpButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
     helpButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
     helpButton.setTooltip (TRANS ("How UTAU singing works, in the interactive help (opens the browser)"));
@@ -96,6 +106,24 @@ void UtauEditor::setVoiceStyle (const model::Generator::VoiceStyle& style)
     pitchPreview.repaint();
 }
 
+void UtauEditor::setVoiceColour (const juce::String& name)
+{
+    voiceColour = name;
+    refreshColourButton();
+}
+
+void UtauEditor::refreshColourButton()
+{
+    const auto text = voiceColourMenu::describeIn (colours, voiceColour);
+
+    if (colourButton.isVisible() == (colours.size() > 1) && colourButton.getButtonText() == text)
+        return;
+
+    colourButton.setVisible (colours.size() > 1);
+    colourButton.setButtonText (text);
+    resized();
+}
+
 void UtauEditor::setPattern (std::optional<model::Pattern> newPattern)
 {
     pattern = std::move (newPattern);
@@ -105,10 +133,14 @@ void UtauEditor::setPattern (std::optional<model::Pattern> newPattern)
 void UtauEditor::refreshFromModel (const model::Generator* generator, const juce::String& selectedPatternId,
                                    const EditorHost&)
 {
-    setPattern (generator != nullptr ? generator->findPattern (selectedPatternId) : std::nullopt);
-
+    // Before the pattern, whose notes are counted in it.
     if (generator != nullptr)
+    {
+        setVoiceColour (generator->getVoiceColour());
         setVoiceStyle (generator->getVoiceStyle());
+    }
+
+    setPattern (generator != nullptr ? generator->findPattern (selectedPatternId) : std::nullopt);
 }
 
 void UtauEditor::paint (juce::Graphics& g)
@@ -163,6 +195,16 @@ void UtauEditor::resized()
     auto top = area.removeFromTop (singerHeight);
     helpButton.setBounds (top.removeFromRight (26).withSizeKeepingCentre (26, 26));
     top.removeFromRight (8);
+
+    if (colourButton.isVisible())
+    {
+        const auto height = forTouch (30, touchTarget::button);
+        const auto width = juce::jmin (top.getWidth() / 2, textFit::widthFor (colourButton, 90, height));
+        const auto singerWidth = juce::jmin (top.getWidth() - width - 8, maxSingerWidth);
+        colourButton.setBounds (top.withTrimmedLeft (singerWidth + 8).withWidth (width).withSizeKeepingCentre (width, height));
+        top.setWidth (singerWidth);
+    }
+
     singerButton.setBounds (top.withWidth (juce::jmin (top.getWidth(), maxSingerWidth)));
     area.removeFromTop (4);
     statusLabel.setBounds (area.removeFromTop (statusHeight));
@@ -268,6 +310,8 @@ void UtauEditor::refreshFromPlugin (plugins::UtauTarget& singer)
     const auto loadError = singer.getLoadError();
 
     singerButton.setSoundName (bank != nullptr ? bank->getName() : juce::String());
+    colours = bank != nullptr ? bank->getColours() : juce::StringArray();
+    refreshColourButton();
 
     // Only what needs something done about it, or is still under way.
     juce::String status;
@@ -332,7 +376,8 @@ int UtauEditor::countSilentNotes (const voice::Voicebank* bank) const
         std::vector<voice::arpasing::SungNote> sung;
 
         for (const auto& note : ordered)
-            sung.push_back ({ note.getLyric(), note.getStart(), note.getLength(), false, note.getPitch() });
+            sung.push_back ({ note.getLyric(), note.getStart(), note.getLength(), false, note.getPitch(),
+                             model::singing::colourOf (*bank, note, voiceColour) });
 
         for (const auto& phones : model::singing::phonesFor (*bank, sung, links))
             if (phones.phones.empty())
@@ -346,7 +391,8 @@ int UtauEditor::countSilentNotes (const voice::Voicebank* bank) const
         const auto lyric = ordered[i].getLyric();
 
         if (bank->resolve (lyric.isNotEmpty() ? lyric : model::Note::getDefaultLyric(),
-                           model::singing::previousLyricOf (ordered, links, i), ordered[i].getPitch()) == nullptr)
+                           model::singing::previousLyricOf (ordered, links, i), ordered[i].getPitch(),
+                           model::singing::colourOf (*bank, ordered[i], voiceColour)) == nullptr)
             ++silent;
     }
 

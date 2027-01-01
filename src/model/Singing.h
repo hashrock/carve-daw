@@ -183,6 +183,13 @@ inline std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voiceban
     return placePhones (sung, links, [&bank] (const auto& notes) { return voice::utau::phonesFor (bank, notes); });
 }
 
+// The voice colour a note is sung in, as the bank numbers them: its own, or
+// the generator's.
+inline int colourOf (const voice::Voicebank& bank, const Note& note, const juce::String& generatorsColour)
+{
+    return bank.colourNamed (note.getSingColour().value_or (generatorsColour));
+}
+
 //==============================================================================
 // Where more than one note sounds at once.
 //

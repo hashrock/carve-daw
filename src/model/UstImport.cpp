@@ -768,7 +768,7 @@ namespace
     }
 }
 
-OtoTiming otoTimingOf (const juce::File& folder)
+OtoTiming otoTimingOf (const juce::File& folder, const juce::String& voiceColour)
 {
     juce::String error;
     const auto bank = folder.isDirectory() ? Voicebank::loadShared (folder, error) : nullptr;
@@ -776,9 +776,9 @@ OtoTiming otoTimingOf (const juce::File& folder)
     if (bank == nullptr)
         return {};
 
-    return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch) -> std::optional<std::pair<double, double>>
+    return [bank, colour = bank->colourNamed (voiceColour)] (const juce::String& lyric, const juce::String& previousLyric, int pitch) -> std::optional<std::pair<double, double>>
     {
-        if (const auto* entry = bank->resolve (lyric, previousLyric, pitch))
+        if (const auto* entry = bank->resolve (lyric, previousLyric, pitch, colour))
             return std::pair { entry->preutterMs, entry->overlapMs };
 
         return std::nullopt;
@@ -842,6 +842,9 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
         auto note = pattern.addNote (u.start, u.length, u.pitch, u.velocity, um);
         note.setLyric (u.lyric, um);
         note.setSingParam (Note::SingParam::consonant, u.consonant, um);
+
+        if (u.colour.isNotEmpty())
+            note.setSingColour (u.colour, um);
 
         // Its vibrato is drawn into the pitch below, exactly as UTAU shapes
         // it; the voice's own is kept off it so the two do not stack.

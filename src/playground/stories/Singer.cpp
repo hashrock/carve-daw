@@ -205,6 +205,14 @@ CARVE_STORY ("Singer", "SingBar")
                                             .numSelected = 5 }));
     story.add ("Squeezed", bar ({ .timing = 40, .consonant = 0, .overlap = 30, .numSelected = 1,
                                   .sings = juce::String::fromUTF8 ("a k"), .squeezed = true }));
+    const juce::StringArray colours { "", "Power", "Whisper" };
+    story.add ("Voice colours, as the singer is set", bar ({ .timing = 0, .consonant = 0, .overlap = 0, .numSelected = 1,
+                                                             .sings = juce::String::fromUTF8 ("- さ"), .colours = colours,
+                                                             .colour = std::optional<juce::String>() }));
+    story.add ("Voice colours, the note's own", bar ({ .timing = 0, .consonant = 0, .overlap = 0, .numSelected = 1,
+                                                       .sings = juce::String::fromUTF8 ("- さ_P"), .colours = colours,
+                                                       .colour = std::optional<juce::String> ("Power") }));
+    story.add ("Voice colours differing", bar ({ .timing = 0, .consonant = 0, .overlap = 0, .numSelected = 3, .colours = colours }));
     story.add ("Narrow", []
     {
         auto b = std::make_unique<SingBar>();

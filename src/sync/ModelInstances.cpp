@@ -166,6 +166,7 @@ CoreInstances::Singer ModelInstances::singer (const juce::String& generatorId)
             auto singer = plugins::UtauSinger::forKey (key);
             singer->setVoicebank (generator->getVoicebankFolder());
             singer->setVoiceStyle (generator->getVoiceStyle());
+            singer->setVoiceColour (generator->getVoiceColour());
             return { singer.get(), nullptr };
         }
         case NoteContent::modelledTriggers:

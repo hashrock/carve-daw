@@ -22,6 +22,8 @@ namespace carve::app
 //   the singer   a menu of the voicebanks at hand -- the sound library's and
 //                the ones sung with lately -- with a folder of one's own and
 //                the library itself at its foot
+//   Voice colour which of the voicebank's voices (whisper, power) sings, for
+//                a bank with more than one; a note can have its own
 //   Voice        the singer's colour: Gender, Breath, Brightness, Modulation,
 //                Normalize, and its level, Gain
 //   Expression   how the pitch moves: Vibrato and its Rate, Portamento, the
@@ -47,6 +49,7 @@ public:
     // Only on release -- every value is a re-synthesis of the whole part.
     std::function<void (const juce::Identifier&, double)> onVoiceStyleChanged;
     std::function<void (const juce::File& folder)> onRecentChosen;
+    std::function<void (const juce::String& name)> onVoiceColourChosen;   // of Voicebank::getColours
 
     // The singers on offer while there is none: the library's and the ones
     // sung with lately.
@@ -63,6 +66,7 @@ public:
 
     // The values the model holds, shown unless a knob is being dragged.
     void setVoiceStyle (const model::Generator::VoiceStyle& style);
+    void setVoiceColour (const juce::String& name);
 
     // The pattern on screen, whose notes without a recording are counted
     // here -- the roll marks them, this says how many there are.
@@ -164,6 +168,11 @@ private:
 
     SoundButton singerButton { "Singer", TRANS ("Choose a singer"),
                                TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder") };
+    juce::TextButton colourButton;
+    juce::StringArray colours;
+    juce::String voiceColour;
+    void refreshColourButton();
+
     // The library, one press away while there is no singer: on a first run the
     // list under it is empty, and the menu's last line was the only way there.
     juce::TextButton getSingerButton { TRANS ("Get a Singer...") };

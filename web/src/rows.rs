@@ -57,6 +57,7 @@ pub fn replace_instrument(generator: &mut Tree, kind: &str, bpm: f64) -> Result<
     for (name, ..) in STYLE {
         generator.remove(name);
     }
+    generator.remove("voiceColour");
     generator.remove("breakBars");
     generator.remove("breakRepitch");
     for held in &mut generator.children {
@@ -144,7 +145,7 @@ fn give_each_mora_a_note(pattern: &mut Tree) {
         let placed: Vec<_> = order
             .iter()
             .map(|i| &pattern.children[*i])
-            .map(|n| Placed { start: n.number("start", 0.0), length: n.number("length", 0.0), pitch: n.int("pitch", 0), velocity: 0, lyric: "", sing: Sing::of(n) })
+            .map(|n| Placed { start: n.number("start", 0.0), length: n.number("length", 0.0), pitch: n.int("pitch", 0), velocity: 0, lyric: "", color: None, sing: Sing::of(n) })
             .collect();
         links_of(&placed)
     };

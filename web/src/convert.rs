@@ -300,7 +300,7 @@ impl<'a> Converter<'a> {
         };
         let version = self.live.files.version(key);
         let mut snippets = snippets.borrow_mut();
-        let mut voice = Voice::new(key, &version, bank, style, &mut snippets, self.live.making());
+        let mut voice = Voice::new(key, &version, bank, style, g.text("voiceColour"), &mut snippets, self.live.making());
         let clips = clips::midi_clips(self.song, g, kind, &self.tempo, self.rate, Singer::Voicebank(&mut voice));
         voice.end();
         Ok((spec, clips))

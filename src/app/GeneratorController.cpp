@@ -1001,6 +1001,17 @@ void GeneratorController::setVoiceStyleValueForSelected (const juce::Identifier&
     generator->setVoiceStyleValue (id, value, &undoManager);
 }
 
+void GeneratorController::setVoiceColourForSelected (const juce::String& name)
+{
+    auto generator = getSelectedGenerator();
+
+    if (! generator || ! generator->isUtau())
+        return;
+
+    undoManager.beginNewTransaction();
+    generator->setVoiceColour (name, &undoManager);
+}
+
 void GeneratorController::setPadParameterForSelected (int pad, int parameter, double value)
 {
     if (auto generator = getSelectedGenerator())
@@ -3088,7 +3099,7 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
         // The UST's preutterance and overlap are read against the singer's
         // own oto.ini; without a voicebank loaded there is nothing to read
         // them against, and they are left to the oto.ini.
-        options.otoTiming = voice::ust::otoTimingOf (generator->getVoicebankFolder());
+        options.otoTiming = voice::ust::otoTimingOf (generator->getVoicebankFolder(), generator->getVoiceColour());
 
         undoManager.beginNewTransaction();
 

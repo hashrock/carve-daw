@@ -217,7 +217,7 @@ fn placed(pattern: &Pattern) -> Vec<Placed<'_>> {
     let mut notes: Vec<Placed> = pattern
         .notes
         .iter()
-        .map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: n.velocity, lyric: &n.lyric, sing: n.sing })
+        .map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: n.velocity, lyric: &n.lyric, color: n.color.as_deref(), sing: n.sing })
         .collect();
     notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
     notes

@@ -15,9 +15,9 @@ juce::String hangulOf (const juce::String& lyric)
 
 bool isExtender (const juce::String& lyric)  { return carve_korean_is_extender (core::text (lyric)); }
 
-bool sings (const Voicebank& bank, const juce::String& lyric, int midiNote)
+bool sings (const Voicebank& bank, const juce::String& lyric, int midiNote, int colour)
 {
-    return carve_korean_sings (bank.getCore(), core::text (lyric), midiNote);
+    return carve_korean_sings (bank.getCore(), core::text (lyric), midiNote, colour);
 }
 
 } // namespace carve::voice::korean

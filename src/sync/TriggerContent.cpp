@@ -11,6 +11,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
 {
     std::vector<WantedTrigger> wanted;
     const auto notes = model::singing::inSingingOrder (pattern.getNotes());
+    const auto bank = singer.getVoicebank();
 
     // The pitch drawn over the notes, read through for every note that
     // sounds near it (UtauPlugin::NoteContext::drawnPitch).
@@ -24,7 +25,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
     struct Placed
     {
         double start, length;
-        int pitch, velocity;
+        int pitch, colour, velocity;
         juce::String lyric;
         plugins::UtauSinger::Timing timing;
         int vibrato, portamentoMs;
@@ -58,6 +59,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
 
             placed.push_back ({ start, std::min (note.getLength(), clipLength - start),
                                 model::Note::clampPitch (note.getPitch() + transpose),
+                                bank != nullptr ? model::singing::colourOf (*bank, note, singer.getVoiceColour()) : 0,
                                 note.getVelocity(), note.getLyric(),
                                 { note.getSingParam (SingParam::consonant), note.getSingParam (SingParam::preutter),
                                   note.getSingParam (SingParam::overlap) },
@@ -74,7 +76,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
         // the whole repeat at once (voice::utau::phonesFor).
         std::vector<voice::arpasing::NotePhones> phones;
 
-        if (const auto bank = singer.getVoicebank(); bank != nullptr && bank->singsPhones())
+        if (bank != nullptr && bank->singsPhones())
         {
             std::vector<voice::arpasing::SungNote> sung;
 
@@ -82,7 +84,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
             {
                 const auto startMs = secondsAt (note.start) * 1000.0;
                 sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs, false,
-                                 note.pitch });
+                                 note.pitch, note.colour });
             }
 
             phones = model::singing::phonesFor (*bank, sung, links);
@@ -96,6 +98,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
             plugins::UtauSinger::NoteContext context;
             context.lyric = note.lyric;
             context.pitch = note.pitch;
+            context.colour = note.colour;
             context.velocity = note.velocity;
             context.lengthSec = secondsAt (note.start + note.length) - startSec;
             context.timing = note.timing;
@@ -133,6 +136,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
                 context.hasNext = true;
                 context.nextLyric = next.lyric;
                 context.nextPitch = next.pitch;
+                context.nextColour = next.colour;
                 context.nextStartSec = secondsAt (next.start) - startSec;
                 context.nextTiming = next.timing;
                 context.nextPortamentoMs = next.portamentoMs;

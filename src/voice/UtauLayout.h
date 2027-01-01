@@ -35,6 +35,7 @@ struct NoteInput
 {
     juce::String lyric;                  // empty: Note::getDefaultLyric()
     int pitch = 60;
+    int colour = 0;                      // Voicebank::getColours' number
     double lengthMs = 500.0;
     Timing timing;
 
@@ -45,6 +46,7 @@ struct NoteInput
     bool hasNext = false;                // a note straight after
     juce::String nextLyric;
     int nextPitch = 60;
+    int nextColour = 0;
     double nextStartMs = 0.0;
     Timing nextTiming;
 

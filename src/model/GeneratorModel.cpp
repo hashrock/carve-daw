@@ -140,6 +140,14 @@ Generator::VoiceStyle Generator::getVoiceStyle() const
     return style;
 }
 
+void Generator::setVoiceColour (const juce::String& name, juce::UndoManager* um)
+{
+    if (name.isEmpty())
+        state.removeProperty (ids::voiceColour, um);
+    else
+        state.setProperty (ids::voiceColour, name, um);
+}
+
 void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, juce::UndoManager* um)
 {
     const auto& fields = getVoiceStyleFields();
@@ -314,7 +322,7 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
     for (const auto& field : getVoiceStyleFields())
         state.removeProperty (field.id, um);
 
-    for (const auto& property : { ids::breakBars, ids::breakRepitch })
+    for (const auto& property : { ids::voiceColour, ids::breakBars, ids::breakRepitch })
         state.removeProperty (property, um);
 
     for (const auto& lane : getAutomationLanes())

@@ -102,6 +102,7 @@ struct ImportedUst
         std::optional<double> preutterMs, overlapMs;
         double startPointMs = 0.0;            // StartPoint; 0 for one too far in to read
         int preutterDelta = 0, overlapDelta = 0;   // ms away from the oto.ini's: how a .ustx says it
+        juce::String colour;                  // a .ustx's voice colour; empty for the singer's own
         std::vector<PitchPoint> pitchPoints;  // empty: none of its own
         std::optional<Vibrato> vibrato;
         std::optional<Envelope> envelope;     // only one that does more than the crossfades
@@ -177,7 +178,7 @@ using OtoTiming = std::function<std::optional<std::pair<double, double>> (const 
                                                                          const juce::String& previousLyric, int pitch)>;
 
 // From a voicebank's oto.ini; unset for a folder that is not one.
-OtoTiming otoTimingOf (const juce::File& voicebankFolder);
+OtoTiming otoTimingOf (const juce::File& voicebankFolder, const juce::String& voiceColour = {});
 
 struct ApplyOptions
 {

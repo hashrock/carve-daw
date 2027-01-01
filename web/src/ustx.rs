@@ -346,7 +346,9 @@ impl Flow {
 // ---------------------------------------------------------------------------
 // The project
 
-fn note_in(from: &Node, part_tick: f64) -> Note {
+/// `colors`: the track's voice_color_names, which a note's voice colour (CLR)
+/// is a place in.
+fn note_in(from: &Node, part_tick: f64, colors: &[Node]) -> Note {
     let mut points: Vec<PitchPoint> = from
         .get("pitch")
         .get("data")
@@ -391,6 +393,9 @@ fn note_in(from: &Node, part_tick: f64) -> Note {
         match e.get("abbr").scalar.as_str() {
             "vol" => note.velocity = round(value.clamp(0.0, 200.0)).clamp(1, 127),
             "vel" => note.consonant = round((100.0 - value).clamp(-100.0, 100.0)),
+            "clr" if e.get("value").number() >= 0.0 => {
+                note.color = colors.get(e.get("value").number() as usize).map(|c| c.scalar.clone()).unwrap_or_default();
+            }
             _ => {}
         }
     }
@@ -538,8 +543,9 @@ pub fn parse(text: &str) -> Option<Project> {
         let part_tick = part.get("position").ticks();
         let number = part.get("track_no").number().clamp(0.0, 9999.0) as usize;
         let (name, track, snaps) = made.entry(number).or_insert_with(|| (String::new(), Ust::new(tempos.clone()), Vec::new()));
+        let colors = root.get("tracks").items.get(number).map_or(&[][..], |t| &t.get("voice_color_names").items);
         for from in &part.get("notes").items {
-            let note = note_in(from, part_tick);
+            let note = note_in(from, part_tick, colors);
             // OpenUtau has no rests: a note with nothing to sing is a slip.
             if note.length <= 0.0 || note.lyric.is_empty() || note.lyric.eq_ignore_ascii_case("R") {
                 continue;
@@ -605,6 +611,8 @@ mod tests {
         let lead = &p.parts[0].1;
         assert_eq!((lead.tempos.as_slice(), lead.singer.as_str()), (&[(0.0, 170.0), (4.0, 180.0)][..], "Someone"));
         assert_eq!((lead.notes[1].lyric.as_str(), lead.notes[1].points[0].semitones, lead.notes[0].consonant), ("あ", -3.0, -20));
+        let coloured = parse("tracks:\n- voice_color_names: ['', Power]\nvoice_parts:\n- notes:\n  - {duration: 480, lyric: a, phoneme_expressions: [{index: 0, abbr: clr, value: 1}]}\n  - {position: 480, duration: 480, lyric: a, phoneme_expressions: [{index: 0, abbr: clr, value: 9}]}\n").unwrap();
+        assert_eq!(coloured.parts[0].1.notes.iter().map(|n| n.color.as_str()).collect::<Vec<_>>(), ["Power", ""]);
         assert!(parse("name: x").is_none() && parse("tracks: []").is_none() && parse("").is_none());
     }
 }

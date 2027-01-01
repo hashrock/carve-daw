@@ -178,6 +178,9 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
         entry.endLimitMs = read.end_limit_ms;
     }
 
+    for (int i = 0; i < carve_voicebank_colors (bank->core.get()); ++i)
+        bank->colours.add (string (carve_voicebank_color_name (bank->core.get(), i)));
+
     const auto kind = carve_voicebank_kind (bank->core.get());
     bank->arpasing = kind == 1;
     bank->korean = kind == 2;
@@ -234,19 +237,19 @@ const OtoEntry* Voicebank::find (const juce::String& alias) const
     return entryAt (carve_voicebank_find (core.get(), text (alias)));
 }
 
-const OtoEntry* Voicebank::lookupAt (const juce::String& alias, int midiNote) const
+const OtoEntry* Voicebank::lookupAt (const juce::String& alias, int midiNote, int colour) const
 {
-    return entryAt (carve_voicebank_lookup (core.get(), text (alias), midiNote));
+    return entryAt (carve_voicebank_lookup (core.get(), text (alias), midiNote, colour));
 }
 
-const OtoEntry* Voicebank::resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const
+const OtoEntry* Voicebank::resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote, int colour) const
 {
-    return entryAt (carve_voicebank_resolve (core.get(), text (lyric), text (previousLyric), midiNote));
+    return entryAt (carve_voicebank_resolve (core.get(), text (lyric), text (previousLyric), midiNote, colour));
 }
 
-const OtoEntry* Voicebank::resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote) const
+const OtoEntry* Voicebank::resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote, int colour) const
 {
-    return entryAt (carve_voicebank_resolve_vc (core.get(), text (lyric), text (nextLyric), midiNote));
+    return entryAt (carve_voicebank_resolve_vc (core.get(), text (lyric), text (nextLyric), midiNote, colour));
 }
 
 const OtoEntry* Voicebank::getPreviewEntry() const  { return entryAt (carve_voicebank_preview (core.get())); }

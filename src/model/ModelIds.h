@@ -63,7 +63,9 @@
 // │     │        voiceBrightness, voiceModulation, voiceNormalize, voiceGain, and how it moves between
 // │     │        and within notes: voiceVibrato, voiceVibratoRate,
 // │     │        voicePortamento, voiceSnap, voiceOvershoot, voiceScoop (see VoiceStyle). Each is stored only when
-// │     │        it differs from its default.
+// │     │        it differs from its default. voiceColour: which of the
+// │     │        voicebank's voice colours sings (Generator::getVoiceColour),
+// │     │        absent = the bank's own voice.
 // │     │        A "visual-sampler" generator keeps no SOUNDs: its pictures
 // │     │        are VISUALCLIPs on the playlist, each naming its own file.
 // │     ├─ SLICES                           "break" generators only
@@ -136,6 +138,9 @@
 // │                    singVib, singPorta, singCons, singPre, singOvl: how a
 // │                    "utau" generator sings the note, as offsets from the
 // │                    voice and the oto.ini (see Note::SingParam); absent = 0
+// │                    singColour: the voice colour it sings the note in, by
+// │                    name; "" is the voicebank's own voice, absent = the
+// │                    generator's voiceColour
 // ├─ PLAYLIST
 // │  ├─ CLIP {generatorId, patternId, start, length, transpose, offset}
 // │  │                               length, transpose and offset (the beats
@@ -316,6 +321,7 @@ CARVE_DECLARE_ID (voicePortamento)
 CARVE_DECLARE_ID (voiceSnap)
 CARVE_DECLARE_ID (voiceOvershoot)
 CARVE_DECLARE_ID (voiceScoop)
+CARVE_DECLARE_ID (voiceColour)
 CARVE_DECLARE_ID (minNote)
 CARVE_DECLARE_ID (maxNote)
 CARVE_DECLARE_ID (breakBars)
@@ -335,6 +341,7 @@ CARVE_DECLARE_ID (singPorta)
 CARVE_DECLARE_ID (singCons)
 CARVE_DECLARE_ID (singPre)
 CARVE_DECLARE_ID (singOvl)
+CARVE_DECLARE_ID (singColour)
 CARVE_DECLARE_ID (matchLevel)
 CARVE_DECLARE_ID (visualEffect)
 CARVE_DECLARE_ID (visualInterval)

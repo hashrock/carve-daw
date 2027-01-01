@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "model/Singing.h"
 #include "model/SongModel.h"
 #include "voice/UtauLayout.h"
 #include "voice/Voicebank.h"
@@ -256,6 +257,68 @@ TEST_CASE ("character.yaml's subbanks pick the register where there is no prefix
         INFO (broken);
         CHECK (takes (broken, { 60 }).isEmpty());
     }
+}
+
+TEST_CASE ("a voice colour is sung from its own subbanks", "[voicebank]")
+{
+    TempBank bank (ka + ".wav=" + ka + ",0,0,0,0,0\n"
+                   + ka + ".wav=" + ka + "_P,0,0,0,0,0\n"
+                   + a + ".wav=" + a + ",0,0,0,0,0\n");
+    bank.folder.getChildFile ("character.yaml").replaceWithText ("subbanks:\n- color: ''\n  suffix: ''\n  tone_ranges:\n  - C1-B7\n"
+                                                                 "- color: Power\n  suffix: _P\n  tone_ranges:\n  - C1-B7\n");
+    juce::String error;
+    const auto loaded = Voicebank::load (bank.folder, error);
+    REQUIRE (loaded != nullptr);
+    CHECK (loaded->getColours() == juce::StringArray { "", "Power" });
+
+    const auto power = loaded->colourNamed ("Power");
+    CHECK (power == 1);
+    CHECK (loaded->colourNamed ({}) == 0);
+    CHECK (loaded->colourNamed ("Whisper") == 0);   // another singer's
+
+    CHECK (loaded->resolve (ka, {}, 60)->alias == ka);
+    CHECK (loaded->resolve (ka, {}, 60, power)->alias == ka + "_P");
+    CHECK (loaded->resolve (a, {}, 60, power)->alias == a);   // not recorded in it: the bank's own
+
+    // As the synthesiser asks for it.
+    carve::voice::utau::NoteInput input;
+    input.lyric = ka;
+    input.lengthMs = 500.0;
+    input.colour = power;
+    const auto layout = carve::voice::utau::layoutNote (*loaded, input);
+    REQUIRE (layout.main);
+    CHECK (layout.main->entry.alias == ka + "_P");
+}
+
+TEST_CASE ("a note's voice colour is its own, or the generator's", "[voicebank]")
+{
+    auto song = carve::model::Song::create ("Colours");
+    auto generator = song.addGenerator ("Singer", carve::model::Generator::utauType, nullptr);
+    auto note = generator.addPattern ("P", 4.0, nullptr).addNote (0.0, 1.0, 60, 100, nullptr);
+    CHECK (! note.getSingColour());
+    CHECK (generator.getVoiceColour().isEmpty());
+
+    TempBank bank (ka + ".wav=" + ka + ",0,0,0,0,0\n");
+    bank.folder.getChildFile ("character.yaml").replaceWithText ("subbanks:\n- color: ''\n- color: Power\n  suffix: _P\n");
+    juce::String error;
+    const auto loaded = Voicebank::load (bank.folder, error);
+    REQUIRE (loaded != nullptr);
+    const auto colour = [&] { return carve::model::singing::colourOf (*loaded, note, generator.getVoiceColour()); };
+
+    juce::UndoManager undo;
+    generator.setVoiceColour ("Power", &undo);
+    CHECK (colour() == 1);
+
+    // The bank's own voice, said of one note, is not nothing said of it.
+    undo.beginNewTransaction();
+    note.setSingColour (juce::String(), &undo);
+    CHECK (colour() == 0);
+
+    undo.undo();
+    CHECK (! note.getSingColour());
+    CHECK (colour() == 1);
+    undo.undo();
+    CHECK (! generator.state.hasProperty (carve::model::ids::voiceColour));
 }
 
 TEST_CASE ("a shared voicebank is read again when its character.yaml or prefix.map changes", "[voicebank]")

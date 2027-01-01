@@ -11,7 +11,7 @@
 
 use super::kana::{is_blank, trim};
 use super::phones::{NotePhones, Phone, Placed, SungNote, give_to_notes};
-use super::voicebank::Voicebank;
+use super::voicebank::{Tone, Voicebank};
 
 /// The jamo that start a syllable, by their places in Unicode's order. A
 /// doubled letter is the tense consonant; K T P CH are the aspirated ones.
@@ -341,8 +341,8 @@ pub fn is_extender(lyric: &str) -> bool {
 }
 
 /// The first of these the bank has.
-fn first_of(bank: &Voicebank, aliases: impl IntoIterator<Item = String>, midi: i32) -> Option<String> {
-    aliases.into_iter().find(|alias| bank.lookup(alias, midi).is_some())
+fn first_of(bank: &Voicebank, aliases: impl IntoIterator<Item = String>, tone: Tone) -> Option<String> {
+    aliases.into_iter().find(|alias| bank.lookup(alias, tone).is_some())
 }
 
 /// What the recordings into an onset are named for, best first. A bank records
@@ -394,7 +394,7 @@ fn into_consonant(from: &[&str], next: Syllable, lateral: bool) -> Vec<String> {
 }
 
 /// The recording that starts a syllable, given the one it follows.
-fn start_of(bank: &Voicebank, s: Syllable, before: Option<Syllable>, midi: i32) -> Option<String> {
+fn start_of(bank: &Voicebank, s: Syllable, before: Option<Syllable>, tone: Tone) -> Option<String> {
     // A consonant before ui leaves it an i (희 -> 히); alone it starts on eu
     // and steps into the i (phones_for).
     let tail = if s.is_bare_ui() { "eu" } else { s.tail() };
@@ -422,20 +422,20 @@ fn start_of(bank: &Voicebank, s: Syllable, before: Option<Syllable>, midi: i32) 
             }
         }
     }
-    first_of(bank, aliases, midi)
+    first_of(bank, aliases, tone)
 }
 
 /// A TABI bank starts a phrase on the consonant alone ("- n", then "na"),
 /// where others have the whole syllable ("- na"). Only for a start that is not
 /// from silence already, so a bank of the others sings as it did.
-fn lead_in_of(bank: &Voicebank, s: Syllable, start: &str, midi: i32) -> Option<String> {
+fn lead_in_of(bank: &Voicebank, s: Syllable, start: &str, tone: Tone) -> Option<String> {
     if start.starts_with('-') {
         return None;
     }
     let (consonant, glide) = (s.onset_name(), s.glide());
     let with_glide = (!glide.is_empty() && start.starts_with(&[consonant, glide].concat())).then(|| format!("- {consonant}{glide}"));
     let alone = (!consonant.is_empty()).then(|| format!("- {consonant}"));
-    first_of(bank, [with_glide, alone].into_iter().flatten(), midi)
+    first_of(bank, [with_glide, alone].into_iter().flatten(), tone)
 }
 
 // How the ms before a syllable's start are shared out, when there is room. The
@@ -448,8 +448,8 @@ const CODA_MS: f64 = 110.0;
 const STOP_MS: f64 = 70.0;
 const UI_GLIDE_MS: f64 = 90.0;
 
-fn lead_for(bank: &Voicebank, start: Option<&str>, midi: i32) -> f64 {
-    start.and_then(|start| bank.lookup(start, midi)).map_or(LEAST_LEAD_MS, |entry| {
+fn lead_for(bank: &Voicebank, start: Option<&str>, tone: Tone) -> f64 {
+    start.and_then(|start| bank.lookup(start, tone)).map_or(LEAST_LEAD_MS, |entry| {
         let times = &bank.entries()[entry].times;
         (2.0 * (times.preutter_ms - times.overlap_ms)).clamp(LEAST_LEAD_MS, MOST_LEAD_MS)
     })
@@ -457,11 +457,12 @@ fn lead_for(bank: &Voicebank, start: Option<&str>, midi: i32) -> f64 {
 
 /// Whether the bank has something to sing for a lyric: Hangul it has the start
 /// of, an extender, or an alias as typed ("br", "a g").
-pub fn sings(bank: &Voicebank, lyric: &str, midi: i32) -> bool {
+pub fn sings(bank: &Voicebank, lyric: &str, tone: impl Into<Tone>) -> bool {
+    let tone = tone.into();
     is_extender(lyric)
         || match pronounce(syllables_of(lyric)).first() {
-            Some(first) => start_of(bank, *first, None, midi).is_some(),
-            None => bank.resolve(lyric, "", midi).is_some(),
+            Some(first) => start_of(bank, *first, None, tone).is_some(),
+            None => bank.resolve(lyric, "", tone).is_some(),
         }
 }
 
@@ -489,15 +490,15 @@ fn sing_phrase(bank: &Voicebank, phrase: &[Sung], notes: &[SungNote], result: &m
     let mut out: Vec<Placed> = Vec::new();
 
     for (i, (sung, &s)) in phrase.iter().zip(&said).enumerate() {
-        let midi = notes[sung.note].midi;
+        let tone = notes[sung.note].tone;
         // Nothing recorded for it: a hole the length of its notes.
-        let Some(start) = start_of(bank, s, i.checked_sub(1).map(|before| said[before]), midi) else { continue };
+        let Some(start) = start_of(bank, s, i.checked_sub(1).map(|before| said[before]), tone) else { continue };
 
         // Ahead of the note, as an English word's first consonants are.
         if i == 0
-            && let Some(lead_in) = lead_in_of(bank, s, &start, midi)
+            && let Some(lead_in) = lead_in_of(bank, s, &start, tone)
         {
-            out.push(placed(lead_in, sung.note, sung.start_ms - lead_for(bank, Some(&start), midi)));
+            out.push(placed(lead_in, sung.note, sung.start_ms - lead_for(bank, Some(&start), tone)));
         }
         out.push(placed(start.clone(), sung.note, sung.start_ms));
 
@@ -506,7 +507,7 @@ fn sing_phrase(bank: &Voicebank, phrase: &[Sung], notes: &[SungNote], result: &m
         let end_ms = next.map_or(notes[last_note].end_ms(), |(next, _)| next.start_ms);
         let mut held = start;
         if s.is_bare_ui()
-            && let Some(glide) = first_of(bank, ["eu i".into(), "i".into()], midi)
+            && let Some(glide) = first_of(bank, ["eu i".into(), "i".into()], tone)
         {
             let first_end_ms = sung.held_by.first().map_or(end_ms, |&note| notes[note].start_ms);
             out.push(placed(glide.clone(), sung.note, sung.start_ms + UI_GLIDE_MS.min((first_end_ms - sung.start_ms) / 3.0)));
@@ -520,7 +521,7 @@ fn sing_phrase(bank: &Voicebank, phrase: &[Sung], notes: &[SungNote], result: &m
 
         // The way out of the syllable: its coda, the step from that (or from
         // the vowel) into the next consonant, or into silence.
-        let out_midi = notes[last_note].midi;
+        let out_tone = notes[last_note].tone;
         let tail = &[s.tail()][..];
         let codas = coda_names(s.coda);
         let from = if s.coda == coda::NONE { tail } else { codas };
@@ -528,19 +529,19 @@ fn sing_phrase(bank: &Voicebank, phrase: &[Sung], notes: &[SungNote], result: &m
         // that.
         let runs_on = next.is_some_and(|(_, next)| next.onset == onset::NONE);
         let coda_alias = (s.coda != coda::NONE)
-            .then(|| first_of(bank, steps(tail, if runs_on { &["ng", "NG"] } else { codas }), out_midi))
+            .then(|| first_of(bank, steps(tail, if runs_on { &["ng", "NG"] } else { codas }), out_tone))
             .flatten();
 
         let mut lead_ms = 0.0;
         let mut step = None;
         if let Some((sung, next)) = next {
-            let next_midi = notes[sung.note].midi;
-            let next_start = start_of(bank, next, Some(s), next_midi);
-            lead_ms = lead_for(bank, next_start.as_deref(), next_midi);
+            let next_tone = notes[sung.note].tone;
+            let next_start = start_of(bank, next, Some(s), next_tone);
+            lead_ms = lead_for(bank, next_start.as_deref(), next_tone);
             if next.onset != onset::NONE {
-                step = first_of(bank, into_consonant(from, next, s.coda == coda::L && next.onset == onset::R), out_midi);
+                step = first_of(bank, into_consonant(from, next, s.coda == coda::L && next.onset == onset::R), out_tone);
             } else if s.coda == coda::NONE && !next.glide().is_empty() && !next_start.is_some_and(|start| start.contains(' ')) {
-                step = first_of(bank, steps(tail, &[next.glide()]), out_midi);
+                step = first_of(bank, steps(tail, &[next.glide()]), out_tone);
             }
         }
 
@@ -560,7 +561,7 @@ fn sing_phrase(bank: &Voicebank, phrase: &[Sung], notes: &[SungNote], result: &m
         // A stop is its own end; the rest fade through a recording of it.
         if next.is_none()
             && !is_stop(s.coda)
-            && let Some(alias) = first_of(bank, steps(from, &["R", "-"]), out_midi)
+            && let Some(alias) = first_of(bank, steps(from, &["R", "-"]), out_tone)
         {
             // "-": it ends with its own recording, where anything else last in
             // a phrase is held to the note's end (layout::lay_out_phones).
@@ -592,7 +593,7 @@ pub fn phones_for(bank: &Voicebank, notes: &[SungNote]) -> Vec<NotePhones> {
         // A breath, or an alias typed out: sung as typed, by itself.
         if syllables.is_empty() {
             sing_phrase(bank, &std::mem::take(&mut phrase), notes, &mut result);
-            if let Some(entry) = bank.resolve(note.lyric, "", note.midi) {
+            if let Some(entry) = bank.resolve(note.lyric, "", note.tone) {
                 let alias = bank.entries()[entry].alias.clone();
                 result[i].phones.push(Phone { alias, ..Phone::default() });
             }
@@ -666,7 +667,7 @@ mod tests {
         let sung = |lyrics: &str| {
             let notes: Vec<_> = (0..)
                 .zip(lyrics.split(' '))
-                .map(|(i, lyric)| SungNote { lyric, start_ms: 500.0 * f64::from(i), length_ms: 500.0, follows_on: i > 0, midi: 60 })
+                .map(|(i, lyric)| SungNote { lyric, start_ms: 500.0 * f64::from(i), length_ms: 500.0, follows_on: i > 0, tone: 60.into() })
                 .collect();
             let name = |p: &Phone| p.alias.clone() + if p.holds { "~" } else { "" };
             phones_for(&bank, &notes).iter().map(|n| n.phones.iter().map(name).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()

@@ -208,6 +208,8 @@ void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
 
     for (int i = 0; i < numSingParams; ++i)
         setSingParam ((SingParam) i, from.getSingParam ((SingParam) i), um);
+
+    setSingColour (from.getSingColour(), um);
 }
 
 namespace
@@ -256,6 +258,22 @@ void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
         state.removeProperty (infoOf (param).id, um);
     else
         state.setProperty (infoOf (param).id, clamped, um);
+}
+
+std::optional<juce::String> Note::getSingColour() const
+{
+    if (! state.hasProperty (ids::singColour))
+        return std::nullopt;
+
+    return state[ids::singColour].toString();
+}
+
+void Note::setSingColour (const std::optional<juce::String>& name, juce::UndoManager* um)
+{
+    if (name)
+        state.setProperty (ids::singColour, *name, um);
+    else
+        state.removeProperty (ids::singColour, um);
 }
 
 double Note::getSlideOut() const

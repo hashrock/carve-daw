@@ -99,6 +99,11 @@ public:
         style = newStyle;
     }
 
+    // The generator's voice colour, for the notes with none of their own
+    // (Generator::getVoiceColour). It reaches a note through its NoteContext.
+    void setVoiceColour (const juce::String& name)      { voiceColour = name; }
+    const juce::String& getVoiceColour() const          { return voiceColour; }
+
     // The level alone, as the Gain knob turns (setVoiceStyle sets it too).
     void setOutputGainDb (double db)
     {
@@ -117,6 +122,7 @@ public:
     {
         juce::String lyric;                  // empty: Note::getDefaultLyric()
         int pitch = 60;
+        int colour = 0;                      // Voicebank::getColours' number
         int velocity = 100;
         double lengthSec = 0.5;
 
@@ -132,6 +138,7 @@ public:
         bool hasNext = false;                // a note straight after
         juce::String nextLyric;
         int nextPitch = 60;
+        int nextColour = 0;
         double nextStartSec = 0.0;           // from this note's start
         Timing nextTiming;
         int nextPortamentoMs = 0;            // its own Portamento offset
@@ -293,6 +300,7 @@ public:
 
 private:
     std::shared_ptr<const voice::Voicebank> bank;
+    juce::String voiceColour;
     juce::String loadError;
     juce::File bankFolder;           // what bank was loaded from, and when that was last checked
     double lastBankCheckMs = 0.0;

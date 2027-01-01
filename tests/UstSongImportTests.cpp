@@ -222,6 +222,34 @@ TEST_CASE ("What a project says that is not read is counted as a UST's is", "[us
     CHECK (app::describeUstLeftOut (project->tracks).size() == 3);
 }
 
+TEST_CASE ("A project's voice colours are the notes', by their names", "[ust]")
+{
+    const auto noteWith = [] (int position, const juce::String& expressions)
+    {
+        return "  - position: " + juce::String (position) + "\n    duration: 480\n    tone: 60\n    lyric: a\n    phoneme_expressions: [" + expressions + "]\n";
+    };
+    const auto project = voice::ust::parseProject ("tracks:\n- singer: Someone\n  voice_color_names:\n  - \"\"\n  - Power\nvoice_parts:\n"
+                                                   "- track_no: 0\n  position: 0\n  notes:\n"
+                                                   + noteWith (0, "{index: 0, abbr: clr, value: 1}")
+                                                   + noteWith (480, "{index: 0, abbr: clr, value: 0}")
+                                                   + noteWith (960, "{index: 1, abbr: clr, value: 1}")    // not the note's own
+                                                   + noteWith (1440, "{index: 0, abbr: clr, value: 7}"));   // no such one
+    REQUIRE (project);
+    REQUIRE (project->tracks.size() == 1);
+    REQUIRE (project->tracks[0].notes.size() == 4);
+    CHECK (project->tracks[0].notes[0].colour == "Power");
+
+    for (size_t i = 1; i < 4; ++i)
+        CHECK (project->tracks[0].notes[i].colour.isEmpty());
+
+    auto song = Song::create ("Colours");
+    auto pattern = song.addGenerator ("Singer", Generator::utauType, nullptr).addPattern ("P", 4.0, nullptr);
+    voice::ust::applyToPattern (project->tracks[0], pattern, {}, nullptr);
+    REQUIRE (pattern.getNumNotes() == 4);
+    CHECK (pattern.getNote (0).getSingColour() == juce::String ("Power"));
+    CHECK (! pattern.getNote (1).getSingColour());
+}
+
 TEST_CASE ("A project's dynamics are the pattern's", "[ust]")
 {
     using Controller = Pattern::Controller;

@@ -191,7 +191,7 @@ mod tests {
     use super::*;
 
     fn note(lyric: &str, start_ms: f64, length_ms: f64, follows_on: bool) -> SungNote<'_> {
-        SungNote { lyric, start_ms, length_ms, follows_on, midi: 60 }
+        SungNote { lyric, start_ms, length_ms, follows_on, tone: 60.into() }
     }
 
     fn describe(note: &NotePhones) -> Vec<String> {

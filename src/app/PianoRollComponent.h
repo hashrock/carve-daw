@@ -121,7 +121,7 @@ public:
     // this lyric (empty: at the start of a phrase). A note it says no to is
     // silent, and is drawn struck through so it does not pass for one that
     // sings. Unset, every note is taken to sing.
-    using LyricCheck = std::function<bool (const juce::String& lyric, const juce::String& previousLyric, int pitch)>;
+    using LyricCheck = std::function<bool (const juce::String& lyric, const juce::String& previousLyric, const model::Note&)>;
     void setLyricCheck (LyricCheck);
 
     // How the singer reads its lyrics, which is how a line of them is cut
@@ -210,6 +210,11 @@ public:
     // the drag does, so the whole turn undoes at once.
     void setSingParam (model::Note::SingParam, int value);
     std::optional<int> getShownSingParam (model::Note::SingParam) const;
+    // Its voice colour (model::Note::getSingColour), an undo step of its own.
+    // Shown: the one set on every note selected, none set included; nothing
+    // where they differ.
+    void setSingColour (const std::optional<juce::String>&);
+    std::optional<std::optional<juce::String>> getShownSingColour() const;
     // The selection's only note, if exactly one is selected.
     std::optional<model::Note> getSoleSelectedNote() const;
 

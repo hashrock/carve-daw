@@ -263,7 +263,7 @@ std::vector<juce::ValueTree> PianoRollComponent::findSilentNotes() const
                 previous = defaultLyric;
         }
 
-        if (! lyricCheck (lyric.isNotEmpty() ? lyric : defaultLyric, previous, note.getPitch()))
+        if (! lyricCheck (lyric.isNotEmpty() ? lyric : defaultLyric, previous, note))
             silent.push_back (note.state);
     }
 
@@ -386,7 +386,7 @@ void PianoRollComponent::updateLyricEditorColour()
     const auto text = lyricEditor->getText().trim();
     const auto sings = ! lyricCheck
                         || lyricCheck (text.isNotEmpty() ? text : voice::lyrics::getDefaultLyric (lyricReading),
-                                       lyricNotePrevious, model::Note (lyricNote).getPitch());
+                                       lyricNotePrevious, model::Note (lyricNote));
 
     lyricEditor->applyColourToAllText (sings ? juce::Colours::white : juce::Colour (0xffff8a7a));
     lyricEditor->setColour (juce::TextEditor::focusedOutlineColourId,

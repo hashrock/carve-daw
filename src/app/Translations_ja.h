@@ -557,6 +557,12 @@ R"ja(
 "The note before is short, so UTAU brings this sound in later and with less overlap than Timing and Overlap ask for (at most half the note before)" = "前のノートが短いため、UTAU はこの音を、先行発声とオーバーラップの指定より遅く、重なりも少なくして入れます（前のノートの半分まで）"
 "Put the selected notes' timing back as the voicebank has it" = "選択したノートの先行発声・子音・オーバーラップを、ボイスバンクの設定に戻します"
 "mixed" = "複数の値"
+"Voice colour: which of the voicebank's voices sings the selected notes" = "声色：選択したノートを、ボイスバンクのどの声で歌うか"
+"As the singer is set (<voice>)" = "Inst タブの設定のまま（<voice>）"
+
+// VoiceColourMenu.h, UtauEditor.cpp
+"Plain voice" = "標準の声"
+"Voice colour: which of the voicebank's voices sings. Notes can have their own, in the roll" = "声色：ボイスバンクのどの声で歌うか。ロールでノートごとにも選べます"
 "select a note" = "ノートを選択"
 "1 note" = "1 ノート"
 "<n> notes" = "<n> ノート"

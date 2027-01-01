@@ -1068,6 +1068,14 @@ PianoRollContent::PianoRollContent (juce::UndoManager& um)
         phonemeBand.repaint();
         pianoRoll.grabKeyboardFocus();
     };
+    singBar.onColourChosen = [this] (const std::optional<juce::String>& name)
+    {
+        pianoRoll.setSingColour (name);
+        refreshSingBar();
+        phonemeBand.repaint();
+        pianoRoll.repaint();
+        pianoRoll.grabKeyboardFocus();
+    };
     addChildComponent (singBar);   // a UTAU singer's only: setPhonemeBank
 
     // A signature change moves what a bar means, so the spinner's value,
@@ -1213,10 +1221,16 @@ void PianoRollContent::setLyricCheck (PianoRollComponent::LyricCheck check)
     pianoRoll.setLyricCheck (std::move (check));
 }
 
-void PianoRollContent::setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source)
+void PianoRollContent::setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source,
+                                       std::function<juce::String()> voiceColour)
 {
-    phonemeBand.setBankSource (std::move (source));
+    phonemeBand.setBankSource (std::move (source), std::move (voiceColour));
     updatePhonemeStrips();
+
+    // The voice colours to choose from are the bank's, and the one shown for a
+    // note with none of its own the generator's.
+    if (singBar.isVisible())
+        refreshSingBar();
 }
 
 void PianoRollContent::setModelledPhonemes (std::function<std::optional<PhonemeBand::ModelledVoice>()> source)
@@ -2079,6 +2093,11 @@ void PianoRollContent::refreshSingBar()
     shown.consonant = pianoRoll.getShownSingParam (P::consonant);
     shown.overlap = pianoRoll.getShownSingParam (P::overlap);
     shown.numSelected = pianoRoll.getNumSelectedNotes();
+    shown.colour = pianoRoll.getShownSingColour();
+    shown.voiceColour = phonemeBand.voiceColourNow();
+
+    if (const auto bank = phonemeBand.bankNow())
+        shown.colours = bank->getColours();
 
     if (const auto sole = pianoRoll.getSoleSelectedNote())
     {

@@ -76,6 +76,24 @@ pub struct Entry {
     pub end_limit_ms: f64,
 }
 
+/// Which recordings of a bank a note is sung from: the register its pitch is
+/// in, and the voice colour (`Voicebank::colors`), 0 for the bank's own voice.
+/// A plain MIDI note is that note in the bank's own voice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tone {
+    pub midi: i32,
+    pub color: usize,
+}
+
+impl From<i32> for Tone {
+    fn from(midi: i32) -> Tone {
+        Tone { midi, color: 0 }
+    }
+}
+
+/// By MIDI note: the prefix and suffix of the recordings for it.
+type Registers = Vec<(String, String)>;
+
 /// How a bank is sung.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Kind {
@@ -95,8 +113,11 @@ pub enum Kind {
 pub struct Voicebank {
     entries: Vec<Entry>,
     aliases: BTreeMap<String, usize>,
-    /// By MIDI note: the prefix and suffix of the recordings for it.
-    registers: Vec<(String, String)>,
+    /// The bank's own voice's.
+    registers: Registers,
+    /// The voices to ask for by name (whisper, power), the bank's own first:
+    /// its name is empty, unless every subbank has one.
+    colors: Vec<(String, Registers)>,
     kind: Kind,
 }
 
@@ -111,6 +132,7 @@ impl Voicebank {
             entries: Vec::new(),
             aliases: BTreeMap::new(),
             registers: vec![Default::default(); 128],
+            colors: Vec::new(),
             kind: Kind::default(),
         };
         for (oto, (_, text)) in otos.iter().enumerate() {
@@ -121,9 +143,8 @@ impl Voicebank {
                 }
             }
         }
-        if !bank.read_prefix_map(prefix_map) {
-            bank.use_subbanks(read_subbanks(character_yaml));
-        }
+        let mapped = bank.read_prefix_map(prefix_map);
+        bank.use_subbanks(&read_subbanks(character_yaml), mapped);
         bank.kind = bank.find_kind(character_yaml);
         if bank.kind == Kind::Arpasing {
             let folders: Vec<_> = otos.iter().map(|(folder, _)| *folder).collect();
@@ -140,10 +161,25 @@ impl Voicebank {
         self.kind
     }
 
-    /// The prefix and suffix of the recordings for a note.
-    pub fn register(&self, midi: i32) -> (&str, &str) {
-        let (prefix, suffix) = &self.registers[midi.clamp(0, 127) as usize];
+    /// The prefix and suffix of the recordings for a note. A colour the bank
+    /// does not have is its own voice.
+    pub fn register(&self, tone: impl Into<Tone>) -> (&str, &str) {
+        let Tone { midi, color } = tone.into();
+        let registers = if color == 0 { &self.registers } else { self.colors.get(color).map_or(&self.registers, |c| &c.1) };
+        let (prefix, suffix) = &registers[midi.clamp(0, 127) as usize];
         (prefix, suffix)
+    }
+
+    /// The voice colours to choose from, the bank's own voice first; nothing
+    /// to choose with only that one.
+    pub fn colors(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.colors.iter().map(|(name, _)| name.as_str())
+    }
+
+    /// A colour by its name: the bank's own voice for one it does not have, as
+    /// a song keeps the name through a change of singer.
+    pub fn color_named(&self, name: &str) -> usize {
+        self.colors.iter().position(|(n, _)| n == name).unwrap_or(0)
     }
 
     fn read_prefix_map(&mut self, text: &str) -> bool {
@@ -159,19 +195,22 @@ impl Voicebank {
         says_anything
     }
 
-    fn use_subbanks(&mut self, mut banks: Vec<Subbank>) {
-        // The others are voices to ask for by name (whisper, power): the plain
-        // one is the bank's own, or, where each has a name, the first.
-        let Some(first) = banks.first() else { return };
-        let color = if banks.iter().any(|b| b.color.is_empty()) { String::new() } else { first.color.clone() };
-        banks.retain(|b| b.color == color);
-
-        for (note, register) in (0..).zip(&mut self.registers) {
-            // The one with the note in its ranges, or the nearest to it; the
-            // first of equals. With no ranges at all, the first.
-            let distance = |b: &Subbank| b.tone_ranges.iter().map(|(low, high)| (low - note).max(note - high).max(0)).min().unwrap_or(i32::MAX);
-            if let Some(best) = banks.iter().min_by_key(|b| distance(b)) {
-                *register = (best.prefix.clone(), best.suffix.clone());
+    /// `mapped`: a prefix.map says what the bank's own voice is, and the
+    /// subbanks only what else there is.
+    fn use_subbanks(&mut self, banks: &[Subbank], mapped: bool) {
+        // The plain one is the bank's own, or, where each has a name, the
+        // first. With a prefix.map that is a voice of its own, without one.
+        let own = match banks.first() {
+            Some(first) if !mapped && banks.iter().all(|b| !b.color.is_empty()) => first.color.clone(),
+            _ => String::new(),
+        };
+        if !mapped && !banks.is_empty() {
+            self.registers = registers_of(banks, &own);
+        }
+        self.colors.push((own, Vec::new())); // `registers` is its
+        for bank in banks {
+            if !bank.color.is_empty() && !self.colors.iter().any(|(name, _)| *name == bank.color) {
+                self.colors.push((bank.color.clone(), registers_of(banks, &bank.color)));
             }
         }
     }
@@ -200,15 +239,30 @@ impl Voicebank {
     /// would have a note sing the next sound too, so the step is stopped where
     /// the one out of it starts to cross into it: that one's start and overlap.
     fn stop_steps_at_their_sounds(&mut self, folders: &[&str]) {
-        let mut affixes: Vec<&str> = Vec::new();
-        for affix in self.registers.iter().flat_map(|(prefix, suffix)| [prefix, suffix]) {
-            if !affix.is_empty() && !affixes.contains(&affix.as_str()) {
-                affixes.push(affix);
+        fn affixes_of<'a>(registers: impl Iterator<Item = &'a (String, String)>) -> Vec<&'a str> {
+            let mut affixes: Vec<&str> = Vec::new();
+            for affix in registers.flat_map(|(prefix, suffix)| [prefix, suffix]) {
+                if !affix.is_empty() && !affixes.contains(&affix.as_str()) {
+                    affixes.push(affix);
+                }
             }
+            affixes
         }
+        let affixes = affixes_of(self.registers.iter());
+        // A colour's are names like "W" and "_P", and a bank may have sounds
+        // that end so: only what leaves another of the bank's aliases is one.
+        let of_colors = affixes_of(self.colors.iter().flat_map(|(_, registers)| registers));
+        let mut own: Vec<(&str, &str)> = self.registers.iter().map(|(prefix, suffix)| (prefix.as_str(), suffix.as_str())).collect();
+        own.sort_unstable();
+        own.dedup();
+        let is_alias = |bare: &str| self.find(bare).is_some() || own.iter().any(|(prefix, suffix)| self.find(&[prefix, bare, suffix].concat()).is_some());
         // An alias's two sounds, without the register's prefix and suffix or a
         // take's number ("uw l5A3" -> uw, l).
         let sounds_of = |mut alias: &str| {
+            for affix in &of_colors {
+                let bare = alias.strip_suffix(affix).or_else(|| alias.strip_prefix(affix));
+                alias = bare.filter(|bare| is_alias(bare)).unwrap_or(alias);
+            }
             for affix in &affixes {
                 alias = alias.strip_suffix(affix).unwrap_or(alias);
                 alias = alias.strip_prefix(affix).unwrap_or(alias);
@@ -246,10 +300,15 @@ impl Voicebank {
         self.aliases.get(alias).copied()
     }
 
-    /// An alias in the note's register, or without one.
-    pub fn lookup(&self, alias: &str, midi: i32) -> Option<usize> {
-        let (prefix, suffix) = self.register(midi);
-        self.find(&[prefix, alias, suffix].concat()).or_else(|| self.find(alias))
+    /// An alias in the note's register, or without one: in the colour asked
+    /// for, or, where that has no recording of it, in the bank's own voice.
+    pub fn lookup(&self, alias: &str, tone: impl Into<Tone>) -> Option<usize> {
+        let tone = tone.into();
+        let at = |tone: Tone| {
+            let (prefix, suffix) = self.register(tone);
+            self.find(&[prefix, alias, suffix].concat())
+        };
+        at(tone).or_else(|| if tone.color == 0 { None } else { at(tone.midi.into()) }).or_else(|| self.find(alias))
     }
 
     /// Which recording sings `lyric`, given the lyric of the note it follows
@@ -265,18 +324,19 @@ impl Voicebank {
     ///
     /// A lyric in romaji that finds nothing is tried again as the kana it
     /// spells, which is what a Japanese bank names its recordings.
-    pub fn resolve(&self, lyric: &str, previous: &str, midi: i32) -> Option<usize> {
+    pub fn resolve(&self, lyric: &str, previous: &str, tone: impl Into<Tone>) -> Option<usize> {
+        let tone = tone.into();
         let lyric = trim(lyric);
         if lyric.is_empty() {
             return None;
         }
         let written = |lyric: &str| {
-            let as_typed = || self.lookup(lyric, midi).filter(|_| lyric.contains(' '));
+            let as_typed = || self.lookup(lyric, tone).filter(|_| lyric.contains(' '));
             let connected = || match previous {
-                "" => self.lookup(&format!("- {lyric}"), midi),
-                _ => self.lookup(&format!("{} {lyric}", vowel_of(previous)?), midi),
+                "" => self.lookup(&format!("- {lyric}"), tone),
+                _ => self.lookup(&format!("{} {lyric}", vowel_of(previous)?), tone),
             };
-            let plain = || ["", "- ", "* "].iter().find_map(|before| self.lookup(&[before, lyric].concat(), midi));
+            let plain = || ["", "- ", "* "].iter().find_map(|before| self.lookup(&[before, lyric].concat(), tone));
             as_typed().or_else(connected).or_else(plain)
         };
         written(lyric).or_else(|| written(&romaji_to_kana(lyric)?))
@@ -287,14 +347,15 @@ impl Voicebank {
     /// note that runs straight into the next. None when the bank has a
     /// connected (VCV) recording of the pair -- that already sings the
     /// consonant -- or no VC for it, or the next lyric starts on a vowel.
-    pub fn resolve_vc(&self, lyric: &str, next: &str, midi: i32) -> Option<usize> {
+    pub fn resolve_vc(&self, lyric: &str, next: &str, tone: impl Into<Tone>) -> Option<usize> {
+        let tone = tone.into();
         let (lyric, next) = (trim(lyric), trim(next));
         // An alias typed out is sung as typed, with nothing added.
         if next.is_empty() || lyric.contains(' ') || next.contains(' ') {
             return None;
         }
         let vowel = vowel_of(lyric)?;
-        let into = |sound: &str| self.lookup(&format!("{vowel} {sound}"), midi);
+        let into = |sound: &str| self.lookup(&format!("{vowel} {sound}"), tone);
         if into(next).or_else(|| into(&romaji_to_kana(next)?)).is_some() {
             return None;
         }
@@ -305,11 +366,12 @@ impl Voicebank {
     /// for silence either side): "previous symbol", then the same with a vowel
     /// close to either one in its place, then "- symbol" -- for a step the
     /// bank did not record, the sound alone.
-    pub fn resolve_diphone(&self, previous: &str, symbol: &str, midi: i32) -> Option<usize> {
+    pub fn resolve_diphone(&self, previous: &str, symbol: &str, tone: impl Into<Tone>) -> Option<usize> {
+        let tone = tone.into();
         let befores = || std::iter::once(previous).chain(close_to(previous).iter().copied());
         let afters = || std::iter::once(symbol).chain(close_to(symbol).iter().copied());
-        let step = || afters().find_map(|to| befores().find_map(|from| self.lookup(&format!("{from} {to}"), midi)));
-        let alone = |to: &str| self.lookup(&format!("- {to}"), midi).or_else(|| self.lookup(to, midi));
+        let step = || afters().find_map(|to| befores().find_map(|from| self.lookup(&format!("{from} {to}"), tone)));
+        let alone = |to: &str| self.lookup(&format!("- {to}"), tone).or_else(|| self.lookup(to, tone));
         step().or_else(|| if symbol == "-" { None } else { afters().find_map(alone) })
     }
 
@@ -320,6 +382,18 @@ impl Voicebank {
         let korean = || ["a", "- a"].iter().find_map(|a| self.lookup(a, 60)).filter(|_| self.kind == Kind::Korean);
         korean().or_else(|| self.resolve("あ", "", 60)).or_else(|| self.aliases.values().next().copied())
     }
+}
+
+/// What a colour's subbanks say of every note.
+fn registers_of(banks: &[Subbank], color: &str) -> Registers {
+    let register = |note: i32| {
+        // The one with the note in its ranges, or the nearest to it; the
+        // first of equals. With no ranges at all, the first.
+        let distance = |b: &&Subbank| b.tone_ranges.iter().map(|(low, high)| (low - note).max(note - high).max(0)).min().unwrap_or(i32::MAX);
+        let best = banks.iter().filter(|b| b.color == color).min_by_key(distance);
+        best.map(|b| (b.prefix.clone(), b.suffix.clone())).unwrap_or_default()
+    };
+    (0..128).map(register).collect()
 }
 
 /// The singer's name from character.txt, or None.
@@ -551,6 +625,41 @@ mod tests {
         assert_eq!([20, 59, 60, 71, 127].map(|midi| suffix(&bank, midi)), ["_L", "_L", "_H", "_H", "_H"]);
         let mapped = Voicebank::new(&[], "C4\tp\t_M", yaml);
         assert_eq!((mapped.register(60), mapped.register(61)), (("p", "_M"), ("", "")));
+    }
+
+    #[test]
+    fn a_colour_is_sung_from_its_own_subbanks() {
+        let yaml = "subbanks:\n- color: Power\n  suffix: _P\n  tone_ranges: [C1-B3]\n- color: Power\n  suffix: _PH\n  tone_ranges: [C4-B7]\n\
+                    - suffix: _N\n- color: Whisper\n  suffix: _W\n";
+        let otos = [("", "1=か_N\n2=か_P\n3=か_PH\n4=か_W\n5=さ_N\n6=た\n7=a か_P\n8=u k_P\n9=u k_N")];
+        let bank = Voicebank::new(&otos, "", yaml);
+        assert_eq!(bank.colors().collect::<Vec<_>>(), ["", "Power", "Whisper"]);
+        let sung = |color, lyric, previous, midi| alias(&bank, bank.resolve(lyric, previous, Tone { midi, color: bank.color_named(color) }));
+        assert_eq!([("", 50), ("Power", 50), ("Power", 60), ("Whisper", 60), ("Gone", 60)].map(|(color, midi)| sung(color, "か", "", midi)),
+                   ["か_N", "か_P", "か_PH", "か_W", "か_N"]);
+        // Nothing recorded in the colour: the bank's own voice, then the bare alias.
+        assert_eq!((sung("Power", "さ", "", 50), sung("Power", "た", "", 50), sung("Power", "か", "さ", 50)), ("さ_N", "た", "a か_P"));
+        assert_eq!(alias(&bank, bank.resolve_vc("く", "か", Tone { midi: 50, color: 1 })), "u k_P");
+        assert_eq!(bank.register(Tone { midi: 60, color: 99 }), ("", "_N"));
+
+        // A prefix.map is the bank's own voice, with the colours beside it.
+        let mapped = Voicebank::new(&otos, "C4\t\t_W\n", yaml);
+        assert_eq!((mapped.register(60), mapped.register(Tone { midi: 60, color: 1 })), (("", "_W"), ("", "_PH")));
+        // Every subbank named: the first is the bank's own.
+        let named = Voicebank::new(&otos, "", "subbanks:\n- color: Power\n  suffix: _P\n- color: Whisper\n  suffix: _W\n");
+        assert_eq!((named.colors().collect::<Vec<_>>(), named.register(60)), (vec!["Power", "Whisper"], ("", "_P")));
+        assert_eq!(Voicebank::new(&otos, "", "").colors().len(), 1);
+    }
+
+    #[test]
+    fn a_step_stops_in_every_colour() {
+        let yaml = "default_phonemizer: ARPAsing\nsubbanks:\n- suffix: ''\n- color: Warm\n  suffix: w\n";
+        let otos = [("", "1.wav=y uw,100,80,-700,60,20\n1.wav=uw d,400,90,-300,70,30\n\
+                          2.wav=y uww,100,80,-700,60,20\n2.wav=uw dw,400,90,-300,70,30\n\
+                          3.wav=b aw,100,80,-700,60,20\n3.wav=aw d,400,90,-300,70,30")];
+        let bank = Voicebank::new(&otos, "", yaml);
+        let limits: Vec<_> = bank.entries().iter().map(|e| e.end_limit_ms).collect();
+        assert_eq!(limits, [430.0, 0.0, 430.0, 0.0, 430.0, 0.0]);
     }
 
     #[test]

@@ -45,7 +45,11 @@ public:
 
     // The singer's voicebank, read as the band paints; null for a generator
     // that is not a UTAU singer.
-    void setBankSource (std::function<std::shared_ptr<const voice::Voicebank>()>);
+    // The second is the voice colour of the notes with none of their own.
+    void setBankSource (std::function<std::shared_ptr<const voice::Voicebank>()>, std::function<juce::String()> voiceColour = {});
+    // What the source gives now: nothing without one.
+    std::shared_ptr<const voice::Voicebank> bankNow() const  { return getBank ? getBank() : nullptr; }
+    juce::String voiceColourNow() const                      { return getVoiceColour ? getVoiceColour() : juce::String(); }
     bool hasBankSource() const  { return getBank != nullptr; }
 
     // The modelled English singer's settings that move its sounds, read as
@@ -91,6 +95,7 @@ public:
 private:
     PianoRollComponent& roll;
     std::function<std::shared_ptr<const voice::Voicebank>()> getBank;
+    std::function<juce::String()> getVoiceColour;
     std::function<std::optional<ModelledVoice>()> getModelled;
     int scrollOffset = 0;
 
@@ -105,7 +110,7 @@ private:
     std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank&, const std::vector<model::Note>& ordered,
                                                         const std::vector<model::singing::Link>& links) const;
     std::vector<Shown> layOutModelled (const ModelledVoice&) const;
-    voice::utau::NoteInput inputFor (const std::vector<model::Note>& ordered, const std::vector<model::singing::Link>& links,
+    voice::utau::NoteInput inputFor (const voice::Voicebank& bank, const std::vector<model::Note>& ordered, const std::vector<model::singing::Link>& links,
                                      size_t index, const std::vector<voice::arpasing::NotePhones>& phones) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhonemeBand)

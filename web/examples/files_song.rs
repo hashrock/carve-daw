@@ -195,6 +195,8 @@ fn voice(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         format!("{name}{}\t\t{}\n", n / 12 - 1, if n < 62 { "_low" } else { "_high" })
     }).collect();
     std::fs::write(bank.join("prefix.map"), map)?;
+    // The high take is also a voice colour, for every note.
+    std::fs::write(bank.join("character.yaml"), "subbanks:\n- color: ''\n  suffix: _low\n- color: Power\n  suffix: _high\n  tone_ranges:\n  - C1-B7\n")?;
 
     let lyrics = ["か", "あ", "さ", "い", "", "か", "ない", "さ"];
     let notes: String = lyrics.iter().enumerate().map(|(i, lyric)| {
@@ -202,6 +204,7 @@ fn voice(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         // their own, and a chord on the last.
         let length = if i == 3 { 0.6 } else { 1.0 };
         let own = ["", r#"singVib="60" singPorta="50""#, r#"singCons="70" singPre="20" singOvl="-10""#][i % 3];
+        let own = [own, match i { 1 => r#" singColour="Power""#, 4 => r#" singColour="""#, 6 => r#" singColour="not there""#, _ => "" }].concat();
         format!(r#"<NOTE start="{i}" length="{length}" pitch="{}" velocity="{}" lyric="{lyric}" {own}/>"#, [57, 60, 64, 62, 59, 67, 60, 65][i], 70 + i * 6)
     }).collect();
     let drawn = r#"<CTRL kind="pitch" beat="1.5" value="0"/><CTRL kind="pitch" beat="2" value="1.4"/><CTRL kind="pitch" beat="2.6" value="0"/><CTRL kind="dyn" beat="0" value="0"/><CTRL kind="dyn" beat="5" value="-8"/>"#;
@@ -222,7 +225,7 @@ fn voice(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let song = format!(
         r#"<SONG name="Voice" tempo="121"><TEMPOS><TEMPO start="10" bpm="97"/></TEMPOS><GENERATORS>{}{}{english}</GENERATORS><PLAYLIST><CLIP id="4" generatorId="english" patternId="penglish" start="2"/><CLIP id="1" generatorId="plain" patternId="pplain" start="0" length="17"/><CLIP id="2" generatorId="styled" patternId="pstyled" start="4" offset="1.5" transpose="-4"/><CLIP id="3" generatorId="styled" patternId="pstyled" start="12"/></PLAYLIST></SONG>"#,
         row("plain", ""),
-        row("styled", r#"voiceGender="20" voiceBreath="70" voiceBrightness="-15" voiceModulation="30" voiceNormalize="40" voiceGain="-3.5" voiceVibrato="35" voiceVibratoRate="6" voicePortamento="70" voiceSnap="25" voiceOvershoot="60" voiceScoop="80""#),
+        row("styled", r#"voiceGender="20" voiceBreath="70" voiceBrightness="-15" voiceModulation="30" voiceNormalize="40" voiceGain="-3.5" voiceVibrato="35" voiceVibratoRate="6" voicePortamento="70" voiceSnap="25" voiceOvershoot="60" voiceScoop="80" voiceColour="Power""#),
     );
     std::fs::write(folder.join("voice.carve"), song)?;
     Ok(())

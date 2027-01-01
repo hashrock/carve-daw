@@ -1366,6 +1366,7 @@ target_sources(carve PRIVATE
     src/app/PhonemeBand.h
     src/app/PhonemeBand.cpp
     src/app/SingBar.h
+    src/app/VoiceColourMenu.h
     src/app/PianoRollWindow.h
     src/app/ActionBar.h
     src/app/PluginWindows.h

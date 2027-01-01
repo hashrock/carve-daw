@@ -19,7 +19,7 @@ use carve_core::singing::layout::{self, Next, Part, PhonesNote, Previous, Timing
 use carve_core::singing::phones::{NotePhones, SungNote, phones_for};
 use carve_core::singing::pitch::{Line, Shape, hz_for_midi, midi_for_hz};
 use carve_core::singing::utau::{self, PITCH_STEP_MS, Recording};
-use carve_core::singing::voicebank::{Kind, Oto, Voicebank};
+use carve_core::singing::voicebank::{Kind, Oto, Tone, Voicebank};
 use serde::{Deserialize, Serialize};
 
 use crate::clips::{EPSILON, Pattern, Placement, bits21, repeats, value_on};
@@ -68,9 +68,11 @@ impl Bank {
         self.core.kind() == Kind::Arpasing
     }
 
-    /// The oto.ini's preutterance and overlap for a lyric (ust::otoTimingOf).
-    pub fn oto_timing(&self, lyric: &str, previous: &str, pitch: i32) -> Option<(f64, f64)> {
-        let times = self.core.entries()[self.core.resolve(lyric, previous, pitch)?].times;
+    /// The oto.ini's preutterance and overlap for a lyric in a voice colour
+    /// (ust::otoTimingOf).
+    pub fn oto_timing(&self, lyric: &str, previous: &str, midi: i32, color: &str) -> Option<(f64, f64)> {
+        let tone = Tone { midi, color: self.core.color_named(color) };
+        let times = self.core.entries()[self.core.resolve(lyric, previous, tone)?].times;
         Some((times.preutter_ms, times.overlap_ms))
     }
 
@@ -584,6 +586,8 @@ pub struct Voice<'a> {
     name: &'a str,
     bank: Rc<Bank>,
     style: Style,
+    /// Of the notes with no voice colour of their own (Generator::getVoiceColour).
+    color: &'a str,
     snippets: &'a mut Snippets,
     making: Making<'a>,
 }
@@ -594,6 +598,8 @@ pub struct Placed<'a> {
     pub pitch: i32,
     pub velocity: i32,
     pub lyric: &'a str,
+    /// Note::getSingColour: None as the generator is set.
+    pub color: Option<&'a str>,
     pub sing: Sing,
 }
 
@@ -655,9 +661,13 @@ fn or_default(lyric: &str) -> &str {
 }
 
 impl<'a> Voice<'a> {
-    pub fn new(name: &'a str, version: &str, bank: Rc<Bank>, style: Style, snippets: &'a mut Snippets, making: Making<'a>) -> Voice<'a> {
+    pub fn new(name: &'a str, version: &str, bank: Rc<Bank>, style: Style, color: &'a str, snippets: &'a mut Snippets, making: Making<'a>) -> Voice<'a> {
         snippets.begin(name, version, &bank, &making);
-        Voice { name, bank, style, snippets, making }
+        Voice { name, bank, style, color, snippets, making }
+    }
+
+    fn tone(&self, note: &Placed) -> Tone {
+        Tone { midi: note.pitch, color: self.bank.core.color_named(note.color.unwrap_or(self.color)) }
     }
 
     pub fn end(self) {
@@ -681,6 +691,7 @@ impl<'a> Voice<'a> {
                     pitch: (n.pitch + place.transpose).clamp(0, 127),
                     velocity: n.velocity,
                     lyric: &n.lyric,
+                    color: n.color.as_deref(),
                     sing: n.sing,
                 })
                 .collect();
@@ -688,7 +699,7 @@ impl<'a> Voice<'a> {
             let phones = self.bank.sings_phones().then(|| {
                 let sung = placed.iter().map(|n| {
                     let start_ms = seconds(n.start) * 1000.0;
-                    SungNote { lyric: n.lyric, start_ms, length_ms: seconds(n.start + n.length) * 1000.0 - start_ms, follows_on: false, midi: n.pitch }
+                    SungNote { lyric: n.lyric, start_ms, length_ms: seconds(n.start + n.length) * 1000.0 - start_ms, follows_on: false, tone: self.tone(n) }
                 });
                 phones_of(&self.bank.core, sung.collect(), &links)
             });
@@ -725,18 +736,18 @@ impl<'a> Voice<'a> {
 
         let parts: Vec<(usize, Oto, Part)> = match phones {
             Some(phones) => {
-                let (next_midi, next_timing) = next.map_or((60, Timing::default()), |(n, _)| (n.pitch, n.sing.timing));
-                let note = PhonesNote { phones, midi: n.pitch, length_ms, timing: n.sing.timing, next_midi, next_timing };
+                let (next_tone, next_timing) = next.map_or((60.into(), Timing::default()), |(n, _)| (self.tone(n), n.sing.timing));
+                let note = PhonesNote { phones, tone: self.tone(n), length_ms, timing: n.sing.timing, next_tone, next_timing };
                 layout::lay_out_phones(&bank.core, &note).into_iter().map(|s| (s.entry as usize, s.times, s.part)).collect()
             }
             None => {
                 let note = layout::Note {
                     lyric: or_default(n.lyric),
-                    midi: n.pitch,
+                    tone: self.tone(n),
                     length_ms,
                     timing: n.sing.timing,
                     previous: previous.map(|p| Previous { lyric: or_default(p.lyric), length_ms: (seconds(p.start + p.length) - seconds(p.start)) * 1000.0 }),
-                    next: next.map(|(n, start_ms)| Next { lyric: or_default(n.lyric), midi: n.pitch, start_ms, timing: n.sing.timing }),
+                    next: next.map(|(n, start_ms)| Next { lyric: or_default(n.lyric), tone: self.tone(n), start_ms, timing: n.sing.timing }),
                 };
                 layout::lay_out(&bank.core, &note).into_iter().map(|(entry, part)| (entry, entries[entry].times, part)).collect()
             }

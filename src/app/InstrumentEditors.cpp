@@ -122,9 +122,11 @@ namespace
         editor->getSingers = [&host] { return host.getRecentMedia (MediaKind::voicebank); };
         editor->onVoicebankDropped = [&host] (const juce::File& folder) { host.voicebankDroppedOnSelected (folder); };
         editor->onVoiceStyleChanged = [&host] (const juce::Identifier& id, double value) { host.setVoiceStyleValueForSelected (id, value); };
+        editor->onVoiceColourChosen = [&host] (const juce::String& name) { host.setVoiceColourForSelected (name); };
         editor->onRecentChosen = [&host] (const juce::File& folder) { host.recentMediaChosen (MediaKind::voicebank, folder); };
 
         editor->setVoiceStyle (generator.getVoiceStyle());
+        editor->setVoiceColour (generator.getVoiceColour());
 
         return editor;
     }

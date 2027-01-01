@@ -12,6 +12,7 @@
 #include "NoteLanes.h"
 #include "TextFit.h"
 #include "TouchUi.h"
+#include "VoiceColourMenu.h"
 #include "model/SongModel.h"
 
 namespace carve::app
@@ -26,6 +27,8 @@ namespace carve::app
 //   Timing     how early the note's sound comes in (its Preutterance)
 //   Consonant  how long its consonant lasts before the vowel
 //   Overlap    how far it fades in over the sound before
+//
+//   Voice      the voice colour it is sung in, on a voicebank with a choice
 //
 // and at the right what that applies to, and a reset back to the
 // voicebank's own timing. A knob's double-click puts that one back.
@@ -50,6 +53,7 @@ public:
     std::function<void()> onGestureStart;
     std::function<void (Param, int)> onValueChosen;
     std::function<void()> onReset;
+    std::function<void (const std::optional<juce::String>&)> onColourChosen;   // nothing: as the singer is set
 
     struct Shown
     {
@@ -57,6 +61,10 @@ public:
         int numSelected = 0;
         juce::String sings;     // the alias sung, for a single note the bank can sing
         bool squeezed = false;  // UTAU shortened its preutterance against a short note before
+
+        juce::StringArray colours;       // the voicebank's; the choice shows with more than one
+        juce::String voiceColour;        // the singer's own setting
+        std::optional<std::optional<juce::String>> colour;   // the notes'; nothing where the selection differs
     };
 
     SingBar()
@@ -121,6 +129,11 @@ public:
         resetButton.onClick = [this] { if (onReset) onReset(); };
         addAndMakeVisible (resetButton);
 
+        colourButton.setTooltip (TRANS ("Voice colour: which of the voicebank's voices sings the selected notes"));
+        colourButton.setWantsKeyboardFocus (false);
+        colourButton.onClick = [this] { showColourMenu(); };
+        addChildComponent (colourButton);
+
         show ({});
     }
 
@@ -148,6 +161,17 @@ public:
         }
 
         resetButton.setEnabled (any);
+
+        colours = shown.colours;
+        voiceColour = shown.voiceColour;
+        colour = shown.colour;
+        colourButton.setVisible (colours.size() > 1);
+        colourButton.setEnabled (any);
+        colourButton.setButtonText (any && ! colour ? TRANS ("mixed")
+                                                    : voiceColourMenu::describeIn (colours, any && *colour ? **colour : voiceColour));
+        // Dim while it is only the singer's own, as an untouched knob's value is.
+        colourButton.setColour (juce::TextButton::textColourOffId,
+                                juce::Colour (0xffd8d8de).withAlpha (any && colour && *colour ? 1.0f : 0.6f));
         sings.setText (shown.sings, juce::dontSendNotification);
         squeezed.setVisible (shown.squeezed);
         target.setText (shown.numSelected == 0 ? TRANS ("select a note")
@@ -176,6 +200,14 @@ public:
         resetButton.setBounds (area.removeFromRight (52).withSizeKeepingCentre (52, juce::jmin (area.getHeight(), isTouchUi ? 34 : 24)));
         area.removeFromRight (6);
         target.setBounds (area.removeFromRight (textFit::widthFor (target, 80)));
+
+        if (colourButton.isVisible())
+        {
+            const auto height = juce::jmin (area.getHeight(), isTouchUi ? 34 : 24);
+            const auto width = juce::jmin (130, textFit::widthFor (colourButton, 64, height));
+            area.removeFromRight (6);
+            colourButton.setBounds (area.removeFromRight (width).withSizeKeepingCentre (width, height));
+        }
 
         // The sound sung, when there is one to name.
         const auto singsWidth = sings.getText().isEmpty() ? 0
@@ -282,6 +314,20 @@ private:
         return "";
     }
 
+    void showColourMenu()
+    {
+        juce::PopupMenu menu;
+        menu.addItem (TRANS ("As the singer is set (<voice>)").replace ("<voice>", voiceColourMenu::describeIn (colours, voiceColour)),
+                      true, colour && ! *colour, [safe = juce::Component::SafePointer (this)]
+                      {
+                          if (safe != nullptr && safe->onColourChosen)
+                              safe->onColourChosen (std::nullopt);
+                      });
+        menu.addSeparator();
+        voiceColourMenu::show (colourButton, colours, colour.value_or (std::nullopt), std::move (menu),
+                               [this] (const juce::String& name) { if (onColourChosen) onColourChosen (name); });
+    }
+
     struct KnobRow
     {
         Param param = Param::preutter;
@@ -293,6 +339,10 @@ private:
     std::array<KnobRow, 3> knobs;
     juce::Label sings, squeezed, target;
     juce::TextButton resetButton { TRANS ("Reset") };
+    juce::TextButton colourButton;
+    juce::StringArray colours;
+    juce::String voiceColour;
+    std::optional<std::optional<juce::String>> colour;
     std::vector<int> dividers;
     bool updating = false;
 

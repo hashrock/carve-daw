@@ -13,7 +13,7 @@ use crate::singing::layout::{self, Next, Note, Part, PhonesNote, Previous, Sung,
 use crate::singing::phones::{self, NotePhones, Phone, SungNote};
 use crate::singing::pitch::{self, Line, Shape};
 use crate::singing::utau::{self, Recording, Request};
-use crate::singing::voicebank::{self, Kind, Oto, Region, Voicebank};
+use crate::singing::voicebank::{self, Kind, Oto, Region, Tone, Voicebank};
 
 /// Text, by where it is and how long.
 #[repr(C)]
@@ -408,6 +408,33 @@ pub extern "C" fn carve_voicebank_entry(bank: *const Voicebank, i: c_int, out: *
     }
 }
 
+/// A voice colour's number that is no colour's is the bank's own voice.
+fn tone(midi: c_int, color: c_int) -> Tone {
+    Tone { midi, color: usize::try_from(color).unwrap_or(0) }
+}
+
+/// How many voice colours there are to choose from, the bank's own voice
+/// among them and first.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_voicebank_colors(bank: *const Voicebank) -> c_int {
+    of_bank(bank, |b| Some(b.colors().len() as c_int)).unwrap_or(0)
+}
+
+/// Colour `i`'s name, the bank's own text; empty for none.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_voicebank_color_name(bank: *const Voicebank, i: c_int) -> CarveText {
+    // SAFETY: null, or from carve_voicebank_new and not yet freed.
+    let bank = unsafe { bank.as_ref() };
+    CarveText::of(bank.and_then(|b| b.colors().nth(usize::try_from(i).ok()?)).unwrap_or(""))
+}
+
+/// A colour by its name: 0, the bank's own voice, for one it does not have.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_voicebank_color_named(bank: *const Voicebank, name: CarveText) -> c_int {
+    // SAFETY: as CarveText says.
+    of_bank(bank, |b| Some(b.color_named(&unsafe { name.read() }) as c_int)).unwrap_or(0)
+}
+
 // Which entry: its number, -1 for none.
 
 #[unsafe(no_mangle)]
@@ -417,21 +444,27 @@ pub extern "C" fn carve_voicebank_find(bank: *const Voicebank, alias: CarveText)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_voicebank_lookup(bank: *const Voicebank, alias: CarveText, midi: c_int) -> c_int {
+pub extern "C" fn carve_voicebank_lookup(bank: *const Voicebank, alias: CarveText, midi: c_int, color: c_int) -> c_int {
     // SAFETY: as CarveText says.
-    number_of(of_bank(bank, |b| b.lookup(&unsafe { alias.read() }, midi)))
+    number_of(of_bank(bank, |b| b.lookup(&unsafe { alias.read() }, tone(midi, color))))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_voicebank_resolve(bank: *const Voicebank, lyric: CarveText, previous: CarveText, midi: c_int) -> c_int {
+pub extern "C" fn carve_voicebank_resolve(bank: *const Voicebank, lyric: CarveText, previous: CarveText, midi: c_int, color: c_int) -> c_int {
     // SAFETY: as CarveText says.
-    number_of(of_bank(bank, |b| unsafe { b.resolve(&lyric.read(), &previous.read(), midi) }))
+    number_of(of_bank(bank, |b| unsafe { b.resolve(&lyric.read(), &previous.read(), tone(midi, color)) }))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_voicebank_resolve_vc(bank: *const Voicebank, lyric: CarveText, next: CarveText, midi: c_int) -> c_int {
+pub extern "C" fn carve_voicebank_resolve_vc(
+    bank: *const Voicebank,
+    lyric: CarveText,
+    next: CarveText,
+    midi: c_int,
+    color: c_int,
+) -> c_int {
     // SAFETY: as CarveText says.
-    number_of(of_bank(bank, |b| unsafe { b.resolve_vc(&lyric.read(), &next.read(), midi) }))
+    number_of(of_bank(bank, |b| unsafe { b.resolve_vc(&lyric.read(), &next.read(), tone(midi, color)) }))
 }
 
 #[unsafe(no_mangle)]
@@ -445,6 +478,7 @@ pub extern "C" fn carve_voicebank_preview(bank: *const Voicebank) -> c_int {
 pub struct CarveUtauNote {
     pub lyric: CarveText,
     pub midi: c_int,
+    pub color: c_int,
     pub length_ms: f64,
     pub timing: Timing,
     pub has_previous: bool,
@@ -453,6 +487,7 @@ pub struct CarveUtauNote {
     pub has_next: bool,
     pub next_lyric: CarveText,
     pub next_midi: c_int,
+    pub next_color: c_int,
     pub next_start_ms: f64,
     pub next_timing: Timing,
 }
@@ -474,11 +509,11 @@ pub extern "C" fn carve_voicebank_lay_out(
             b,
             &Note {
                 lyric: &lyric,
-                midi: n.midi,
+                tone: tone(n.midi, n.color),
                 length_ms: n.length_ms,
                 timing: n.timing,
                 previous: n.has_previous.then_some(Previous { lyric: &previous, length_ms: n.previous_length_ms }),
-                next: n.has_next.then_some(Next { lyric: &next, midi: n.next_midi, start_ms: n.next_start_ms, timing: n.next_timing }),
+                next: n.has_next.then_some(Next { lyric: &next, tone: tone(n.next_midi, n.next_color), start_ms: n.next_start_ms, timing: n.next_timing }),
             },
         ))
     });
@@ -519,6 +554,7 @@ pub struct CarvePhraseNote {
     pub length_ms: f64,
     pub follows_on: bool,
     pub midi: c_int,
+    pub color: c_int,
 }
 
 /// Every note's recordings, in singing order, on an English or a Korean bank
@@ -534,7 +570,7 @@ pub extern "C" fn carve_phones_new(bank: *const Voicebank, notes: *const CarvePh
         // SAFETY: as CarveText says; the bank is null, or not yet freed.
         let (lyrics, bank): (Vec<_>, _) = unsafe { (notes.iter().map(|n| n.lyric.read()).collect(), bank.as_ref()) };
         let sung = notes.iter().zip(&lyrics).map(|(n, lyric)| {
-            SungNote { lyric, start_ms: n.start_ms, length_ms: n.length_ms, follows_on: n.follows_on, midi: n.midi }
+            SungNote { lyric, start_ms: n.start_ms, length_ms: n.length_ms, follows_on: n.follows_on, tone: tone(n.midi, n.color) }
         });
         Some(phones::phones_for(bank, &sung.collect::<Vec<_>>()))
     });
@@ -587,9 +623,11 @@ pub struct CarvePhonesNote {
     pub before: *const CarvePhone,
     pub after: *const CarvePhone,
     pub midi: c_int,
+    pub color: c_int,
     pub length_ms: f64,
     pub timing: Timing,
     pub next_midi: c_int,
+    pub next_color: c_int,
     pub next_timing: Timing,
 }
 
@@ -612,8 +650,8 @@ pub extern "C" fn carve_voicebank_lay_out_phones(bank: *const Voicebank, note: *
                 after: n.after.as_ref().map(|p| p.read()),
             }
         };
-        let (next_midi, next_timing) = (n.next_midi, n.next_timing);
-        let note = PhonesNote { phones: &phones, midi: n.midi, length_ms: n.length_ms, timing: n.timing, next_midi, next_timing };
+        let (next_tone, next_timing) = (tone(n.next_midi, n.next_color), n.next_timing);
+        let note = PhonesNote { phones: &phones, tone: tone(n.midi, n.color), length_ms: n.length_ms, timing: n.timing, next_tone, next_timing };
         Some(layout::lay_out_phones(b, &note))
     });
     // SAFETY: the caller has room for `count`.
@@ -629,9 +667,9 @@ pub extern "C" fn carve_arpasing_sings(lyric: CarveText) -> bool {
 
 /// Whether a Korean one has.
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_korean_sings(bank: *const Voicebank, lyric: CarveText, midi: c_int) -> bool {
+pub extern "C" fn carve_korean_sings(bank: *const Voicebank, lyric: CarveText, midi: c_int, color: c_int) -> bool {
     // SAFETY: as CarveText says.
-    of_bank(bank, |b| Some(korean::sings(b, &unsafe { lyric.read() }, midi))).unwrap_or(false)
+    of_bank(bank, |b| Some(korean::sings(b, &unsafe { lyric.read() }, tone(midi, color)))).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]

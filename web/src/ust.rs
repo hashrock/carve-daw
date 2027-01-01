@@ -66,6 +66,8 @@ pub struct Note {
     pub pitch: i32,
     pub velocity: i32,
     pub lyric: String,
+    /// A .ustx's voice colour; empty for the singer's own.
+    pub color: String,
     pub consonant: i32,
     pub preutter_ms: Option<f64>,
     pub overlap_ms: Option<f64>,
@@ -332,6 +334,7 @@ pub fn parse(text: &str) -> Option<Ust> {
             pitch,
             velocity: round(number(keys, "Intensity").unwrap_or(100.0)).clamp(1, 127),
             lyric: lyric.into(),
+            color: String::new(),
             consonant: round(100.0 - number(keys, "Velocity").unwrap_or(100.0)).clamp(-100, 100),
             preutter_ms: number(keys, "PreUtterance"),
             overlap_ms: number(keys, "VoiceOverlap"),
@@ -409,7 +412,7 @@ impl Note {
 
 /// The line a new row's voice sings the notes at by itself.
 fn own_line(notes: &[Note], ms_per_beat: f64) -> Vec<Segment> {
-    let mut placed: Vec<Placed> = notes.iter().map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: 0, lyric: "", sing: Sing::default() }).collect();
+    let mut placed: Vec<Placed> = notes.iter().map(|n| Placed { start: n.start, length: n.length, pitch: n.pitch, velocity: 0, lyric: "", color: None, sing: Sing::default() }).collect();
     // Only a .ustx has chords.
     placed.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
     line::segments(&placed, &Style::of(&Tree::new("GENERATOR")), ms_per_beat)
@@ -512,6 +515,9 @@ impl Ust {
             note.set("pitch", u.pitch);
             note.set("velocity", u.velocity);
             note.set("lyric", &u.lyric);
+            if !u.color.is_empty() {
+                note.set("singColour", &u.color);
+            }
             set_offset(&mut note, "singCons", u.consonant);
             // Drawn below as UTAU shapes it; the voice's own does not stack.
             if u.vibrato.is_some() {

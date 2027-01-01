@@ -374,7 +374,7 @@ public:
 
     // A UTAU singer's voicebank, for the phoneme band under the roll and the
     // sing bar over it; null for any other generator.
-    void setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source);
+    void setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source, std::function<juce::String()> voiceColour = {});
 
     // The modelled English singer's, for the band alone (it has no sound
     // of a note's to adjust); null for any other generator.

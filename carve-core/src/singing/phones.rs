@@ -3,7 +3,7 @@
 //! for each lyric. Which they are is arpasing.rs's to say, or korean.rs's;
 //! layout.rs places the sound of each.
 
-use super::voicebank::{Kind, Voicebank};
+use super::voicebank::{Kind, Tone, Voicebank};
 use super::{arpasing, korean};
 
 /// One recording: the step from `previous` into `symbol`, placed with its
@@ -42,8 +42,8 @@ pub struct SungNote<'a> {
     pub length_ms: f64,
     /// Straight after the note before it.
     pub follows_on: bool,
-    /// The register a bank of several sings it from.
-    pub midi: i32,
+    /// The register, and the colour, a bank of several sings it from.
+    pub tone: Tone,
 }
 
 impl SungNote<'_> {

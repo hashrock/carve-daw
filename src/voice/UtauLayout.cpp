@@ -59,7 +59,8 @@ namespace
 
         const auto beforeIt = before ? toCore (*before) : CarvePhone {}, afterIt = after ? toCore (*after) : CarvePhone {};
         const CarvePhonesNote toLayOut { asked.data(), (int) asked.size(), before ? &beforeIt : nullptr, after ? &afterIt : nullptr,
-                                         note.pitch, note.lengthMs, toCore (note.timing), note.nextPitch, toCore (note.nextTiming) };
+                                         note.pitch, note.colour, note.lengthMs, toCore (note.timing),
+                                         note.nextPitch, note.nextColour, toCore (note.nextTiming) };
         std::vector<CarveSungPart> sung (asked.size());
         sung.resize ((size_t) carve_voicebank_lay_out_phones (bank.getCore(), &toLayOut, sung.data()));
 
@@ -96,9 +97,9 @@ Layout layoutNote (const Voicebank& bank, const NoteInput& note)
         return layoutPhones (bank, note);
 
     const auto lyric = lyricOrDefault (note.lyric), previous = lyricOrDefault (note.previousLyric), next = lyricOrDefault (note.nextLyric);
-    const CarveUtauNote asked { text (lyric), note.pitch, note.lengthMs, toCore (note.timing),
+    const CarveUtauNote asked { text (lyric), note.pitch, note.colour, note.lengthMs, toCore (note.timing),
                                 note.hasPrevious, text (previous), note.previousLengthMs,
-                                note.hasNext, text (next), note.nextPitch, note.nextStartMs, toCore (note.nextTiming) };
+                                note.hasNext, text (next), note.nextPitch, note.nextColour, note.nextStartMs, toCore (note.nextTiming) };
     int entries[2] = {};
     CarvePart parts[2] = {};
     const auto count = carve_voicebank_lay_out (bank.getCore(), &asked, entries, parts);

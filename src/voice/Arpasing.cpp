@@ -14,7 +14,7 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes, const Car
     std::vector<CarvePhraseNote> asked;
 
     for (const auto& note : notes)
-        asked.push_back ({ core::text (note.lyric), note.startMs, note.lengthMs, note.followsOn, note.midiNote });
+        asked.push_back ({ core::text (note.lyric), note.startMs, note.lengthMs, note.followsOn, note.midiNote, note.colour });
 
     const std::unique_ptr<CarvePhones, void (*) (CarvePhones*)> phones (carve_phones_new (bank, asked.data(), (int) asked.size()),
                                                                        carve_phones_free);

@@ -97,7 +97,8 @@ void GeneratorPianoRoll::refresh (const std::optional<model::Generator>& generat
         setPhonemeBank ([this, singer = *generator]
         {
             return voicebankAt (singer.getVoicebankFolder());
-        });
+        },
+        [singer = *generator] { return singer.getVoiceColour(); });
     else
         setPhonemeBank (nullptr);
 
@@ -135,7 +136,7 @@ PianoRollComponent::LyricCheck GeneratorPianoRoll::lyricCheckFor (const std::opt
     // The modelled singer sings whatever reads as kana or romaji; its
     // English self, whatever reads as words, ARPAbet or "+".
     if (generator && generator->isVocalModel())
-        return [english = generator->isEnglishVocalModel()] (const juce::String& lyric, const juce::String&, int)
+        return [english = generator->isEnglishVocalModel()] (const juce::String& lyric, const juce::String&, const model::Note&)
         {
             // A note with no lyric arrives as the default, which the
             // English singer sings as its own "ah".
@@ -153,20 +154,22 @@ PianoRollComponent::LyricCheck GeneratorPianoRoll::lyricCheckFor (const std::opt
 
     // An English bank's words: whatever the dictionary has, or "+".
     if (bank != nullptr && bank->isArpasing())
-        return [] (const juce::String& lyric, const juce::String&, int)
+        return [] (const juce::String& lyric, const juce::String&, const model::Note&)
         {
             return voice::arpasing::sings (lyric == model::Note::getDefaultLyric() ? juce::String() : lyric);
         };
 
     if (bank != nullptr && bank->isKoreanCvvc())
-        return [bank] (const juce::String& lyric, const juce::String&, int pitch)
+        return [bank, singer = *generator] (const juce::String& lyric, const juce::String&, const model::Note& note)
         {
-            return voice::korean::sings (*bank, lyric, pitch);
+            return voice::korean::sings (*bank, lyric, note.getPitch(), model::singing::colourOf (*bank, note, singer.getVoiceColour()));
         };
 
-    return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
+    return [bank, singer = *generator] (const juce::String& lyric, const juce::String& previousLyric, const model::Note& note)
     {
-        return bank != nullptr && bank->resolve (lyric, previousLyric, pitch) != nullptr;
+        return bank != nullptr
+            && bank->resolve (lyric, previousLyric, note.getPitch(),
+                              model::singing::colourOf (*bank, note, singer.getVoiceColour())) != nullptr;
     };
 }
 

@@ -437,7 +437,9 @@ namespace
         return name == "l" ? 's' : name == "o" ? 'r' : name == "i" ? 'j' : (char) 0;
     }
 
-    ImportedUst::Note readNote (const Node& from, double partTick)
+    // `colours`: the track's voice_color_names, which a note's voice colour
+    // (CLR) is a place in.
+    ImportedUst::Note readNote (const Node& from, double partTick, const std::vector<Node>& colours)
     {
         ImportedUst::Note note;
         note.start = (partTick + ticksOf (from["position"])) / ticksPerBeat;
@@ -474,6 +476,9 @@ namespace
                 note.velocity = model::Note::clampVelocity (juce::roundToInt (juce::jlimit (0.0, 200.0, value)));
             else if (expression["abbr"].scalar == "vel")
                 note.consonant = juce::roundToInt (juce::jlimit (-100.0, 100.0, 100.0 - value));
+            else if (const auto place = expression["value"].number (0.0);
+                     expression["abbr"].scalar == "clr" && place >= 0.0 && place < (double) colours.size())
+                note.colour = colours[(size_t) place].scalar;
         }
 
         for (const auto& change : from["phoneme_overrides"].items)
@@ -708,10 +713,11 @@ std::optional<ImportedProject> parseProject (const juce::String& text)
         const auto partTick = ticksOf (part["position"]);
         const auto number = (int) juce::jlimit (0.0, 9999.0, part["track_no"].number());
         auto& [track, snaps] = made[number];
+        const auto colours = (size_t) number < tracks.size() ? tracks[(size_t) number]["voice_color_names"].items : std::vector<Node>();
 
         for (const auto& from : part["notes"].items)
         {
-            auto note = readNote (from, partTick);
+            auto note = readNote (from, partTick, colours);
 
             // OpenUtau has no rests: a note with nothing to sing is a slip.
             if (note.length <= 0.0 || note.lyric.isEmpty() || note.lyric.equalsIgnoreCase ("R"))

@@ -317,6 +317,16 @@ std::optional<int> PianoRollComponent::getShownSingParam (model::Note::SingParam
     return shownSetting (0, [param] (const model::Note& n) { return n.getSingParam (param); });
 }
 
+void PianoRollComponent::setSingColour (const std::optional<juce::String>& name)
+{
+    applyToSelection ([&] (model::Note& note) { note.setSingColour (name, &undoManager); });
+}
+
+std::optional<std::optional<juce::String>> PianoRollComponent::getShownSingColour() const
+{
+    return shownSetting (std::optional<juce::String>(), [] (const model::Note& n) { return n.getSingColour(); });
+}
+
 std::optional<model::Note> PianoRollComponent::getSoleSelectedNote() const
 {
     if (selectedNotes.size() != 1)

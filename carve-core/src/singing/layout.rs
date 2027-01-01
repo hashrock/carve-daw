@@ -7,7 +7,7 @@
 
 use super::arpasing::CONSONANT_MS;
 use super::phones::{NotePhones, Phone};
-use super::voicebank::{Entry, Oto, Voicebank};
+use super::voicebank::{Entry, Oto, Tone, Voicebank};
 
 /// A note left to fade with nothing after it does so over this long, at most
 /// half the note; one with nothing before it fades in over ATTACK_MS.
@@ -99,7 +99,7 @@ pub fn place(oto: &Oto, timing: Timing, anchor_ms: f64, previous_ms: Option<f64>
 #[derive(Clone, Copy, Debug)]
 pub struct Note<'a> {
     pub lyric: &'a str,
-    pub midi: i32,
+    pub tone: Tone,
     pub length_ms: f64,
     pub timing: Timing,
     /// The note straight before, and the one straight after.
@@ -116,7 +116,7 @@ pub struct Previous<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Next<'a> {
     pub lyric: &'a str,
-    pub midi: i32,
+    pub tone: Tone,
     pub start_ms: f64,
     pub timing: Timing,
 }
@@ -126,7 +126,7 @@ pub struct Next<'a> {
 /// bank cannot sing the lyric.
 pub fn lay_out(bank: &Voicebank, note: &Note) -> Vec<(usize, Part)> {
     let times = |entry: usize| &bank.entries()[entry].times;
-    let Some(entry) = bank.resolve(note.lyric, note.previous.map_or("", |p| p.lyric), note.midi) else { return Vec::new() };
+    let Some(entry) = bank.resolve(note.lyric, note.previous.map_or("", |p| p.lyric), note.tone) else { return Vec::new() };
     let mut main = place(times(entry), note.timing, 0.0, note.previous.map(|p| p.length_ms));
     let mut vc = None;
 
@@ -137,7 +137,7 @@ pub fn lay_out(bank: &Voicebank, note: &Note) -> Vec<(usize, Part)> {
     main.end_ms = note.length_ms;
     main.fade_out_ms = RELEASE_MS.min(note.length_ms * 0.5);
     if let Some(next) = note.next
-        && let Some(next_entry) = bank.resolve(next.lyric, note.lyric, next.midi)
+        && let Some(next_entry) = bank.resolve(next.lyric, note.lyric, next.tone)
     {
         let head = place(times(next_entry), next.timing, next.start_ms, Some(note.length_ms));
         let mut under = head;
@@ -147,7 +147,7 @@ pub fn lay_out(bank: &Voicebank, note: &Note) -> Vec<(usize, Part)> {
         // does, so the two run on, never in the first half of the note, which
         // is its vowel's. UTAU's rule shortens it against the note's own CV,
         // what comes before it.
-        if let Some(vc_entry) = bank.resolve_vc(note.lyric, next.lyric, note.midi) {
+        if let Some(vc_entry) = bank.resolve_vc(note.lyric, next.lyric, note.tone) {
             let anchor = head.start_ms().max(note.length_ms * 0.5);
             let mut part = place(times(vc_entry), Timing::default(), anchor, Some(anchor));
             part.end_ms = anchor.max(head.head_end_ms());
@@ -167,11 +167,11 @@ pub fn lay_out(bank: &Voicebank, note: &Note) -> Vec<(usize, Part)> {
 #[derive(Clone, Copy, Debug)]
 pub struct PhonesNote<'a> {
     pub phones: &'a NotePhones,
-    pub midi: i32,
+    pub tone: Tone,
     pub length_ms: f64,
     pub timing: Timing,
     /// Of the note `phones.after` is part of.
-    pub next_midi: i32,
+    pub next_tone: Tone,
     pub next_timing: Timing,
 }
 
@@ -208,11 +208,11 @@ fn held_part_of(vowel: &Entry) -> Oto {
 /// its preutterance point on its phone's anchor, shortened by UTAU's rule
 /// against the one before, and ending under the head of the one after.
 pub fn lay_out_phones(bank: &Voicebank, note: &PhonesNote) -> Vec<Sung> {
-    let recording = |phone: &Phone, midi| {
+    let recording = |phone: &Phone, tone| {
         let entry = if phone.alias.is_empty() {
-            bank.resolve_diphone(&phone.previous, &phone.symbol, midi)
+            bank.resolve_diphone(&phone.previous, &phone.symbol, tone)
         } else {
-            bank.lookup(&phone.alias, midi)
+            bank.lookup(&phone.alias, tone)
         }?;
         let found = &bank.entries()[entry];
         Some((entry as i32, if phone.holds { held_part_of(found) } else { found.times }))
@@ -223,7 +223,7 @@ pub fn lay_out_phones(bank: &Voicebank, note: &PhonesNote) -> Vec<Sung> {
     let mut sung: Vec<Sung> = Vec::new();
     for phone in phones {
         // A step the bank cannot sing is left out; its neighbours close up.
-        let Some((entry, times)) = recording(phone, note.midi) else { continue };
+        let Some((entry, times)) = recording(phone, note.tone) else { continue };
         let timing = if sung.is_empty() { note.timing } else { Timing { consonant: note.timing.consonant, ..Timing::default() } };
         let part = place(&times, timing, phone.anchor_ms, previous.map(|ms| phone.anchor_ms - ms));
         if let Some(last) = sung.last_mut() {
@@ -235,7 +235,7 @@ pub fn lay_out_phones(bank: &Voicebank, note: &PhonesNote) -> Vec<Sung> {
 
     let Some(last) = sung.last_mut() else { return sung };
     let part = &mut last.part;
-    if let Some((phone, (_, times))) = after.as_ref().and_then(|phone| Some((phone, recording(phone, note.next_midi)?))) {
+    if let Some((phone, (_, times))) = after.as_ref().and_then(|phone| Some((phone, recording(phone, note.next_tone)?))) {
         let head = place(&times, note.next_timing, phone.anchor_ms, Some(phone.anchor_ms - part.anchor_ms));
         part.end_under(&head);
     } else {
@@ -259,8 +259,8 @@ pub fn lay_out_phones(bank: &Voicebank, note: &PhonesNote) -> Vec<Sung> {
 mod tests {
     use super::*;
 
-    const NOTE: Note = Note { lyric: "か", midi: 60, length_ms: 500.0, timing: Timing { consonant: 0, preutter_ms: 0, overlap_ms: 0 }, previous: None, next: None };
-    const NEXT: Next = Next { lyric: "か", midi: 60, start_ms: 500.0, timing: NOTE.timing };
+    const NOTE: Note = Note { lyric: "か", tone: Tone { midi: 60, color: 0 }, length_ms: 500.0, timing: Timing { consonant: 0, preutter_ms: 0, overlap_ms: 0 }, previous: None, next: None };
+    const NEXT: Next = Next { lyric: "か", tone: NOTE.tone, start_ms: 500.0, timing: NOTE.timing };
 
     fn bank() -> Voicebank {
         Voicebank::new(&[("", "ka.wav=か,0,60,-400,40,10\nku.wav=く,0,60,-400,40,10\nuk.wav=u k,0,60,-200,50,20")], "", "")
@@ -296,7 +296,7 @@ mod tests {
         let lay = |phones: &[Phone]| {
             let phones = NotePhones { phones: phones.to_vec(), ..NotePhones::default() };
             let timing = Timing::default();
-            lay_out_phones(&bank, &PhonesNote { phones: &phones, midi: 60, length_ms: 500.0, timing, next_midi: 60, next_timing: timing })
+            lay_out_phones(&bank, &PhonesNote { phones: &phones, tone: 60.into(), length_ms: 500.0, timing, next_tone: 60.into(), next_timing: timing })
         };
 
         // "ao zz" is not there. "b ao" has 60 ms after "- b": it may take 30.

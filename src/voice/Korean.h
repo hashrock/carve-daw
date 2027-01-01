@@ -23,6 +23,6 @@ bool isExtender (const juce::String& lyric);
 
 // Whether the bank has something to sing for a lyric: Hangul it has the
 // start of, an extender, or an alias as typed ("br", "a g").
-bool sings (const Voicebank&, const juce::String& lyric, int midiNote);
+bool sings (const Voicebank&, const juce::String& lyric, int midiNote, int colour = 0);
 
 } // namespace carve::voice::korean

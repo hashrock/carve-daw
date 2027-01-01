@@ -353,6 +353,7 @@ pub fn parts(song: &Tree, sources: &[&str], with_mouths: bool) -> Value {
                         pitch: (n.pitch + place.transpose).clamp(0, 127),
                         velocity: n.velocity,
                         lyric: &n.lyric,
+                        color: n.color.as_deref(),
                         sing: n.sing,
                     })
                     .collect();

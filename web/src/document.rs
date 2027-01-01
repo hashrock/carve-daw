@@ -626,7 +626,9 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             let (ust, bank) = from.read()?;
             let bpm = song_bpm(song);
             let bar = Tempo::of(song).bars(1.0, 1).first().map_or(4.0, |b| b.1);
-            let patterns = list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS");
+            let row = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let color = row.text("voiceColour").to_string();
+            let patterns = list(row, "PATTERNS");
             if id.is_empty() || find(patterns, "PATTERN", &id).is_ok() {
                 return Err("a pattern needs an id of its own".into());
             }
@@ -634,7 +636,7 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
             pattern.set("id", id);
             pattern.set("name", name);
             pattern.set("lengthBeats", bar);
-            let timing = bank.as_ref().map(|b| |lyric: &str, before: &str, pitch: i32| b.oto_timing(lyric, before, pitch));
+            let timing = bank.as_ref().map(|b| |lyric: &str, before: &str, pitch: i32| b.oto_timing(lyric, before, pitch, &color));
             ust.write(&mut pattern, bpm, bar, timing.as_ref().map(|t| t as ust::OtoTiming));
             patterns.children.push(pattern);
             Ok(())
@@ -642,8 +644,10 @@ fn apply(song: &mut Tree, op: Op) -> Result<(), String> {
         Op::UstTiming { generator, id, from } => {
             let (ust, bank) = from.read()?;
             let bank = bank.ok_or("no voicebank")?;
-            let pattern = find(list(find(list(song, "GENERATORS"), "GENERATOR", &generator)?, "PATTERNS"), "PATTERN", &id)?;
-            ust.time(pattern, &|lyric, before, pitch| bank.oto_timing(lyric, before, pitch));
+            let row = find(list(song, "GENERATORS"), "GENERATOR", &generator)?;
+            let color = row.text("voiceColour").to_string();
+            let pattern = find(list(row, "PATTERNS"), "PATTERN", &id)?;
+            ust.time(pattern, &|lyric, before, pitch| bank.oto_timing(lyric, before, pitch, &color));
             Ok(())
         }
         Op::AddGenerator { id, name, kind, at } => {

@@ -194,6 +194,7 @@ std::uint64_t UtauSinger::fingerprintOf (const NoteContext& c)
 
     mix ((std::uint64_t) c.lyric.hashCode64());
     mix ((std::uint64_t) c.pitch);
+    mix ((std::uint64_t) c.colour);
     mix ((std::uint64_t) c.velocity);
     mixTime (c.lengthSec);
     mixTiming (c.timing);
@@ -215,6 +216,7 @@ std::uint64_t UtauSinger::fingerprintOf (const NoteContext& c)
     {
         mix ((std::uint64_t) c.nextLyric.hashCode64());
         mix ((std::uint64_t) c.nextPitch);
+        mix ((std::uint64_t) c.nextColour);
         mixTime (c.nextStartSec);
         mixTiming (c.nextTiming);
         mix ((std::uint64_t) (c.nextPortamentoMs + 1000));
@@ -323,6 +325,7 @@ UtauSinger::Prepared UtauSinger::prepareAfresh (const NoteContext& note)
     voice::utau::NoteInput input;
     input.lyric = note.lyric;
     input.pitch = note.pitch;
+    input.colour = note.colour;
     input.lengthMs = note.lengthSec * 1000.0;
     input.timing = note.timing;
     input.hasPrevious = note.hasPrevious;
@@ -331,6 +334,7 @@ UtauSinger::Prepared UtauSinger::prepareAfresh (const NoteContext& note)
     input.hasNext = note.hasNext;
     input.nextLyric = note.nextLyric;
     input.nextPitch = note.nextPitch;
+    input.nextColour = note.nextColour;
     input.nextStartMs = note.nextStartSec * 1000.0;
     input.nextTiming = note.nextTiming;
     input.phones = note.phones;

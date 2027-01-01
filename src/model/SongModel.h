@@ -211,11 +211,17 @@ public:
     int getSingParam (SingParam) const;
     void setSingParam (SingParam, int value, juce::UndoManager*);
 
+    // The voice colour a UTAU singer sings this note in, by its name in the
+    // voicebank (voice::Voicebank::getColours): an empty one is the bank's own
+    // voice, and nothing the generator's (Generator::getVoiceColour).
+    std::optional<juce::String> getSingColour() const;
+    void setSingColour (const std::optional<juce::String>&, juce::UndoManager*);
+
     // How loud restart `index` of `count` of this note's roll is.
     static int rollVelocity (int velocity, RollDynamics, int index, int count);
 
     // The lyric, the play mode, the retrigger, the buzz, the tune, the
-    // roll's dynamics and climb, the bass technique and the singing offsets -- everything about a note
+    // roll's dynamics and climb, the bass technique, the singing offsets and the voice colour -- everything about a note
     // beyond where it is and how loud -- taken from another one. What every
     // copy of a note goes through, so a duplicated roll stays a roll.
     void copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager*);
@@ -1060,6 +1066,12 @@ public:
     };
 
     static const std::vector<VoiceStyleField>& getVoiceStyleFields();
+
+    // For type "utau": the voice colour its notes are sung in unless one says
+    // otherwise (Note::getSingColour), by its name in the voicebank. Empty:
+    // the bank's own voice.
+    juce::String getVoiceColour() const  { return state[ids::voiceColour].toString(); }
+    void setVoiceColour (const juce::String& name, juce::UndoManager*);
 
     // For type "soundfont": the .sf2 it plays (an empty File for none yet),
     // and which of its presets. Bank 128 is where a General MIDI font keeps

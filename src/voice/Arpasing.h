@@ -59,6 +59,7 @@ struct SungNote
     double startMs = 0.0, lengthMs = 0.0;
     bool followsOn = false;          // straight after the note before it (model::singing::followsOn)
     int midiNote = 60;               // the register a bank with a prefix.map sings it from
+    int colour = 0;                  // and its voice colour (Voicebank::getColours)
 };
 
 // Every note's recordings, the notes in singing order: a Korean bank's, or as

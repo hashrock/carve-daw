@@ -131,8 +131,8 @@ pub fn lay_out(bank: &Voicebank, notes: &Value) -> Result<Value, String> {
     let notes = notes.as_array().ok_or("no notes")?.iter().map(read).collect::<Result<Vec<_>, String>>()?;
     let laid = notes.iter().enumerate().map(|(i, (lyric, midi, length_ms))| {
         let previous = i.checked_sub(1).map(|p| Previous { lyric: &notes[p].0, length_ms: notes[p].2 });
-        let next = notes.get(i + 1).map(|(lyric, midi, _)| Next { lyric, midi: *midi, start_ms: *length_ms, timing: Timing::default() });
-        let note = Note { lyric, midi: *midi, length_ms: *length_ms, timing: Timing::default(), previous, next };
+        let next = notes.get(i + 1).map(|(lyric, midi, _)| Next { lyric, tone: (*midi).into(), start_ms: *length_ms, timing: Timing::default() });
+        let note = Note { lyric, tone: (*midi).into(), length_ms: *length_ms, timing: Timing::default(), previous, next };
         let part = |(entry, p): (usize, Part)| {
             json!({ "entry": entry, "anchor": p.anchor_ms, "preutter": p.preutter_ms, "overlap": p.overlap_ms,
                     "end": p.end_ms, "fadeIn": p.fade_in_ms, "fadeOut": p.fade_out_ms })

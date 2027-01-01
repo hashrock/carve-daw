@@ -37,6 +37,8 @@ pub struct Note {
     slide_out: f64,
     slice: Slice,
     pub sing: Sing,
+    /// Note::getSingColour
+    pub color: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +120,7 @@ impl Pattern {
             slide_out: n.number("slideOut", 0.0).clamp(-2.0, 2.0),
             slice: Slice::of(n),
             sing: Sing::of(n),
+            color: n.get("singColour").map(str::to_string),
         });
         let curve = |kind: &str, lo: f32, hi: f32| {
             let mut points: Curve = tree

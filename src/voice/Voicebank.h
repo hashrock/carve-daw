@@ -93,19 +93,30 @@ public:
     //   - starting a phrase: "- <lyric>"
     //   - "<lyric>", then "- <lyric>", then "* <lyric>"
     //
-    // Each is tried with the pitch's prefix/suffix first (the bank's
+    // Each is tried in the voice colour asked for (see getColours), then with
+    // the pitch's prefix/suffix of the bank's own voice (the bank's
     // recordings for that register: prefix.map, or for a bank without one
     // character.yaml's subbanks), then without. A lyric in romaji
     // that finds nothing is tried again as the kana it spells. Nothing when
     // none of them is there.
-    const OtoEntry* resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
+    const OtoEntry* resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote, int colour = 0) const;
+
+    // The voice colours to choose from (whisper, power: the names in
+    // character.yaml's subbanks), the bank's own voice first. That one's name
+    // is empty, unless every subbank has a name. Only one: nothing to choose.
+    const juce::StringArray& getColours() const   { return colours; }
+
+    // A colour's place in them, as `colour` is below and above: 0, the bank's
+    // own voice, for one it does not have -- a song keeps the name through a
+    // change of singer.
+    int colourNamed (const juce::String& colour) const   { return juce::jmax (0, colours.indexOf (colour)); }
 
     // A CVVC bank's VC part: the recording that takes `lyric`'s vowel into
     // the consonant `nextLyric` starts with ("a k" before か), sung at the
     // end of a note that runs straight into the next. Nothing when the bank
     // has a connected (VCV) recording of the pair -- that already sings the
     // consonant -- or no VC for it, or the next lyric starts on a vowel.
-    const OtoEntry* resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote) const;
+    const OtoEntry* resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote, int colour = 0) const;
 
     // An English bank of ARPAsing diphones ("- hh", "hh ah", "ow -"), which
     // sings words through voice::arpasing rather than a recording a lyric:
@@ -123,7 +134,7 @@ public:
     bool singsPhones() const   { return arpasing || korean; }
 
     // An alias in the note's register (prefix.map or subbanks), or without one.
-    const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
+    const OtoEntry* lookupAt (const juce::String& alias, int midiNote, int colour = 0) const;
 
     // The recording live notes (a keyboard, the piano roll's previews) are
     // played from: the bank's plain "あ" (a Korean one's "a"), or failing that its first alias.
@@ -141,6 +152,7 @@ private:
     juce::String name;
     std::unique_ptr<CarveVoicebank, FreeCore> core;
     std::vector<OtoEntry> entries;   // by carve-core's numbers
+    juce::StringArray colours;
     static juce::Array<juce::File> otoFilesIn (const juce::File& folder);
     static juce::String signatureOf (const juce::File& folder, const juce::Array<juce::File>& otoFiles);
 

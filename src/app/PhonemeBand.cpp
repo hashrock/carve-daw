@@ -21,9 +21,10 @@ PhonemeBand::PhonemeBand (PianoRollComponent& rollToEdit)
     setOpaque (true);
 }
 
-void PhonemeBand::setBankSource (std::function<std::shared_ptr<const voice::Voicebank>()> source)
+void PhonemeBand::setBankSource (std::function<std::shared_ptr<const voice::Voicebank>()> source, std::function<juce::String()> voiceColour)
 {
     getBank = std::move (source);
+    getVoiceColour = std::move (voiceColour);
     repaint();
 }
 
@@ -63,20 +64,23 @@ std::vector<voice::arpasing::NotePhones> PhonemeBand::phonesFor (const voice::Vo
         return {};
 
     const auto mpb = roll.getMsPerBeat();
+    const auto voiceColour = voiceColourNow();
     std::vector<voice::arpasing::SungNote> sung;
 
     for (const auto& note : ordered)
-        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb, false, note.getPitch() });
+        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb, false, note.getPitch(),
+                         model::singing::colourOf (bank, note, voiceColour) });
 
     return model::singing::phonesFor (bank, sung, links);
 }
 
-voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& ordered,
+voice::utau::NoteInput PhonemeBand::inputFor (const voice::Voicebank& bank, const std::vector<model::Note>& ordered,
                                               const std::vector<model::singing::Link>& links, size_t i,
                                               const std::vector<voice::arpasing::NotePhones>& phones) const
 {
     const auto mpb = roll.getMsPerBeat();
     const auto& note = ordered[i];
+    const auto voiceColour = voiceColourNow();
 
     auto timingOf = [] (const model::Note& n)
     {
@@ -87,6 +91,7 @@ voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& or
     voice::utau::NoteInput input;
     input.lyric = note.getLyric();
     input.pitch = note.getPitch();
+    input.colour = model::singing::colourOf (bank, note, voiceColour);
     input.lengthMs = note.getLength() * mpb;
     input.timing = timingOf (note);
 
@@ -104,6 +109,7 @@ voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& or
         input.hasNext = true;
         input.nextLyric = next.getLyric();
         input.nextPitch = next.getPitch();
+        input.nextColour = model::singing::colourOf (bank, next, voiceColour);
         input.nextStartMs = (next.getStart() - note.getStart()) * mpb;
         input.nextTiming = timingOf (next);
     }
@@ -121,7 +127,7 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
             return layOutModelled (*voice);
 
     std::vector<Shown> shown;
-    const auto bank = getBank ? getBank() : nullptr;
+    const auto bank = bankNow();
 
     if (bank == nullptr)
         return shown;
@@ -132,7 +138,7 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
 
     for (size_t i = 0; i < ordered.size(); ++i)
     {
-        const auto layout = voice::utau::layoutNote (*bank, inputFor (ordered, links, i, phones));
+        const auto layout = voice::utau::layoutNote (*bank, inputFor (*bank, ordered, links, i, phones));
         const auto start = ordered[i].getStart();
 
         // An English or Korean step's alias is its two sounds and the register's

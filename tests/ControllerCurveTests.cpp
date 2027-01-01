@@ -199,6 +199,7 @@ TEST_CASE ("A singer's per-note offsets are lanes, stored only when set, and cop
     auto note = f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
     note.setSingParam (Note::SingParam::consonant, 40, &f.um);
     note.setSingParam (Note::SingParam::preutter, -20, &f.um);
+    note.setSingColour (juce::String ("Power"), &f.um);
     CHECK (note.state.hasProperty (ids::singCons));
 
     auto copy = f.pattern.addNote (2.0, 1.0, 62, 100, &f.um);
@@ -206,6 +207,7 @@ TEST_CASE ("A singer's per-note offsets are lanes, stored only when set, and cop
     CHECK (copy.getSingParam (Note::SingParam::consonant) == 40);
     CHECK (copy.getSingParam (Note::SingParam::preutter) == -20);
     CHECK (copy.getSingParam (Note::SingParam::vibrato) == 0);
+    CHECK (copy.getSingColour() == juce::String ("Power"));
 
     note.setSingParam (Note::SingParam::consonant, 0, &f.um);
     CHECK (! note.state.hasProperty (ids::singCons));
