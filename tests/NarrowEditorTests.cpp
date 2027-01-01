@@ -15,6 +15,8 @@
 #include "app/Fonts.h"
 #include "app/GeneratorWindow.h"
 #include "model/SongModel.h"
+#include "plugins/LiveShared.h"
+#include "plugins/UtauSinger.h"
 #include "sync/SongPlugins.h"
 
 #if JUCE_MAC
@@ -119,6 +121,20 @@ namespace
         }
     }
 
+    juce::TextButton* findButton (juce::Component& under, const juce::String& text)
+    {
+        for (auto* child : under.getChildren())
+        {
+            if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->isVisible() && button->getButtonText() == text)
+                return button;
+
+            if (auto* found = findButton (*child, text))
+                return found;
+        }
+
+        return nullptr;
+    }
+
     struct Look
     {
         Look()   { juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel); }
@@ -152,6 +168,42 @@ TEST_CASE ("Every instrument fits across a phone", "[narrow-editors]")
         view.setSize (natural.x, natural.y);
         write (view, "mac/" + juce::String (type));
     }
+}
+
+// A voicebank with voice colours has a button more, beside the singer's name.
+TEST_CASE ("A singer with voice colours fits across a phone", "[narrow-editors]")
+{
+    const Look look;
+    const juce::TemporaryFile temporary;
+    const auto folder = temporary.getFile();
+    folder.createDirectory();
+    folder.getChildFile ("oto.ini").replaceWithText ("a.wav=a,0,0,0,0,0\na.wav=a_P,0,0,0,0,0\n");
+    folder.getChildFile ("character.yaml").replaceWithText ("name: A singer with quite a long name\nsubbanks:\n- color: ''\n"
+                                                            "- color: Power\n  suffix: _P\n");
+
+    auto song = model::Song::create ("Phone");
+    juce::UndoManager undo;
+    auto generator = song.addGenerator ("Track", G::utauType, nullptr);
+    generator.createPattern (nullptr, 4.0);
+    generator.setVoicebankFolder (folder, nullptr);
+    generator.setVoiceColour ("Power", nullptr);
+    sync::storeMadeUpPluginStates (song);
+    auto singer = plugins::UtauSinger::forKey (plugins::LiveShared::instrumentKey (generator.getId()));
+    singer->setVoicebank (folder);
+
+    NoHost host;
+    app::InstrumentView view (host, undo);
+    view.setGenerator (generator);
+    view.refresh (generator, generator.getPattern (0).getId());
+    for (int i = 0; i < 2000 && findButton (view, "Power") == nullptr; ++i)   // the editor looks at the singer by a timer
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+
+    REQUIRE (findButton (view, "Power") != nullptr);
+    check (view, "utau-colours");
+
+    view.setSize (560, 400);
+    write (view, "mac/utau-colours");
+    folder.deleteRecursively();
 }
 
 TEST_CASE ("Every effect fits across a phone", "[narrow-editors]")

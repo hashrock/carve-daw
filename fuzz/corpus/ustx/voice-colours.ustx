@@ -1,0 +1,21 @@
+tracks:
+- singer: Someone
+  voice_color_names:
+  - ""
+  - Power
+voice_parts:
+- track_no: 0
+  position: 0
+  notes:
+  - position: 0
+    duration: 480
+    tone: 60
+    lyric: a
+    phoneme_expressions:
+    - {index: 0, abbr: clr, value: 1}
+  - position: 480
+    duration: 480
+    tone: 62
+    lyric: a
+    phoneme_expressions:
+    - {index: 0, abbr: clr, value: 9999999999999}
